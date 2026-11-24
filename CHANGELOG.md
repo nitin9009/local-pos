@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- Host checks H5 and H7 recorded as done (`docs/runbooks/phase0-host-checks.md`). Only H2, the database tunnel for local development, remains.
 - `php artisan ops:queue-probe` queues an `App\Jobs\QueueProbe` job that logs "H7 queue probe processed" with the probe ID and how long it waited. It replaces the `tinker` closure probe in deploy runbook §1.7, which could not be serialised.
 - Deploy runbook: a queue probe for host check H7.
 - Repository skeleton: `CLAUDE.md` standing rules, `.editorconfig`, `.gitattributes`, `.gitignore`, Dependabot configuration, and VS Code settings that use PHP 8.4 in this workspace only.
