@@ -51,7 +51,45 @@ Reading stancl/tenancy v3.10.1 showed four things that shape this design:
 
 ## Validation V5: cost of row-level security
 
-To be filled from the `RLS benchmark` workflow run in PR-04. The workflow compares 2 tenants × 500,000 rows with the policy against the same queries using a plain `WHERE tenant_id = …`, on PostgreSQL 10.23.
+Measured with the `RLS benchmark` workflow (`.github/ci/rls-benchmark-*.sql`) on PostgreSQL 10.23, on a GitHub runner, on 24 Nov 2026. Each query ran 25 times against a table with the tenant policy and against an identical table without it, filtered by a plain `WHERE tenant_id = …`. The figures are medians, and indicative only.
+
+**First run: the policy expression without a sub-select.** 2 tenants × 500,000 rows:
+
+| Query | With RLS | Plain | Difference |
+| --- | --- | --- | --- |
+| Count of one tenant's rows | 408 ms | 82 ms | +398 % |
+| Sum over one tenant | 416 ms | 88 ms | +371 % |
+| Name prefix search | 405 ms | 0.44 ms | about ×900 |
+
+PostgreSQL re-evaluated the stable `NULLIF(current_setting(…))::uuid` for every row and couldn't use it as an index condition. **Fix:** the expression is wrapped in a scalar sub-select, `tenant_id = (SELECT …)`. That makes it an InitPlan, evaluated once per query, which shows in the plans as `Index Cond: (tenant_id = $0)`. `TenantTablesTest` requires the sub-select.
+
+**With the fix:**
+
+| Scenario | Query | With RLS | Plain | Difference |
+| --- | --- | --- | --- | --- |
+| 2 tenants × 500k (worst case) | Count of one tenant's rows | 79.4 ms | 81.0 ms | −2 % |
+| | Lookup by primary key | 0.091 ms | 0.060 ms | +52 % (0.03 ms) |
+| | Exact name (`=`) | 0.102 ms | 0.088 ms | +16 % |
+| | Name prefix search (`LIKE`) | 78.4 ms | 0.41 ms | about ×190 |
+| | Sum over one tenant | 86.2 ms | 85.7 ms | +1 % |
+| 100 tenants × 10k (realistic) | Count of one tenant's rows | 0.945 ms | 0.935 ms | +1 % |
+| | Lookup by primary key | 0.060 ms | 0.053 ms | +13 % |
+| | Exact name (`=`) | 0.106 ms | 0.094 ms | +13 % |
+| | Name prefix search (`LIKE`) | 1.24 ms | 0.17 ms | about ×7 |
+| | Sum over one tenant | 1.20 ms | 1.12 ms | +7 % |
+
+**What the plans show.**
+- Under row-level security, PostgreSQL only uses a query's condition as an index condition when its operator is LEAKPROOF; otherwise it could leak other tenants' rows.
+- On PostgreSQL 10:
+  - **leakproof, so indexable:** `=` on `uuid`, `text` and `char`; `<`, `>=` on `date`, `timestamptz`, `int4` and `int8`;
+  - **not leakproof:** `LIKE` / `ILIKE`, `<` / `>` on `text`, `<` on `numeric`, and full-text `@@`.
+- A `LIKE` search therefore uses the tenant index and then filters that tenant's rows. Its cost grows with the size of one tenant, not the whole table: about 1 ms for 10,000 rows.
+
+**Query rule (CLAUDE.md):**
+- On tenant tables, filter with equality (IDs, codes, barcodes, GSTIN), date or timestamp ranges, and integer ranges: these use indexes. Money as integer paise (TDR-4) is indexable; `numeric` ranges aren't.
+- Text search (`LIKE`, `ILIKE`) scans the tenant's rows. That's acceptable at tens of thousands of rows per tenant. For a tenant table that can grow far beyond that, design an equality-based lookup or a dedicated search structure instead of relying on it.
+
+**Conclusion.** With the sub-select, row-level security costs a few percent on every indexable query, well inside NFR-3. The `LIKE` limit is recorded above and doesn't block Phase 1.
 
 ## Consequences
 
