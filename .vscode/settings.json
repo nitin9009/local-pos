@@ -1,9 +1,9 @@
 {
-  "terminal.integrated.env.windows": {
-    "PATH": "D:\\php84;${env:PATH}"
-  },
-  "php.validate.executablePath": "D:\\php84\\php.exe",
-  "intelephense.environment.phpVersion": "8.4.0",
-  "files.eol": "\n",
-  "editor.insertSpaces": true
+    "terminal.integrated.env.windows": {
+        "PATH": "D:\\php84;${env:PATH}"
+    },
+    "php.validate.executablePath": "D:\\php84\\php.exe",
+    "intelephense.environment.phpVersion": "8.4.0",
+    "files.eol": "\n",
+    "editor.insertSpaces": true
 }
