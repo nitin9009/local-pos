@@ -111,6 +111,6 @@ These need a release on the server, so they're tested with the hello release:
 | H4 | 24 Nov 2026 | See ADR 0006: no superuser or BYPASSRLS; both users are members of the owning group role `adaptiv1_pos`; UTF8; no extensions; `REVOKE CONNECT, TEMPORARY … FROM PUBLIC` applied |
 | H5 | 24 Nov 2026 | Partly done. Document root set to `/home/adaptiv1/apps/local-pos/current/public` with Force HTTPS; `/up` served release `c0a0e0e` with database ok. Still to prove: a second deploy that the health check sees switch to the new SHA |
 | H6 | 24 Nov 2026 | HIBP API 200, GitHub API 200 |
-| H7 | 24 Nov 2026 | Partly done. Cron added (`/usr/local/bin/php`); `schedule:list` shows the queue worker; a manual `schedule:run` started it in the background (PHP_BINARY resolves to `/opt/alt/php84/usr/bin/php`). Still to prove: the queue probe (deploy runbook §1.7) |
+| H7 | 24 Nov 2026 | Partly done. Cron added (`/usr/local/bin/php`); `schedule:list` shows the queue worker. A probe queued at 13:55:26 was picked up by the cron-started worker at 13:56:04 (38 s), and nothing was killed. The job itself failed, because the probe was a closure written in `tinker --execute`, which can't be serialised: a fault in the probe, not the host. Still to prove: `ops:queue-probe` (deploy runbook §1.7) |
 
 The check files were moved out of the home directory (to `~/.trash`) after H4.

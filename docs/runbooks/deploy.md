@@ -142,17 +142,19 @@ tail -n 20 ~/apps/local-pos/shared/storage/logs/laravel.log
 
 The queue worker line should show a recent run, with no "killed" or memory errors in the log.
 
-**Queue probe:** proves that a queued job is actually processed within a minute.
+**Queue probe:** proves that a queued job is actually processed within a minute. `ops:queue-probe` queues one `App\Jobs\QueueProbe` job and prints its ID.
 
 ```bash
 cd ~/apps/local-pos/current
-/usr/local/bin/php artisan tinker --execute="dispatch(function () { info('H7 queue probe processed'); }); echo 'queued at '.now();"
-# wait about 70 seconds, then:
-grep 'H7 queue probe processed' ~/apps/local-pos/shared/storage/logs/laravel.log
+/usr/local/bin/php artisan ops:queue-probe
+# wait about 70 seconds, then use the ID the command printed:
+grep '<probe-id>' ~/apps/local-pos/shared/storage/logs/laravel.log
 /usr/local/bin/php artisan queue:failed
 ```
 
-Within about a minute, the `grep` should find one line, timestamped no more than 60 seconds after "queued at". `queue:failed` should report no failed jobs. The probe writes at `info` level, so `LOG_LEVEL` must be `info` or lower.
+Within about a minute, the `grep` should find one `H7 queue probe processed` line, and its `waited_seconds` should be 60 or less. `queue:failed` should report no failed jobs. The probe writes at `info` level, so `LOG_LEVEL` must be `info` or lower.
+
+Don't build a probe with `tinker --execute`. A closure written there can't be serialised, so the job always fails with "Call to a member function bindTo() on null".
 
 ## 2. Everyday deploys
 
