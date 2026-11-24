@@ -154,3 +154,20 @@ jobs:
 
       - name: Exercise remote.sh (deploy, rollback, prune, guards)
         run: bash deploy/tests/remote-test.sh deploy/remote.sh
+
+      # The host's CageFS has no /dev/fd, which broke process substitution in
+      # the first deploy. Repeat the run in a private mount namespace where
+      # /dev is a minimal tmpfs without fd, stdin, stdout or stderr links.
+      - name: Exercise remote.sh without /dev/fd (as on CageFS)
+        run: |
+          sudo unshare --mount --propagation private bash -euo pipefail -c '
+            fakedev="$(mktemp -d)"
+            mount -t tmpfs tmpfs "$fakedev"
+            for node in null zero random urandom; do
+              touch "$fakedev/$node"
+              mount --bind "/dev/$node" "$fakedev/$node"
+            done
+            mount --bind "$fakedev" /dev
+            if [ -e /dev/fd ]; then echo "/dev/fd is still present"; exit 1; fi
+            bash deploy/tests/remote-test.sh deploy/remote.sh
+          '
