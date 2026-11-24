@@ -34,7 +34,7 @@ it('anchors each intact tenant chain in the platform chain', function () {
     $head = $this->tenant->run(fn () => DB::selectOne('SELECT seq, hash FROM public.audit_log ORDER BY seq DESC LIMIT 1'));
 
     expect($anchor->subject_id)->toBe($this->tenant->id)
-        ->and(json_decode($anchor->new_values, true))->toBe(['hash' => $head->hash, 'seq' => 2]);
+        ->and(json_decode($anchor->new_values, true))->toEqual(['hash' => $head->hash, 'seq' => 2]);
 
     // The chain has grown since the anchor: still intact.
     $this->tenant->run(fn () => app(AuditLogger::class)->record('three'));

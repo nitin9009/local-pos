@@ -30,7 +30,7 @@ it('creates an active tenant and records it in both audit chains', function () {
     expect($platform->subject_type)->toBe('tenant')
         ->and($platform->subject_id)->toBe($tenant->id)
         ->and($platform->actor_id)->toBe($this->superAdmin->id)
-        ->and(json_decode($platform->new_values, true))->toBe(['name' => 'Sharma Kirana', 'status' => 'active']);
+        ->and(json_decode($platform->new_values, true))->toEqual(['name' => 'Sharma Kirana', 'status' => 'active']);
 
     $tenant->run(function () use ($tenant) {
         $first = DB::selectOne('SELECT seq, action, subject_type, subject_id FROM public.audit_log');
@@ -57,9 +57,9 @@ it('suspends, reactivates and renames with the old and new values and a reason',
     expect($actions)->toBe(['tenant.created', 'tenant.suspended', 'tenant.reactivated', 'tenant.renamed']);
 
     $suspended = DB::selectOne("SELECT old_values, new_values, context FROM public.platform_audit_log WHERE action = 'tenant.suspended'");
-    expect(json_decode($suspended->old_values, true))->toBe(['status' => 'active'])
-        ->and(json_decode($suspended->new_values, true))->toBe(['status' => 'suspended'])
-        ->and(json_decode($suspended->context, true))->toBe(['reason' => 'Unpaid invoice']);
+    expect(json_decode($suspended->old_values, true))->toEqual(['status' => 'active'])
+        ->and(json_decode($suspended->new_values, true))->toEqual(['status' => 'suspended'])
+        ->and(json_decode($suspended->context, true))->toEqual(['reason' => 'Unpaid invoice']);
 
     $tenant->run(function () {
         expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(4);

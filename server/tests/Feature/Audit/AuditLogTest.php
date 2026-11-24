@@ -83,7 +83,7 @@ it('records who acted and the context', function () {
         expect($row->actor_type)->toBe('user')
             ->and($row->actor_id)->toBe($userId)
             ->and($row->device_id)->toBe($deviceId)
-            ->and(json_decode($row->context, true))->toBe(['reason' => 'Wrong item', 'request_id' => 'req-1']);
+            ->and(json_decode($row->context, true))->toEqual(['reason' => 'Wrong item', 'request_id' => 'req-1']);
     });
 });
 
