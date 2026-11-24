@@ -1,0 +1,23 @@
+{
+    "name": "local-pos",
+    "private": true,
+    "type": "module",
+    "workspaces": [
+        "server",
+        "packages/*"
+    ],
+    "engines": {
+        "node": ">=20.19"
+    },
+    "scripts": {
+        "build": "npm run build --workspace @local-pos/server",
+        "dev": "npm run dev --workspace @local-pos/server",
+        "lint": "npm run lint --workspaces --if-present",
+        "types:check": "npm run types:check --workspaces --if-present"
+    },
+    "overrides": {
+        "eslint-plugin-jsx-a11y": {
+            "eslint": "^10.15.0"
+        }
+    }
+}
