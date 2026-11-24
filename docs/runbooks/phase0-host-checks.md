@@ -104,7 +104,7 @@ These need a release on the server, so they're tested with the hello release:
 
 | Check | Date | Result |
 | --- | --- | --- |
-| H1 | 24 Nov 2026 | rsync 3.1.3 (protocol 31) at `/bin/rsync`; ssh at `/bin/ssh`; home `/home/adaptiv1`. SSH port: pending from the host. Deploys stream the archive over SSH, so rsync isn't required (ADR 0013) |
+| H1 | 24 Nov 2026 | rsync 3.1.3 (protocol 31) at `/bin/rsync`; ssh at `/bin/ssh`; home `/home/adaptiv1`. SSH port **22**, found by `ssh-keyscan` from the development PC; host keys trusted on first use until the host confirms them (ADR 0013, amendment). Deploys stream the archive over SSH, so rsync isn't required (ADR 0013) |
 | H2 | — | Pending the SSH port |
 | H3 | 24 Nov 2026 | One PHP version for the whole account (the host has no per-domain isolation), set to **8.4** in Select PHP Version. `/usr/local/bin/php` follows that selection. `/opt/alt/php84/usr/bin/php` is 8.4.28. Extensions on: bcmath, curl, dom, fileinfo, gd, intl, mbstring, pdo_pgsql, pgsql, posix, pcntl, xml, zip. `disable_functions` empty; `proc_open`, `exec`, `symlink`, `readlink` available; `memory_limit` 512M; `max_execution_time` 0; `opcache.enable_cli` off; `realpath_cache_ttl` 120 s, so the deploy health check waits up to 150 s |
 | H3: `sodium` | 24 Nov 2026 | Not installed, and **not needed**. No locked package requires it. `web-auth/cose-lib` and `spomky-labs/pki-framework` only suggest it; both come with `laravel/passkeys`, a hard dependency of `laravel/fortify` 1.43, and passkeys stay switched off (no routes registered). Symfony UID uses it only in an optional class the app doesn't use |

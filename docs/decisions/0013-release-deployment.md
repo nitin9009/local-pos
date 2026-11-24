@@ -44,3 +44,27 @@ The host is shared cPanel hosting. It has SSH and no Node.js. Whether rsync is i
 - A migration can't be undone by the pipeline. A bad migration is fixed forward in a new pull request.
 - The OPcache refresh relies on LiteSpeed's `.lsphp_restart.txt`. The health check shows whether that works on this host (H5). If it doesn't, the runbook records the host's own method.
 - Moving to the target profile (Docker, Octane, ADR 0002) replaces steps 2–6, but keeps the build, the `REVISION` check and the health check.
+
+## Amendment, 24 Nov 2026: SSH host key, trusted on first use
+
+**Context.** The deploy connects with `StrictHostKeyChecking yes`, so it needs the server's host keys in `DEPLOY_KNOWN_HOSTS`. The host's SSH port and key fingerprints couldn't be confirmed from the server: CageFS hides `/etc/ssh/sshd_config` and the `ssh_host_*_key.pub` files from cPanel Terminal, and connections from inside the account to the server's own SSH port get no answer. The host's support has been asked for the port and the SHA256 fingerprints.
+
+**Decision (Nitin, 24 Nov 2026): trust on first use (TOFU) until the host confirms.**
+
+1. On 24 Nov 2026, `ssh-keyscan -T 5` was run from the development PC against `s1376.use1.mysecurecloudhost.com`, on four candidate ports only: 22, 2222, 7822, 21098. Only **port 22** answered.
+2. These keys were stored, unchanged, as `DEPLOY_KNOWN_HOSTS`, with `DEPLOY_PORT=22`:
+
+   | Type | SHA256 fingerprint |
+   | --- | --- |
+   | ED25519 | `SHA256:+Ek/Li2WYP6JQ3hgurGLFSuaVQ0/Khu2Qj3/uzfgcTU` |
+   | ECDSA | `SHA256:dPdIlk1tuc+4TgH7wMpD/qXXHXXmXlYnso5PFjMJplI` |
+   | RSA (3072-bit) | `SHA256:Dae2p66gNkRxjmDdHdD6imKpXnl7Y1vgNpjk6uHiGQ0` |
+
+3. **A mismatch fails closed.** The workflows connect with `StrictHostKeyChecking yes` and `BatchMode yes`. If the server ever presents a key that isn't in `DEPLOY_KNOWN_HOSTS`, SSH refuses to connect, and the deploy or rollback stops before uploading or changing anything. Nobody replaces `DEPLOY_KNOWN_HOSTS` to make a failing deploy pass. A changed key is confirmed with the host first (runbook, Troubleshooting).
+4. **To be confirmed.** When the host's support replies, compare their fingerprints with the table above:
+   - **if they match**, this amendment's status becomes "confirmed by the host on <date>";
+   - **if they don't**, stop deploys, remove the `DEPLOY_KNOWN_HOSTS` secret, and treat the first scan as possibly intercepted. Rotate the deploy key (runbook §4) and check the server for changes made over SSH since 24 Nov 2026.
+
+**Consequences.** The only exposure is the first scan itself. An attacker would have had to sit on the network path between the development PC and the server at that moment, and every later connection is checked against those keys. Until the host confirms, that small window remains.
+
+**Status:** awaiting the host's fingerprints.
