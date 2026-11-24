@@ -1,0 +1,42 @@
+# Architecture decision records
+
+`docs/architecture.md` is the approved architecture and is read-only. Every decision that adds to it or departs from it is recorded here, one file per decision, named `NNNN-short-title.md`.
+
+A record is never rewritten once accepted. To change a decision, add a new record that supersedes the old one, and set the old record's status to `Superseded by NNNN`.
+
+## Index
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-interim-cpanel-hosting.md) | Interim hosting on the cPanel shared host | Accepted |
+| [0002](0002-standard-php-lifecycle-octane-safe.md) | Standard PHP request lifecycle, Octane-safe code | Accepted |
+| [0003](0003-database-queue-cache-session.md) | Database driver for queue, cache and sessions; cron-driven workers | Accepted |
+| [0004](0004-role-hierarchy.md) | Role hierarchy: six roles in four levels | Accepted |
+| [0005](0005-milestone-1-scope.md) | Milestone 1 scope: features pulled forward, spikes deferred | Accepted |
+| [0006](0006-two-database-users.md) | Two database users: owner and runtime | Accepted, pending host check H4 |
+| [0007](0007-global-identity-tenant-memberships.md) | Global identity with tenant memberships on one domain | Accepted |
+| [0008](0008-starter-kit-and-packages.md) | Laravel React starter kit; permissions built in-house | Accepted |
+| [0009](0009-php-84-ci-only-tests.md) | PHP 8.4 everywhere; tests in CI only for now | Accepted |
+
+## Template
+
+```markdown
+# NNNN. Title
+
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
+- Deciders: Nitin (product owner)
+- Relates to: architecture.md §…, build-brief.md §…
+
+## Context
+
+What forces the decision: facts, constraints, and the part of the architecture it touches.
+
+## Decision
+
+What we will do, stated plainly.
+
+## Consequences
+
+What becomes easier, what becomes harder, what must now be done, and when to revisit.
+```
