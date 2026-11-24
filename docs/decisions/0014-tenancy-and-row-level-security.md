@@ -45,8 +45,16 @@ Reading stancl/tenancy v3.10.1 showed four things that shape this design:
    - `CacheTenancyBootstrapper` isn't used, because it needs cache tags and the database cache store (ADR 0003) has none. Tenant-specific cache keys must include the tenant ID.
    - Per-tenant file storage is added when the first tenant files exist.
 9. **First tenant tables:** `companies`, `branches`, `godowns` and `financial_years`. The database also enforces:
-   - **GSTIN:** optional (unregistered businesses exist). Format checked, state code checked against the company's state, and unique within a tenant only. The check character is verified in the application (PR-10).
-   - **Financial year:** exactly 1 April to 31 March, the statutory Indian year for GST and the Companies Act. Unique per company and start date, which also rules out overlaps.
+   - **GSTIN** (Nitin, 24 Nov 2026):
+     - **Optional**, because unregistered businesses exist.
+     - When present: the 15-character format is checked, its first two digits must equal the company's state code, and it is unique within a tenant only. The model stores it trimmed and in upper case, and the database rejects anything else. The check character is verified in the application (PR-10).
+     - **For the billing PRs, not enforced here:** a company without a GSTIN can only issue a bill of supply or cash memo, with no GST, e-invoice, e-way bill or returns. Registration is effective-dated: invoices issued before it keep their type. This PR only stores the current GSTIN; registration history comes with billing.
+   - **Financial year** (Nitin, 24 Nov 2026):
+     - Exactly **1 April to 31 March**: Income Tax, GST and the Companies Act s.2(41).
+     - Unique per company and start date, which also rules out overlaps.
+     - `books_begin_on`, NOT NULL: the first date books are kept for in the year, for a business that starts mid-year. A `BEFORE INSERT` trigger defaults it to `starts_on`, because a column default can't refer to another column. A check keeps it within the year.
+     - **Postings dated before `books_begin_on` are rejected.** `FinancialYear::acceptsPostingsOn()` is the rule, and the Posting Service (PR-14) enforces it.
+     - **Out of scope:** the s.2(41) exceptions, namely a first year ending on the following 31 March (longer than twelve months), and a Tribunal-approved different year for a company with a foreign holding or subsidiary. If a customer needs one, a future migration relaxes the April–March check for that case.
 10. **Migrations touching tenant rows.** Migrations run as the owner, which FORCE also binds. A data migration over tenant rows therefore either runs per tenant inside `TenantContext::run()`, or switches `NO FORCE` and back to `FORCE` inside the same migration, explained in its pull request.
 
 ## Validation V5: cost of row-level security

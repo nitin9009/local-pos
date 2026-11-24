@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Database\Factories\FinancialYearFactory;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -15,11 +16,16 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 /**
  * A company's financial year: always 1 April to 31 March (ADR 0014).
  *
+ * books_begin_on is the first date books are kept for in this year: the
+ * year's start, or later for a business that starts mid-year. Nothing may
+ * be posted before it.
+ *
  * @property string $id
  * @property string $tenant_id
  * @property string $company_id
  * @property CarbonImmutable $starts_on
  * @property CarbonImmutable $ends_on
+ * @property CarbonImmutable $books_begin_on
  * @property CarbonImmutable|null $locked_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -33,7 +39,18 @@ class FinancialYear extends Model
 
     use HasUuids;
 
-    protected $fillable = ['company_id', 'starts_on', 'ends_on'];
+    protected $fillable = ['company_id', 'starts_on', 'ends_on', 'books_begin_on'];
+
+    protected static function booted(): void
+    {
+        // The database trigger does the same; this keeps the model in step
+        // without a reload after create().
+        static::creating(function (FinancialYear $year): void {
+            if ($year->getAttribute('books_begin_on') === null) {
+                $year->setAttribute('books_begin_on', $year->getAttribute('starts_on'));
+            }
+        });
+    }
 
     /**
      * The year that starts on 1 April of $startYear.
@@ -61,6 +78,20 @@ class FinancialYear extends Model
         return $this->locked_at !== null;
     }
 
+    /**
+     * Whether a document dated $date may be posted into this year: the year
+     * is open, and the date is on or after books_begin_on and on or before
+     * ends_on. The Posting Service (PR-14) must reject anything else.
+     */
+    public function acceptsPostingsOn(CarbonInterface $date): bool
+    {
+        $day = $date->toDateString();
+
+        return ! $this->isLocked()
+            && $day >= $this->books_begin_on->toDateString()
+            && $day <= $this->ends_on->toDateString();
+    }
+
     /** @return BelongsTo<Company, $this> */
     public function company(): BelongsTo
     {
@@ -72,6 +103,7 @@ class FinancialYear extends Model
         return [
             'starts_on' => 'immutable_date',
             'ends_on' => 'immutable_date',
+            'books_begin_on' => 'immutable_date',
             'locked_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

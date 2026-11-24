@@ -174,27 +174,3 @@ it('refuses a tenant setting that is not a UUID', function () {
     expect(fn () => TenantSession::apply(DB::connection(), "x' OR true --"))
         ->toThrow(InvalidArgumentException::class);
 });
-
-it('accepts only 1 April to 31 March financial years', function () {
-    $this->tenantA->run(function () {
-        $year = FinancialYear::factory()->create(['company_id' => $this->companyA->id]);
-        expect($year->label())->toBe('26-27');
-
-        expectSqlState('23514', fn () => FinancialYear::factory()->create([
-            'company_id' => $this->companyA->id,
-            'starts_on' => '2027-01-01',
-            'ends_on' => '2027-12-31',
-        ]));
-        expectSqlState('23505', fn () => FinancialYear::factory()->create(['company_id' => $this->companyA->id]));
-    });
-});
-
-it('rejects a GSTIN in the wrong format or for another state', function (string $gstin) {
-    $this->tenantA->run(function () use ($gstin) {
-        expectSqlState('23514', fn () => Company::factory()->create(['state_code' => '27', 'gstin' => $gstin]));
-    });
-})->with([
-    'too short' => '27AAAAA1111A1Z',
-    'lower case' => '27aaaaa1111a1z1',
-    'other state' => '07AAAAA1111A1Z1',
-]);

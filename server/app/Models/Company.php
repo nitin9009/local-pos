@@ -6,6 +6,7 @@ namespace App\Models;
 
 use Carbon\CarbonImmutable;
 use Database\Factories\CompanyFactory;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -35,6 +36,23 @@ class Company extends Model
     use HasUuids;
 
     protected $fillable = ['name', 'legal_name', 'gstin', 'state_code'];
+
+    /**
+     * GSTINs are stored trimmed and in upper case; an empty value means none
+     * (ADR 0014). The database's format check rejects anything else.
+     *
+     * @return Attribute<string|null, string|null>
+     */
+    protected function gstin(): Attribute
+    {
+        return Attribute::make(
+            set: function (?string $value): ?string {
+                $value = $value === null ? '' : strtoupper(trim($value));
+
+                return $value === '' ? null : $value;
+            },
+        );
+    }
 
     /** @return HasMany<Branch, $this> */
     public function branches(): HasMany
