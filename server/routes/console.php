@@ -2,6 +2,7 @@
 
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
@@ -26,3 +27,21 @@ Schedule::command('queue:work --stop-when-empty --max-time=50 --tries=3 --timeou
     ->everyMinute()
     ->withoutOverlapping(2)
     ->runInBackground();
+
+/*
+|--------------------------------------------------------------------------
+| Audit chains (ADR 0015)
+|--------------------------------------------------------------------------
+|
+| Every night, verify every audit chain and anchor each intact tenant chain's
+| head in the platform chain, so later removal of the newest entries is
+| detected too. A broken chain is logged as an error.
+|
+*/
+
+Schedule::command('audit:verify --anchor')
+    ->dailyAt('02:30')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping(120)
+    ->runInBackground()
+    ->onFailure(fn () => Log::error('audit:verify found a broken audit chain. Run `php artisan audit:verify` for details.'));

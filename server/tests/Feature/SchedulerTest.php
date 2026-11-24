@@ -24,3 +24,15 @@ it('starts a short-lived queue worker every minute without overlapping', functio
 it('lets a job finish well before the queue would retry it', function () {
     expect(config('queue.connections.database.retry_after'))->toBeGreaterThan(40);
 });
+
+it('verifies and anchors the audit chains every night', function () {
+    /** @var Event|null $verify */
+    $verify = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'audit:verify'));
+
+    expect($verify)->not->toBeNull()
+        ->and((string) $verify->command)->toContain('--anchor')
+        ->and($verify->expression)->toBe('30 2 * * *')
+        ->and($verify->timezone)->toBe('Asia/Kolkata')
+        ->and($verify->withoutOverlapping)->toBeTrue();
+});
