@@ -20,6 +20,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - Prettier with the Tailwind class-sorting plugin, `npm run format` and `npm run format:check`, checked in CI (ADR 0011).
 
+- Release deployment (ADR 0013): a `Deploy` workflow (after CI on `main`, or by hand), a `Rollback` workflow, `deploy/remote.sh` (prepare, activate, rollback, prune, status), a health check by release SHA with automatic rollback, and a PHP guard (8.3 minimum plus the release's own platform check). The scripts are tested and checked with ShellCheck in CI.
+- Scheduled queue worker: every minute, stopping when the queue is empty or after 50 s, without overlapping.
+- `docs/runbooks/deploy.md`: first-time setup, deploy, rollback, deploy-key rotation, restore from backup, troubleshooting.
+
 ### Removed
 
 - Public registration: the page, the `CreateNewUser` action, and the "Register" and "Sign up" links. Tenants are invite-only (ADR 0012).
