@@ -1,0 +1,140 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PHP_VERSION: '8.4'
+  # Same values as server/phpunit.xml: the disposable CI database below.
+  DB_CONNECTION: pgsql
+  DB_HOST: 127.0.0.1
+  DB_PORT: '5432'
+  DB_DATABASE: local_pos_test
+  DB_USERNAME: pos_app
+  DB_PASSWORD: pos_app_ci
+  DB_OWNER_USERNAME: pos_owner
+  DB_OWNER_PASSWORD: pos_owner_ci
+
+jobs:
+  backend:
+    name: Backend (PHP 8.4, PostgreSQL 10.23)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        # The plain "10.23" tag is no longer published; this is the same
+        # release on Debian (ADR 0010).
+        image: postgres:10.23-bullseye
+        env:
+          POSTGRES_PASSWORD: postgres_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: pdo_pgsql, pgsql, intl, bcmath, zip, gd
+          coverage: none
+          tools: composer:v2
+
+      - name: Cache Composer downloads
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/composer/files
+          key: composer-${{ runner.os }}-${{ hashFiles('server/composer.lock') }}
+          restore-keys: composer-${{ runner.os }}-
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Prepare environment file
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi
+
+      - name: Code style (Pint)
+        run: vendor/bin/pint --test
+
+      - name: Static analysis (Larastan level 8)
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: Create database roles (mirror of the cPanel layout)
+        env:
+          PGPASSWORD: postgres_ci
+        run: psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f ../.github/ci/postgres-init.sql
+
+      - name: Migrate as the owner role
+        run: php artisan migrate --database=pgsql_owner --force --no-interaction
+
+      - name: Tests (Pest, as the runtime role)
+        run: php artisan test
+
+      - name: Composer audit
+        run: composer audit
+
+  frontend:
+    name: Frontend (Node 24)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      # Wayfinder generates TypeScript route helpers from the Laravel routes.
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: pdo_pgsql, intl, bcmath, zip
+          coverage: none
+          tools: composer:v2
+
+      - name: Install PHP dependencies
+        working-directory: server
+        run: composer install --no-interaction --no-progress --prefer-dist
+
+      - name: Prepare environment file
+        working-directory: server
+        run: |
+          cp .env.example .env
+          php artisan key:generate --ansi
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Generate Wayfinder route helpers
+        working-directory: server
+        run: php artisan wayfinder:generate --with-form --no-interaction
+
+      - name: Type check
+        run: npm run types:check
+
+      - name: Lint (ESLint)
+        run: npm run lint
+
+      - name: Build (Vite)
+        run: npm run build
+
+      - name: npm audit
+        run: npm audit
