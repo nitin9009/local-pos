@@ -4,17 +4,25 @@ declare(strict_types=1);
 
 namespace App\Listeners;
 
+use App\Tenancy\TenantContext;
 use Illuminate\Database\Events\ConnectionEstablished;
 
 /**
  * Applies session settings to every new PostgreSQL connection in one round trip.
  *
- * The hosted server has no statement or idle-transaction timeout (H4), so a
- * stuck query or an abandoned transaction would hold a connection on a shared
- * server with only 100 connections. Times are stored in UTC.
+ * - Timeouts: the hosted server has no statement or idle-transaction timeout
+ *   (H4), so a stuck query or an abandoned transaction would hold a connection
+ *   on a shared server with only 100 connections.
+ * - Time zone: times are stored in UTC.
+ * - Tenant: app.tenant_id is set from the current tenant context, or cleared
+ *   when there is none (ADR 0014). A connection opened, or reopened after a
+ *   lost connection, inside a tenant context therefore never runs a query
+ *   without its tenant, and one opened outside a context sees no tenant rows.
  */
 final class ConfigurePostgresSession
 {
+    public function __construct(private readonly TenantContext $tenants) {}
+
     public function handle(ConnectionEstablished $event): void
     {
         $connection = $event->connection;
@@ -30,12 +38,13 @@ final class ConfigurePostgresSession
         $idleTimeout = max(0, (int) ($session['idle_in_transaction_session_timeout'] ?? 0));
 
         // set_config(..., false) lasts for the whole session, like SET, but
-        // takes bound parameters, so all three settings go in one statement.
+        // takes bound parameters, so all four settings go in one statement.
         $connection->select(
-            "SELECT set_config('statement_timeout', ?, false),
-                    set_config('idle_in_transaction_session_timeout', ?, false),
-                    set_config('TimeZone', 'UTC', false)",
-            [(string) $statementTimeout, (string) $idleTimeout],
+            "SELECT pg_catalog.set_config('statement_timeout', ?, false),
+                    pg_catalog.set_config('idle_in_transaction_session_timeout', ?, false),
+                    pg_catalog.set_config('TimeZone', 'UTC', false),
+                    pg_catalog.set_config('app.tenant_id', ?, false)",
+            [(string) $statementTimeout, (string) $idleTimeout, $this->tenants->id() ?? ''],
         );
     }
 }

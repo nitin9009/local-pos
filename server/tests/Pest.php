@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -61,4 +63,25 @@ function assertMaxQueries(int $max, Closure $callback): mixed
     );
 
     return $result;
+}
+
+/**
+ * Runs $callback in a savepoint and fails unless PostgreSQL rejects it with
+ * $sqlState, for example 42501 (row-level security or privilege), 23503
+ * (foreign key) or 23505 (unique). The savepoint keeps the test's own
+ * transaction usable after the error.
+ */
+function expectSqlState(string $sqlState, Closure $callback, ?ConnectionInterface $connection = null): void
+{
+    $connection ??= DB::connection();
+
+    try {
+        $connection->transaction(fn () => $callback());
+    } catch (QueryException $e) {
+        expect((string) $e->getCode())->toBe($sqlState, 'Unexpected SQLSTATE: '.$e->getMessage());
+
+        return;
+    }
+
+    test()->fail("Expected the database to reject this with SQLSTATE {$sqlState}, but it succeeded.");
 }

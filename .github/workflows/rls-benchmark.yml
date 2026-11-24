@@ -1,0 +1,65 @@
+name: RLS benchmark
+
+# Validation V5 (ADR 0014): indicative cost of row-level security on
+# PostgreSQL 10.23. Not part of CI: it builds 2,000,000 rows. Runs when the
+# benchmark changes, or by hand.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/ci/rls-benchmark-*.sql
+      - .github/workflows/rls-benchmark.yml
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: RLS overhead (PostgreSQL 10.23, 2 x 500k and 100 x 10k rows)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:10.23-bullseye
+        env:
+          POSTGRES_PASSWORD: postgres_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Create database roles (mirror of the cPanel layout)
+        env:
+          PGPASSWORD: postgres_ci
+        run: psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -f .github/ci/postgres-init.sql
+
+      - name: Build the tables (as the owner)
+        env:
+          PGPASSWORD: pos_owner_ci
+        run: psql -h 127.0.0.1 -U pos_owner -d local_pos_test -q -f .github/ci/rls-benchmark-setup.sql
+
+      - name: Measure (as the runtime role)
+        env:
+          PGPASSWORD: pos_app_ci
+        run: |
+          psql -h 127.0.0.1 -U pos_app -d local_pos_test -q -f .github/ci/rls-benchmark-measure.sql 2>&1 | tee benchmark.txt
+          {
+            echo "### Row-level security overhead (indicative, PostgreSQL 10.23 on a GitHub runner)"
+            echo ""
+            echo "| Scenario | Query | Rows | With RLS (median ms) | Plain WHERE (median ms) | Difference |"
+            echo "| --- | --- | --- | --- | --- | --- |"
+            grep -oE 'V5 \| [^|]+ \| [^|]+ \| [0-9]+ \|.*' benchmark.txt | sed -E 's/^V5 \| /| /; s/$/ |/'
+            echo ""
+            echo "<details><summary>Query plans with RLS, and leakproof operators</summary>"
+            echo ""
+            echo '```'
+            grep -oE '(PLAN|LEAKPROOF) \|.*' benchmark.txt
+            echo '```'
+            echo "</details>"
+          } >> "$GITHUB_STEP_SUMMARY"
