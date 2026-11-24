@@ -27,6 +27,10 @@
 
 set -Eeuo pipefail
 
+# Host constraint (CageFS): there is no /dev/fd, so never use process
+# substitution, `<(...)` or `>(...)`. Pipes, here-strings and temp files work.
+# deploy/tests/remote-test.sh enforces this, and CI runs it without /dev/fd.
+
 APP_ROOT="${LOCALPOS_APP_ROOT:-$HOME/apps/local-pos}"
 RELEASES="$APP_ROOT/releases"
 SHARED="$APP_ROOT/shared"
@@ -216,15 +220,22 @@ cmd_prune() {
 
     # Newest first. Only 40-character SHA directories are ever considered,
     # so nothing the deploy didn't create can be deleted.
-    while IFS= read -r name; do
-        is_sha "$name" || continue
-        if (( kept < KEEP_RELEASES )) || [[ "$name" == "$current" || "$name" == "$previous" ]]; then
-            kept=$((kept + 1))
-            continue
-        fi
-        log "pruning release $name"
-        rm -rf "${RELEASES:?}/$name"
-    done < <(find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' | sort -rn | cut -d' ' -f2)
+    #
+    # A plain pipeline, never process substitution (`< <(...)`): that needs
+    # /dev/fd, which CageFS on the host doesn't provide. The loop runs in a
+    # subshell, which is fine because nothing outside it uses `kept`.
+    find "$RELEASES" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %f\n' \
+        | sort -rn \
+        | cut -d' ' -f2 \
+        | while IFS= read -r name; do
+            is_sha "$name" || continue
+            if (( kept < KEEP_RELEASES )) || [[ "$name" == "$current" || "$name" == "$previous" ]]; then
+                kept=$((kept + 1))
+                continue
+            fi
+            log "pruning release $name"
+            rm -rf "${RELEASES:?}/$name"
+        done
 }
 
 cmd_status() {
