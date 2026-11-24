@@ -130,6 +130,9 @@ jobs:
       - name: Type check
         run: npm run types:check
 
+      - name: Formatting (Prettier)
+        run: npm run format:check
+
       - name: Lint (ESLint)
         run: npm run lint
 
@@ -138,3 +141,16 @@ jobs:
 
       - name: npm audit
         run: npm audit
+
+  deploy-scripts:
+    name: Deploy scripts (ShellCheck, remote.sh tests)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: ShellCheck
+        run: shellcheck deploy/*.sh deploy/tests/*.sh scripts/tunnel.sh
+
+      - name: Exercise remote.sh (deploy, rollback, prune, guards)
+        run: bash deploy/tests/remote-test.sh deploy/remote.sh

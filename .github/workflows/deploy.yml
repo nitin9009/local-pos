@@ -1,0 +1,177 @@
+name: Deploy
+
+# Zero-downtime release to the cPanel host (ADR 0013, docs/runbooks/deploy.md).
+# Runs after CI succeeds on a push to main, or by hand from main.
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      first_deploy:
+        description: 'First deploy only: skip the health check, because the document root does not point at current/public yet'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One deploy or rollback at a time, never cancelled half-way.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  PHP_VERSION: '8.4'
+  HEALTH_URL: https://pos.adaptiveenterprisesolutions.com/up
+  APP_DIR: apps/local-pos
+
+jobs:
+  deploy:
+    name: Build and deploy
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment:
+      name: staging
+      url: https://pos.adaptiveenterprisesolutions.com
+    steps:
+      - name: Check deploy secrets are configured
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          missing=()
+          for name in DEPLOY_HOST DEPLOY_PORT DEPLOY_USER DEPLOY_SSH_KEY DEPLOY_KNOWN_HOSTS; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::error::Missing secrets: ${missing[*]} (docs/runbooks/deploy.md, first-time setup)"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - name: Release SHA
+        id: release
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: pdo_pgsql, pgsql, intl, bcmath, zip
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install production PHP dependencies
+        working-directory: server
+        run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist
+
+      - name: Build front-end assets
+        run: |
+          # A throwaway .env lets artisan boot for Wayfinder; it is not shipped.
+          cp server/.env.example server/.env
+          (cd server && php artisan key:generate --no-interaction && php artisan wayfinder:generate --with-form --no-interaction)
+          npm ci
+          npm run build
+          rm server/.env
+
+      - name: Package the release
+        id: package
+        working-directory: server
+        run: |
+          echo "${{ steps.release.outputs.sha }}" > REVISION
+          archive="$RUNNER_TEMP/release.tar.gz"
+          # storage/ and .env come from shared/ on the server.
+          tar -czf "$archive" \
+            --exclude='public/hot' \
+            --exclude='bootstrap/cache/config.php' \
+            --exclude='bootstrap/cache/routes-*.php' \
+            REVISION artisan composer.json composer.lock \
+            app bootstrap config database public resources/views routes vendor
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "checksum=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "size: $(du -h "$archive" | cut -f1)"
+
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          {
+            echo "Host deploy-target"
+            echo "  HostName $DEPLOY_HOST"
+            echo "  Port $DEPLOY_PORT"
+            echo "  User $DEPLOY_USER"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            echo "  BatchMode yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  ServerAliveInterval 30"
+          } > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Upload the release
+        run: |
+          ssh deploy-target "mkdir -p $APP_DIR/uploads && cat > $APP_DIR/uploads/${{ steps.release.outputs.sha }}.tar.gz" \
+            < "${{ steps.package.outputs.archive }}"
+
+      - name: Prepare (PHP check, unpack, migrate, optimize)
+        run: |
+          ssh deploy-target "bash -s -- prepare ${{ steps.release.outputs.sha }} ${{ steps.package.outputs.checksum }}" \
+            < deploy/remote.sh
+
+      - name: Activate (switch the current symlink)
+        run: ssh deploy-target "bash -s -- activate ${{ steps.release.outputs.sha }}" < deploy/remote.sh
+
+      - name: Health check
+        id: health
+        if: ${{ !inputs.first_deploy }}
+        run: bash deploy/healthcheck.sh "$HEALTH_URL" "${{ steps.release.outputs.sha }}"
+
+      - name: Roll back after a failed health check
+        if: ${{ failure() && steps.health.outcome == 'failure' }}
+        run: |
+          ssh deploy-target "bash -s -- rollback" < deploy/remote.sh
+          echo "::error::Release ${{ steps.release.outputs.sha }} failed its health check and was rolled back. Migrations were not reversed."
+
+      - name: Prune old releases (keep 5)
+        if: ${{ success() }}
+        run: ssh deploy-target "bash -s -- prune" < deploy/remote.sh
+
+      - name: Summary
+        if: ${{ always() }}
+        run: |
+          {
+            echo "### Deploy ${{ job.status }}"
+            echo ""
+            echo "- Release: \`${{ steps.release.outputs.sha }}\`"
+            echo "- Health check: ${{ steps.health.outcome || 'not run' }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove SSH key
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/config

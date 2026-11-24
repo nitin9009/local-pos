@@ -18,6 +18,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - CI workflow: Pint, Larastan level 8, Pest on PostgreSQL 10.23 as the runtime role, TypeScript, ESLint 10, Vite build, `composer audit` and `npm audit`.
 - Tests for the runtime role's rights, session settings, blocked destructive commands, the health check, and an `assertMaxQueries()` helper for catching N+1 queries.
 
+- Prettier with the Tailwind class-sorting plugin, `npm run format` and `npm run format:check`, checked in CI (ADR 0011).
+
+- Release deployment (ADR 0013): a `Deploy` workflow (after CI on `main`, or by hand), a `Rollback` workflow, `deploy/remote.sh` (prepare, activate, rollback, prune, status), a health check by release SHA with automatic rollback, and a PHP guard (8.3 minimum plus the release's own platform check). The scripts are tested and checked with ShellCheck in CI.
+- Scheduled queue worker: every minute, stopping when the queue is empty or after 50 s, without overlapping.
+- `docs/runbooks/deploy.md`: first-time setup, deploy, rollback, deploy-key rotation, restore from backup, troubleshooting.
+
+### Removed
+
+- Public registration: the page, the `CreateNewUser` action, and the "Register" and "Sign up" links. Tenants are invite-only (ADR 0012).
+
 ### Changed
 
 - Destructive database commands are blocked unless `DB_ALLOW_DESTRUCTIVE_COMMANDS=true`, in every environment, not only production.

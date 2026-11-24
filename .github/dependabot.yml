@@ -26,7 +26,7 @@ updates:
     labels: [dependencies]
     groups:
       laravel:
-        patterns: ["laravel/*", "illuminate/*"]
+        patterns: ['laravel/*', 'illuminate/*']
       dev-tools:
         dependency-type: development
 
@@ -42,6 +42,6 @@ updates:
     labels: [dependencies]
     groups:
       react:
-        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
       dev-tools:
         dependency-type: development

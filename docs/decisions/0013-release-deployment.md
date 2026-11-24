@@ -1,0 +1,46 @@
+# 0013. Release deployment to the cPanel host
+
+- Status: Accepted
+- Date: 2026-11-24
+- Deciders: Nitin (product owner)
+- Relates to: build-brief.md §9, §10; ADRs 0001, 0003, 0006, 0009
+
+## Context
+
+Brief §9 asks for zero-downtime release deploys from GitHub Actions:
+- an upload to `releases/<sha>`;
+- shared `.env` and `storage`;
+- `migrate` then `optimize`;
+- an atomic symlink switch;
+- a health check with automatic rollback;
+- keeping the last 5 releases;
+- a manual rollback workflow.
+
+The host is shared cPanel hosting. It has SSH and no Node.js. Whether rsync is installed isn't confirmed (H1), and LiteSpeed's OPcache may keep serving old code after a symlink switch (H5). Nitin asked on 24 Nov 2026 for the deploy to fail if the server's PHP is below 8.3.
+
+## Decision
+
+1. **Build on the runner, never on the server.** `composer install --no-dev --optimize-autoloader`, `npm ci` and `npm run build`, and a `REVISION` file holding the commit SHA. Only what runs is shipped: no tests, front-end sources, `storage` or `.env`.
+2. **Upload one archive** by streaming it over SSH (`ssh … "cat > …" < archive`). This needs nothing on the server except SSH. The server checks the archive's SHA-256 before unpacking it.
+3. **One server-side script, `deploy/remote.sh`**, streamed over SSH with `bash -s`. Nothing has to be installed on the server, and every release brings its own copy. It provides `prepare`, `activate`, `rollback`, `prune` and `status`. Concurrent runs are stopped by `flock` on the server and a GitHub `concurrency` group.
+4. **PHP guard.** `prepare` stops if the CLI PHP is below **8.3** (Nitin's floor), if required extensions are missing, or if Composer's platform check rejects the PHP version. The platform check enforces the release's own minimum, which is 8.4.1 today (ADR 0010). The CLI binary comes from `shared/deploy.env` (`PHP_BIN`). It falls back to `/usr/local/bin/php`, which follows the account's selected version and so matches the website, then to the pinned 8.4 paths.
+5. **Migrate before the switch**, as the owner user (`--database=pgsql_owner`, ADR 0006). The old release keeps serving while migrations run, so migrations are expand/contract. A rollback never reverses them.
+6. **Atomic switch.** `current` and `previous` are relative symlinks, replaced with `ln -sfn` then `mv -T`. Touching `~/.lsphp_restart.txt` asks LiteSpeed to restart the account's PHP processes, which clears OPcache. `queue:restart` tells workers to pick up the new code.
+7. **Health check from GitHub's side.** `/up` must report `status: ok` **and the new SHA**. If it doesn't within about a minute, the workflow rolls back to `previous`.
+8. **Standing approval for pruning** (Nitin, plan approval on 24 Nov 2026):
+   - keep the newest 5 releases;
+   - never delete `current` or `previous`;
+   - only ever consider directories named with a 40-character SHA.
+
+   No other deletion of hosted resources is automated.
+9. **Deploy from `main` only.** Deploys run automatically after CI passes on a push to `main`, or by hand from `main`. Migrations from unmerged branches therefore never reach the shared database.
+10. **Secrets** live in the GitHub environment `staging` and are referenced by name only. The private key is written to the runner for the job and deleted afterwards.
+11. **First deploy** uses a `first_deploy` input that skips the health check once, because the document root can only point at `current/public` after `current` exists.
+12. **Tests.** `deploy/tests/remote-test.sh` exercises `remote.sh` on Linux in CI: deploy, second deploy, rollback both ways, bad checksum, old PHP, platform check, missing owner user, redeploy of the live SHA, and pruning. ShellCheck lints every shell script.
+
+## Consequences
+
+- Each deploy uploads the full archive. There's no rsync delta, which is acceptable at this size.
+- A migration can't be undone by the pipeline. A bad migration is fixed forward in a new pull request.
+- The OPcache refresh relies on LiteSpeed's `.lsphp_restart.txt`. The health check shows whether that works on this host (H5). If it doesn't, the runbook records the host's own method.
+- Moving to the target profile (Docker, Octane, ADR 0002) replaces steps 2–6, but keeps the build, the `REVISION` check and the health check.

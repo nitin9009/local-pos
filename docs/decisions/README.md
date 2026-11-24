@@ -18,6 +18,9 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0008](0008-starter-kit-and-packages.md) | Laravel React starter kit; permissions built in-house | Accepted |
 | [0009](0009-php-84-ci-only-tests.md) | PHP 8.4 everywhere; tests in CI only for now | Accepted |
 | [0010](0010-starter-kit-toolchain-adjustments.md) | Starter kit toolchain adjustments | Accepted |
+| [0011](0011-prettier-formatting.md) | Prettier for front-end formatting | Accepted |
+| [0012](0012-invite-only-tenants.md) | Invite-only tenant sign-up | Accepted |
+| [0013](0013-release-deployment.md) | Release deployment to the cPanel host | Accepted |
 
 ## Template
 

@@ -144,7 +144,9 @@ return [
     */
 
     'features' => [
-        Features::registration(),
+        // Public registration is off: tenants are invite-only (ADR 0012).
+        // Self-sign-up returns in PR-06/07 as its own flow, behind the
+        // platform setting `tenancy.self_signup_enabled` (default false).
         Features::resetPasswords(),
         Features::emailVerification(),
         Features::twoFactorAuthentication([

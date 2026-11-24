@@ -1,0 +1,92 @@
+name: Rollback
+
+# Points `current` back at the previous release, or at a chosen one, then
+# checks it is served (ADR 0013, docs/runbooks/deploy.md). Migrations are
+# never reversed: each one must work with the release before it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 'Release SHA to switch to (40 characters). Leave empty for the previous release.'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  HEALTH_URL: https://pos.adaptiveenterprisesolutions.com/up
+
+jobs:
+  rollback:
+    name: Roll back
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: staging
+      url: https://pos.adaptiveenterprisesolutions.com
+    steps:
+      - name: Validate input
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ -n "$RELEASE" && ! "$RELEASE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::release must be a full 40-character commit SHA, or empty"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+
+      - name: Configure SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          {
+            echo "Host deploy-target"
+            echo "  HostName $DEPLOY_HOST"
+            echo "  Port $DEPLOY_PORT"
+            echo "  User $DEPLOY_USER"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            echo "  BatchMode yes"
+            echo "  StrictHostKeyChecking yes"
+          } > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Work out the target release
+        id: target
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          status="$(ssh deploy-target "bash -s -- status" < deploy/remote.sh)"
+          echo "$status"
+          target="$RELEASE"
+          if [[ -z "$target" ]]; then
+            target="$(sed -n 's/^previous=//p' <<<"$status")"
+          fi
+          [[ -n "$target" ]] || { echo "::error::no previous release recorded on the server"; exit 1; }
+          echo "sha=$target" >> "$GITHUB_OUTPUT"
+
+      - name: Roll back
+        run: ssh deploy-target "bash -s -- rollback ${{ steps.target.outputs.sha }}" < deploy/remote.sh
+
+      - name: Health check
+        run: bash deploy/healthcheck.sh "$HEALTH_URL" "${{ steps.target.outputs.sha }}"
+
+      - name: Remove SSH key
+        if: ${{ always() }}
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/config

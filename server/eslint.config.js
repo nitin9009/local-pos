@@ -1,5 +1,6 @@
 import js from '@eslint/js';
 import { defineConfig } from 'eslint/config';
+import prettier from 'eslint-config-prettier/flat';
 import jsxA11y from 'eslint-plugin-jsx-a11y';
 import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
@@ -37,4 +38,6 @@ export default defineConfig(
             'jsx-a11y/no-autofocus': 'off',
         },
     },
+    // Last: turns off ESLint rules that would fight Prettier's formatting.
+    prettier,
 );

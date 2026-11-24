@@ -60,7 +60,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 
 - Pint, Larastan level 8 or higher, Pest, strict TypeScript, ESLint, `composer audit` and `npm audit`.
 - Tests run in CI only for now, on `postgres:10.23-bullseye`, connected as the non-superuser runtime role (ADRs 0009, 0010). CI migrates once as the owner role. Tests use `DatabaseTransactions`, never `RefreshDatabase`.
-- Run npm from the repository root (workspaces `server` and `packages/*`). Lint with ESLint, not Vite+ (ADR 0010).
+- Run npm from the repository root (workspaces `server` and `packages/*`). Lint with ESLint, not Vite+ (ADR 0010). Run `npm run format` (Prettier) before pushing; CI checks it (ADR 0011).
+- Tenants are invite-only (ADR 0012). Never re-enable Fortify registration.
 - No N+1 queries: eager-load, and assert query counts in tests. The hosted database is in US East, so every query from India costs latency.
 - Definition of done: brief §6.
 

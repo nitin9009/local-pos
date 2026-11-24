@@ -1,0 +1,206 @@
+# Runbook: deploy to the cPanel host
+
+How releases reach `https://pos.adaptiveenterprisesolutions.com`, and what to do when something goes wrong. The design is ADR 0013.
+
+## How a deploy works
+
+```
+push to main → CI green → Deploy workflow (GitHub Actions)
+  1. build on the runner: composer --no-dev, npm build, REVISION = commit SHA
+  2. upload one archive over SSH          → ~/apps/local-pos/uploads/<sha>.tar.gz
+  3. prepare on the server (deploy/remote.sh):
+       checksum · PHP ≥ 8.3 and the release's own minimum · extensions
+       unpack → releases/<sha> · link shared .env and storage
+       migrate as the owner user · artisan optimize
+  4. activate: current → releases/<sha> (atomic), previous → old release, OPcache refresh
+  5. health check from GitHub: /up must report status ok and this SHA
+       └─ fails → automatic rollback to previous
+  6. prune: keep the newest 5 releases (never current or previous)
+```
+
+**Layout on the server**
+
+| Path | Contents |
+| --- | --- |
+| `~/apps/local-pos/releases/<sha>/` | One directory per release |
+| `~/apps/local-pos/current` | Symlink to the live release. Document root: `current/public` |
+| `~/apps/local-pos/previous` | Symlink to the release before it |
+| `~/apps/local-pos/shared/.env` | The only `.env`. Never in git |
+| `~/apps/local-pos/shared/deploy.env` | `PHP_BIN=` path of the PHP 8.4 CLI |
+| `~/apps/local-pos/shared/storage/` | Logs and framework files, kept across releases |
+| `~/apps/local-pos/uploads/` | Archives waiting to be unpacked |
+
+**Migrations are never rolled back.** A rollback only switches the symlink. Every migration must work with the release before it (expand/contract, `CLAUDE.md`).
+
+## 1. First-time setup
+
+Do these once, in order. Steps 1.1 to 1.4 can be done before PR-03 is merged.
+
+### 1.1 Deploy key (on your PC)
+
+This key is used only by GitHub Actions. It's separate from your personal key in [local-dev.md](local-dev.md).
+
+```powershell
+ssh-keygen -t ed25519 -f $HOME\.ssh\localpos_deploy -N '""' -C "github-actions deploy local-pos"
+```
+
+In cPanel, open **SSH Access → Manage SSH Keys → Import Key**. Name it `github-deploy`, paste the contents of `localpos_deploy.pub`, then click **Manage → Authorize**.
+
+### 1.2 Server host key
+
+```powershell
+ssh-keyscan -p <SSH_PORT> s1376.use1.mysecurecloudhost.com
+```
+
+Before trusting the output, compare its fingerprint with the one you accepted when you first connected. `ssh-keygen -lf $HOME\.ssh\known_hosts` lists the fingerprints you've stored.
+
+### 1.3 GitHub environment and secrets
+
+1. Repository → **Settings → Environments → New environment** → `staging`. Under **Deployment branches**, choose "Selected branches" and allow only `main`. Optionally add yourself as a required reviewer, so every deploy waits for your click.
+2. In the `staging` environment, add these **secrets**:
+
+   | Secret | Value |
+   | --- | --- |
+   | `DEPLOY_HOST` | `s1376.use1.mysecurecloudhost.com` |
+   | `DEPLOY_PORT` | the SSH port |
+   | `DEPLOY_USER` | `adaptiv1` |
+   | `DEPLOY_SSH_KEY` | the whole contents of `localpos_deploy` (the private key) |
+   | `DEPLOY_KNOWN_HOSTS` | the `ssh-keyscan` output from 1.2 |
+
+3. Store the private key in your password manager, then delete `localpos_deploy` from your PC.
+
+Never paste these values into chat. The workflows reference them only by name.
+
+### 1.4 Server folders and files (cPanel Terminal)
+
+```bash
+mkdir -p ~/apps/local-pos/releases ~/apps/local-pos/shared/storage/logs ~/apps/local-pos/uploads
+chmod 700 ~/apps/local-pos/shared/storage/logs
+```
+
+**`shared/deploy.env`:** the PHP CLI used by deploys. `/usr/local/bin/php` follows the account's **Select PHP Version** (8.4 since 24 Nov 2026), so cron, deploys and the website always run the same version. `/opt/alt/php84/usr/bin/php` (8.4.28) also works, but stays on 8.4 if the account changes.
+
+```bash
+echo 'PHP_BIN=/usr/local/bin/php' > ~/apps/local-pos/shared/deploy.env
+```
+
+**`shared/.env`:** create it with `nano ~/apps/local-pos/shared/.env`, starting from `server/.env.example` and changing these values:
+
+| Variable | Value |
+| --- | --- |
+| `APP_NAME` | `"Local POS"` |
+| `APP_ENV` | `staging` |
+| `APP_DEBUG` | `false` |
+| `APP_URL` | `https://pos.adaptiveenterprisesolutions.com` |
+| `APP_KEY` | Generate on your PC with `php artisan key:generate --show` in `server/`, and paste the output |
+| `LOG_LEVEL` | `info` |
+| `DB_HOST` / `DB_PORT` | `127.0.0.200` / `5432` |
+| `DB_DATABASE` | `adaptiv1_pos` |
+| `DB_USERNAME` / `DB_PASSWORD` | `adaptiv1_posapp` / its password, in single quotes |
+| `DB_OWNER_USERNAME` / `DB_OWNER_PASSWORD` | `adaptiv1_posown` / its password, in single quotes |
+| `SESSION_SECURE_COOKIE` | `true` |
+| `MAIL_*` | the cPanel mailbox (SMTP host, port 465, `MAIL_SCHEME=smtps`, username, password) |
+
+Then:
+
+```bash
+chmod 600 ~/apps/local-pos/shared/.env ~/apps/local-pos/shared/deploy.env
+```
+
+### 1.5 PHP version
+
+The host sets one PHP version for the whole account, in cPanel → **Select PHP Version**. It is **8.4** (ADR 0009). Under **Extensions**:
+
+- **Required:** `bcmath`, `curl`, `dom`, `fileinfo`, `intl`, `mbstring`, `pdo_pgsql`, `pgsql`, `xml`, `zip`.
+- **Recommended:** `opcache`. It speeds up every request. The deploy refreshes it after each switch, and the health check confirms the new release is served.
+- **Not needed:** `sodium`. Nothing requires it; its only users are passkey libraries that Fortify installs, and passkeys stay switched off (ADR 0010). Enabling it is harmless.
+
+The deploy stops if the CLI PHP is below 8.3, below the release's own minimum (8.4.1 for the current lock file), or missing a required extension.
+
+### 1.6 First deploy
+
+This needs PR-03 merged to `main`.
+
+1. GitHub → **Actions → Deploy → Run workflow**, on `main`, with **first_deploy** ticked. This skips the health check, because the document root doesn't point at the release yet.
+2. cPanel → **Domains** → `pos.adaptiveenterprisesolutions.com` → **Manage**. Set the document root to `apps/local-pos/current/public`, and switch **Force HTTPS Redirect** on.
+3. Run **Deploy** again with **first_deploy** unticked. The health check must pass: `/up` reports `"status":"ok"` and the commit SHA. This completes host check H5. If it reports an old SHA, see Troubleshooting.
+
+### 1.7 Scheduler (cron)
+
+In cPanel → **Cron Jobs**, add an entry that runs every minute, using the same PHP binary as `deploy.env`:
+
+```
+* * * * * cd /home/adaptiv1/apps/local-pos/current && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1
+```
+
+After five minutes, check it (host check H7):
+
+```bash
+cd ~/apps/local-pos/current && /usr/local/bin/php artisan schedule:list
+tail -n 20 ~/apps/local-pos/shared/storage/logs/laravel.log
+```
+
+The queue worker line should show a recent run, with no "killed" or memory errors in the log.
+
+## 2. Everyday deploys
+
+Merge a pull request into `main`. CI runs, and Deploy starts automatically when it passes. The run summary shows the release SHA and the health-check result.
+
+To redeploy the current `main` by hand, use **Actions → Deploy → Run workflow**. It only runs from `main`, so migrations from unmerged branches never reach the shared database.
+
+## 3. Rollback
+
+**Actions → Rollback → Run workflow.** Leave **release** empty to go back to the previous release, or paste a full 40-character SHA of a release that's still on the server (the newest 5 are kept). The workflow switches the symlink, refreshes OPcache, and checks that `/up` serves that SHA.
+
+Running Rollback twice goes forward again, because the release you left becomes `previous`.
+
+Migrations are not reversed. If a migration itself is the problem, fix it forward with a new migration in a new pull request.
+
+## 4. Rotate the deploy key
+
+Every 12 months, or straight away if the key may be exposed.
+
+1. **If exposed:** first, cPanel → SSH Access → Manage SSH Keys → **Deauthorize** `github-deploy`. Deploys stop until step 4.
+2. Create a new key (1.1) with a new name, for example `github-deploy-2027`, and authorize it in cPanel.
+3. Replace the `DEPLOY_SSH_KEY` secret in the `staging` environment.
+4. Run **Rollback** with **release** set to the current SHA. It switches nothing, but proves the new key works.
+5. Delete the old key in cPanel.
+
+## 5. Restore from backup
+
+JetBackup in cPanel keeps backups of the home directory (including `~/apps/local-pos/shared`) and of the PostgreSQL database. The database is **shared with local development**, so a restore affects both.
+
+**Code.** Releases are rebuilt from git and never need restoring. Use Rollback, or revert the commit on `main` and let it deploy.
+
+**Database:**
+
+1. Maintenance mode: `cd ~/apps/local-pos/current && /usr/local/bin/php artisan down`
+2. cPanel → **JetBackup → Database Backups** → choose `adaptiv1_pos` and the restore point → **Restore**.
+3. Bring the schema up to the live release, if the backup is older: `php artisan migrate --database=pgsql_owner --force`
+4. `php artisan up`, then check `/up`.
+5. If the restore recreated the database, check its permissions again: host check H4, plus the `REVOKE CONNECT, TEMPORARY ON DATABASE adaptiv1_pos FROM PUBLIC` step (ADR 0006).
+
+**Shared files** (`.env`, storage): JetBackup → **File Backups** → restore `apps/local-pos/shared`.
+
+**Restore test (NFR-7, monthly):** download a database backup from JetBackup, restore it into a scratch database such as `adaptiv1_posrestore` created in cPanel, check the table counts, then drop the scratch database. Record the date and the result in this runbook's log.
+
+## 6. Troubleshooting
+
+| Symptom | Cause | What to do |
+| --- | --- | --- |
+| Deploy fails at **Check deploy secrets** | A secret is missing | Section 1.3 |
+| `Permission denied (publickey)` | The deploy key isn't authorized | Section 1.1, **Authorize** |
+| `Host key verification failed` | `DEPLOY_KNOWN_HOSTS` is wrong, or the server key changed | **Don't just replace it.** Confirm the new fingerprint with the host first |
+| `PHP 8.x … is below 8.3` or `needs a newer PHP` | `PHP_BIN` points at an old PHP | Fix `shared/deploy.env` (H3) |
+| `missing extensions: …` | The 8.4 CLI lacks extensions | Enable them in cPanel → Select PHP Version → Extensions |
+| `DB_OWNER_USERNAME is not set` | `shared/.env` is incomplete | Section 1.4 |
+| Migration error during **Prepare** | The migration failed | Nothing went live: `current` still serves the old release. Fix it in a new pull request |
+| Health check keeps reporting the **old SHA** | OPcache is still serving the old release | Run `touch ~/.lsphp_restart.txt`, wait a minute, and run Deploy again. If that doesn't help, ask the host how to reset OPcache for the account, and record the answer here (H5) |
+| Health check reports `"database":"fail"` | The database is unreachable or `.env` is wrong | Check `shared/storage/logs/laravel.log` |
+| `another deploy or rollback is running` | A previous run is still active, or was killed | Wait. If no run is active in GitHub, remove `~/apps/local-pos/.deploy.lock` |
+
+## Restore test log
+
+| Date | Backup tested | Result | By |
+| --- | --- | --- | --- |
+| | | | |

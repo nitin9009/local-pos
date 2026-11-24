@@ -13,11 +13,17 @@
         "build": "npm run build --workspace @local-pos/server",
         "dev": "npm run dev --workspace @local-pos/server",
         "lint": "npm run lint --workspaces --if-present",
-        "types:check": "npm run types:check --workspaces --if-present"
+        "types:check": "npm run types:check --workspaces --if-present",
+        "format": "prettier --write .",
+        "format:check": "prettier --check ."
     },
     "overrides": {
         "eslint-plugin-jsx-a11y": {
             "eslint": "^10.15.0"
         }
+    },
+    "devDependencies": {
+        "prettier": "^3.10.1",
+        "prettier-plugin-tailwindcss": "^0.8.1"
     }
 }
