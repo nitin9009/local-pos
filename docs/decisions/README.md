@@ -21,6 +21,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0011](0011-prettier-formatting.md) | Prettier for front-end formatting | Accepted |
 | [0012](0012-invite-only-tenants.md) | Invite-only tenant sign-up | Accepted |
 | [0013](0013-release-deployment.md) | Release deployment to the cPanel host | Accepted |
+| [0014](0014-tenancy-and-row-level-security.md) | Tenancy and row-level security | Accepted |
 
 ## Template
 
