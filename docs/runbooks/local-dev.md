@@ -8,9 +8,9 @@ How to set up this Windows PC to work on Local POS against the hosted PostgreSQL
 | --- | --- | --- |
 | Git | 2.4x or later | 2.52 installed |
 | GitHub CLI (`gh`) | Any recent | Installed and logged in |
-| Node.js | 20.19 or later, or 22.12 or later | 20.19.0 installed |
+| Node.js | 24 recommended (CI uses 24, `.nvmrc`); 20.19 or later works | 20.19.0 installed (end of life; upgrade to 24 when convenient) |
 | Composer | 2.8 or later | 2.8.8 installed |
-| PHP | **8.4**, beside XAMPP | **To install** (section 2) |
+| PHP | **8.4**, beside XAMPP | 8.4.22 at `D:\php84`, with `pdo_pgsql`, `pgsql` and a CA bundle enabled (24 Nov 2026; `php.ini` backed up as `php.ini.bak-20261124-141203`) |
 | OpenSSH client | Windows built-in | Installed |
 | Docker Desktop | Not needed yet | Tests run in CI only (ADR 0009) |
 
@@ -81,9 +81,9 @@ powershell -ExecutionPolicy Bypass -File scripts\tunnel-check.ps1
 
 `OK: PostgreSQL answered through the tunnel` means everything works.
 
-## 5. Local `.env` (from PR-02)
+## 5. Local `.env`
 
-`server/.env` is created from `server/.env.example` in PR-02 and is never committed. Fill in the passwords yourself, and don't paste them into chat.
+Copy `server/.env.example` to `server/.env`, then run `php artisan key:generate`. The file is never committed. Fill in the passwords yourself, wrap them in single quotes, and don't paste them into chat.
 
 | Variable | Value |
 | --- | --- |
@@ -96,9 +96,24 @@ powershell -ExecutionPolicy Bypass -File scripts\tunnel-check.ps1
 | `DB_OWNER_USERNAME` | `adaptiv1_posown` (migrations only, ADR 0006) |
 | `DB_OWNER_PASSWORD` | yours |
 
-PR-02 confirms the exact names of the two owner variables.
+Migrations always run as the owner: `php artisan migrate --database=pgsql_owner`. Everything else uses the runtime user.
 
-## 6. Safety rules for the hosted database
+## 6. Everyday commands
+
+Run these in a VS Code terminal in this workspace, so that `php` is 8.4.
+
+| Task | Where | Command |
+| --- | --- | --- |
+| Install PHP packages | `server/` | `composer install` |
+| Install Node packages (all workspaces) | repository root | `npm ci` |
+| Generate route helpers for TypeScript | `server/` | `php artisan wayfinder:generate --with-form` |
+| Code style | `server/` | `vendor/bin/pint` |
+| Static analysis | `server/` | `vendor/bin/phpstan analyse` |
+| Type check, lint, build | repository root | `npm run types:check`, `npm run lint`, `npm run build` |
+| Front-end dev server | repository root | `npm run dev` |
+| Tests | GitHub Actions | Push the branch. Tests need PostgreSQL 10, which runs only in CI for now (ADR 0009) |
+
+## 7. Safety rules for the hosted database
 
 The hosted database is **shared with the staging site**. Anything you run locally changes staging.
 
@@ -107,7 +122,7 @@ The hosted database is **shared with the staging site**. Anything you run locall
 - **Only test or anonymised data**, never real customer data (ADR 0001).
 - **Keep query counts low.** The server is in US East, so each query from India costs latency. Use eager loading and no N+1 queries.
 
-## 7. Troubleshooting
+## 8. Troubleshooting
 
 | Symptom | Cause | What to do |
 | --- | --- | --- |

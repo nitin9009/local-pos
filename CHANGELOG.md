@@ -10,6 +10,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - Architecture decision records 0001–0009 for the interim hosting profile, runtime drivers, role hierarchy, milestone 1 scope, database users, identity model, packages, and PHP version.
 - Runbooks for local development and the Phase 0 host checks, an SSH tunnel script for PowerShell and Bash, and a read-only database diagnostic script.
 
+- Laravel 13 application in `/server`, from the official React starter kit (Inertia 3, React 19, TypeScript, Tailwind 4, shadcn/ui, Fortify with TOTP two-factor, Wayfinder). Passkeys and the kit's setup tooling are removed (ADR 0010).
+- npm workspaces at the root, with a shared `@local-pos/ui` package that provides `cn()`.
+- Two database connections: `pgsql` (runtime user) and `pgsql_owner` (migrations only). A first migration grants the runtime user data access to every table the owner creates.
+- Session settings on every PostgreSQL connection: statement timeout, idle-in-transaction timeout and UTC time zone, plus a search path pinned to `public`.
+- `GET /up` health check reporting the served release SHA and database status, without starting a session.
+- CI workflow: Pint, Larastan level 8, Pest on PostgreSQL 10.23 as the runtime role, TypeScript, ESLint 10, Vite build, `composer audit` and `npm audit`.
+- Tests for the runtime role's rights, session settings, blocked destructive commands, the health check, and an `assertMaxQueries()` helper for catching N+1 queries.
+
 ### Changed
 
+- Destructive database commands are blocked unless `DB_ALLOW_DESTRUCTIVE_COMMANDS=true`, in every environment, not only production.
+- Login and registration forms no longer use positive `tabIndex` values.
 - Moved the architecture document to `docs/architecture.md` and the build brief to `docs/build-brief.md`. Their content is unchanged.

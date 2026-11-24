@@ -17,6 +17,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0007](0007-global-identity-tenant-memberships.md) | Global identity with tenant memberships on one domain | Accepted |
 | [0008](0008-starter-kit-and-packages.md) | Laravel React starter kit; permissions built in-house | Accepted |
 | [0009](0009-php-84-ci-only-tests.md) | PHP 8.4 everywhere; tests in CI only for now | Accepted |
+| [0010](0010-starter-kit-toolchain-adjustments.md) | Starter kit toolchain adjustments | Accepted |
 
 ## Template
 
