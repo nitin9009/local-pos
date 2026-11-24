@@ -19,6 +19,7 @@ DECLARE
     med_plain double precision;
     rows_rls bigint;
     rows_plain bigint;
+    plan_line text;
 BEGIN
     SELECT id INTO probe FROM public.bench_plain WHERE tenant_id = tenant AND name = 'item 250000';
 
@@ -64,9 +65,21 @@ BEGIN
         SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x) INTO med_rls FROM unnest(rls_ms) AS x;
         SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY x) INTO med_plain FROM unnest(plain_ms) AS x;
 
+        FOR plan_line IN EXECUTE 'EXPLAIN ' || q.rls_sql USING tenant, probe LOOP
+            RAISE NOTICE 'PLAN | % | %', q.label, plan_line;
+        END LOOP;
+
         RAISE NOTICE 'V5 | % | % | % | % | % %%',
             q.label, rows_rls, round(med_rls::numeric, 3), round(med_plain::numeric, 3),
             round(((med_rls / NULLIF(med_plain, 0)) - 1)::numeric * 100, 1);
     END LOOP;
 END
 $$;
+
+-- Under row-level security, only LEAKPROOF operators can become index
+-- conditions on a protected table. This shows which text comparisons qualify.
+SELECT 'LEAKPROOF | ' || p.proname || ' | ' || p.proleakproof AS leakproof
+FROM pg_catalog.pg_proc p
+WHERE p.proname IN ('uuid_eq', 'texteq', 'textlike', 'text_lt', 'text_ge',
+                    'text_pattern_lt', 'text_pattern_ge', 'texticlike')
+ORDER BY p.proname;

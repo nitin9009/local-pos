@@ -56,7 +56,10 @@ it('gives every tenant table a restrictive tenant_isolation policy on app.tenant
             && $policy->polpermissive === false
             && $policy->polcmd === '*'
             && str_contains((string) $policy->using_expr, "current_setting('app.tenant_id'")
-            && str_contains((string) $policy->check_expr, "current_setting('app.tenant_id'");
+            && str_contains((string) $policy->check_expr, "current_setting('app.tenant_id'")
+            // The sub-select makes it an InitPlan: evaluated once and indexable (V5).
+            && str_contains((string) $policy->using_expr, 'SELECT')
+            && str_contains((string) $policy->check_expr, 'SELECT');
 
         if (! $ok) {
             $missing[] = $table;

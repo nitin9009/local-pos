@@ -22,9 +22,14 @@ final class TenantSession
 
     /**
      * SQL expression for the current tenant's ID, or NULL when none is set.
-     * Fully qualified, so it can't be redirected through the search path.
+     *
+     * - Fully qualified, so it can't be redirected through the search path.
+     * - Wrapped in a scalar sub-select, so PostgreSQL evaluates it once per
+     *   query (an InitPlan) and can use it as an index condition. Without the
+     *   wrapper, the stable expression is re-evaluated for every row scanned,
+     *   which the V5 benchmark measured at about 5x slower (ADR 0014).
      */
-    public const CURRENT_TENANT_SQL = "(NULLIF(pg_catalog.current_setting('app.tenant_id', true), ''))::uuid";
+    public const CURRENT_TENANT_SQL = "(SELECT (NULLIF(pg_catalog.current_setting('app.tenant_id', true), ''))::uuid)";
 
     /**
      * Sets (or, with null, clears) the tenant for the whole database session.

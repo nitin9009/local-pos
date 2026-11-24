@@ -32,8 +32,8 @@ CREATE INDEX bench_rls_tenant_name ON public.bench_rls (tenant_id, name text_pat
 ALTER TABLE public.bench_rls ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.bench_rls FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON public.bench_rls AS RESTRICTIVE FOR ALL
-    USING (tenant_id = (NULLIF(pg_catalog.current_setting('app.tenant_id', true), ''))::uuid)
-    WITH CHECK (tenant_id = (NULLIF(pg_catalog.current_setting('app.tenant_id', true), ''))::uuid);
+    USING (tenant_id = (SELECT (NULLIF(pg_catalog.current_setting('app.tenant_id', true), ''))::uuid))
+    WITH CHECK (tenant_id = (SELECT (NULLIF(pg_catalog.current_setting('app.tenant_id', true), ''))::uuid));
 CREATE POLICY tenant_rows ON public.bench_rls AS PERMISSIVE FOR ALL USING (true) WITH CHECK (true);
 
 GRANT SELECT ON public.bench_plain, public.bench_rls TO pos_app;

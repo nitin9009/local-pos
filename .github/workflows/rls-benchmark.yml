@@ -55,4 +55,11 @@ jobs:
             echo "| Query | Rows | With RLS (median ms) | Plain WHERE (median ms) | Difference |"
             echo "| --- | --- | --- | --- | --- |"
             grep -oE 'V5 \| [^|]+ \| [0-9]+ \|.*' benchmark.txt | sed -E 's/^V5 \| /| /; s/$/ |/'
+            echo ""
+            echo "<details><summary>Query plans with RLS, and leakproof text operators</summary>"
+            echo ""
+            echo '```'
+            grep -oE '(PLAN|LEAKPROOF) \|.*' benchmark.txt
+            echo '```'
+            echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
