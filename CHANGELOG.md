@@ -18,6 +18,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - CI workflow: Pint, Larastan level 8, Pest on PostgreSQL 10.23 as the runtime role, TypeScript, ESLint 10, Vite build, `composer audit` and `npm audit`.
 - Tests for the runtime role's rights, session settings, blocked destructive commands, the health check, and an `assertMaxQueries()` helper for catching N+1 queries.
 
+- Prettier with the Tailwind class-sorting plugin, `npm run format` and `npm run format:check`, checked in CI (ADR 0011).
+
+### Removed
+
+- Public registration: the page, the `CreateNewUser` action, and the "Register" and "Sign up" links. Tenants are invite-only (ADR 0012).
+
 ### Changed
 
 - Destructive database commands are blocked unless `DB_ALLOW_DESTRUCTIVE_COMMANDS=true`, in every environment, not only production.

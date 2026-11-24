@@ -42,6 +42,7 @@ The brief names Vite, ESLint, Pest and Larastan level 8, and says to ask before 
 
 ## Consequences
 
-- There's no TypeScript formatter yet. Vite+ provided one, and Prettier isn't named in the brief, so formatting needs a decision.
+- Removing Vite+ also removed its formatter. Prettier replaces it (ADR 0011).
+- Registration was later switched off and removed (ADR 0012).
 - Removing Vite+ means following upstream starter-kit changes by hand. The kit is our code from here on anyway (ADR 0008).
 - Dropping the React Compiler gives up automatic memoisation. It can be added back later as an optimisation if profiling shows a need.
