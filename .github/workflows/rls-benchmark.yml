@@ -1,7 +1,7 @@
 name: RLS benchmark
 
 # Validation V5 (ADR 0014): indicative cost of row-level security on
-# PostgreSQL 10.23. Not part of CI: it builds 1,000,000 rows. Runs when the
+# PostgreSQL 10.23. Not part of CI: it builds 2,000,000 rows. Runs when the
 # benchmark changes, or by hand.
 
 on:
@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   benchmark:
-    name: RLS overhead (PostgreSQL 10.23, 2 x 500k rows)
+    name: RLS overhead (PostgreSQL 10.23, 2 x 500k and 100 x 10k rows)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -52,11 +52,11 @@ jobs:
           {
             echo "### Row-level security overhead (indicative, PostgreSQL 10.23 on a GitHub runner)"
             echo ""
-            echo "| Query | Rows | With RLS (median ms) | Plain WHERE (median ms) | Difference |"
-            echo "| --- | --- | --- | --- | --- |"
-            grep -oE 'V5 \| [^|]+ \| [0-9]+ \|.*' benchmark.txt | sed -E 's/^V5 \| /| /; s/$/ |/'
+            echo "| Scenario | Query | Rows | With RLS (median ms) | Plain WHERE (median ms) | Difference |"
+            echo "| --- | --- | --- | --- | --- | --- |"
+            grep -oE 'V5 \| [^|]+ \| [^|]+ \| [0-9]+ \|.*' benchmark.txt | sed -E 's/^V5 \| /| /; s/$/ |/'
             echo ""
-            echo "<details><summary>Query plans with RLS, and leakproof text operators</summary>"
+            echo "<details><summary>Query plans with RLS, and leakproof operators</summary>"
             echo ""
             echo '```'
             grep -oE '(PLAN|LEAKPROOF) \|.*' benchmark.txt
