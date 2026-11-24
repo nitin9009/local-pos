@@ -1,0 +1,104 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Platform\Tenants;
+
+use App\Audit\Actor;
+use App\Audit\AuditLogger;
+use App\Audit\PlatformAuditLogger;
+use App\Models\Tenant;
+use Illuminate\Database\DatabaseManager;
+use InvalidArgumentException;
+
+/**
+ * The one path for creating and changing tenants (ADR 0012, ADR 0015).
+ *
+ * Every change is written to the platform audit chain, and to the tenant's
+ * own chain, in the same transaction as the change. Creating a tenant starts
+ * its chain. The Super Admin panel (PR-07) and the invitation flow (ADR 0012)
+ * call this service; nothing else writes tenants.
+ */
+final class TenantService
+{
+    public function __construct(
+        private readonly DatabaseManager $db,
+        private readonly PlatformAuditLogger $platformAudit,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>|null  $context  request ID, IP address, invitation ID
+     */
+    public function create(string $name, Actor $actor, ?array $context = null): Tenant
+    {
+        $name = $this->validName($name);
+
+        return $this->db->connection()->transaction(function () use ($name, $actor, $context): Tenant {
+            $tenant = Tenant::query()->create(['name' => $name]);
+            $values = ['name' => $tenant->name, 'status' => $tenant->status];
+
+            $this->platformAudit->record('tenant.created', $actor, 'tenant', $tenant->id, null, $values, $context);
+            $tenant->run(fn () => $this->audit->record('tenant.created', $tenant, null, $values, $context, $actor));
+
+            return $tenant;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $context
+     */
+    public function rename(Tenant $tenant, string $name, Actor $actor, ?array $context = null): Tenant
+    {
+        return $this->change($tenant, ['name' => $this->validName($name)], 'tenant.renamed', $actor, $context);
+    }
+
+    public function suspend(Tenant $tenant, Actor $actor, string $reason): Tenant
+    {
+        return $this->change($tenant, ['status' => Tenant::STATUS_SUSPENDED], 'tenant.suspended', $actor, ['reason' => $this->validReason($reason)]);
+    }
+
+    public function reactivate(Tenant $tenant, Actor $actor, string $reason): Tenant
+    {
+        return $this->change($tenant, ['status' => Tenant::STATUS_ACTIVE], 'tenant.reactivated', $actor, ['reason' => $this->validReason($reason)]);
+    }
+
+    /**
+     * @param  array<string, string>  $changes
+     * @param  array<string, mixed>|null  $context
+     */
+    private function change(Tenant $tenant, array $changes, string $action, Actor $actor, ?array $context): Tenant
+    {
+        return $this->db->connection()->transaction(function () use ($tenant, $changes, $action, $actor, $context): Tenant {
+            $old = array_intersect_key($tenant->only(array_keys($changes)), $changes);
+            $tenant->fill($changes)->save();
+
+            $this->platformAudit->record($action, $actor, 'tenant', $tenant->id, $old, $changes, $context);
+            $tenant->run(fn () => $this->audit->record($action, $tenant, $old, $changes, $context, $actor));
+
+            return $tenant;
+        });
+    }
+
+    private function validName(string $name): string
+    {
+        $name = trim($name);
+
+        if ($name === '' || mb_strlen($name) > 150) {
+            throw new InvalidArgumentException('A tenant name must be 1 to 150 characters.');
+        }
+
+        return $name;
+    }
+
+    private function validReason(string $reason): string
+    {
+        $reason = trim($reason);
+
+        if ($reason === '') {
+            throw new InvalidArgumentException('Give a reason; it is recorded in the audit log.');
+        }
+
+        return $reason;
+    }
+}
