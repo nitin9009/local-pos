@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+
+it('starts a short-lived queue worker every minute without overlapping', function () {
+    /** @var Event|null $worker */
+    $worker = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'queue:work'));
+
+    expect($worker)->not->toBeNull()
+        ->and($worker->expression)->toBe('* * * * *')
+        ->and($worker->withoutOverlapping)->toBeTrue()
+        ->and($worker->expiresAt)->toBe(2)
+        ->and($worker->runInBackground)->toBeTrue()
+        ->and((string) $worker->command)
+        ->toContain('--stop-when-empty')
+        ->toContain('--max-time=50')
+        ->toContain('--timeout=40');
+});
+
+it('lets a job finish well before the queue would retry it', function () {
+    expect(config('queue.connections.database.retry_after'))->toBeGreaterThan(40);
+});
