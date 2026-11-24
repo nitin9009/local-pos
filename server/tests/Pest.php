@@ -1,0 +1,64 @@
+<?php
+
+declare(strict_types=1);
+
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+
+/*
+|--------------------------------------------------------------------------
+| Database
+|--------------------------------------------------------------------------
+|
+| Tests run on PostgreSQL 10.23 as the runtime role, which can't create or
+| drop tables (ADR 0006). CI migrates the schema once as the owner role
+| before the suite, and every test runs in a transaction that is rolled
+| back. Never use RefreshDatabase: it needs migrate:fresh, which is blocked.
+|
+*/
+
+pest()->extend(TestCase::class)->use(DatabaseTransactions::class)->in('Feature');
+
+/*
+|--------------------------------------------------------------------------
+| Helpers
+|--------------------------------------------------------------------------
+*/
+
+/**
+ * Runs $callback and fails when it issues more than $max database queries.
+ *
+ * Use it on list pages and API endpoints to catch N+1 queries. Every query
+ * from India to the US East database costs latency (ADR 0001).
+ *
+ * @template T
+ *
+ * @param  Closure(): T  $callback
+ * @return T
+ */
+function assertMaxQueries(int $max, Closure $callback): mixed
+{
+    $queries = [];
+    $counting = true;
+
+    DB::listen(function (QueryExecuted $query) use (&$queries, &$counting): void {
+        if ($counting) {
+            $queries[] = $query->sql;
+        }
+    });
+
+    try {
+        $result = $callback();
+    } finally {
+        $counting = false;
+    }
+
+    expect(count($queries))->toBeLessThanOrEqual(
+        $max,
+        sprintf("Expected at most %d queries, got %d:\n- %s", $max, count($queries), implode("\n- ", $queries)),
+    );
+
+    return $result;
+}
