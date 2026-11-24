@@ -4,8 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- `deploy/remote.sh` no longer uses process substitution, which needs `/dev/fd`, and CageFS on the host has none. Pruning failed in the first deploy for this reason. CI now also runs the deploy-script tests without `/dev/fd`, and a static check rejects `<(...)` and `>(...)`.
+
 ### Added
 
+- Deploy runbook: a queue probe for host check H7.
 - Repository skeleton: `CLAUDE.md` standing rules, `.editorconfig`, `.gitattributes`, `.gitignore`, Dependabot configuration, and VS Code settings that use PHP 8.4 in this workspace only.
 - Architecture decision records 0001–0009 for the interim hosting profile, runtime drivers, role hierarchy, milestone 1 scope, database users, identity model, packages, and PHP version.
 - Runbooks for local development and the Phase 0 host checks, an SSH tunnel script for PowerShell and Bash, and a read-only database diagnostic script.

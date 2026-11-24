@@ -142,6 +142,18 @@ tail -n 20 ~/apps/local-pos/shared/storage/logs/laravel.log
 
 The queue worker line should show a recent run, with no "killed" or memory errors in the log.
 
+**Queue probe:** proves that a queued job is actually processed within a minute.
+
+```bash
+cd ~/apps/local-pos/current
+/usr/local/bin/php artisan tinker --execute="dispatch(function () { info('H7 queue probe processed'); }); echo 'queued at '.now();"
+# wait about 70 seconds, then:
+grep 'H7 queue probe processed' ~/apps/local-pos/shared/storage/logs/laravel.log
+/usr/local/bin/php artisan queue:failed
+```
+
+Within about a minute, the `grep` should find one line, timestamped no more than 60 seconds after "queued at". `queue:failed` should report no failed jobs. The probe writes at `info` level, so `LOG_LEVEL` must be `info` or lower.
+
 ## 2. Everyday deploys
 
 Merge a pull request into `main`. CI runs, and Deploy starts automatically when it passes. The run summary shows the release SHA and the health-check result.

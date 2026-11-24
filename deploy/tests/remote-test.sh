@@ -51,6 +51,15 @@ FAILED=0
 
 A=$(sha_of 1); B=$(sha_of 2)
 
+echo "== 0. host constraints (CageFS)"
+if [[ -e /dev/fd ]]; then
+    echo "      running WITH /dev/fd (CI also runs this without it)"
+else
+    echo "      running WITHOUT /dev/fd, as on the host"
+fi
+check "remote.sh uses no process substitution <(...) or >(...)" \
+    '! grep -vE "^[[:space:]]*#" "$SCRIPT" | grep -qE "<\(|>\("'
+
 echo "== 1. first deploy of A"
 sum=$(make_release "$A"); run prepare "$A" "$sum" && run activate "$A"
 check "current is A" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $A ]]'
