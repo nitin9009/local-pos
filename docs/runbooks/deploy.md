@@ -78,10 +78,10 @@ mkdir -p ~/apps/local-pos/releases ~/apps/local-pos/shared/storage/logs ~/apps/l
 chmod 700 ~/apps/local-pos/shared/storage/logs
 ```
 
-**`shared/deploy.env`:** use the PHP 8.4 CLI path you confirmed in host check H3.
+**`shared/deploy.env`:** the PHP CLI used by deploys. `/usr/local/bin/php` follows the account's **Select PHP Version** (8.4 since 24 Nov 2026), so cron, deploys and the website always run the same version. `/opt/alt/php84/usr/bin/php` (8.4.28) also works, but stays on 8.4 if the account changes.
 
 ```bash
-echo 'PHP_BIN=/opt/alt/php84/usr/bin/php' > ~/apps/local-pos/shared/deploy.env
+echo 'PHP_BIN=/usr/local/bin/php' > ~/apps/local-pos/shared/deploy.env
 ```
 
 **`shared/.env`:** create it with `nano ~/apps/local-pos/shared/.env`, starting from `server/.env.example` and changing these values:
@@ -109,7 +109,13 @@ chmod 600 ~/apps/local-pos/shared/.env ~/apps/local-pos/shared/deploy.env
 
 ### 1.5 PHP version
 
-In cPanel → **MultiPHP Manager** (or **Select PHP Version**), set `pos.adaptiveenterprisesolutions.com` to **PHP 8.4**. Check that `pdo_pgsql`, `pgsql`, `intl`, `bcmath`, `mbstring` and `zip` are enabled for 8.4. The deploy stops if the CLI PHP is below 8.3, or below the release's own minimum (8.4.1 today).
+The host sets one PHP version for the whole account, in cPanel → **Select PHP Version**. It is **8.4** (ADR 0009). Under **Extensions**:
+
+- **Required:** `bcmath`, `curl`, `dom`, `fileinfo`, `intl`, `mbstring`, `pdo_pgsql`, `pgsql`, `xml`, `zip`.
+- **Recommended:** `opcache`. It speeds up every request. The deploy refreshes it after each switch, and the health check confirms the new release is served.
+- **Not needed:** `sodium`. Nothing requires it; its only users are passkey libraries that Fortify installs, and passkeys stay switched off (ADR 0010). Enabling it is harmless.
+
+The deploy stops if the CLI PHP is below 8.3, below the release's own minimum (8.4.1 for the current lock file), or missing a required extension.
 
 ### 1.6 First deploy
 
@@ -124,13 +130,13 @@ This needs PR-03 merged to `main`.
 In cPanel → **Cron Jobs**, add an entry that runs every minute, using the same PHP binary as `deploy.env`:
 
 ```
-* * * * * cd /home/adaptiv1/apps/local-pos/current && /opt/alt/php84/usr/bin/php artisan schedule:run >> /dev/null 2>&1
+* * * * * cd /home/adaptiv1/apps/local-pos/current && /usr/local/bin/php artisan schedule:run >> /dev/null 2>&1
 ```
 
 After five minutes, check it (host check H7):
 
 ```bash
-cd ~/apps/local-pos/current && /opt/alt/php84/usr/bin/php artisan schedule:list
+cd ~/apps/local-pos/current && /usr/local/bin/php artisan schedule:list
 tail -n 20 ~/apps/local-pos/shared/storage/logs/laravel.log
 ```
 
@@ -168,7 +174,7 @@ JetBackup in cPanel keeps backups of the home directory (including `~/apps/local
 
 **Database:**
 
-1. Maintenance mode: `cd ~/apps/local-pos/current && /opt/alt/php84/usr/bin/php artisan down`
+1. Maintenance mode: `cd ~/apps/local-pos/current && /usr/local/bin/php artisan down`
 2. cPanel → **JetBackup → Database Backups** → choose `adaptiv1_pos` and the restore point → **Restore**.
 3. Bring the schema up to the live release, if the backup is older: `php artisan migrate --database=pgsql_owner --force`
 4. `php artisan up`, then check `/up`.
