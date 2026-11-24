@@ -64,15 +64,16 @@ take_lock() {
     fi
 }
 
-# The PHP CLI binary: shared/deploy.env PHP_BIN, else the usual cPanel and
-# CloudLinux paths for 8.4, else `php` on PATH.
+# The PHP CLI binary: shared/deploy.env PHP_BIN; else /usr/local/bin/php,
+# which follows the account's "Select PHP Version" and so matches the
+# website; else the pinned 8.4 paths; else `php` on PATH.
 resolve_php() {
     local configured=""
     if [[ -f "$SHARED/deploy.env" ]]; then
         configured="$(sed -n 's/^PHP_BIN=//p' "$SHARED/deploy.env" | tail -n 1)"
     fi
     local candidate
-    for candidate in "$configured" /opt/alt/php84/usr/bin/php /opt/cpanel/ea-php84/root/usr/bin/php "$(command -v php || true)"; do
+    for candidate in "$configured" /usr/local/bin/php /opt/alt/php84/usr/bin/php /opt/cpanel/ea-php84/root/usr/bin/php "$(command -v php || true)"; do
         if [[ -n "$candidate" && -x "$candidate" ]]; then
             printf '%s' "$candidate"
             return 0

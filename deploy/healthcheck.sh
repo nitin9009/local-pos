@@ -10,7 +10,7 @@ set -Eeuo pipefail
 
 url="${1:?usage: healthcheck.sh <url> <expected-sha> [attempts] [delay]}"
 expected="${2:?usage: healthcheck.sh <url> <expected-sha> [attempts] [delay]}"
-attempts="${3:-12}"
+attempts="${3:-30}"
 delay="${4:-5}"
 
 for ((i = 1; i <= attempts; i++)); do

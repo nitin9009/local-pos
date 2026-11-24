@@ -5,7 +5,8 @@
 #
 # Usage: deploy/tests/remote-test.sh deploy/remote.sh
 # The checks are single-quoted on purpose: check() evaluates them later.
-# shellcheck disable=SC2016
+# Variables used only inside those strings look unused to ShellCheck (SC2034).
+# shellcheck disable=SC2016,SC2034
 set -uo pipefail
 
 SCRIPT="$1"
@@ -103,7 +104,7 @@ for n in 4 5 6 7 8 9; do S=$(sha_of $n); sum=$(make_release "$S"); run prepare "
 run rollback "$A" >/dev/null   # current=A (oldest), previous=B
 mkdir -p "$LOCALPOS_APP_ROOT/releases/not-a-release"
 run prune
-count=$(ls -1 "$LOCALPOS_APP_ROOT/releases" | grep -cE '^[0-9a-f]{40}$')
+count=$(find "$LOCALPOS_APP_ROOT/releases" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9a-f]{40}' | wc -l)
 check "7 SHA releases remain (5 newest + current A + previous B)" '[[ $count == 7 ]]'
 check "current A kept" '[[ -d $LOCALPOS_APP_ROOT/releases/$A ]]'
 check "previous B kept" '[[ -d $LOCALPOS_APP_ROOT/releases/$B ]]'
