@@ -1,0 +1,32 @@
+# Secrets: never commit real environment files. Only *.env.example is tracked.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+
+# Dependencies and build output (each app also has its own .gitignore)
+node_modules/
+vendor/
+dist/
+build/
+coverage/
+.phpunit.cache/
+.phpunit.result.cache
+*.log
+
+# Release packaging (created in CI)
+/release/
+*.tar.gz
+
+# Editors and OS
+.idea/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

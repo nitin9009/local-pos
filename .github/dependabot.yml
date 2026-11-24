@@ -1,0 +1,47 @@
+# Dependabot version updates. Security alerts and security updates are switched on
+# separately in the repository settings (Settings > Code security).
+# The composer and npm manifests arrive in PR-02; until then those two entries
+# report "dependency file not found", which is expected.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    commit-message:
+      prefix: ci
+    labels: [dependencies]
+
+  - package-ecosystem: composer
+    directory: /server
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+    labels: [dependencies]
+    groups:
+      laravel:
+        patterns: ["laravel/*", "illuminate/*"]
+      dev-tools:
+        dependency-type: development
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Kolkata
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: build
+    labels: [dependencies]
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      dev-tools:
+        dependency-type: development
