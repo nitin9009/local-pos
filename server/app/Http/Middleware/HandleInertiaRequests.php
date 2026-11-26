@@ -2,6 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Http\Navigation;
+use App\Models\User;
+use App\Support\Locales;
+use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -29,18 +33,38 @@ class HandleInertiaRequests extends Middleware
     /**
      * Define the props that are shared by default.
      *
+     * Only what the shell needs, never the whole user model (ADR 0019).
+     *
      * @see https://inertiajs.com/shared-data
      *
      * @return array<string, mixed>
      */
     public function share(Request $request): array
     {
+        $user = $request->user();
+        $user = $user instanceof User ? $user : null;
+        $tenant = app(TenantContext::class)->current();
+        $locale = app()->getLocale();
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
             'auth' => [
-                'user' => $request->user(),
+                'user' => $user === null ? null : [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'email' => $user->email,
+                    'email_verified_at' => $user->email_verified_at?->toIso8601String(),
+                    'two_factor_enabled' => $user->hasConfirmedTwoFactor(),
+                    'is_super_admin' => $user->is_super_admin,
+                    'locale' => $user->locale,
+                ],
             ],
+            'tenant' => $tenant === null ? null : ['id' => $tenant->id, 'name' => $tenant->name],
+            'locale' => $locale,
+            'locales' => Locales::SUPPORTED,
+            'translations' => Locales::translations($locale),
+            'navigation' => fn () => app(Navigation::class)->for($user),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

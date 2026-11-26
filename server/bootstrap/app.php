@@ -3,11 +3,15 @@
 use App\Http\Controllers\HealthController;
 use App\Http\Middleware\EndTenancy;
 use App\Http\Middleware\EnforceAbsoluteSessionLifetime;
+use App\Http\Middleware\EnsureTenantSelected;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\InitializeTenantFromSession;
 use App\Http\Middleware\RequireTwoFactor;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SetLocale;
+use Illuminate\Auth\Middleware\Authorize;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -28,6 +32,13 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
+        $middleware->alias([
+            // The page needs a chosen tenant; otherwise go to the picker (ADR 0019).
+            'tenant' => EnsureTenantSelected::class,
+        ]);
+        // Always before `can:`: without a tenant, send to the picker, not a 403.
+        $middleware->prependToPriorityList(Authorize::class, EnsureTenantSelected::class);
+
         // Every request, including API and /up, ends with no tenant (ADR 0014).
         $middleware->append(EndTenancy::class);
 
@@ -40,6 +51,11 @@ return Application::configure(basePath: dirname(__DIR__))
             EnforceAbsoluteSessionLifetime::class,
             // A deactivated user's session ends at its next request (ADR 0018).
             EnsureUserIsActive::class,
+            // Interface language, then the tenant chosen for this session,
+            // re-checked on every request (ADR 0019). Before RequireTwoFactor,
+            // because a role in the tenant can require two-factor sign-in.
+            SetLocale::class,
+            InitializeTenantFromSession::class,
             RequireTwoFactor::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,

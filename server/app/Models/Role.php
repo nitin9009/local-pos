@@ -53,6 +53,12 @@ class Role extends Model
         return $this->hasMany(RolePermission::class);
     }
 
+    /** @return HasMany<MembershipRole, $this> */
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(MembershipRole::class);
+    }
+
     /**
      * @return list<string>
      */

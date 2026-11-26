@@ -18,10 +18,12 @@ final class RouteAccess
 {
     /**
      * Reachable signed out: sign-in, password reset, the two-factor
-     * challenge, the welcome page and the health check.
+     * challenge, the welcome page, the health check, and choosing the
+     * interface language (it changes only the visitor's own session).
      */
     public const PUBLIC = [
         'home',
+        'locale.update',
         'health',
         'login',
         'login.store',
@@ -35,12 +37,15 @@ final class RouteAccess
 
     /**
      * Signed in, acting only on the user's own account: their profile,
-     * password, two-factor sign-in, email verification and sign-out. The
-     * dashboard is a landing page with no tenant data yet; it gets a
-     * permission when PR-08 puts tenant data on it.
+     * password, two-factor sign-in, email verification and sign-out. Also
+     * the tenant picker, which lists and switches only among the user's own
+     * memberships (ADR 0019), and the dashboard, a landing page that shows
+     * no tenant data; it gets a permission when tenant data appears on it.
      */
     public const SELF_SERVICE = [
         'dashboard',
+        'tenant.select',
+        'tenant.switch',
         'logout',
         'profile.edit',
         'profile.update',
