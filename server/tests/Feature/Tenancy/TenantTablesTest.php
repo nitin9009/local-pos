@@ -8,12 +8,19 @@ use Illuminate\Support\Facades\DB;
  * Architecture test (ADR 0014): every table with a tenant_id column must be
  * built the TenantSchema way. A table added by hand, without these rules,
  * fails here with its name in the message.
+ *
+ * Exactly one platform table carries tenant_id without being a tenant
+ * table: user_tenant_directory (ADR 0019). The runtime user has no rights on
+ * it (RuntimePrivilegesTest), and it is read only through
+ * public.platform_user_tenants(). Add nothing else here.
  */
+
+const PLATFORM_TABLES_WITH_TENANT_ID = ['user_tenant_directory'];
 
 /** @return list<string> */
 function tenantTables(): array
 {
-    return array_map(fn (object $row): string => (string) $row->relname, DB::select(<<<'SQL'
+    $tables = array_map(fn (object $row): string => (string) $row->relname, DB::select(<<<'SQL'
         SELECT c.relname
         FROM pg_catalog.pg_class c
         JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
@@ -21,7 +28,15 @@ function tenantTables(): array
         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
         ORDER BY c.relname
         SQL));
+
+    return array_values(array_diff($tables, PLATFORM_TABLES_WITH_TENANT_ID));
 }
+
+it('keeps the tenant directory out of reach of the runtime user', function () {
+    $rights = DB::selectOne("SELECT has_table_privilege('public.user_tenant_directory', 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') AS any_right");
+
+    expect($rights->any_right)->toBeFalse();
+});
 
 it('finds the tenant tables', function () {
     expect(tenantTables())->toContain('companies', 'branches', 'godowns', 'financial_years', 'roles', 'role_permissions', 'memberships', 'membership_roles');
@@ -36,6 +51,7 @@ it('enables and forces row-level security on every tenant table', function () {
         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
           AND NOT (c.relrowsecurity AND c.relforcerowsecurity)
         SQL);
+    $violations = array_values(array_filter($violations, fn (object $row): bool => ! in_array($row->relname, PLATFORM_TABLES_WITH_TENANT_ID, true)));
 
     expect($violations)->toBe([]);
 });

@@ -29,12 +29,14 @@ it('pins the privilege matrix', function () {
             'permissions' => ['SELECT', 'INSERT', 'UPDATE'],
             'roles' => ['SELECT', 'INSERT', 'UPDATE'],
             'users' => ['SELECT', 'INSERT', 'UPDATE'],
+            'user_tenant_directory' => [],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])
         ->and(PrivilegeGuard::REQUIRED_FUNCTIONS)->toBe([
             'public.platform_create_tenant(uuid, text, jsonb)',
             'public.platform_update_tenant(uuid, text, text, jsonb)',
+            'public.platform_user_tenants(uuid)',
         ]);
 });
 
