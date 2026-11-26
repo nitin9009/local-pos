@@ -1,4 +1,5 @@
 import type { Auth } from '@/types/auth';
+import type { ServerNavItem, Tenant } from '@/types/navigation';
 
 declare module 'react' {
     // Module augmentation must repeat React's type parameter, even though it is unused here.
@@ -13,6 +14,11 @@ declare module '@inertiajs/core' {
         sharedPageProps: {
             name: string;
             auth: Auth;
+            tenant: Tenant | null;
+            locale: string;
+            locales: Record<string, string>;
+            translations: Record<string, string>;
+            navigation: ServerNavItem[];
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

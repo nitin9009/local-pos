@@ -4,6 +4,32 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-08: panel shells, UI and languages, ADR 0019)
+
+- Admin shell inside a business and platform shell for Super Admins. The sidebar is built on the server and filtered by permission, with the business name and **Switch business**.
+- Tenant picker and per-session business:
+  - the business is re-checked on every request;
+  - it is chosen automatically when the user belongs to only one;
+  - switching gives a new session ID.
+- The picker reads `public.platform_user_tenants()`, a SECURITY DEFINER function over a trigger-kept `user_tenant_directory` table. The runtime user has no rights on that table, and the `memberships` policy is not widened.
+- Hindi and English for every screen, saved per user (`users.locale`) and per session for guests.
+  - The language switcher is on the sign-in pages, the welcome page and Appearance settings.
+  - Validation and sign-in messages are in Hindi too.
+  - `TranslationsTest` fails on any untranslated string.
+- Ctrl+K command palette: navigation, switch business, settings, theme and language.
+- A skip link on every app page.
+- Read-only **Roles** page, with the Admin role shown as "System, not editable".
+- Empty states for a new business, the platform, and users with no business yet.
+- Design tokens and `EmptyState` in `packages/ui`. `DesignTokensContrastTest` checks WCAG AA in light and dark.
+
+### Changed
+
+- Corrected token contrast: dark sidebar primary text (was 1:1), light muted text, focus rings and form-field borders now meet AA. Status messages use darker greens.
+- The password-visibility toggle can be reached by keyboard. Appearance buttons announce which one is selected.
+- The welcome page is now a short product page with no sign-up. The kit's unused header layout, card and split sign-in layouts, nav footer and navigation-menu component are removed.
+- Pages receive only the user fields the shell needs, not the whole user record.
+- The Security page shows why the user was sent there (for example, "Set up two-factor sign-in to continue.").
+
 ### Added (PR-07: roles and permissions, ADR 0018)
 
 - Permission catalogue in `config/permissions.php`, copied to the `permissions` table by `php artisan permissions:sync`. The sync is idempotent and retires removed keys rather than deleting them. It runs in CI and on every deploy before activation.

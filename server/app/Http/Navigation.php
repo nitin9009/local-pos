@@ -1,0 +1,70 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http;
+
+use App\Models\User;
+use App\Tenancy\TenantContext;
+use Illuminate\Contracts\Auth\Access\Gate;
+
+/**
+ * The sidebar and command palette entries for the signed-in user, filtered
+ * on the server by the same permission checks as the routes (ADR 0019).
+ * Hiding an entry is only a convenience: every route still has its own
+ * `can:` check (RouteAuthorizationTest).
+ *
+ * Groups and titles are translated here, in the user's language.
+ */
+final class Navigation
+{
+    /**
+     * Each entry: [group, title, route name, icon, permission or null].
+     * Platform entries are for Super Admins outside any tenant.
+     */
+    private const TENANT = [
+        ['Business', 'Dashboard', 'dashboard', 'layout-grid', null],
+        ['People and access', 'Roles', 'roles.index', 'shield', 'roles.view'],
+    ];
+
+    private const PLATFORM = [
+        ['Platform', 'Dashboard', 'dashboard', 'layout-grid', null],
+    ];
+
+    public function __construct(
+        private readonly TenantContext $tenants,
+        private readonly Gate $gate,
+    ) {}
+
+    /**
+     * @return list<array{group: string, title: string, href: string, icon: string}>
+     */
+    public function for(?User $user): array
+    {
+        if ($user === null) {
+            return [];
+        }
+
+        $entries = match (true) {
+            $this->tenants->isInitialized() => self::TENANT,
+            $user->is_super_admin => self::PLATFORM,
+            default => [['Business', 'Dashboard', 'dashboard', 'layout-grid', null]],
+        };
+
+        $items = [];
+        foreach ($entries as [$group, $title, $route, $icon, $permission]) {
+            if ($permission !== null && ! $this->gate->forUser($user)->allows($permission)) {
+                continue;
+            }
+
+            $items[] = [
+                'group' => __($group),
+                'title' => __($title),
+                'href' => route($route, absolute: false),
+                'icon' => $icon,
+            ];
+        }
+
+        return $items;
+    }
+}

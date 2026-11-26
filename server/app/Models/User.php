@@ -30,11 +30,12 @@ use LogicException;
  * @property Carbon|null $two_factor_confirmed_at
  * @property bool $is_super_admin
  * @property CarbonImmutable|null $deactivated_at
+ * @property string $locale en or hi (ADR 0019)
  * @property string|null $remember_token
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['name', 'email', 'password'])]
+#[Fillable(['name', 'email', 'password', 'locale'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail
 {
@@ -49,6 +50,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     protected $attributes = [
         'is_super_admin' => false,
+        'locale' => 'en',
     ];
 
     /**

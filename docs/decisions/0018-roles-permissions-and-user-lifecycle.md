@@ -1,6 +1,6 @@
 # 0018. Roles, permissions and the user lifecycle
 
-- Status: Proposed
+- Status: Accepted (2026-11-26; amended below)
 - Date: 2026-11-26
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §3 and §6; architecture.md ADM-01 and §9; ADRs 0004, 0006, 0007, 0012, 0014, 0015, 0016, 0017
@@ -84,3 +84,13 @@ The approach in PR-07 needs settling on five points:
 - A Super Admin has no tenant permissions by status. Reading tenant data waits for support access (PR-09).
 - `RuntimePrivilegesTest` now pins four more tables without DELETE.
 - Revisit counter-scoped assignments in PR-09, and the tenant picker (cross-tenant membership list) in PR-08.
+
+## Amendment (2026-11-26, on acceptance)
+
+Nitin confirmed the decisions above after PR #15, with these additions:
+
+1. **Tenant picker.** The `memberships` policy is not widened. A SECURITY DEFINER function owned by the schema owner, with `search_path` pinned to `pg_catalog` and EXECUTE for the runtime user only, returns the caller's own active memberships; the application passes the signed-in user's ID. FORCE row-level security binds the owner too, so the function reads a platform directory kept by a trigger instead of `memberships` itself (ADR 0019).
+2. **Admin role** stays immutable with every permission, and the roles page shows it as "System, not editable".
+3. **Super Admins** have no tenant access by status. Support access (PR-09) must be time-limited, written to the tenant's audit chain, and visible to the tenant owner.
+4. **Cashier assignments** start with counters in PR-09.
+5. **`/storage` routes** stay off. Files will be served only through signed, permission-checked routes.

@@ -33,6 +33,8 @@ class PrivilegeGuard
         'permissions' => ['SELECT', 'INSERT', 'UPDATE'],
         'roles' => ['SELECT', 'INSERT', 'UPDATE'],
         'users' => ['SELECT', 'INSERT', 'UPDATE'],
+        // Read only through public.platform_user_tenants(); kept by a trigger (ADR 0019).
+        'user_tenant_directory' => [],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];
@@ -46,6 +48,7 @@ class PrivilegeGuard
     public const REQUIRED_FUNCTIONS = [
         'public.platform_create_tenant(uuid, text, jsonb)',
         'public.platform_update_tenant(uuid, text, text, jsonb)',
+        'public.platform_user_tenants(uuid)',
     ];
 
     private const TABLE_PRIVILEGES = ['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'];

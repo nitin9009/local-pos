@@ -23,6 +23,8 @@ class SecurityController extends Controller
         $props = [
             'canManageTwoFactor' => Features::canManageTwoFactorAuthentication(),
             'passwordRules' => Password::defaults()->toPasswordRulesString(),
+            // Why the user was sent here, e.g. two-factor sign-in is required (RequireTwoFactor).
+            'status' => $request->session()->get('status'),
         ];
 
         if (Features::canManageTwoFactorAuthentication()) {
