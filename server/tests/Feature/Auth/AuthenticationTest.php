@@ -4,7 +4,6 @@ namespace Tests\Feature\Auth;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
-use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
 
@@ -80,13 +79,18 @@ class AuthenticationTest extends TestCase
     {
         $user = User::factory()->create();
 
-        RateLimiter::increment(md5('login'.implode('|', [$user->email, '127.0.0.1'])), amount: 5);
+        for ($attempt = 1; $attempt <= 5; $attempt++) {
+            $this->post(route('login.store'), ['email' => $user->email, 'password' => 'wrong-password']);
+        }
 
+        // The sixth attempt in a minute is locked out: a form error, not a 429 page (ADR 0017).
         $response = $this->post(route('login.store'), [
             'email' => $user->email,
-            'password' => 'wrong-password',
+            'password' => 'password',
         ]);
 
-        $response->assertTooManyRequests();
+        $response->assertSessionHasErrors('email');
+        $this->assertStringContainsString('Too many login attempts', (string) session('errors')?->first('email'));
+        $this->assertGuest();
     }
 }
