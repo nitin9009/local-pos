@@ -47,11 +47,19 @@ final class AuthenticationAuditor
 
     public function onFailed(Failed $event): void
     {
-        $user = $event->user instanceof User ? $event->user : null;
         $email = $event->credentials[Fortify::username()] ?? null;
+        $email = is_string($email) ? Str::lower($email) : null;
+
+        // Fortify's sign-in callback (ADR 0018) reports failures without the
+        // user, so look the account up: wrong passwords and deactivated
+        // accounts are still recorded against it. Known and unknown emails
+        // both cost this one query, after the response time is fixed.
+        $user = $event->user instanceof User
+            ? $event->user
+            : ($email === null ? null : User::query()->where('email', $email)->first());
 
         $this->record('auth.sign_in_failed', null, $user, [
-            'email' => is_string($email) ? Str::lower($email) : null,
+            'email' => $email,
         ]);
     }
 

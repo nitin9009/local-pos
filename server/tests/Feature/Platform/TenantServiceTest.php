@@ -62,7 +62,8 @@ it('suspends, reactivates and renames with the old and new values and a reason',
         ->and(json_decode($suspended->context, true))->toEqual(['reason' => 'Unpaid invoice']);
 
     $tenant->run(function () {
-        expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(4);
+        // tenant.created, five system roles (role.created), then the three changes.
+        expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(9);
     });
 });
 

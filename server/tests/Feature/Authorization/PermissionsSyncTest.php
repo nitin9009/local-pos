@@ -40,15 +40,15 @@ it('is idempotent', function () {
 
 it('retires a key that leaves the catalogue, and restores it if it comes back', function () {
     $tenant = config('permissions.tenant');
-    unset($tenant['reports.gst']);
+    unset($tenant['audit.view']);
     config()->set('permissions.tenant', $tenant);
 
     $this->artisan('permissions:sync')->expectsOutputToContain('1 retired')->assertSuccessful();
-    expect(Permission::query()->findOrFail('reports.gst')->retired_at)->not->toBeNull();
+    expect(Permission::query()->findOrFail('audit.view')->retired_at)->not->toBeNull();
 
-    config()->set('permissions.tenant', [...$tenant, 'reports.gst' => 'GST reports and returns data']);
+    config()->set('permissions.tenant', [...$tenant, 'audit.view' => 'Read the audit log']);
     $this->artisan('permissions:sync')->assertSuccessful();
-    expect(Permission::query()->findOrFail('reports.gst')->retired_at)->toBeNull();
+    expect(Permission::query()->findOrFail('audit.view')->retired_at)->toBeNull();
 });
 
 it('refuses a malformed catalogue', function () {
