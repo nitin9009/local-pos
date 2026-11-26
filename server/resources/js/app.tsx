@@ -1,4 +1,4 @@
-import { createInertiaApp } from '@inertiajs/react';
+import { createInertiaApp, router } from '@inertiajs/react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
@@ -38,3 +38,13 @@ void createInertiaApp({
 
 // This will set light / dark mode on load...
 initializeTheme();
+
+// Keep <html lang> in step with the interface language after client-side
+// visits, so screen readers and fonts switch with it (ADR 0019).
+router.on('navigate', (event) => {
+    const locale = event.detail.page.props.locale;
+
+    if (typeof locale === 'string') {
+        document.documentElement.lang = locale;
+    }
+});

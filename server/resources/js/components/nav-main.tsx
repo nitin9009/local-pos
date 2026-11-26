@@ -1,4 +1,6 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
+import type { LucideIcon } from 'lucide-react';
+import { LayoutGrid, Shield } from 'lucide-react';
 import {
     SidebarGroup,
     SidebarGroupLabel,
@@ -7,30 +9,57 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { useCurrentUrl } from '@/hooks/use-current-url';
-import type { NavItem } from '@/types';
+import type { ServerNavItem } from '@/types';
 
-export function NavMain({ items }: { items: NavItem[] }) {
+/** Icon names the server may send (App\Http\Navigation). */
+export const navIcons: Record<string, LucideIcon> = {
+    'layout-grid': LayoutGrid,
+    shield: Shield,
+};
+
+/**
+ * The sidebar, from the entries the server allowed for this user in this
+ * tenant (ADR 0019). Already translated; grouped in the order sent.
+ */
+export function NavMain() {
+    const { navigation } = usePage().props;
     const { isCurrentUrl } = useCurrentUrl();
 
+    const groups = navigation.reduce<Record<string, ServerNavItem[]>>(
+        (all, item) => ({
+            ...all,
+            [item.group]: [...(all[item.group] ?? []), item],
+        }),
+        {},
+    );
+
     return (
-        <SidebarGroup className="px-2 py-0">
-            <SidebarGroupLabel>Platform</SidebarGroupLabel>
-            <SidebarMenu>
-                {items.map((item) => (
-                    <SidebarMenuItem key={item.title}>
-                        <SidebarMenuButton
-                            asChild
-                            isActive={isCurrentUrl(item.href)}
-                            tooltip={{ children: item.title }}
-                        >
-                            <Link href={item.href} prefetch>
-                                {item.icon && <item.icon />}
-                                <span>{item.title}</span>
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                ))}
-            </SidebarMenu>
-        </SidebarGroup>
+        <>
+            {Object.entries(groups).map(([group, items]) => (
+                <SidebarGroup key={group} className="px-2 py-0">
+                    <SidebarGroupLabel>{group}</SidebarGroupLabel>
+                    <SidebarMenu>
+                        {items.map((item) => {
+                            const Icon = navIcons[item.icon];
+
+                            return (
+                                <SidebarMenuItem key={item.href}>
+                                    <SidebarMenuButton
+                                        asChild
+                                        isActive={isCurrentUrl(item.href)}
+                                        tooltip={{ children: item.title }}
+                                    >
+                                        <Link href={item.href} prefetch>
+                                            {Icon && <Icon aria-hidden />}
+                                            <span>{item.title}</span>
+                                        </Link>
+                                    </SidebarMenuButton>
+                                </SidebarMenuItem>
+                            );
+                        })}
+                    </SidebarMenu>
+                </SidebarGroup>
+            ))}
+        </>
     );
 }
