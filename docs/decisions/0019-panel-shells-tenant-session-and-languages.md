@@ -1,0 +1,70 @@
+# 0019. Panel shells, the tenant session and languages
+
+- Status: Proposed
+- Date: 2026-11-26
+- Deciders: Nitin (product owner)
+- Relates to: build-brief.md §3–§6; architecture.md NFR on Hindi and English; ADRs 0002, 0004, 0007, 0012, 0014, 0017, 0018
+
+## Context
+
+PR-08 turns the starter kit into the product's back office. It needs:
+- an Admin shell inside a tenant and a Super Admin shell outside one;
+- navigation that shows only what the user may do;
+- Hindi and English per user;
+- light and dark themes that meet WCAG 2.1 AA, with full keyboard use;
+- a Ctrl+K command palette and empty states.
+
+Identity is global and a user can belong to several tenants (ADR 0007), so the session must say which tenant is open, and the user must be able to list theirs.
+
+Listing a user's tenants crosses tenants. `memberships` has a RESTRICTIVE tenant-only policy with FORCE (ADR 0014), and CLAUDE.md allows new policies only to narrow access. FORCE also binds the table owner, so a SECURITY DEFINER function can't read memberships across tenants either.
+
+## Decision
+
+1. **Tenant directory.** `user_tenant_directory` is a platform table holding (user_id, tenant_id, status) and nothing else.
+   - The runtime user has **no** rights on it (pinned as `[]` in `PrivilegeGuard`).
+   - A SECURITY DEFINER trigger on `memberships` (`EXECUTE PROCEDURE`, for PostgreSQL 10) keeps it in step. Memberships are never deleted, so inserts and status updates are enough.
+   - `public.platform_user_tenants(user_id)` returns that user's active memberships in active tenants. It is SECURITY DEFINER, with `search_path = pg_catalog`, and only the runtime user may execute it.
+   - `App\Tenancy\UserTenants` calls it only for the user signed in on the web guard.
+   - The backfill lifts FORCE for one statement inside the migration's transaction (ADR 0014 §10).
+   - `TenantTablesTest` names this table as the one platform table allowed to carry `tenant_id`.
+2. **Tenant session.** The chosen tenant's ID is stored in the session.
+   - `InitializeTenantFromSession` re-checks it on every request, with the tenant context set: the tenant must be active, and the user must hold an active membership.
+   - If either check fails, the choice is dropped and the request runs with no tenant, which sees no tenant rows.
+   - A user with exactly one tenant gets it chosen at sign-in.
+   - Switching tenant regenerates the session ID (ASVS 3.2.1).
+   - Tenant pages use route middleware `tenant`, which redirects to the picker. It runs before `can:` (middleware priority), so a missing tenant gives the picker, not a 403.
+   - The middleware runs before `RequireTwoFactor`, so a tenant role can require two-factor sign-in (ADR 0018).
+3. **Shells and navigation.**
+   - `App\Http\Navigation` builds the sidebar on the server, filtered with the same gates as the routes, and translated.
+   - Inside a tenant it shows the Admin shell, with the business name and **Switch business**. A Super Admin outside any tenant gets the platform shell.
+   - Hiding an entry is only a convenience: every route still needs `can:` (`RouteAuthorizationTest`).
+   - The shared `auth.user` prop carries only the fields the shell needs, never the model.
+4. **Languages.**
+   - `users.locale` is `en` or `hi`, defaulting to `en`. A guest's choice is kept in the session. The browser's language is not used, because a shared shop computer would change language between staff.
+   - Keys are the English text, as in Laravel's JSON translations. `lang/hi.json` holds the Hindi, and `lang/hi/*.php` holds the framework's sign-in, password and validation messages; any missing key falls back to English.
+   - The server shares the current language's JSON as a page prop. English shares nothing, because its keys are the text.
+   - The front end translates with `t()`. Strings defined outside components are marked with `tk()`.
+   - `TranslationsTest` fails on any key without its Hindi, on leftover Hindi, and on changed placeholders.
+   - `<html lang>` follows the language. Fonts fall back to Noto Sans Devanagari or Nirmala UI.
+   - No i18n package.
+5. **Tokens and accessibility.**
+   - The design tokens move to `packages/ui/src/tokens.css`, shared with the counter and the PWA later.
+   - `DesignTokensContrastTest` checks AA in both themes: 4.5:1 for text, and 3:1 for focus rings (at the 50% opacity they're drawn with) and for form-field borders (1.4.11).
+   - The kit's values failed four of these checks. They are corrected:
+     - dark sidebar primary text was 1:1;
+     - light muted text on muted backgrounds was 4.3:1;
+     - focus rings were 1.2:1;
+     - input borders were 1.3:1.
+   - Every app page has a skip link, labelled controls, and status messages in `role="status"`. The password-visibility toggle is reachable by keyboard.
+6. **Command palette** (Ctrl+K or ⌘K): a combobox with a listbox (WAI-ARIA `aria-activedescendant` pattern) over the permission-filtered navigation, plus switching business, settings, theme and language. Built on the existing Dialog, with no new package.
+7. **Empty states** come from a shared `EmptyState` component in `packages/ui`.
+8. **Roles page.** A read-only list of roles, behind `tenant` and `can:roles.view`, in two queries. The Admin role is labelled "System, not editable". Editing, the users list and invitations come in PR-07b.
+9. **Starter-kit leftovers removed:** the header layout, the card and split sign-in layouts, the nav footer and the navigation-menu component. The welcome page becomes a short product page with no sign-up (ADR 0012).
+
+## Consequences
+
+- Every new string needs its Hindi in the same PR, and CI enforces it. The Hindi was written by the developer and should be reviewed by a native speaker before customers see it.
+- A tenant page is three steps: `tenant` middleware, a `can:` permission, and its query limited to the user's scopes.
+- Each signed-in request with a tenant costs about 8 short queries: the tenant, the membership with its roles (5), and the context settings. These run in the same US East round trips as before; caching them is a later optimisation, keyed by tenant (ADR 0014).
+- `user_tenant_directory` is denormalised. If the trigger were ever dropped, the picker would go stale but access would not widen: every request re-checks the membership under row-level security.
+- The `@radix-ui/react-navigation-menu` package is no longer used. It stays in `package.json` until a dependency clean-up, to avoid lock-file churn in this PR.

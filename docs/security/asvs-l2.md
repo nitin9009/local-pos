@@ -30,7 +30,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 
 | ASVS | Requirement | Status | Evidence |
 | --- | --- | --- | --- |
-| 3.2.1 | New session token at authentication | Met | Fortify regenerates the session at sign-in |
+| 3.2.1 | New session token at authentication | Met | Fortify regenerates the session at sign-in; switching business regenerates it too (`TenantSelectionTest`, ADR 0019) |
 | 3.2.3 | Tokens only in cookies, not URLs | Met | Database sessions, cookie only |
 | 3.3.1 | Sign-out invalidates the session | Met | Fortify sign-out invalidates and regenerates the token |
 | 3.3.2 | Re-authentication after idle time (30 min) and an absolute limit (12 h) | Met | `SESSION_LIFETIME=30`; `EnforceAbsoluteSessionLifetime`; `SessionSecurityTest` |
@@ -51,7 +51,8 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 4.1.2 | Attributes used by access control can't be changed by users | Met | `is_super_admin`, membership status, owner flag and `system_key` are never mass-assignable; roles and memberships change only through `RoleService` and `MembershipService` (`HierarchyTest`) |
 | 4.1.3 | Least privilege | Met | Users grant only permissions they hold, where they hold them, and limits no wider than theirs; Super Admins hold no tenant permission by status (`HierarchyTest`, `TenantAccessTest`); database privileges pinned (ADR 0016) |
 | 4.1.5 | Access control fails securely | Met | No tenant, no membership, a deactivated user or membership, an archived role or a retired permission all deny (`TenantAccessTest`) |
-| 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; permission checks against a company or branch (`TenantAccessTest`); per-record policies arrive with the first tenant pages (PR-08 onwards) |
+| 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; the session's business is re-checked on every request and only the user's own can be chosen (`TenantSelectionTest`, `TenantDirectoryTest`); permission checks against a company or branch (`TenantAccessTest`); per-record policies arrive with the first editable tenant pages (PR-07b onwards) |
+| — | Sensitive data not exposed to the client beyond need | Met | Pages receive a minimal user object, never the model (`TenantSelectionTest`); the tenant directory is unreadable by the runtime user (ADR 0019) |
 | 4.3.1 | Administrative interfaces use multi-factor authentication | Met | Two-factor sign-in required for Super Admins, and in a tenant for roles that need it (Admin and Accountant by default; `TenantAccessTest`) |
 
 ## V7 Error handling and logging
