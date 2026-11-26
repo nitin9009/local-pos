@@ -37,6 +37,16 @@ class User extends Authenticatable implements MustVerifyEmail
     use HasFactory, HasUuids, Notifiable, TwoFactorAuthenticatable;
 
     /**
+     * Defaults for a new model, so a user that hasn't been reloaded since it
+     * was created still answers mustUseTwoFactor() correctly.
+     *
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'is_super_admin' => false,
+    ];
+
+    /**
      * Whether this user may only use the back office with two-factor sign-in
      * set up and confirmed (brief §6, ADR 0017).
      *
@@ -46,7 +56,7 @@ class User extends Authenticatable implements MustVerifyEmail
      */
     public function mustUseTwoFactor(): bool
     {
-        return $this->is_super_admin;
+        return $this->is_super_admin === true;
     }
 
     /**

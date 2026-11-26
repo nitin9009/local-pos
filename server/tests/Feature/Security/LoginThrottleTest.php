@@ -20,7 +20,7 @@ function attemptSignIn(string $email, string $password, string $ip = '127.0.0.1'
 
 function lockedOut(TestResponse $response): bool
 {
-    return str_contains((string) session('errors')?->first('email'), 'Too many login attempts');
+    return str_contains(sessionError('email'), 'Too many login attempts');
 }
 
 it('locks out the sixth attempt in a minute from one address', function () {

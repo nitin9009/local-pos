@@ -40,7 +40,7 @@ it('rejects a password found in a known breach', function () {
     $response = changePassword(User::factory()->create(), 'correct horse battery staple');
 
     $response->assertSessionHasErrors('password');
-    expect((string) session('errors')?->first('password'))->toContain('data leak');
+    expect(sessionError('password'))->toContain('data leak');
 });
 
 it('applies the same policy in every environment', function () {
