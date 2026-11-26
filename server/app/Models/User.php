@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Audit\Actor;
+use App\Authorization\TenantAccess;
+use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -12,6 +15,7 @@ use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use Laravel\Fortify\TwoFactorAuthenticatable;
+use LogicException;
 
 /**
  * A person who signs in to the back office (ADR 0007: global identity).
@@ -25,6 +29,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
  * @property bool $is_super_admin
+ * @property CarbonImmutable|null $deactivated_at
  * @property string|null $remember_token
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -47,16 +52,51 @@ class User extends Authenticatable implements MustVerifyEmail
     ];
 
     /**
+     * The reason for the change being saved, which UserObserver records in
+     * the audit log. Not an attribute; cleared once it has been recorded.
+     */
+    public ?string $auditReason = null;
+
+    /**
+     * Who is making the change being saved, when that isn't the signed-in
+     * user (for example a Super Admin acting from a console command).
+     */
+    public ?Actor $auditActor = null;
+
+    /**
      * Whether this user may only use the back office with two-factor sign-in
-     * set up and confirmed (brief §6, ADR 0017).
+     * set up and confirmed (brief §6, ADR 0004, ADR 0017).
      *
-     * Super Admins now; Admins and Accountants once roles exist (PR-07).
-     * is_super_admin is never mass-assignable: it is set only by
-     * `php artisan platform:create-super-admin`.
+     * Always for a Super Admin. Inside a tenant, also when any of the user's
+     * roles there requires it (Admin and Accountant by default). It's checked
+     * per tenant, because one person can be an Admin in one business and a
+     * Cashier in another (ADR 0007).
+     *
+     * is_super_admin is never mass-assignable. Only
+     * `platform:create-super-admin` and UserAdministration set it.
      */
     public function mustUseTwoFactor(): bool
     {
-        return $this->is_super_admin === true;
+        if ($this->is_super_admin === true) {
+            return true;
+        }
+
+        return app(TenantAccess::class)->requiresTwoFactor($this);
+    }
+
+    public function isActive(): bool
+    {
+        return $this->deactivated_at === null;
+    }
+
+    /**
+     * Users are deactivated, never deleted (ADR 0018): the audit trail and
+     * every document a user touched must keep pointing at them. The runtime
+     * database user has no DELETE on users either.
+     */
+    protected function performDeleteOnModel(): never
+    {
+        throw new LogicException('Users are never deleted. Deactivate the user instead.');
     }
 
     /**
@@ -79,6 +119,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
             'is_super_admin' => 'boolean',
+            'deactivated_at' => 'immutable_datetime',
         ];
     }
 }

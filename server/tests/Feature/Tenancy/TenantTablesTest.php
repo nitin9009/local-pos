@@ -24,7 +24,7 @@ function tenantTables(): array
 }
 
 it('finds the tenant tables', function () {
-    expect(tenantTables())->toContain('companies', 'branches', 'godowns', 'financial_years');
+    expect(tenantTables())->toContain('companies', 'branches', 'godowns', 'financial_years', 'roles', 'role_permissions', 'memberships', 'membership_roles');
 });
 
 it('enables and forces row-level security on every tenant table', function () {

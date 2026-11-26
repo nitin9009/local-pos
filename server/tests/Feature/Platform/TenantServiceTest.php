@@ -33,7 +33,7 @@ it('creates an active tenant and records it in both audit chains', function () {
         ->and(json_decode($platform->new_values, true))->toEqual(['name' => 'Sharma Kirana', 'status' => 'active']);
 
     $tenant->run(function () use ($tenant) {
-        $first = DB::selectOne('SELECT seq, action, subject_type, subject_id FROM public.audit_log');
+        $first = DB::selectOne('SELECT seq, action, subject_type, subject_id FROM public.audit_log ORDER BY seq LIMIT 1');
         expect($first->seq)->toBe(1)
             ->and($first->action)->toBe('tenant.created')
             ->and($first->subject_type)->toBe('tenant')
@@ -62,7 +62,8 @@ it('suspends, reactivates and renames with the old and new values and a reason',
         ->and(json_decode($suspended->context, true))->toEqual(['reason' => 'Unpaid invoice']);
 
     $tenant->run(function () {
-        expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(4);
+        // tenant.created, five system roles (role.created), then the three changes.
+        expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(9);
     });
 });
 

@@ -28,6 +28,11 @@ class PrivilegeGuard
         // Append-only (ADR 0015).
         'audit_log' => ['SELECT', 'INSERT'],
         'platform_audit_log' => ['SELECT', 'INSERT'],
+        // Deactivated, archived or retired; never deleted (ADR 0018).
+        'memberships' => ['SELECT', 'INSERT', 'UPDATE'],
+        'permissions' => ['SELECT', 'INSERT', 'UPDATE'],
+        'roles' => ['SELECT', 'INSERT', 'UPDATE'],
+        'users' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];

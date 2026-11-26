@@ -25,6 +25,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0015](0015-audit-log-and-tenant-rights.md) | Append-only audit log, and the runtime user's rights on tenants | Accepted |
 | [0016](0016-cpanel-group-role-privileges.md) | Guard against cPanel's per-database group role | Accepted |
 | [0017](0017-authentication-and-session-baseline.md) | Authentication, session and HTTP security baseline | Accepted |
+| [0018](0018-roles-permissions-and-user-lifecycle.md) | Roles, permissions and the user lifecycle | Proposed |
 
 ## Template
 

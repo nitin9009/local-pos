@@ -108,6 +108,10 @@ jobs:
       - name: The privilege check must pass
         run: php artisan db:privileges:check --no-interaction
 
+      # ADR 0018: the catalogue is synced from config, as every deploy does.
+      - name: Sync the permission catalogue
+        run: php artisan permissions:sync --no-interaction
+
       - name: Tests (Pest, as the runtime role)
         run: php artisan test
 

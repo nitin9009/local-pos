@@ -7,6 +7,7 @@ namespace App\Platform\Tenants;
 use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\PlatformAuditLogger;
+use App\Authorization\SystemRoles;
 use App\Models\Tenant;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
@@ -25,6 +26,7 @@ final class TenantService
         private readonly DatabaseManager $db,
         private readonly PlatformAuditLogger $platformAudit,
         private readonly AuditLogger $audit,
+        private readonly SystemRoles $systemRoles,
     ) {}
 
     /**
@@ -39,7 +41,11 @@ final class TenantService
             $values = ['name' => $tenant->name, 'status' => $tenant->status];
 
             $this->platformAudit->record('tenant.created', $actor, 'tenant', $tenant->id, null, $values, $context);
-            $tenant->run(fn () => $this->audit->record('tenant.created', $tenant, null, $values, $context, $actor));
+            $tenant->run(function () use ($tenant, $values, $context, $actor): void {
+                $this->audit->record('tenant.created', $tenant, null, $values, $context, $actor);
+                // Admin, Manager, Accountant, Inventory staff and Cashier (ADR 0004).
+                $this->systemRoles->install($actor);
+            });
 
             return $tenant;
         });

@@ -11,9 +11,11 @@ use Illuminate\Support\Facades\Auth;
 
 /**
  * Records every change to a user in the platform audit chain, whichever path
- * made it: settings pages, password reset, Fortify's two-factor endpoints or
- * a console command (ADR 0015, ADR 0017). Passwords and two-factor secrets
- * are never written to the log; only the fact that they changed.
+ * made it: settings pages, password reset, Fortify's two-factor endpoints,
+ * UserAdministration or a console command (ADR 0015, ADR 0017, ADR 0018).
+ * Passwords and two-factor secrets are never written to the log; only the
+ * fact that they changed. A reason set on the model (auditReason) goes into
+ * the entry's context. Users are never deleted, so there is no deleted().
  */
 final class UserObserver
 {
@@ -57,11 +59,13 @@ final class UserObserver
         if ($user->wasChanged('is_super_admin')) {
             $this->record('user.super_admin_changed', $user, ['is_super_admin' => ! $user->is_super_admin], ['is_super_admin' => $user->is_super_admin]);
         }
-    }
 
-    public function deleted(User $user): void
-    {
-        $this->record('user.deleted', $user, ['email' => $user->email]);
+        if ($user->wasChanged('deactivated_at')) {
+            $this->record($user->deactivated_at === null ? 'user.reactivated' : 'user.deactivated', $user);
+        }
+
+        $user->auditReason = null;
+        $user->auditActor = null;
     }
 
     /**
@@ -70,16 +74,22 @@ final class UserObserver
      */
     private function record(string $action, User $user, ?array $old = null, ?array $new = null): void
     {
-        $actor = Auth::user();
+        $signedIn = Auth::user();
+        $actor = $user->auditActor ?? RequestContext::actor($signedIn instanceof User ? $signedIn : null);
+        $context = RequestContext::fromRequest(request());
+
+        if ($user->auditReason !== null) {
+            $context = [...($context ?? []), 'reason' => $user->auditReason];
+        }
 
         $this->audit->record(
             $action,
-            RequestContext::actor($actor instanceof User ? $actor : null),
+            $actor,
             'user',
             $user->id,
             $old,
             $new,
-            RequestContext::fromRequest(request()),
+            $context,
         );
     }
 }

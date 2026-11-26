@@ -70,8 +70,8 @@ check "remote.sh uses no process substitution <(...) or >(...)" \
 echo "== 1. first deploy of A"
 sum=$(make_release "$A"); run prepare "$A" "$sum" && run activate "$A"
 artisan_order="$(tr '\n' ' ' < "$STUB_ARTISAN_LOG")"
-check "prepare runs migrate, then enforce, then check, then optimize (ADR 0016)" \
-    '[[ "$artisan_order" == "migrate db:privileges:enforce db:privileges:check optimize queue:restart " ]]'
+check "prepare runs migrate, enforce, check, permissions:sync, then optimize (ADR 0016, 0018)" \
+    '[[ "$artisan_order" == "migrate db:privileges:enforce db:privileges:check permissions:sync optimize queue:restart " ]]'
 check "current is A" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $A ]]'
 check "no previous yet" '[[ ! -e $LOCALPOS_APP_ROOT/previous ]]'
 check "storage linked to shared" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/storage) == $LOCALPOS_APP_ROOT/shared/storage ]]'

@@ -34,6 +34,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 3.2.3 | Tokens only in cookies, not URLs | Met | Database sessions, cookie only |
 | 3.3.1 | Sign-out invalidates the session | Met | Fortify sign-out invalidates and regenerates the token |
 | 3.3.2 | Re-authentication after idle time (30 min) and an absolute limit (12 h) | Met | `SESSION_LIFETIME=30`; `EnforceAbsoluteSessionLifetime`; `SessionSecurityTest` |
+| — | A deactivated user loses access at once | Met | `UserAdministration` deletes their session rows; `EnsureUserIsActive` ends any other session at its next request; sign-in refused with the generic error (`UserAdministrationTest`, ADR 0018) |
 | 3.4.1 | `Secure` cookie attribute | Met (staging/production) | `SESSION_SECURE_COOKIE=true` (deploy runbook) |
 | 3.4.2 | `HttpOnly` cookie attribute | Met | `SessionSecurityTest` |
 | 3.4.3 | `SameSite` cookie attribute | Met | `SameSite=Lax`; `SessionSecurityTest` |
@@ -46,9 +47,12 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 
 | ASVS | Requirement | Status | Evidence |
 | --- | --- | --- | --- |
-| 4.1.1–4.1.3 | Access enforced on the server, least privilege | Partial | Tenant isolation in the database (ADR 0014); database privileges (ADR 0016); roles and policies come in PR-07 |
-| 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; per-record policies in PR-07 |
-| 4.3.1 | Administrative interfaces use multi-factor authentication | Met | Super Admin two-factor sign-in required |
+| 4.1.1 | Access rules enforced on the server | Met | `Gate::before` answers every catalogue permission from the user's roles in the current tenant (ADR 0018); `RouteAuthorizationTest` fails on any route that isn't public, self-service or behind `can:` |
+| 4.1.2 | Attributes used by access control can't be changed by users | Met | `is_super_admin`, membership status, owner flag and `system_key` are never mass-assignable; roles and memberships change only through `RoleService` and `MembershipService` (`HierarchyTest`) |
+| 4.1.3 | Least privilege | Met | Users grant only permissions they hold, where they hold them, and limits no wider than theirs; Super Admins hold no tenant permission by status (`HierarchyTest`, `TenantAccessTest`); database privileges pinned (ADR 0016) |
+| 4.1.5 | Access control fails securely | Met | No tenant, no membership, a deactivated user or membership, an archived role or a retired permission all deny (`TenantAccessTest`) |
+| 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; permission checks against a company or branch (`TenantAccessTest`); per-record policies arrive with the first tenant pages (PR-08 onwards) |
+| 4.3.1 | Administrative interfaces use multi-factor authentication | Met | Two-factor sign-in required for Super Admins, and in a tenant for roles that need it (Admin and Accountant by default; `TenantAccessTest`) |
 
 ## V7 Error handling and logging
 

@@ -77,7 +77,12 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Tests never reach external hosts (`Http::preventStrayRequests()` in `TestCase`). Use `markPasswordAsBreached()` for breach cases.
 - User IDs are UUIDv7, like every other key.
 - Authorise every route, API endpoint, Inertia page and queued job through policies and permission checks. Hidden buttons are not security.
-- Users manage only levels below their own and grant only permissions they hold (ADR 0004). The permission catalogue lives in code and is seeded.
+- Users manage only levels below their own and grant only permissions they hold (ADR 0004, ADR 0018).
+  - The catalogue is `config/permissions.php`, synced by `permissions:sync` on deploy. Never insert permissions by hand. Remove a key to retire it.
+  - Change roles and memberships only through `RoleService` and `MembershipService`, and users' status or Super Admin only through `UserAdministration`.
+  - Check permissions with `can:` / `Gate` against the company or branch concerned. A check with no model only means "held somewhere": filter the query to the user's scopes too.
+  - Every new route goes behind `can:`, or into `App\Http\RouteAccess` with a reason in the PR. `RouteAuthorizationTest` enforces this.
+- Users, memberships, roles and permissions are never deleted: deactivate, archive or retire them. The last active Super Admin can't be deactivated or demoted.
 
 ## Quality gates
 
