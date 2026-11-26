@@ -3,10 +3,14 @@
 namespace App\Providers;
 
 use App\Audit\AuthenticationAuditor;
+use App\Authorization\PermissionCatalogue;
+use App\Authorization\TenantAccess;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\FinancialYear;
 use App\Models\Godown;
+use App\Models\Membership;
+use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Observers\UserObserver;
@@ -15,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -25,7 +30,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // One per request or job, never shared between them (ADR 0002: no
+        // request or tenant state in singletons).
+        $this->app->scoped(TenantAccess::class);
     }
 
     /**
@@ -53,6 +60,8 @@ class AppServiceProvider extends ServiceProvider
             'branch' => Branch::class,
             'godown' => Godown::class,
             'financial_year' => FinancialYear::class,
+            'role' => Role::class,
+            'membership' => Membership::class,
         ]);
 
         // Keyed on configuration, not APP_ENV: local development points at the
@@ -71,5 +80,31 @@ class AppServiceProvider extends ServiceProvider
         // platform audit chain (ADR 0015, ADR 0017).
         Event::subscribe(AuthenticationAuditor::class);
         User::observe(UserObserver::class);
+
+        $this->configureAuthorization();
+    }
+
+    /**
+     * Permission keys from the catalogue are answered here, before any
+     * policy (ADR 0018): platform keys by Super Admin status, tenant keys by
+     * the user's roles in the current tenant, for the model passed as the
+     * first argument when there is one. A false answer is final. Other
+     * abilities fall through to policies.
+     */
+    protected function configureAuthorization(): void
+    {
+        Gate::before(function (User $user, string $ability, array $arguments): ?bool {
+            $catalogue = $this->app->make(PermissionCatalogue::class);
+
+            if ($catalogue->isPlatform($ability)) {
+                return $user->is_super_admin && $user->isActive();
+            }
+
+            if ($catalogue->isTenant($ability)) {
+                return $this->app->make(TenantAccess::class)->allows($user, $ability, $arguments[0] ?? null);
+            }
+
+            return null;
+        });
     }
 }

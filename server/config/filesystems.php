@@ -33,7 +33,10 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // No /storage/{path} download and upload routes for the private
+            // disk: nothing uses them, and every route must be authorised
+            // (RouteAuthorizationTest).
+            'serve' => false,
             'throw' => false,
             'report' => false,
         ],

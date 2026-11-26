@@ -174,6 +174,12 @@ cmd_prepare() {
     (cd "$release" && "$php" artisan db:privileges:check --no-interaction) \
         || die "the runtime user's database privileges don't match the matrix; release not activated (ADR 0016)"
 
+    # The permission catalogue comes from config/permissions.php; system roles
+    # missing from any tenant are installed (ADR 0018). Idempotent.
+    log "syncing the permission catalogue"
+    (cd "$release" && "$php" artisan permissions:sync --no-interaction) \
+        || die "permissions:sync failed; release not activated (ADR 0018)"
+
     log "caching configuration, routes, events and views"
     (cd "$release" && "$php" artisan optimize --no-interaction)
 
