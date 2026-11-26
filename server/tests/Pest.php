@@ -7,6 +7,8 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Tests\TestCase;
 
 /*
@@ -84,4 +86,36 @@ function expectSqlState(string $sqlState, Closure $callback, ?ConnectionInterfac
     }
 
     test()->fail("Expected the database to reject this with SQLSTATE {$sqlState}, but it succeeded.");
+}
+
+/**
+ * The first validation error for $key in the current session, whichever
+ * shape the session holds it in: an error bag, or a plain array.
+ */
+function sessionError(string $key): string
+{
+    $errors = session('errors');
+
+    if ($errors instanceof ViewErrorBag || $errors instanceof MessageBag) {
+        return (string) $errors->first($key);
+    }
+
+    if (! is_array($errors)) {
+        return '';
+    }
+
+    $find = function (array $values) use (&$find, $key): ?string {
+        foreach ($values as $name => $value) {
+            if ($name === $key) {
+                return is_array($value) ? (string) (array_values($value)[0] ?? '') : (string) $value;
+            }
+            if (is_array($value) && ($found = $find($value)) !== null) {
+                return $found;
+            }
+        }
+
+        return null;
+    };
+
+    return $find($errors) ?? '';
 }

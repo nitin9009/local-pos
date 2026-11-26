@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\IgnoreRememberMe;
 use Laravel\Fortify\Features;
 
 return [
@@ -101,7 +102,8 @@ return [
     |
     */
 
-    'middleware' => ['web'],
+    // IgnoreRememberMe: there is no "remember me" (ADR 0017).
+    'middleware' => ['web', IgnoreRememberMe::class],
 
     /*
     |--------------------------------------------------------------------------

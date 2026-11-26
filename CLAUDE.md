@@ -67,7 +67,15 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 
 ## Security and authorisation
 
-- Baseline: OWASP ASVS 4.0 Level 2 and the OWASP Top 10 (brief §6).
+- Baseline: OWASP ASVS 4.0 Level 2 and the OWASP Top 10 (brief §6). Keep `docs/security/asvs-l2.md` up to date with every security-relevant PR.
+- Sign-in and sessions (ADR 0017):
+  - passwords via `Password::defaults()` (12–128 characters, breach-checked, no composition rules);
+  - no "remember me"; 30-minute idle timeout and 12-hour absolute limit;
+  - two-factor sign-in where `User::mustUseTwoFactor()` says so;
+  - `is_super_admin` is never mass-assignable.
+- Every inline `<script>` in Blade needs `nonce="{{ Vite::cspNonce() }}"`. Never add `'unsafe-inline'` or `'unsafe-eval'` to `script-src`.
+- Tests never reach external hosts (`Http::preventStrayRequests()` in `TestCase`). Use `markPasswordAsBreached()` for breach cases.
+- User IDs are UUIDv7, like every other key.
 - Authorise every route, API endpoint, Inertia page and queued job through policies and permission checks. Hidden buttons are not security.
 - Users manage only levels below their own and grant only permissions they hold (ADR 0004). The permission catalogue lives in code and is seeded.
 
