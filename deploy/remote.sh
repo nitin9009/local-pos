@@ -164,6 +164,16 @@ cmd_prepare() {
     log "migrating as the owner user"
     (cd "$release" && "$php" artisan migrate --database=pgsql_owner --force --no-interaction)
 
+    # cPanel can re-grant ALL to its per-database group role at any time, and
+    # the runtime user inherits it (ADR 0016). Revoke, then refuse to go live
+    # unless the runtime user's effective rights match the pinned matrix.
+    log "revoking the cPanel group role's grants"
+    (cd "$release" && "$php" artisan db:privileges:enforce --no-interaction)
+
+    log "checking the runtime user's effective privileges"
+    (cd "$release" && "$php" artisan db:privileges:check --no-interaction) \
+        || die "the runtime user's database privileges don't match the matrix; release not activated (ADR 0016)"
+
     log "caching configuration, routes, events and views"
     (cd "$release" && "$php" artisan optimize --no-interaction)
 
