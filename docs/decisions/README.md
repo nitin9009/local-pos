@@ -22,6 +22,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0012](0012-invite-only-tenants.md) | Invite-only tenant sign-up | Accepted |
 | [0013](0013-release-deployment.md) | Release deployment to the cPanel host | Accepted |
 | [0014](0014-tenancy-and-row-level-security.md) | Tenancy and row-level security | Accepted |
+| [0015](0015-audit-log-and-tenant-rights.md) | Append-only audit log, and the runtime user's rights on tenants | Accepted |
 
 ## Template
 

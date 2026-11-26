@@ -10,6 +10,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- Append-only audit log with a per-tenant SHA-256 hash chain (ADR 0015): `audit_log` (forced row-level security) and `platform_audit_log`; `AuditLogger` and `PlatformAuditLogger`; runtime user limited to SELECT and INSERT, and a trigger that rejects UPDATE, DELETE and TRUNCATE even for the owner; `php artisan audit:verify`, with nightly anchors of each tenant chain in the platform chain.
+- `TenantService`: the audited path for creating, renaming, suspending and reactivating tenants.
+- `RuntimePrivilegesTest`, which pins the runtime user's rights on every table and checks every `SECURITY DEFINER` function.
 - Tenancy with PostgreSQL row-level security (ADR 0014): stancl/tenancy v3.10 in single-database mode, registered by our own provider (its multi-database commands and `/tenancy/assets` route are kept out); `TenantContext`, whose `run()` always restores the previous tenant; `app.tenant_id` set on every open and every new connection; a RESTRICTIVE tenant policy with FORCE on every tenant table; `TenantSchema` for tenant tables, composite tenant foreign keys and tenant-leading unique keys; tenant carried into queued jobs.
 - Tables `tenants` (platform), `companies` (GSTIN format and state checks, unique per tenant), `branches`, `godowns` and `financial_years` (1 April to 31 March only, with `books_begin_on` inside the year; postings before it are rejected). GSTINs are optional and stored trimmed and in upper case.
 - Cross-tenant tests on PostgreSQL 10.23 as the runtime role, an architecture test for every tenant table, and an `RLS benchmark` workflow (validation V5).
@@ -40,6 +43,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- The runtime user can only read `tenants`; tenants are written through two `SECURITY DEFINER` functions, and are never deleted (ADR 0015).
+- Polymorphic model types use an enforced morph map (`tenant`, `company`, …).
 - Destructive database commands are blocked unless `DB_ALLOW_DESTRUCTIVE_COMMANDS=true`, in every environment, not only production.
 - Login and registration forms no longer use positive `tabIndex` values.
 - Moved the architecture document to `docs/architecture.md` and the build brief to `docs/build-brief.md`. Their content is unchanged.
