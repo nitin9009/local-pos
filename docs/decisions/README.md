@@ -23,6 +23,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0013](0013-release-deployment.md) | Release deployment to the cPanel host | Accepted |
 | [0014](0014-tenancy-and-row-level-security.md) | Tenancy and row-level security | Accepted |
 | [0015](0015-audit-log-and-tenant-rights.md) | Append-only audit log, and the runtime user's rights on tenants | Accepted |
+| [0016](0016-cpanel-group-role-privileges.md) | Guard against cPanel's per-database group role | Accepted |
 
 ## Template
 

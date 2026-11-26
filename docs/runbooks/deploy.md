@@ -11,7 +11,10 @@ push to main → CI green → Deploy workflow (GitHub Actions)
   3. prepare on the server (deploy/remote.sh):
        checksum · PHP ≥ 8.3 and the release's own minimum · extensions
        unpack → releases/<sha> · link shared .env and storage
-       migrate as the owner user · artisan optimize
+       migrate as the owner user
+       db:privileges:enforce (revoke cPanel's group-role grants, ADR 0016)
+       db:privileges:check (the runtime user's effective rights) ─ fails → not activated
+       artisan optimize
   4. activate: current → releases/<sha> (atomic), previous → old release, OPcache refresh
   5. health check from GitHub: /up must report status ok and this SHA
        └─ fails → automatic rollback to previous
@@ -212,6 +215,8 @@ JetBackup in cPanel keeps backups of the home directory (including `~/apps/local
 | Health check keeps reporting the **old SHA** | OPcache is still serving the old release | Run `touch ~/.lsphp_restart.txt`, wait a minute, and run Deploy again. If that doesn't help, ask the host how to reset OPcache for the account, and record the answer here (H5) |
 | Health check reports `"database":"fail"` | The database is unreachable or `.env` is wrong | Check `shared/storage/logs/laravel.log` |
 | `another deploy or rollback is running` | A previous run is still active, or was killed | Wait. If no run is active in GitHub, remove `~/apps/local-pos/.deploy.lock` |
+| `the runtime user's database privileges don't match the matrix` | The runtime user has rights outside the matrix in `PrivilegeGuard`, usually a direct grant, because `enforce` has already revoked the cPanel group role's | Nothing went live. Run `php artisan db:privileges:check` in the release folder to see each difference, fix the grant as the owner, and deploy again (ADR 0016) |
+| A CRITICAL `Database privilege drift` line in `laravel.log` | cPanel re-granted ALL to its group role (it does this from time to time, and on **Synchronize Grants**) | The hourly `db:privileges:check --repair` revokes it and audits the repair. Don't click **Synchronize Grants** in cPanel → PostgreSQL Databases. If it reports `remains after repair`, run `php artisan db:privileges:check` and fix it by hand |
 
 ## Restore test log
 
