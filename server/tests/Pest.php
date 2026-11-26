@@ -2,12 +2,23 @@
 
 declare(strict_types=1);
 
+use App\Audit\Actor;
+use App\Authorization\TenantAccess;
+use App\Models\Branch;
+use App\Models\Company;
+use App\Models\Membership;
+use App\Models\MembershipRole;
+use App\Models\Role;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Platform\Tenants\TenantService;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\MessageBag;
+use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
 use Tests\TestCase;
 
@@ -118,4 +129,65 @@ function sessionError(string $key): string
     };
 
     return $find($errors) ?? '';
+}
+
+/**
+ * A tenant created the real way (TenantService), so it has its system roles.
+ * Needs the permission catalogue synced: CI runs permissions:sync first.
+ */
+function tenantWithRoles(?string $name = null): Tenant
+{
+    return app(TenantService::class)
+        ->create($name ?? 'Tenant '.Str::random(8), Actor::system());
+}
+
+/**
+ * Test set-up only: gives $user a role in the current tenant directly,
+ * without the hierarchy checks that MembershipService applies. Pass a
+ * system key (admin, manager…) or a Role.
+ */
+function giveRole(
+    User $user,
+    string|Role $role,
+    Company|Branch|null $scope = null,
+    bool $owner = false,
+): Membership {
+    $role = $role instanceof Role
+        ? $role
+        : Role::query()->where('system_key', $role)->firstOrFail();
+
+    $membership = Membership::query()->firstOrCreate(['user_id' => $user->id]);
+
+    if ($owner) {
+        $membership->is_owner = true;
+        $membership->save();
+    }
+
+    MembershipRole::query()->create([
+        'membership_id' => $membership->id,
+        'role_id' => $role->id,
+        'company_id' => $scope instanceof Company ? $scope->id : null,
+        'branch_id' => $scope instanceof Branch ? $scope->id : null,
+    ]);
+
+    app(TenantAccess::class)->forget();
+
+    return $membership->refresh();
+}
+
+/**
+ * The full limit set for a test role, with overrides.
+ *
+ * @param  array<string, int|bool>  $overrides
+ * @return array<string, int|bool>
+ */
+function roleLimits(array $overrides = []): array
+{
+    return [
+        'max_discount_basis_points' => 0,
+        'bill_edit_window_minutes' => 0,
+        'max_return_paise' => 0,
+        'see_cost_and_margin' => false,
+        ...$overrides,
+    ];
 }

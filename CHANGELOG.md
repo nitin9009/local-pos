@@ -4,6 +4,27 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-07: roles and permissions, ADR 0018)
+
+- Permission catalogue in `config/permissions.php`, copied to the `permissions` table by `php artisan permissions:sync`. The sync is idempotent and retires removed keys rather than deleting them. It runs in CI and on every deploy before activation.
+- Tenant tables `roles`, `role_permissions`, `memberships` and `membership_roles`, with forced row-level security.
+- System roles installed in every tenant: Admin (L2), Manager, Accountant and Inventory staff (L3), and Cashier (L4).
+- Custom roles at level 3 or 4, scoped to a company or a branch.
+- Role limits: discount in basis points, edit window, return limit in paise, cost visibility.
+- `TenantAccess` and `Gate::before`: catalogue permissions are answered from the user's roles in the current tenant, limited to the company or branch where each role applies.
+- `Hierarchy`, `RoleService` and `MembershipService`: you manage only lower levels; the owner alone manages other Admins; you grant only what you hold, where you hold it, and no wider limits. Every change is audited in the tenant chain. A Super Admin can transfer ownership.
+- Two-factor sign-in is now also required inside a tenant for roles that need it (Admin and Accountant by default).
+- `UserAdministration` for Super Admins: deactivate and reactivate users, grant and revoke Super Admin, each with a reason, audited. The last active Super Admin can't be deactivated or demoted.
+- `RouteAuthorizationTest`: every route must be public, self-service (`App\Http\RouteAccess`) or behind `can:`.
+
+### Changed
+
+- Users are deactivated, never deleted. The **Delete account** section, its route (`DELETE /settings/profile`), controller method and request class are removed. `User::delete()` throws.
+- The runtime database user no longer has DELETE on `users`, `memberships`, `roles` or `permissions`.
+- A deactivated user can't sign in, gets the same error as a wrong password, and loses existing sessions at once.
+- Removed the starter kit's **Repository** and **Documentation** links from the sidebar and header.
+- The private disk's `/storage/{path}` download and upload routes are switched off (`serve => false`); nothing used them.
+
 ### Fixed
 
 - **Privilege hole on the cPanel host (ADR 0016):** the runtime user inherited ALL, including TRUNCATE (which ignores row-level security), from cPanel's per-database group role. `php artisan db:privileges:enforce` revokes the group role's grants on every deploy; `php artisan db:privileges:check` compares the runtime user's effective rights with the pinned matrix, stops a deploy before activation, and runs hourly with `--repair` (CRITICAL log and platform audit entries). CI reproduces the cPanel group role and its grants.

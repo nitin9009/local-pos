@@ -5,8 +5,9 @@ declare(strict_types=1);
 use App\Models\User;
 
 /*
- * Two-factor sign-in is required for Super Admins (brief §6, ADR 0017);
- * Admins and Accountants follow with roles (PR-07).
+ * Two-factor sign-in is required for Super Admins (brief §6, ADR 0017),
+ * and inside a tenant for roles that need it: Admin and Accountant by
+ * default (ADR 0004; tested in TenantAccessTest).
  */
 
 it('sends a Super Admin without two-factor sign-in to set it up', function () {
@@ -44,7 +45,7 @@ it('does not count two-factor sign-in that was enabled but never confirmed', fun
     $this->actingAs($admin)->get(route('dashboard'))->assertRedirect(route('security.edit'));
 });
 
-it('does not require it of other users yet', function () {
+it('does not require it of a user with no such role', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user)->get(route('dashboard'))->assertOk();
