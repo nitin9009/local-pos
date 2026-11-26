@@ -2,71 +2,98 @@
 
 declare(strict_types=1);
 
+use App\Database\Privileges\PrivilegeGuard;
 use Illuminate\Support\Facades\DB;
 
 /*
- * Architecture test: the runtime role's exact rights (ADR 0006, ADR 0015).
- * Every table not listed here gets the default from the first migration:
- * SELECT, INSERT, UPDATE, DELETE. A change in either direction fails.
+ * Architecture test: the runtime role's EFFECTIVE rights, including those
+ * inherited from cPanel's per-database group role (ADR 0006, 0015, 0016).
+ * CI reproduces that role (.github/ci/postgres-init.sql): the runtime role is
+ * an inheriting member of a group named after the database, and CI grants it
+ * ALL on every table before running db:privileges:enforce.
  */
 
-const RUNTIME_DEFAULT = ['SELECT', 'INSERT', 'UPDATE', 'DELETE'];
+function runtimeRole(): string
+{
+    return config()->string('database.connections.pgsql.username');
+}
 
-const RUNTIME_EXCEPTIONS = [
-    'migrations' => [],
-    // Written only through public.platform_create_tenant/update_tenant.
-    'tenants' => ['SELECT'],
-    // Append-only.
-    'audit_log' => ['SELECT', 'INSERT'],
-    'platform_audit_log' => ['SELECT', 'INSERT'],
-];
-
-it('gives the runtime role exactly the expected rights on every table', function () {
-    $tables = array_map(fn (object $row): string => (string) $row->relname, DB::select(<<<'SQL'
-        SELECT c.relname FROM pg_catalog.pg_class c
-        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
-        ORDER BY c.relname
-        SQL));
-
-    expect($tables)->toContain('tenants', 'audit_log', 'platform_audit_log', 'companies');
-
-    $mismatches = [];
-
-    foreach ($tables as $table) {
-        $actual = [];
-        foreach (['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'] as $privilege) {
-            $has = DB::selectOne('SELECT has_table_privilege(?, ?) AS ok', ['public.'.$table, $privilege]);
-            if ($has->ok === true) {
-                $actual[] = $privilege;
-            }
-        }
-
-        $expected = RUNTIME_EXCEPTIONS[$table] ?? RUNTIME_DEFAULT;
-
-        if ($actual !== $expected) {
-            $mismatches[$table] = ['expected' => $expected, 'actual' => $actual];
-        }
-    }
-
-    expect($mismatches)->toBe([]);
+it('pins the privilege matrix', function () {
+    expect(PrivilegeGuard::TABLE_DEFAULT)->toBe(['SELECT', 'INSERT', 'UPDATE', 'DELETE'])
+        ->and(PrivilegeGuard::TABLE_EXCEPTIONS)->toBe([
+            'migrations' => [],
+            'tenants' => ['SELECT'],
+            'audit_log' => ['SELECT', 'INSERT'],
+            'platform_audit_log' => ['SELECT', 'INSERT'],
+        ])
+        ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
+        ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])
+        ->and(PrivilegeGuard::REQUIRED_FUNCTIONS)->toBe([
+            'public.platform_create_tenant(uuid, text, jsonb)',
+            'public.platform_update_tenant(uuid, text, text, jsonb)',
+        ]);
 });
+
+it('gives the runtime role exactly the matrix, counting inherited rights', function () {
+    expect(PrivilegeGuard::driftFor(DB::connection(), runtimeRole()))->toBe([]);
+});
+
+it('runs against a database that reproduces cPanel\'s group role', function () {
+    $group = config()->string('database.cpanel_group_role');
+    $membership = DB::selectOne(<<<'SQL'
+        SELECT pg_catalog.pg_has_role(?, ?, 'MEMBER') AS member,
+               (SELECT rolinherit FROM pg_catalog.pg_roles WHERE rolname = ?) AS inherits
+        SQL, [runtimeRole(), $group, runtimeRole()]);
+
+    expect($group)->not->toBe('')
+        ->and($membership->member)->toBeTrue()
+        ->and($membership->inherits)->toBeTrue();
+})->skip(fn () => DB::selectOne('SELECT 1 AS found FROM pg_catalog.pg_roles WHERE rolname = ?', [config()->string('database.cpanel_group_role')]) === null, 'no cPanel group role in this database');
+
+it('detects a cPanel re-grant to the group role and revokes it', function () {
+    $owner = DB::connection('pgsql_owner');
+    $group = config()->string('database.cpanel_group_role');
+    $owner->beginTransaction();
+
+    try {
+        // What cPanel's "Synchronize Grants" does, on one table and one sequence.
+        $owner->statement("GRANT ALL ON public.password_reset_tokens TO \"{$group}\"");
+        $owner->statement("GRANT ALL ON public.jobs_id_seq TO \"{$group}\"");
+
+        $drift = PrivilegeGuard::driftFor($owner, runtimeRole());
+        expect(implode("\n", $drift))
+            ->toContain('table password_reset_tokens: has TRUNCATE, REFERENCES, TRIGGER (not allowed)')
+            ->toContain('sequence jobs_id_seq: has UPDATE (not allowed)');
+
+        $removed = PrivilegeGuard::revokeFrom($owner, $group, [runtimeRole()]);
+
+        expect($removed)->toBeGreaterThanOrEqual(2)
+            ->and(PrivilegeGuard::grantsHeldBy($owner, $group))->toBe(0)
+            ->and(PrivilegeGuard::driftFor($owner, runtimeRole()))->toBe([]);
+    } finally {
+        $owner->rollBack();
+    }
+})->skip(fn () => DB::selectOne('SELECT 1 AS found FROM pg_catalog.pg_roles WHERE rolname = ?', [config()->string('database.cpanel_group_role')]) === null, 'no cPanel group role in this database');
+
+it('refuses to treat the application\'s own roles as the group role', function (string $name) {
+    expect(fn () => PrivilegeGuard::revokeFrom(DB::connection(), $name, [runtimeRole(), 'pos_owner']))
+        ->toThrow(InvalidArgumentException::class);
+})->with([
+    'runtime user' => fn () => runtimeRole(),
+    'owner' => 'pos_owner',
+    'superuser' => 'postgres',
+    'not an identifier' => 'x"; DROP TABLE tenants; --',
+]);
 
 it('lets only the runtime role call the tenant functions', function (string $signature) {
     $function = DB::selectOne(
-        'SELECT p.proacl::text AS acl, p.prosecdef, p.proconfig::text AS config FROM pg_catalog.pg_proc p WHERE p.oid = ?::regprocedure',
+        'SELECT p.prosecdef, p.proconfig::text AS config FROM pg_catalog.pg_proc p WHERE p.oid = ?::regprocedure',
         [$signature],
     );
 
-    expect(DB::selectOne('SELECT has_function_privilege(?, ?) AS ok', [$signature, 'EXECUTE'])->ok)->toBeTrue()
-        // An ACL entry for PUBLIC starts with "=" (no role name before it).
-        ->and((string) $function->acl)->not->toMatch('/[{,]=X/')
-        ->and($function->prosecdef)->toBeTrue()
+    expect($function->prosecdef)->toBeTrue()
         ->and((string) $function->config)->toContain('search_path=pg_catalog');
-})->with([
-    'create' => 'public.platform_create_tenant(uuid, text, jsonb)',
-    'update' => 'public.platform_update_tenant(uuid, text, text, jsonb)',
-]);
+})->with(PrivilegeGuard::REQUIRED_FUNCTIONS);
 
 it('pins the search path of every SECURITY DEFINER function', function () {
     $unpinned = DB::select(<<<'SQL'

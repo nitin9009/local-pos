@@ -122,7 +122,8 @@ it('chains platform entries in their own log', function () {
     $first = $platform->record('platform.test', Actor::system());
     $second = $platform->record('platform.test', Actor::system());
 
-    expect([$first->seq, $second->seq])->toBe([1, 2])
+    // Other entries may already exist (CI writes some before the tests run).
+    expect($second->seq)->toBe($first->seq + 1)
         ->and(AuditChain::platform()->verify(DB::connection())->intact)->toBeTrue();
 });
 
