@@ -11,6 +11,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- Authentication and security baseline (ADR 0017, ASVS Level 2 mapping in `docs/security/asvs-l2.md`): passwords of 12–128 characters, breach-checked, no composition rules, in every environment; sign-in limits per email and IP and per email from any IP, with audited lockouts; no "remember me"; 30-minute idle and 12-hour absolute session limits; two-factor sign-in required for Super Admins; Content-Security-Policy with a script nonce, HSTS and the other security headers on every response.
+- Sign-in, sign-out, failed sign-in, lockout and every change to a user recorded in the platform audit chain.
+- `php artisan platform:create-super-admin` for the first Super Admin.
 - Append-only audit log with a per-tenant SHA-256 hash chain (ADR 0015): `audit_log` (forced row-level security) and `platform_audit_log`; `AuditLogger` and `PlatformAuditLogger`; runtime user limited to SELECT and INSERT, and a trigger that rejects UPDATE, DELETE and TRUNCATE even for the owner; `php artisan audit:verify`, with nightly anchors of each tenant chain in the platform chain.
 - `TenantService`: the audited path for creating, renaming, suspending and reactivating tenants.
 - `RuntimePrivilegesTest`, which pins the runtime user's rights on every table and checks every `SECURITY DEFINER` function.
@@ -44,6 +47,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- User IDs are UUIDv7 (`users.id`, `sessions.user_id`), and email addresses are unique regardless of case.
 - The runtime user can only read `tenants`; tenants are written through two `SECURITY DEFINER` functions, and are never deleted (ADR 0015).
 - Polymorphic model types use an enforced morph map (`tenant`, `company`, …).
 - Destructive database commands are blocked unless `DB_ALLOW_DESTRUCTIVE_COMMANDS=true`, in every environment, not only production.

@@ -1,0 +1,81 @@
+# OWASP ASVS 4.0.3, Level 2: coverage
+
+The security baseline is OWASP ASVS 4.0 Level 2 (brief §6). This file maps the requirements to the code and tests that meet them, and to the PRs that will cover the rest. Update it with every security-relevant PR.
+
+Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
+
+## V2 Authentication
+
+| ASVS | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| 2.1.1 | Passwords of at least 12 characters | Met | `AppServiceProvider` `Password::defaults()`; `PasswordPolicyTest` |
+| 2.1.2 | Passwords of 64 characters or more allowed, at most 128 | Met | `Password::max(128)`; `PasswordPolicyTest` |
+| 2.1.4 | Any printable Unicode, including spaces | Met | No character restrictions |
+| 2.1.7 | Checked against breached passwords | Met | `->uncompromised()` (HIBP k-anonymity); `PasswordPolicyTest`, `CreateSuperAdminCommandTest` |
+| 2.1.9 | No composition rules | Met | `PasswordPolicyTest` "no special characters" |
+| 2.1.12 | Masked password entry with an option to show it | Met | Starter-kit `PasswordInput` |
+| 2.2.1 | Anti-automation against credential stuffing and brute force | Met | `FortifyServiceProvider` limits; `LoginThrottleTest` |
+| 2.2.2 | Weak authenticators (SMS, email) not the only factor | Met | TOTP only |
+| 2.2.3 | User notified of changes to authentication details | Planned | PR-10 (notification templates); changes are audited now |
+| 2.4.1 | Passwords stored with an adaptive, salted hash | Met | Laravel `hashed` cast (bcrypt) |
+| 2.5.2 | No password hints or security questions | Met | None exist |
+| 2.5.4 | No shared or default accounts | Met | First Super Admin created by the CLI with an individual password |
+| 2.5.6 | Password reset by a time-limited token | Met | Fortify / Laravel password broker (60-minute tokens) |
+| 2.7–2.8 | Time-based one-time passwords | Met | Fortify TOTP with confirmation; `TwoFactorRequirementTest` |
+| 2.8.3 | Brute-force protection on the second factor | Met | Fortify `two-factor` limiter (5 a minute) |
+| — | Two-factor required for Super Admin | Met | `RequireTwoFactor`; `TwoFactorRequirementTest` |
+| — | Two-factor required for Admin and Accountant | Planned | PR-07 (roles) |
+
+## V3 Session management
+
+| ASVS | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| 3.2.1 | New session token at authentication | Met | Fortify regenerates the session at sign-in |
+| 3.2.3 | Tokens only in cookies, not URLs | Met | Database sessions, cookie only |
+| 3.3.1 | Sign-out invalidates the session | Met | Fortify sign-out invalidates and regenerates the token |
+| 3.3.2 | Re-authentication after idle time (30 min) and an absolute limit (12 h) | Met | `SESSION_LIFETIME=30`; `EnforceAbsoluteSessionLifetime`; `SessionSecurityTest` |
+| 3.4.1 | `Secure` cookie attribute | Met (staging/production) | `SESSION_SECURE_COOKIE=true` (deploy runbook) |
+| 3.4.2 | `HttpOnly` cookie attribute | Met | `SessionSecurityTest` |
+| 3.4.3 | `SameSite` cookie attribute | Met | `SameSite=Lax`; `SessionSecurityTest` |
+| 3.4.4 | `__Host-` cookie prefix | Met (staging/production) | `SESSION_COOKIE=__Host-local_pos_session` (deploy runbook) |
+| 3.5.1 | Users can revoke sessions and tokens | Planned | PR-09 (device tokens) |
+| 3.7.1 | Re-authentication before sensitive changes | Met | Fortify password confirmation before two-factor changes |
+| — | No "remember me" that outlasts the session limits | Met | `IgnoreRememberMe`; `SessionSecurityTest` |
+
+## V4 Access control
+
+| ASVS | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| 4.1.1–4.1.3 | Access enforced on the server, least privilege | Partial | Tenant isolation in the database (ADR 0014); database privileges (ADR 0016); roles and policies come in PR-07 |
+| 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; per-record policies in PR-07 |
+| 4.3.1 | Administrative interfaces use multi-factor authentication | Met | Super Admin two-factor sign-in required |
+
+## V7 Error handling and logging
+
+| ASVS | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| 7.1.1 | No credentials or session tokens in logs | Met | `AuthenticationAuditTest` (no password in entries) |
+| 7.1.3 | Security events logged (sign-in success and failure, lockouts) | Met | `AuthenticationAuditor`; `AuthenticationAuditTest`, `LoginThrottleTest` |
+| 7.3.1–7.3.3 | Logs protected from change | Met | Append-only, hash-chained audit log (ADR 0015) |
+| 7.4.1 | Generic error message for unexpected errors | Met | `APP_DEBUG=false` in staging and production |
+
+## V8 Data protection, V9 Communications
+
+| ASVS | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| 8.3.4 | Personal data identified and protected | Partial | DPDP handling planned (architecture §9) |
+| 9.1.1 | TLS for all client connections | Met | Force HTTPS (cPanel), HSTS, `upgrade-insecure-requests` |
+
+## V14 Configuration
+
+| ASVS | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| 14.2.1 | Components up to date, vulnerability-checked | Met | `composer audit` and `npm audit` in CI; Dependabot |
+| 14.3.2 | Debug modes off in production | Met | `APP_DEBUG=false` (deploy runbook) |
+| 14.4.1 | Content-Type with a safe charset | Met | Laravel responses |
+| 14.4.3 | Content-Security-Policy | Met | `SecurityHeaders`, script nonce; `SecurityHeadersTest` |
+| 14.4.4 | `X-Content-Type-Options: nosniff` | Met | `SecurityHeadersTest` |
+| 14.4.5 | Strict-Transport-Security | Met | HTTPS only; `SecurityHeadersTest` |
+| 14.4.6 | Referrer-Policy | Met | `SecurityHeadersTest` |
+| 14.4.7 | Framing denied | Met | `X-Frame-Options: DENY`, `frame-ancestors 'none'` |
+| 14.5.3 | CORS: no wildcard origins | Met | No CORS headers sent |

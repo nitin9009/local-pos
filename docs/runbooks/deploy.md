@@ -102,6 +102,8 @@ echo 'PHP_BIN=/usr/local/bin/php' > ~/apps/local-pos/shared/deploy.env
 | `DB_USERNAME` / `DB_PASSWORD` | `adaptiv1_posapp` / its password, in single quotes |
 | `DB_OWNER_USERNAME` / `DB_OWNER_PASSWORD` | `adaptiv1_posown` / its password, in single quotes |
 | `SESSION_SECURE_COOKIE` | `true` |
+| `SESSION_COOKIE` | `__Host-local_pos_session`: the browser then only accepts it over HTTPS, for this host, on path `/` (ADR 0017) |
+| `SESSION_LIFETIME` / `SESSION_ABSOLUTE_LIFETIME` | `30` / `720` (minutes idle, and minutes from sign-in) |
 | `MAIL_*` | the cPanel mailbox (SMTP host, port 465, `MAIL_SCHEME=smtps`, username, password) |
 
 Then:
@@ -127,6 +129,19 @@ This needs PR-03 merged to `main`.
 1. GitHub → **Actions → Deploy → Run workflow**, on `main`, with **first_deploy** ticked. This skips the health check, because the document root doesn't point at the release yet.
 2. cPanel → **Domains** → `pos.adaptiveenterprisesolutions.com` → **Manage**. Set the document root to `apps/local-pos/current/public`, and switch **Force HTTPS Redirect** on.
 3. Run **Deploy** again with **first_deploy** unticked. The health check must pass: `/up` reports `"status":"ok"` and the commit SHA. This completes host check H5. If it reports an old SHA, see Troubleshooting.
+
+### 1.6a First Super Admin
+
+Nobody can sign up (ADR 0012), so the first account is created on the server, once:
+
+```bash
+cd ~/apps/local-pos/current
+/usr/local/bin/php artisan platform:create-super-admin you@example.com "Your Name"
+```
+
+- The command asks for the password twice, hidden. It must be 12 to 128 characters and not in a known breach.
+- At the first sign-in, the account must set up two-factor sign-in with an authenticator app before it can do anything else (ADR 0017).
+- Keep the recovery codes in your password manager.
 
 ### 1.7 Scheduler (cron)
 
