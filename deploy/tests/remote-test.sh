@@ -13,9 +13,12 @@ SCRIPT="$1"
 WORK="$(mktemp -d)"
 export LOCALPOS_APP_ROOT="$WORK/app"
 export HOME="$WORK/home"
+# Every artisan command the stub runs is appended here, one per line.
+export STUB_ARTISAN_LOG="$WORK/artisan.log"
 mkdir -p "$HOME" "$LOCALPOS_APP_ROOT/shared" "$LOCALPOS_APP_ROOT/uploads"
 
-# Stub PHP: version from STUB_PHP_ID, all extensions present, artisan logs its arguments.
+# Stub PHP: version from STUB_PHP_ID, all extensions present; artisan logs its
+# command to STUB_ARTISAN_LOG and fails when it is STUB_ARTISAN_FAIL.
 cat > "$WORK/php" <<'PHP'
 #!/usr/bin/env bash
 id="${STUB_PHP_ID:-80422}"
@@ -28,7 +31,11 @@ case "$1" in
     esac ;;
   -m) printf '%s\n' '[PHP Modules]' bcmath ctype curl dom fileinfo filter hash intl mbstring openssl pcre PDO pdo_pgsql session tokenizer xml ;;
   vendor/composer/platform_check.php) exit "${STUB_PLATFORM_EXIT:-0}" ;;
-  artisan) shift; echo "    artisan $* (in $(basename "$PWD"))" ;;
+  artisan)
+    shift
+    echo "$1" >> "$STUB_ARTISAN_LOG"
+    echo "    artisan $* (in $(basename "$PWD"))"
+    if [[ "$1" == "${STUB_ARTISAN_FAIL:-}" ]]; then exit 1; fi ;;
 esac
 PHP
 chmod +x "$WORK/php"
@@ -62,6 +69,9 @@ check "remote.sh uses no process substitution <(...) or >(...)" \
 
 echo "== 1. first deploy of A"
 sum=$(make_release "$A"); run prepare "$A" "$sum" && run activate "$A"
+artisan_order="$(tr '\n' ' ' < "$STUB_ARTISAN_LOG")"
+check "prepare runs migrate, then enforce, then check, then optimize (ADR 0016)" \
+    '[[ "$artisan_order" == "migrate db:privileges:enforce db:privileges:check optimize queue:restart " ]]'
 check "current is A" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $A ]]'
 check "no previous yet" '[[ ! -e $LOCALPOS_APP_ROOT/previous ]]'
 check "storage linked to shared" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/storage) == $LOCALPOS_APP_ROOT/shared/storage ]]'
@@ -96,6 +106,11 @@ echo "== 6. PHP below 8.3 is rejected"
 sum=$(sha256sum "$LOCALPOS_APP_ROOT/uploads/$C.tar.gz" | cut -d' ' -f1)
 check "prepare fails on PHP 8.2" '! STUB_PHP_ID=80212 run prepare "$C" "$sum" 2>/dev/null'
 check "release minimum (platform check) enforced" '! STUB_PLATFORM_EXIT=1 run prepare "$C" "$sum" 2>/dev/null'
+
+echo "== 6b. a failed privilege check stops the release before it goes live"
+sum=$(make_release "$C")
+check "prepare fails when db:privileges:check fails" '! STUB_ARTISAN_FAIL=db:privileges:check run prepare "$C" "$sum" 2>/dev/null'
+check "current unchanged after the failed check" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
 
 echo "== 7. missing owner user is rejected"
 cp "$LOCALPOS_APP_ROOT/shared/.env" "$WORK/env.bak"; echo 'APP_KEY=x' > "$LOCALPOS_APP_ROOT/shared/.env"

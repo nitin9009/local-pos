@@ -84,6 +84,30 @@ jobs:
       - name: Migrate as the owner role
         run: php artisan migrate --database=pgsql_owner --force --no-interaction
 
+      # ADR 0016: cPanel grants its per-database group role ALL on every table,
+      # and the runtime user inherits it. Reproduce that, then prove the guard.
+      - name: Reproduce cPanel's grants to the group role
+        env:
+          PGPASSWORD: postgres_ci
+        run: >-
+          psql -h 127.0.0.1 -U postgres -d local_pos_test -v ON_ERROR_STOP=1
+          -c 'GRANT ALL ON ALL TABLES IN SCHEMA public TO local_pos_test'
+          -c 'GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO local_pos_test'
+          -c 'GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO local_pos_test'
+
+      - name: The privilege check must catch them
+        run: |
+          if php artisan db:privileges:check --no-interaction; then
+            echo "::error::db:privileges:check did not detect the group role's grants"
+            exit 1
+          fi
+
+      - name: Revoke them, as every deploy does
+        run: php artisan db:privileges:enforce --no-interaction
+
+      - name: The privilege check must pass
+        run: php artisan db:privileges:check --no-interaction
+
       - name: Tests (Pest, as the runtime role)
         run: php artisan test
 

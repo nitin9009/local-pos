@@ -36,3 +36,14 @@ it('verifies and anchors the audit chains every night', function () {
         ->and($verify->timezone)->toBe('Asia/Kolkata')
         ->and($verify->withoutOverlapping)->toBeTrue();
 });
+
+it('checks and repairs the runtime user\'s database privileges every hour', function () {
+    /** @var Event|null $check */
+    $check = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'db:privileges:check'));
+
+    expect($check)->not->toBeNull()
+        ->and((string) $check->command)->toContain('--repair')
+        ->and($check->expression)->toBe('0 * * * *')
+        ->and($check->withoutOverlapping)->toBeTrue();
+});

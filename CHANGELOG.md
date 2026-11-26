@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed
 
+- **Privilege hole on the cPanel host (ADR 0016):** the runtime user inherited ALL, including TRUNCATE (which ignores row-level security), from cPanel's per-database group role. `php artisan db:privileges:enforce` revokes the group role's grants on every deploy; `php artisan db:privileges:check` compares the runtime user's effective rights with the pinned matrix, stops a deploy before activation, and runs hourly with `--repair` (CRITICAL log and platform audit entries). CI reproduces the cPanel group role and its grants.
 - `deploy/remote.sh` no longer uses process substitution, which needs `/dev/fd`, and CageFS on the host has none. Pruning failed in the first deploy for this reason. CI now also runs the deploy-script tests without `/dev/fd`, and a static check rejects `<(...)` and `>(...)`.
 
 ### Added

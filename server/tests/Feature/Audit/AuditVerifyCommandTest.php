@@ -30,7 +30,7 @@ it('passes when every chain is intact', function () {
 it('anchors each intact tenant chain in the platform chain', function () {
     $this->artisan('audit:verify --anchor')->assertSuccessful();
 
-    $anchor = DB::selectOne("SELECT subject_id, new_values FROM public.platform_audit_log WHERE action = 'audit.anchored'");
+    $anchor = DB::selectOne("SELECT subject_id, new_values FROM public.platform_audit_log WHERE action = 'audit.anchored' AND subject_id = ?", [$this->tenant->id]);
     $head = $this->tenant->run(fn () => DB::selectOne('SELECT seq, hash FROM public.audit_log ORDER BY seq DESC LIMIT 1'));
 
     expect($anchor->subject_id)->toBe($this->tenant->id)

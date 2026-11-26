@@ -26,7 +26,7 @@ it('creates an active tenant and records it in both audit chains', function () {
         ->and($tenant->status)->toBe(Tenant::STATUS_ACTIVE)
         ->and(Tenant::query()->findOrFail($tenant->id)->name)->toBe('Sharma Kirana');
 
-    $platform = DB::selectOne("SELECT actor_type, actor_id, subject_type, subject_id, new_values FROM public.platform_audit_log WHERE action = 'tenant.created'");
+    $platform = DB::selectOne("SELECT actor_type, actor_id, subject_type, subject_id, new_values FROM public.platform_audit_log WHERE action = 'tenant.created' AND subject_id = ?", [$tenant->id]);
     expect($platform->subject_type)->toBe('tenant')
         ->and($platform->subject_id)->toBe($tenant->id)
         ->and($platform->actor_id)->toBe($this->superAdmin->id)
@@ -53,10 +53,10 @@ it('suspends, reactivates and renames with the old and new values and a reason',
     $this->service->reactivate($tenant, $this->superAdmin, 'Paid');
     $this->service->rename($tenant, 'New Name', $this->superAdmin);
 
-    $actions = array_map(fn ($r) => $r->action, DB::select('SELECT action FROM public.platform_audit_log ORDER BY seq'));
+    $actions = array_map(fn ($r) => $r->action, DB::select('SELECT action FROM public.platform_audit_log WHERE subject_id = ? ORDER BY seq', [$tenant->id]));
     expect($actions)->toBe(['tenant.created', 'tenant.suspended', 'tenant.reactivated', 'tenant.renamed']);
 
-    $suspended = DB::selectOne("SELECT old_values, new_values, context FROM public.platform_audit_log WHERE action = 'tenant.suspended'");
+    $suspended = DB::selectOne("SELECT old_values, new_values, context FROM public.platform_audit_log WHERE action = 'tenant.suspended' AND subject_id = ?", [$tenant->id]);
     expect(json_decode($suspended->old_values, true))->toEqual(['status' => 'active'])
         ->and(json_decode($suspended->new_values, true))->toEqual(['status' => 'suspended'])
         ->and(json_decode($suspended->context, true))->toEqual(['reason' => 'Unpaid invoice']);

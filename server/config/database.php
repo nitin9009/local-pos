@@ -36,6 +36,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | cPanel Group Role (ADR 0016)
+    |--------------------------------------------------------------------------
+    |
+    | cPanel makes every database user an inheriting member of a group role
+    | named after the database, and grants that role ALL on the tables, from
+    | time to time and on "Synchronize Grants". Through it the runtime user
+    | would gain TRUNCATE, which ignores row-level security. Every deploy and
+    | the hourly `db:privileges:check --repair` revoke those grants. Empty
+    | disables this (for example on managed PostgreSQL with no such role).
+    |
+    */
+
+    'cpanel_group_role' => (string) env('DB_CPANEL_GROUP_ROLE', env('DB_DATABASE', '')),
+
+    /*
+    |--------------------------------------------------------------------------
     | Database Connections
     |--------------------------------------------------------------------------
     |
