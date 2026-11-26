@@ -3,9 +3,12 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
@@ -40,6 +43,24 @@ class FortifyServiceProvider extends ServiceProvider
     private function configureActions(): void
     {
         Fortify::resetUserPasswordsUsing(ResetUserPassword::class);
+
+        // A deactivated user can't sign in (ADR 0018). They get the same
+        // error as a wrong password, so the form doesn't reveal which
+        // accounts exist. validate() runs inside the guard's timebox, so the
+        // response time doesn't reveal it either. Fortify uses this for the
+        // password step and before the two-factor challenge.
+        Fortify::authenticateUsing(function (Request $request): ?User {
+            $guard = Auth::guard('web');
+
+            $valid = $guard->validate([
+                Fortify::username() => (string) $request->input(Fortify::username()),
+                'password' => (string) $request->input('password'),
+                fn (Builder $query) => $query->whereNull('deactivated_at'),
+            ]);
+            $user = $guard->getLastAttempted();
+
+            return $valid && $user instanceof User ? $user : null;
+        });
     }
 
     /**

@@ -3,6 +3,7 @@
 use App\Http\Controllers\HealthController;
 use App\Http\Middleware\EndTenancy;
 use App\Http\Middleware\EnforceAbsoluteSessionLifetime;
+use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireTwoFactor;
@@ -37,6 +38,8 @@ return Application::configure(basePath: dirname(__DIR__))
             // Sign out 12 hours after sign-in; then insist on two-factor
             // sign-in where it is required (ADR 0017).
             EnforceAbsoluteSessionLifetime::class,
+            // A deactivated user's session ends at its next request (ADR 0018).
+            EnsureUserIsActive::class,
             RequireTwoFactor::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
