@@ -32,7 +32,13 @@ return [
     |
     */
 
-    'lifetime' => (int) env('SESSION_LIFETIME', 120),
+    // Idle timeout in minutes (ADR 0017, ASVS 3.3.2): 30 minutes without a
+    // request signs the user out.
+    'lifetime' => (int) env('SESSION_LIFETIME', 30),
+
+    // Absolute limit in minutes from sign-in, however active the user is
+    // (EnforceAbsoluteSessionLifetime). 12 hours covers a working day.
+    'absolute_lifetime' => (int) env('SESSION_ABSOLUTE_LIFETIME', 720),
 
     'expire_on_close' => env('SESSION_EXPIRE_ON_CLOSE', false),
 

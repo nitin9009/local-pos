@@ -2,16 +2,19 @@
 
 namespace App\Providers;
 
+use App\Audit\AuthenticationAuditor;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\FinancialYear;
 use App\Models\Godown;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Observers\UserObserver;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
 
@@ -58,14 +61,15 @@ class AppServiceProvider extends ServiceProvider
             ! config()->boolean('database.allow_destructive_commands'),
         );
 
-        Password::defaults(fn (): ?Password => app()->isProduction()
-            ? Password::min(12)
-                ->mixedCase()
-                ->letters()
-                ->numbers()
-                ->symbols()
-                ->uncompromised()
-            : null,
-        );
+        // Passwords (ADR 0017, ASVS 2.1): at least 12 characters, at most 128,
+        // and not in a known breach (Have I Been Pwned, k-anonymity range
+        // query). No composition rules (ASVS 2.1.9). The same in every
+        // environment, so tests and staging behave like production.
+        Password::defaults(fn (): Password => Password::min(12)->max(128)->uncompromised());
+
+        // Sign-in, sign-out, lockouts and changes to users go into the
+        // platform audit chain (ADR 0015, ADR 0017).
+        Event::subscribe(AuthenticationAuditor::class);
+        User::observe(UserObserver::class);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use Illuminate\Auth\Events\Lockout;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -79,11 +80,32 @@ class FortifyServiceProvider extends ServiceProvider
             return Limit::perMinute(5)->by($request->session()->get('login.id'));
         });
 
+        // Two limits (ADR 0017, ASVS 2.2.1): per email address and IP, and per
+        // email address from any IP, which stops slow guessing spread across
+        // many addresses. Exceeding either is a lockout: audited, and shown
+        // as a form error rather than a bare 429 page.
         RateLimiter::for('login', function (Request $request) {
-            $throttleKey = Str::transliterate(Str::lower($request->input(Fortify::username())).'|'.$request->ip());
+            $email = Str::transliterate(Str::lower((string) $request->input(Fortify::username())));
 
-            return Limit::perMinute(5)->by($throttleKey);
+            $lockedOut = function (Request $request, array $headers) {
+                event(new Lockout($request));
+
+                $seconds = (int) ($headers['Retry-After'] ?? 60);
+
+                return back()
+                    ->withHeaders($headers)
+                    ->withInput($request->only(Fortify::username()))
+                    ->withErrors([Fortify::username() => __('auth.throttle', ['seconds' => $seconds, 'minutes' => (int) ceil($seconds / 60)])]);
+            };
+
+            return [
+                Limit::perMinute(config()->integer('security.login_attempts_per_minute'))
+                    ->by('login:'.$email.'|'.$request->ip())
+                    ->response($lockedOut),
+                Limit::perMinutes(config()->integer('security.login_account_window_minutes'), config()->integer('security.login_attempts_per_account'))
+                    ->by('login-account:'.$email)
+                    ->response($lockedOut),
+            ];
         });
-
     }
 }
