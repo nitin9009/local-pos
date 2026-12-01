@@ -1,10 +1,20 @@
 import { EmptyState } from '@local-pos/ui';
-import { Head } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { Lock, ShieldCheck, Users } from 'lucide-react';
 import Heading from '@/components/heading';
+import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
-import { index as rolesIndex } from '@/routes/roles';
+import { basisPointsToPercent, paiseToRupees } from '@/lib/limits';
+import {
+    archive,
+    create as createRole,
+    edit as editRole,
+    index as rolesIndex,
+} from '@/routes/roles';
 
 type Role = {
     id: string;
@@ -15,6 +25,8 @@ type Role = {
     /** locked: the Admin role; system: other built-in roles; custom: made by an Admin. */
     kind: 'locked' | 'system' | 'custom';
     members_count: number;
+    /** You may change this role (the editor checks again). */
+    can_edit: boolean;
     limits: Record<string, number | boolean>;
     permissions: { key: string; description: string }[];
 };
@@ -33,26 +45,32 @@ const levelLabels: Record<number, string> = {
 };
 
 /**
- * The tenant's roles, read-only (ADR 0018). Editing arrives with PR-07b;
- * the Admin role is shown as fixed, because it always holds every
- * permission.
+ * The business's roles (ADR 0018). The Admin role is shown as fixed,
+ * because it always holds every permission. Roles below your level can be
+ * edited, and custom ones archived, when you hold roles.manage.
  */
-export default function RolesIndex({ roles }: { roles: Role[] }) {
+export default function RolesIndex({
+    roles,
+    canCreate,
+}: {
+    roles: Role[];
+    canCreate: boolean;
+}) {
     const { t } = useTrans();
 
     const limitText = (role: Role): string[] => {
         const limits = role.limits;
-        const discount = Number(limits.max_discount_basis_points ?? 0) / 100;
-        const returns = Number(limits.max_return_paise ?? 0) / 100;
+        const discount = basisPointsToPercent(
+            Number(limits.max_discount_basis_points ?? 0),
+        );
+        const returns = paiseToRupees(Number(limits.max_return_paise ?? 0));
 
         return [
             t('Discount up to :percent%', { percent: discount }),
             t('Edit bills for :minutes minutes', {
                 minutes: Number(limits.bill_edit_window_minutes ?? 0),
             }),
-            t('Returns up to ₹:amount', {
-                amount: returns.toLocaleString('en-IN'),
-            }),
+            t('Returns up to ₹:amount', { amount: returns }),
             limits.see_cost_and_margin
                 ? t('Sees cost and margin')
                 : t('Doesn’t see cost or margin'),
@@ -63,12 +81,19 @@ export default function RolesIndex({ roles }: { roles: Role[] }) {
         <>
             <Head title={t('Roles')} />
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
-                <Heading
-                    title={t('Roles')}
-                    description={t(
-                        'What each role can do and where. People can only manage roles below their own level.',
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                    <Heading
+                        title={t('Roles')}
+                        description={t(
+                            'What each role can do and where. People can only manage roles below their own level.',
+                        )}
+                    />
+                    {canCreate && (
+                        <Button asChild>
+                            <Link href={createRole()}>{t('New role')}</Link>
+                        </Button>
                     )}
-                />
+                </div>
 
                 {roles.length === 0 ? (
                     <EmptyState
@@ -154,6 +179,76 @@ export default function RolesIndex({ roles }: { roles: Role[] }) {
                                         ))}
                                     </ul>
                                 </details>
+
+                                {role.can_edit && (
+                                    <div className="flex flex-wrap items-end gap-3 border-t pt-3">
+                                        <Button
+                                            asChild
+                                            size="sm"
+                                            variant="outline"
+                                        >
+                                            <Link
+                                                href={editRole(role.id)}
+                                                aria-label={t('Edit :role', {
+                                                    role: role.name,
+                                                })}
+                                            >
+                                                {t('Edit')}
+                                            </Link>
+                                        </Button>
+                                        {role.kind === 'custom' && (
+                                            <Form
+                                                {...archive.form(role.id)}
+                                                options={{
+                                                    preserveScroll: true,
+                                                }}
+                                                className="flex flex-wrap items-end gap-2"
+                                            >
+                                                {({ processing, errors }) => (
+                                                    <>
+                                                        <div className="grid gap-1">
+                                                            <Label
+                                                                htmlFor={`archive-${role.id}`}
+                                                            >
+                                                                {t(
+                                                                    'Reason (kept in the audit log)',
+                                                                )}
+                                                            </Label>
+                                                            <Input
+                                                                id={`archive-${role.id}`}
+                                                                name="reason"
+                                                                required
+                                                                maxLength={500}
+                                                            />
+                                                            <InputError
+                                                                message={
+                                                                    errors.reason ??
+                                                                    errors.role
+                                                                }
+                                                            />
+                                                        </div>
+                                                        <Button
+                                                            type="submit"
+                                                            size="sm"
+                                                            variant="destructive"
+                                                            disabled={
+                                                                processing
+                                                            }
+                                                            aria-label={t(
+                                                                'Archive :role',
+                                                                {
+                                                                    role: role.name,
+                                                                },
+                                                            )}
+                                                        >
+                                                            {t('Archive')}
+                                                        </Button>
+                                                    </>
+                                                )}
+                                            </Form>
+                                        )}
+                                    </div>
+                                )}
                             </li>
                         ))}
                     </ul>

@@ -88,9 +88,9 @@ final class InvitationsController extends Controller
 
         try {
             $this->invitations->invite($user, (string) $validated['email'], $role, $scope);
-        } catch (AuthorizationException) {
-            // Hierarchy's reasons are not translated yet (PR-07c); say it plainly.
-            return back()->withErrors(['role_id' => __('You can’t invite someone with this role there.')])->withInput();
+        } catch (AuthorizationException $e) {
+            // Hierarchy's reason, already translated (ADR 0019).
+            return back()->withErrors(['role_id' => $e->getMessage()])->withInput();
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['email' => $e->getMessage()])->withInput();
         }
@@ -104,8 +104,8 @@ final class InvitationsController extends Controller
     {
         try {
             $this->invitations->resend($user, $this->find($invitation));
-        } catch (AuthorizationException) {
-            return back()->withErrors(['invitation' => __('You can’t manage this invitation.')]);
+        } catch (AuthorizationException $e) {
+            return back()->withErrors(['invitation' => $e->getMessage()]);
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['invitation' => $e->getMessage()]);
         }
@@ -119,8 +119,8 @@ final class InvitationsController extends Controller
     {
         try {
             $this->invitations->revoke($user, $this->find($invitation));
-        } catch (AuthorizationException) {
-            return back()->withErrors(['invitation' => __('You can’t manage this invitation.')]);
+        } catch (AuthorizationException $e) {
+            return back()->withErrors(['invitation' => $e->getMessage()]);
         } catch (InvalidArgumentException $e) {
             return back()->withErrors(['invitation' => $e->getMessage()]);
         }
