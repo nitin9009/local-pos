@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after PR-08)
+
+- **Hindi never showed in production.** The release archive left out `lang/`, so every string fell back to English. Fixed with three changes:
+  - `deploy/package.sh` is now the single definition of a release, used by the deploy workflow and CI through `.github/actions/build-release`, and it includes `lang/`;
+  - a new CI job, "Release package", builds the archive exactly as deploy does, unpacks it, checks the required paths, boots it, and asserts Hindi resolves from `lang/hi.json` and `lang/hi/*.php`, along with the Vite manifest, routes and the permission catalogue;
+  - `remote.sh prepare` refuses to activate a release missing `lang/hi`, the built assets or any other required path (`remote.sh verify-release`).
+- Command palette: every open starts with an empty search. Previously a query survived a theme action and the next search appended to it.
+- Language switching from the palette and the language buttons shares one helper (`switchLocale`), which re-renders with the new translations straight away.
+
 ### Added (PR-08: panel shells, UI and languages, ADR 0019)
 
 - Admin shell inside a business and platform shell for Super Admins. The sidebar is built on the server and filtered by permission, with the business name and **Switch business**.

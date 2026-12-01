@@ -1,0 +1,57 @@
+name: Build release
+description: >-
+  Builds the release archive exactly as it is deployed (ADR 0013): production
+  Composer dependencies, built assets, then deploy/package.sh. Used by the
+  deploy workflow and by CI's release check, so both test the same archive.
+
+inputs:
+  sha:
+    description: The commit SHA written to REVISION
+    required: true
+
+outputs:
+  archive:
+    description: Path of the .tar.gz
+    value: ${{ steps.package.outputs.archive }}
+  checksum:
+    description: SHA-256 of the archive
+    value: ${{ steps.package.outputs.checksum }}
+
+runs:
+  using: composite
+  steps:
+    - uses: shivammathur/setup-php@v2
+      with:
+        php-version: '8.4'
+        extensions: pdo_pgsql, pgsql, intl, bcmath, zip
+        coverage: none
+        tools: composer:v2
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: .nvmrc
+        cache: npm
+
+    - name: Install production PHP dependencies
+      shell: bash
+      working-directory: server
+      run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist
+
+    - name: Build front-end assets
+      shell: bash
+      run: |
+        # A throwaway .env lets artisan boot for Wayfinder; it is not shipped.
+        cp server/.env.example server/.env
+        (cd server && php artisan key:generate --no-interaction && php artisan wayfinder:generate --with-form --no-interaction)
+        npm ci
+        npm run build
+        rm server/.env
+
+    - name: Package the release
+      id: package
+      shell: bash
+      run: |
+        archive="$RUNNER_TEMP/release.tar.gz"
+        bash deploy/package.sh server "${{ inputs.sha }}" "$archive"
+        echo "archive=$archive" >> "$GITHUB_OUTPUT"
+        echo "checksum=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

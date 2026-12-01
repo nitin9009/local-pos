@@ -24,7 +24,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  PHP_VERSION: '8.4'
   HEALTH_URL: https://pos.adaptiveenterprisesolutions.com/up
   APP_DIR: apps/local-pos
 
@@ -67,47 +66,12 @@ jobs:
         id: release
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: pdo_pgsql, pgsql, intl, bcmath, zip
-          coverage: none
-          tools: composer:v2
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install production PHP dependencies
-        working-directory: server
-        run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress --prefer-dist
-
-      - name: Build front-end assets
-        run: |
-          # A throwaway .env lets artisan boot for Wayfinder; it is not shipped.
-          cp server/.env.example server/.env
-          (cd server && php artisan key:generate --no-interaction && php artisan wayfinder:generate --with-form --no-interaction)
-          npm ci
-          npm run build
-          rm server/.env
-
-      - name: Package the release
+      # The same build CI checks on every pull request (job "Release package").
+      - name: Build and package the release
         id: package
-        working-directory: server
-        run: |
-          echo "${{ steps.release.outputs.sha }}" > REVISION
-          archive="$RUNNER_TEMP/release.tar.gz"
-          # storage/ and .env come from shared/ on the server.
-          tar -czf "$archive" \
-            --exclude='public/hot' \
-            --exclude='bootstrap/cache/config.php' \
-            --exclude='bootstrap/cache/routes-*.php' \
-            REVISION artisan composer.json composer.lock \
-            app bootstrap config database public resources/views routes vendor
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
-          echo "checksum=$(sha256sum "$archive" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "size: $(du -h "$archive" | cut -f1)"
+        uses: ./.github/actions/build-release
+        with:
+          sha: ${{ steps.release.outputs.sha }}
 
       - name: Configure SSH
         env:
