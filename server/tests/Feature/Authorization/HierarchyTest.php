@@ -100,7 +100,7 @@ it('lets only the owner manage Admins, and nobody in the tenant manage the owner
 });
 
 it('stops a Manager without users.manage from managing anyone', function () {
-    hierarchyDenied(fn () => $this->members->deactivate($this->manager, $this->helperMembership, 'x'), 'users.manage');
+    hierarchyDenied(fn () => $this->members->deactivate($this->manager, $this->helperMembership, 'x'), 'Invite, deactivate and assign roles');
 });
 
 it('limits a branch user manager to lower levels in their own branch', function () {
@@ -125,13 +125,13 @@ it('grants only permissions the granter holds, where they hold them', function (
 
     // ...but not in the other branch.
     $second = $this->members->addMember($this->admin, User::factory()->create());
-    hierarchyDenied(fn () => $this->members->assignRole($this->manager, $second, $this->helperRole, $this->otherBranch), 'users.manage');
+    hierarchyDenied(fn () => $this->members->assignRole($this->manager, $second, $this->helperRole, $this->otherBranch), 'Invite, deactivate and assign roles');
 
     // items.manage: the Manager doesn't hold it at all.
     $itemsRole = $this->roles->create($this->admin, 'Item clerk', 4, Role::SCOPE_BRANCH, ['items.manage'], roleLimits());
     $third = User::factory()->create();
     $thirdMembership = giveRole($third, $this->helperRole, $this->branch);
-    hierarchyDenied(fn () => $this->members->assignRole($this->manager, $thirdMembership, $itemsRole, $this->branch), 'items.manage');
+    hierarchyDenied(fn () => $this->members->assignRole($this->manager, $thirdMembership, $itemsRole, $this->branch), 'Add and change items');
 });
 
 it('grants no limit more generous than the granter\'s own', function () {
@@ -139,7 +139,7 @@ it('grants no limit more generous than the granter\'s own', function () {
     $generous = $this->roles->create($this->admin, 'Discount desk', 4, Role::SCOPE_BRANCH, ['stock.view'], roleLimits(['max_discount_basis_points' => 3000]));
 
     // The Manager's ceiling is 20%; this role allows 30%.
-    hierarchyDenied(fn () => $this->members->assignRole($this->manager, $this->helperMembership, $generous, $this->branch), 'max_discount_basis_points');
+    hierarchyDenied(fn () => $this->members->assignRole($this->manager, $this->helperMembership, $generous, $this->branch), 'Maximum discount');
 
     // The Admin's ceiling is 100%.
     $this->members->assignRole($this->admin, $this->helperMembership, $generous, $this->branch);
@@ -165,8 +165,8 @@ it('shapes roles only below the actor, from permissions the actor holds tenant-w
 
     hierarchyDenied(fn () => $this->roles->update($this->admin, Role::query()->where('system_key', 'admin')->firstOrFail(), [], roleLimits()), 'Admin role');
     hierarchyDenied(fn () => $this->roles->update($this->owner, Role::query()->where('system_key', 'admin')->firstOrFail(), [], roleLimits()), 'Admin role');
-    hierarchyDenied(fn () => $this->roles->create($this->manager, 'Mine', 4, Role::SCOPE_BRANCH, ['stock.view'], roleLimits()), 'roles.manage');
-    hierarchyDenied(fn () => $this->roles->create($this->admin, 'Platform', 3, Role::SCOPE_BRANCH, ['platform.tenants.manage'], roleLimits()), 'not a tenant permission');
+    hierarchyDenied(fn () => $this->roles->create($this->manager, 'Mine', 4, Role::SCOPE_BRANCH, ['stock.view'], roleLimits()), 'Create and change roles');
+    hierarchyDenied(fn () => $this->roles->create($this->admin, 'Platform', 3, Role::SCOPE_BRANCH, ['platform.tenants.manage'], roleLimits()), 'not a permission a business role can have');
 });
 
 it('lets an Admin change a system role below them, and audits it', function () {

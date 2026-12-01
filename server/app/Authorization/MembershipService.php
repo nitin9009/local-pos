@@ -44,7 +44,7 @@ final class MembershipService
     public function establishOwner(User $user, Actor $actor): Membership
     {
         if (! $user->isActive()) {
-            throw new InvalidArgumentException('A deactivated user can\'t own a tenant.');
+            throw new InvalidArgumentException((string) __('A deactivated user can\'t own a business.'));
         }
 
         return $this->db->connection()->transaction(function () use ($user, $actor): Membership {
@@ -83,12 +83,12 @@ final class MembershipService
     public function addMember(User $actor, User $user): Membership
     {
         if (! $user->isActive()) {
-            throw new InvalidArgumentException('A deactivated user can\'t join a tenant.');
+            throw new InvalidArgumentException((string) __('A deactivated user can\'t join a business.'));
         }
 
         $existing = Membership::query()->where('user_id', $user->id)->first();
         if ($existing !== null) {
-            throw new InvalidArgumentException('This person already belongs to this business.');
+            throw new InvalidArgumentException((string) __('This person already belongs to this business.'));
         }
 
         // Checked against the new, role-less membership: tenant-wide users.manage.
@@ -117,7 +117,7 @@ final class MembershipService
     public function joinByInvitation(User $user, User $inviter, Role $role, Company|Branch|null $scope, array $context): Membership
     {
         if (! $user->isActive()) {
-            throw new InvalidArgumentException('A deactivated user can\'t join a business.');
+            throw new InvalidArgumentException((string) __('A deactivated user can\'t join a business.'));
         }
 
         $this->assertScopeFits($role, $scope);
@@ -125,7 +125,7 @@ final class MembershipService
         $existing = $this->access->load($user->id);
 
         if ($existing !== null && ! $existing->isActive()) {
-            throw new InvalidArgumentException('Your membership of this business was deactivated. Ask its Admin to reactivate it.');
+            throw new InvalidArgumentException((string) __('Your membership of this business was deactivated. Ask its Admin to reactivate it.'));
         }
 
         $target = $existing ?? new Membership(['user_id' => $user->id]);
@@ -173,7 +173,7 @@ final class MembershipService
         $this->hierarchy->assertCanAssign($actor, $target, $role, $scope);
 
         if (! $target->isActive()) {
-            throw new InvalidArgumentException('Reactivate this membership before giving it roles.');
+            throw new InvalidArgumentException((string) __('Reactivate this membership before giving it roles.'));
         }
 
         return $this->db->connection()->transaction(function () use ($actor, $target, $role, $scope): MembershipRole {
@@ -239,7 +239,7 @@ final class MembershipService
                 ->contains(fn (MembershipRole $assignment): bool => $assignment->role->isAdmin());
 
             if (! $isAdmin) {
-                throw new InvalidArgumentException('Ownership can only go to an active Admin.');
+                throw new InvalidArgumentException((string) __('Ownership can only go to an active Admin.'));
             }
 
             $from = Membership::query()->where('is_owner', true)->lockForUpdate()->first();
@@ -316,11 +316,13 @@ final class MembershipService
         };
 
         if (! $fits) {
-            throw new InvalidArgumentException(match ($role->scope_type) {
-                Role::SCOPE_TENANT => "The {$role->name} role applies to the whole business, not one company or branch.",
-                Role::SCOPE_COMPANY => "Choose the company the {$role->name} role applies to.",
-                Role::SCOPE_BRANCH => "Choose the branch the {$role->name} role applies to.",
-                default => "The {$role->name} role is assigned to a counter; counters arrive with device registration (PR-09).",
+            $name = ['role' => $role->isSystem() ? (string) __($role->name) : $role->name];
+
+            throw new InvalidArgumentException((string) match ($role->scope_type) {
+                Role::SCOPE_TENANT => __('The :role role applies to the whole business, not one company or branch.', $name),
+                Role::SCOPE_COMPANY => __('Choose the company the :role role applies to.', $name),
+                Role::SCOPE_BRANCH => __('Choose the branch the :role role applies to.', $name),
+                default => __('The :role role is given at a counter; counters arrive with device registration.', $name),
             });
         }
     }
@@ -337,7 +339,7 @@ final class MembershipService
     private function fresh(Membership $membership): Membership
     {
         return $this->access->load($membership->user_id)
-            ?? throw new InvalidArgumentException('This membership no longer exists.');
+            ?? throw new InvalidArgumentException((string) __('This membership no longer exists.'));
     }
 
     private function validReason(string $reason): string
@@ -345,7 +347,7 @@ final class MembershipService
         $reason = trim($reason);
 
         if ($reason === '') {
-            throw new InvalidArgumentException('Give a reason; it is recorded in the audit log.');
+            throw new InvalidArgumentException((string) __('Give a reason; it is recorded in the audit log.'));
         }
 
         return $reason;

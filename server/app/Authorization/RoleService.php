@@ -49,11 +49,11 @@ final class RoleService
         $limits = $this->catalogue->validLimits($limits);
 
         if (! in_array($level, [3, 4], true)) {
-            throw new InvalidArgumentException('A custom role has level 3 or 4.');
+            throw new InvalidArgumentException((string) __('A custom role has level 3 or 4.'));
         }
 
         if (! in_array($scopeType, [Role::SCOPE_COMPANY, Role::SCOPE_BRANCH], true)) {
-            throw new InvalidArgumentException('A custom role applies to a company or a branch.');
+            throw new InvalidArgumentException((string) __('A custom role applies to a company or a branch.'));
         }
 
         $this->hierarchy->assertCanShapeRole($actor, $level, $permissions, $limits);
@@ -95,7 +95,7 @@ final class RoleService
         $limits = $this->catalogue->validLimits($limits);
 
         if ($role->isArchived()) {
-            throw new InvalidArgumentException('Restore an archived role before changing it.');
+            throw new InvalidArgumentException((string) __('Restore an archived role before changing it.'));
         }
 
         $this->hierarchy->assertCanShapeRole($actor, $role->level, $permissions, $limits, $role);
@@ -130,7 +130,7 @@ final class RoleService
     public function archive(User $actor, Role $role, string $reason): Role
     {
         if ($role->isSystem()) {
-            throw new InvalidArgumentException('System roles can\'t be archived.');
+            throw new InvalidArgumentException((string) __('System roles can\'t be archived.'));
         }
 
         $this->hierarchy->assertCanShapeRole($actor, $role->level, [], $this->catalogue->mostGenerous([]), $role);
@@ -155,7 +155,7 @@ final class RoleService
         $name = trim($name);
 
         if ($name === '' || mb_strlen($name) > 100) {
-            throw new InvalidArgumentException('A role name must be 1 to 100 characters.');
+            throw new InvalidArgumentException((string) __('A role name must be 1 to 100 characters.'));
         }
 
         return $name;
@@ -166,7 +166,7 @@ final class RoleService
         $reason = trim($reason);
 
         if ($reason === '') {
-            throw new InvalidArgumentException('Give a reason; it is recorded in the audit log.');
+            throw new InvalidArgumentException((string) __('Give a reason; it is recorded in the audit log.'));
         }
 
         return $reason;

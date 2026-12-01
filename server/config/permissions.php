@@ -77,6 +77,33 @@ return [
         'reports.gst' => 'GST reports and returns data',
     ],
 
+    /*
+    | Headings for the role editor: the part of each key before the first dot.
+    | Every tenant permission's group needs one (PermissionCatalogue::problems).
+    */
+    'groups' => [
+        'users' => 'People',
+        'roles' => 'Roles',
+        'audit' => 'Audit log',
+        'companies' => 'Companies',
+        'branches' => 'Branches and godowns',
+        'financial_years' => 'Financial years',
+        'devices' => 'Counters and devices',
+        'settings' => 'Settings',
+        'items' => 'Items',
+        'parties' => 'Customers and suppliers',
+        'price_lists' => 'Price lists',
+        'taxes' => 'Taxes',
+        'units' => 'Units',
+        'sales' => 'Selling',
+        'shifts' => 'Shifts',
+        'purchases' => 'Purchases',
+        'stock' => 'Stock',
+        'accounts' => 'Accounts',
+        'vouchers' => 'Vouchers',
+        'reports' => 'Reports',
+    ],
+
     'platform' => [
         'platform.tenants.manage' => 'Create, rename, suspend and reactivate tenants',
         'platform.users.manage' => 'Deactivate and reactivate users; grant and revoke Super Admin',
@@ -93,10 +120,10 @@ return [
     | (1000 = 10%), a return limit in paise.
     */
     'limits' => [
-        'max_discount_basis_points' => ['type' => 'integer', 'min' => 0, 'max' => 10000],
-        'bill_edit_window_minutes' => ['type' => 'integer', 'min' => 0, 'max' => 525600],
-        'max_return_paise' => ['type' => 'integer', 'min' => 0, 'max' => 9_000_000_000_000],
-        'see_cost_and_margin' => ['type' => 'boolean'],
+        'max_discount_basis_points' => ['type' => 'integer', 'min' => 0, 'max' => 10000, 'label' => 'Maximum discount'],
+        'bill_edit_window_minutes' => ['type' => 'integer', 'min' => 0, 'max' => 525600, 'label' => 'Bill edit window'],
+        'max_return_paise' => ['type' => 'integer', 'min' => 0, 'max' => 9_000_000_000_000, 'label' => 'Return limit'],
+        'see_cost_and_margin' => ['type' => 'boolean', 'label' => 'Cost and margin visibility'],
     ],
 
     /*

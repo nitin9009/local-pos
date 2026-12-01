@@ -58,14 +58,32 @@ final class PermissionCatalogue
     }
 
     /**
-     * @return array<string, array{type: string, min?: int, max?: int}>
+     * @return array<string, array{type: string, min?: int, max?: int, label: string}>
      */
     public function limitDefinitions(): array
     {
-        /** @var array<string, array{type: string, min?: int, max?: int}> $limits */
+        /** @var array<string, array{type: string, min?: int, max?: int, label: string}> $limits */
         $limits = $this->config->get('permissions.limits', []);
 
         return $limits;
+    }
+
+    /**
+     * A permission group's heading in the user's language ("items" → Items).
+     */
+    public function groupLabel(string $group): string
+    {
+        $labels = $this->config->get('permissions.groups', []);
+
+        return (string) __(is_array($labels) && is_string($labels[$group] ?? null) ? $labels[$group] : $group);
+    }
+
+    /**
+     * A limit's name in the user's language, for messages and forms.
+     */
+    public function limitLabel(string $limit): string
+    {
+        return (string) __($this->limitDefinitions()[$limit]['label'] ?? $limit);
     }
 
     /**
@@ -113,20 +131,20 @@ final class PermissionCatalogue
 
         $unknown = array_diff(array_map('strval', array_keys($limits)), array_keys($definitions));
         if ($unknown !== []) {
-            throw new InvalidArgumentException('Unknown role limits: '.implode(', ', $unknown).'.');
+            throw new InvalidArgumentException((string) __('Unknown role limits: :limits.', ['limits' => implode(', ', $unknown)]));
         }
 
         $valid = [];
         foreach ($definitions as $name => $definition) {
             if (! array_key_exists($name, $limits)) {
-                throw new InvalidArgumentException("The role limit [{$name}] is missing.");
+                throw new InvalidArgumentException((string) __('Set the :limit.', ['limit' => $this->limitLabel($name)]));
             }
 
             $value = $limits[$name];
 
             if ($definition['type'] === 'boolean') {
                 if (! is_bool($value)) {
-                    throw new InvalidArgumentException("The role limit [{$name}] must be true or false.");
+                    throw new InvalidArgumentException((string) __(':limit must be yes or no.', ['limit' => $this->limitLabel($name)]));
                 }
                 $valid[$name] = $value;
 
@@ -137,7 +155,7 @@ final class PermissionCatalogue
             $max = $definition['max'] ?? PHP_INT_MAX;
 
             if (! is_int($value) || $value < $min || $value > $max) {
-                throw new InvalidArgumentException("The role limit [{$name}] must be a whole number from {$min} to {$max}.");
+                throw new InvalidArgumentException((string) __(':limit must be a whole number from :min to :max.', ['limit' => $this->limitLabel($name), 'min' => $min, 'max' => $max]));
             }
             $valid[$name] = $value;
         }
@@ -209,9 +227,15 @@ final class PermissionCatalogue
     {
         $problems = [];
 
+        $groups = $this->config->get('permissions.groups', []);
+
         foreach (array_keys($this->tenantPermissions()) as $key) {
             if (preg_match(self::KEY_PATTERN, $key) !== 1 || str_starts_with($key, 'platform.')) {
                 $problems[] = "tenant permission [{$key}] must look like group.action and not start with platform.";
+            }
+
+            if (! is_array($groups) || ! isset($groups[explode('.', $key)[0]])) {
+                $problems[] = "tenant permission [{$key}] has no heading in permissions.groups";
             }
         }
 
