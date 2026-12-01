@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (security audit, ADR 0013 amendment)
+
+- Daily **Security audit** workflow (06:00 IST, or by hand). It runs `composer audit` and `npm audit` on `main`, opens one `security-advisory` issue when an advisory appears, updates it only when the findings change, and closes it when the audits are clean. It is the only workflow with `issues: write`.
+- Rule: when an advisory blocks `main`, the fix PR merges first. This is recorded in ADR 0013 and the deploy runbook.
+
 ### Security
 
 - `cross-spawn` 7.0.6 → 7.1.2 (GHSA-ghv9-86vm-4v8m, critical: command injection on Windows when spawning batch files). It is used only by ESLint, a development tool, and the change touches the lock file only.

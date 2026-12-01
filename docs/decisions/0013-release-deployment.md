@@ -90,3 +90,19 @@ The host is shared cPanel hosting. It has SSH and no Node.js. Whether rsync is i
    - a failing server check: the gate fails.
 
 **Consequences.** A deploy no longer goes red because of the runner's IP. What it no longer proves is that the site is reachable from the internet. The warning shows when that fails, so a real outage can be told apart from greylisting. The rollback workflow uses the same gate.
+
+## Amendment (2026-12-01): security advisories and deploys
+
+**Context.** CI #111 on `main` failed at `npm audit`: a critical advisory for `cross-spawn` (GHSA-ghv9-86vm-4v8m) was published after #17's pull request had passed. Deploy only runs after a green CI, so #19 deployed but #17 was skipped, with nothing to say why until someone looked. A new advisory can land on any day, unrelated to the change being merged.
+
+**Decision.**
+1. **Audits stay blocking**, on pull requests and on `main`: `composer audit` and `npm audit`. A release that fails a security audit doesn't go live.
+2. **The fix PR goes first.** When an advisory blocks `main`, the next PR to merge is a small one that updates the affected package, lock file only where possible and never with `--force`, with all four CI jobs green. Nothing else merges before it. Its deploy then carries everything merged since the last green deploy.
+3. **Daily warning.** `.github/workflows/security-audit.yml` runs `scripts/security-audit.sh` at 06:00 IST, and on demand, against `main`'s lock files:
+   - **advisories found:** it opens one issue labelled `security-advisory` ("Security advisory blocks deploys") with both audits' output and the "fix PR first" rule. The run is marked red.
+   - **an issue is already open:** it updates the issue only when the findings change, tracked by a fingerprint of the output, and adds a comment then. Repeated daily runs add nothing.
+   - **clean:** it closes the open issue with a comment.
+4. **Permissions.** That workflow is the only one with `issues: write`. CI and deploy keep `contents: read`.
+5. `scripts/tests/security-audit-test.sh` runs in CI's deploy-scripts job, with stub `composer`, `npm` and `gh`. It covers clean with and without an open issue, opening a labelled issue, updating on changed findings, and staying quiet on unchanged ones.
+
+**Consequences.** An advisory is noticed within a day, usually before a merge runs into it, and the open issue says what to do. Deploys still wait for the fix: we choose being late over shipping a failed audit.
