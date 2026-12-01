@@ -4,8 +4,9 @@
 # deploy/health-gate.sh (gate plus a non-blocking public check).
 #
 # Usage: deploy/tests/health-test.sh
-# The checks are single-quoted on purpose: check() evaluates them later.
-# shellcheck disable=SC2016
+# The checks are single-quoted on purpose: check() evaluates them later, so
+# the helper functions look unreachable to ShellCheck (SC2317).
+# shellcheck disable=SC2016,SC2317
 set -uo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
