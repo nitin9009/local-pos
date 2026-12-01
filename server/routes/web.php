@@ -1,10 +1,12 @@
 <?php
 
+use App\Http\Controllers\Access\RoleEditorController;
 use App\Http\Controllers\Access\RoleIndexController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\People\InvitationsController as PeopleInvitations;
+use App\Http\Controllers\People\PeopleController;
 use App\Http\Controllers\Platform\TenantsController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
 use Illuminate\Routing\RouteCollection;
@@ -28,6 +30,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Tenant pages: a chosen tenant, then a permission (ADR 0018).
     Route::middleware('tenant')->group(function () {
         Route::get('roles', RoleIndexController::class)->middleware('can:roles.view')->name('roles.index');
+
+        // The role editor (ADR 0018): RoleService applies the hierarchy.
+        Route::middleware('can:roles.manage')->group(function () {
+            Route::get('roles/new', [RoleEditorController::class, 'create'])->name('roles.create');
+            Route::post('roles', [RoleEditorController::class, 'store'])->middleware('throttle:30,1')->name('roles.store');
+            Route::get('roles/{role}/edit', [RoleEditorController::class, 'edit'])->whereUuid('role')->name('roles.edit');
+            Route::put('roles/{role}', [RoleEditorController::class, 'update'])->whereUuid('role')->middleware('throttle:30,1')->name('roles.update');
+            Route::post('roles/{role}/archive', [RoleEditorController::class, 'archive'])->whereUuid('role')->name('roles.archive');
+        });
+
+        // People (ADR 0018): listing needs users.view; changes users.manage,
+        // then MembershipService applies the hierarchy.
+        Route::get('people', [PeopleController::class, 'index'])->middleware('can:users.view')->name('people.index');
+        Route::middleware('can:users.manage')->prefix('people/{membership}')->whereUuid('membership')->name('people.')->group(function () {
+            Route::post('roles', [PeopleController::class, 'assignRole'])->middleware('throttle:30,1')->name('roles.assign');
+            Route::post('roles/{assignment}/remove', [PeopleController::class, 'removeRole'])->whereUuid('assignment')->name('roles.remove');
+            Route::post('deactivate', [PeopleController::class, 'deactivate'])->name('deactivate');
+            Route::post('reactivate', [PeopleController::class, 'reactivate'])->name('reactivate');
+        });
 
         // Invitations to join this business (ADR 0020).
         Route::middleware('can:users.manage')->prefix('people/invitations')->name('people.invitations.')->group(function () {

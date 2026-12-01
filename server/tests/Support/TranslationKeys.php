@@ -59,6 +59,12 @@ final class TranslationKeys
         foreach ($catalogue->systemRoles() as $role) {
             $keys[$role['name']] = true;
         }
+        foreach ($catalogue->limitDefinitions() as $limit) {
+            $keys[$limit['label']] = true;
+        }
+        foreach ((array) config('permissions.groups', []) as $label) {
+            $keys[(string) $label] = true;
+        }
 
         $navigation = new ReflectionClass(Navigation::class);
         foreach (['TENANT', 'PLATFORM'] as $constant) {

@@ -52,11 +52,11 @@ final class Hierarchy
         $actorMembership = $this->activeMembership($actor);
 
         if ($target->user_id === $actor->id) {
-            $this->deny('You can\'t change your own membership or roles.');
+            $this->deny(__('You can\'t change your own membership or roles.'));
         }
 
         if ($target->is_owner) {
-            $this->deny('Only a Super Admin can change the tenant owner.');
+            $this->deny(__('Only a Super Admin can change the business owner.'));
         }
 
         $current = TenantAccess::activeAssignmentsOf($target);
@@ -65,7 +65,7 @@ final class Hierarchy
             $this->assertManagesScope($actor, 'users.manage', $current);
         }
 
-        $this->assertOutranks($actorMembership, TenantAccess::levelOf($target), 'this person');
+        $this->assertOutranks($actorMembership, TenantAccess::levelOf($target), __('You can\'t manage this person: they are at your level or above.'));
     }
 
     /**
@@ -76,11 +76,11 @@ final class Hierarchy
         $this->assertManages($actor, $target, assigning: true);
 
         if ($role->isArchived()) {
-            $this->deny('This role is archived.');
+            $this->deny(__('This role is archived.'));
         }
 
         $actorMembership = $this->activeMembership($actor);
-        $this->assertOutranks($actorMembership, $role->level, 'the '.$role->name.' role');
+        $this->assertOutranks($actorMembership, $role->level, __('You can\'t give the :role role: it is at your level or above.', ['role' => $this->roleName($role)]));
 
         $assignment = new MembershipRole([
             'company_id' => $scope instanceof Company ? $scope->id : null,
@@ -98,7 +98,7 @@ final class Hierarchy
             }
 
             if (! $this->holdsOver($actor, $permission, $assignment)) {
-                $this->deny("You can't grant {$permission}: you don't hold it there yourself.");
+                $this->deny(__('You can\'t give the permission “:permission”: you don\'t have it there yourself.', ['permission' => $this->permissionName($permission)]));
             }
         }
 
@@ -118,26 +118,26 @@ final class Hierarchy
         $actorMembership = $this->activeMembership($actor);
 
         if ($existing?->isAdmin() === true) {
-            $this->deny('The Admin role always holds every permission and can\'t be changed.');
+            $this->deny(__('The Admin role always holds every permission and can\'t be changed.'));
         }
 
         if (! $this->holdsTenantWide($actor, 'roles.manage')) {
-            $this->deny('You need roles.manage for the whole business to change roles.');
+            $this->deny(__('You need the permission “:permission” for the whole business to change roles.', ['permission' => $this->permissionName('roles.manage')]));
         }
 
-        $this->assertOutranksStrictly($actorMembership, $level, 'a role at level '.$level);
+        $this->assertOutranksStrictly($actorMembership, $level, __('You can\'t make a role at level :level: it is at your level or above.', ['level' => $level]));
 
         if ($existing !== null) {
-            $this->assertOutranksStrictly($actorMembership, $existing->level, 'the '.$existing->name.' role');
+            $this->assertOutranksStrictly($actorMembership, $existing->level, __('You can\'t change the :role role: it is at your level or above.', ['role' => $this->roleName($existing)]));
         }
 
         foreach ($permissions as $permission) {
             if (! $this->catalogue->isTenant($permission)) {
-                $this->deny("[{$permission}] is not a tenant permission.");
+                $this->deny(__('That is not a permission a business role can have.'));
             }
 
             if (! $this->holdsTenantWide($actor, $permission)) {
-                $this->deny("You can't grant {$permission}: you don't hold it for the whole business.");
+                $this->deny(__('You can\'t give the permission “:permission”: you don\'t have it for the whole business.', ['permission' => $this->permissionName($permission)]));
             }
         }
 
@@ -152,7 +152,7 @@ final class Hierarchy
         $exceeding = $this->catalogue->exceeding($limits, $this->access->limits($actor, $scope));
 
         if ($exceeding !== []) {
-            $this->deny('You can\'t give limits more generous than your own: '.implode(', ', $exceeding).'.');
+            $this->deny(__('You can\'t give limits more generous than your own: :limits.', ['limits' => implode(', ', array_map(fn (string $limit): string => $this->catalogue->limitLabel($limit), $exceeding))]));
         }
     }
 
@@ -166,17 +166,17 @@ final class Hierarchy
         $holding = $this->access->assignmentsHolding($actor, $permission);
 
         if ($holding === []) {
-            $this->deny("You need {$permission} to do this.");
+            $this->deny(__('You need the permission “:permission” to do this.', ['permission' => $this->permissionName($permission)]));
         }
 
         // A member with no roles yet belongs to no scope: only tenant-wide holders manage them.
         if ($assignments === [] && ! $this->holdsTenantWide($actor, $permission)) {
-            $this->deny("You need {$permission} for the whole business to manage someone with no roles.");
+            $this->deny(__('You need the permission “:permission” for the whole business to manage someone with no roles yet.', ['permission' => $this->permissionName($permission)]));
         }
 
         foreach ($assignments as $assignment) {
             if (! $this->holdsOver($actor, $permission, $assignment)) {
-                $this->deny("You need {$permission} wherever this person's roles apply.");
+                $this->deny(__('You need the permission “:permission” wherever this person\'s roles apply.', ['permission' => $this->permissionName($permission)]));
             }
         }
     }
@@ -206,7 +206,7 @@ final class Hierarchy
     /**
      * $level must be below the actor's, except that the owner may manage level 2.
      */
-    private function assertOutranks(Membership $actor, int $level, string $what): void
+    private function assertOutranks(Membership $actor, int $level, string $refusal): void
     {
         $actorLevel = TenantAccess::levelOf($actor);
 
@@ -218,27 +218,40 @@ final class Hierarchy
             return;
         }
 
-        $this->deny("You can't manage {$what}: it is at your level or above.");
+        $this->deny($refusal);
     }
 
     /**
      * $level must be strictly below the actor's: owners get no exception for roles.
      */
-    private function assertOutranksStrictly(Membership $actor, int $level, string $what): void
+    private function assertOutranksStrictly(Membership $actor, int $level, string $refusal): void
     {
         if (TenantAccess::levelOf($actor) >= $level) {
-            $this->deny("You can't manage {$what}: it is at your level or above.");
+            $this->deny($refusal);
         }
     }
 
     private function activeMembership(User $actor): Membership
     {
         return $this->access->membership($actor)
-            ?? $this->deny('You are not an active member of this business.');
+            ?? $this->deny(__('You are not an active member of this business.'));
     }
 
+    /**
+     * Refusals are shown to the user, so they are already translated (ADR 0019).
+     */
     private function deny(string $reason): never
     {
         throw new AuthorizationException($reason);
+    }
+
+    private function permissionName(string $permission): string
+    {
+        return (string) __($this->catalogue->tenantPermissions()[$permission] ?? $permission);
+    }
+
+    private function roleName(Role $role): string
+    {
+        return $role->isSystem() ? (string) __($role->name) : $role->name;
     }
 }

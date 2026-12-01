@@ -33,7 +33,8 @@ it('opens the only business a user belongs to, straight after sign-in', function
             ->component('dashboard')
             ->where('view', 'tenant')
             ->where('tenant.name', 'Only shop')
-            ->where('navigation.1.href', '/roles'));
+            ->where('navigation.1.href', '/people')
+            ->where('navigation.2.href', '/roles'));
 });
 
 it('lists only the user\'s own businesses in the picker', function () {

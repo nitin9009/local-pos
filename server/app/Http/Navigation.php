@@ -24,6 +24,7 @@ final class Navigation
      */
     private const TENANT = [
         ['Business', 'Dashboard', 'dashboard', 'layout-grid', null],
+        ['People and access', 'People', 'people.index', 'users', 'users.view'],
         ['People and access', 'Roles', 'roles.index', 'shield', 'roles.view'],
         ['People and access', 'Invitations', 'people.invitations.index', 'mail', 'users.manage'],
     ];
