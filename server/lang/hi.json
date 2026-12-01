@@ -160,6 +160,7 @@
     "Something went wrong.": "कुछ गड़बड़ हो गई।",
     "Stock reports": "स्टॉक रिपोर्ट",
     "Switch business": "व्यवसाय बदलें",
+    "Switch business (current: :name)": "व्यवसाय बदलें (अभी: :name)",
     "System": "सिस्टम",
     "System roles are added when the business is created.": "व्यवसाय बनने पर सिस्टम भूमिकाएँ जुड़ जाती हैं।",
     "System theme": "सिस्टम थीम",

@@ -74,3 +74,10 @@ Listing a user's tenants crosses tenants. `memberships` has a RESTRICTIVE tenant
 - **Labels.** Text a screen reader or tooltip reads is interface text too. `aria-label`, `title`, `placeholder`, `alt`, `sr-only` text and dialog or sheet titles go through `t()`. `TranslationsTest` scans the front end and names any literal it finds; only `email@example.com` is allowed. The toaster moved from the app root into the layouts, because only inside the app can it read the language for its label.
 - **`<html lang>`** is updated on Inertia's `success` event, which follows the POST and redirect of a language switch, as well as on `navigate` (back and forward).
 - **Glossary.** `docs/i18n/glossary.md` sets the Hindi vocabulary. It prefers the words shopkeepers and accountants use (सप्लायर, प्राइस लिस्ट, एडजस्ट, ट्रांसफ़र, अकाउंटेंट, लेजर, टू-फ़ैक्टर साइन-इन) over formal Sanskritised ones, and व्यवसाय over टेनेंट. A native speaker reviews `hi.json` against it.
+
+## Amendment (2026-12-01): icon-only controls
+
+lucide-react 1.x renders icons `aria-hidden` unless they're given an accessible name, so an icon on its own names nothing.
+- `local/no-icon-only-control` is a small ESLint rule in `server/eslint.config.js`, with no new package. It fails on a `button`, `a`, `Button`, `Link`, `SidebarMenuButton` or `TextLink` whose children are only lucide icons, unless it has `aria-label`, `aria-labelledby`, `title` or spread props.
+- jsx-a11y's `control-has-associated-label` doesn't catch this, because it assumes any component child might render text.
+- Controls named only by an icon get `aria-label={t(...)}` or `sr-only` text. "Switch business" is named on its link.

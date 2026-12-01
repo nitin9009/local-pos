@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (lucide-react 1.x, accessible names)
+
+- `lucide-react` 0.475.0 → 1.82.0 (from Dependabot #21). No icon imports needed renaming: every name we use, including old aliases such as `Loader2Icon` and `MoreHorizontal`, still exists. Icons are now `aria-hidden` unless given an accessible name.
+- New ESLint rule `local/no-icon-only-control` (in `eslint.config.js`; no new package) fails CI on a button or link whose only content is lucide icons and has no text, `sr-only` text, `aria-label` or `title`. jsx-a11y's own rule can't detect this.
+- **Switch business** is named on the link itself ("Switch business (current: …)"), so it keeps a name with the sidebar collapsed to icons. `AccessibleNamesTest` pins it and the rule.
+
+### Security
+
+- Fortify's `GET /user/two-factor-recovery-codes` route is removed. That URL now answers 404 to everyone, signed in or not, password confirmed or not; it used to answer 423 or 404 depending on the session. Only regenerating (POST) remains. `RecoveryCodesTest` pins it.
+
 ### Added (security audit, ADR 0013 amendment)
 
 - Daily **Security audit** workflow (06:00 IST, or by hand). It runs `composer audit` and `npm audit` on `main`, opens one `security-advisory` issue when an advisory appears, updates it only when the findings change, and closes it when the audits are clean. It is the only workflow with `issues: write`.

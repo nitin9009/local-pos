@@ -44,9 +44,15 @@ export function AppSidebar() {
                                     children: t('Switch business'),
                                 }}
                             >
+                                {/* Named on the link itself, so a screen reader
+                                    says it even with the sidebar collapsed to icons. */}
                                 <Link
                                     href={selectTenant()}
                                     data-test="switch-tenant"
+                                    aria-label={t(
+                                        'Switch business (current: :name)',
+                                        { name: tenant.name },
+                                    )}
                                 >
                                     <Building2 aria-hidden />
                                     <span className="truncate">
@@ -54,7 +60,7 @@ export function AppSidebar() {
                                     </span>
                                     <ArrowLeftRight
                                         className="ml-auto opacity-60"
-                                        aria-label={t('Switch business')}
+                                        aria-hidden
                                     />
                                 </Link>
                             </SidebarMenuButton>

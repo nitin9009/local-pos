@@ -33,6 +33,8 @@ final class RouteAccess
         'password.update',
         'two-factor.login',
         'two-factor.login.store',
+        // Answers 404 to everyone: recovery codes are never fetched (ADR 0017).
+        'two-factor.recovery-codes.removed',
     ];
 
     /**
@@ -63,7 +65,6 @@ final class RouteAccess
         'two-factor.disable',
         'two-factor.qr-code',
         'two-factor.secret-key',
-        'two-factor.recovery-codes',
         'two-factor.regenerate-recovery-codes',
     ];
 

@@ -6,6 +6,90 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+/**
+ * local/no-icon-only-control: a button or link whose only content is
+ * lucide-react icons has no accessible name (lucide-react 1.x marks icons
+ * aria-hidden). Give it text, t('...'), sr-only text, or an aria-label.
+ * jsx-a11y's control-has-associated-label can't see this: it assumes any
+ * component child, such as <Search />, might render text.
+ */
+const CONTROLS = new Set([
+    'button',
+    'a',
+    'Button',
+    'Link',
+    'SidebarMenuButton',
+    'TextLink',
+]);
+const NAMING_ATTRIBUTES = new Set(['aria-label', 'aria-labelledby', 'title']);
+const local = {
+    rules: {
+        'no-icon-only-control': {
+            meta: {
+                type: 'problem',
+                messages: {
+                    iconOnly:
+                        "This {{name}} shows only an icon, so a screen reader can't name it. Add text, sr-only text or aria-label={t(...)}.",
+                },
+                schema: [],
+            },
+            create(context) {
+                const icons = new Set();
+                const elementName = (node) =>
+                    node.name.type === 'JSXIdentifier' ? node.name.name : null;
+
+                return {
+                    ImportDeclaration(node) {
+                        if (node.source.value === 'lucide-react') {
+                            node.specifiers.forEach((specifier) =>
+                                icons.add(specifier.local.name),
+                            );
+                        }
+                    },
+                    JSXElement(node) {
+                        const name = elementName(node.openingElement);
+                        if (!name || !CONTROLS.has(name)) {
+                            return;
+                        }
+
+                        const named = node.openingElement.attributes.some(
+                            (attribute) =>
+                                attribute.type === 'JSXSpreadAttribute' ||
+                                NAMING_ATTRIBUTES.has(attribute.name?.name),
+                        );
+                        if (named) {
+                            return;
+                        }
+
+                        let iconCount = 0;
+                        const onlyIcons = node.children.every((child) => {
+                            if (child.type === 'JSXText') {
+                                return child.value.trim() === '';
+                            }
+                            if (
+                                child.type === 'JSXElement' &&
+                                icons.has(elementName(child.openingElement))
+                            ) {
+                                iconCount += 1;
+                                return true;
+                            }
+                            // Text, expressions and other elements may carry a name.
+                            return false;
+                        });
+
+                        if (onlyIcons && iconCount > 0) {
+                            context.report({
+                                node: node.openingElement,
+                                messageId: 'iconOnly',
+                                data: { name },
+                            });
+                        }
+                    },
+                };
+            },
+        },
+    },
+};
 export default defineConfig(
     {
         ignores: [
@@ -28,6 +112,7 @@ export default defineConfig(
     jsxA11y.flatConfigs.recommended,
     {
         files: ['**/*.{ts,tsx}'],
+        plugins: { local },
         languageOptions: {
             globals: globals.browser,
         },
@@ -36,6 +121,8 @@ export default defineConfig(
             // the counter's item search) is deliberate: brief §5 requires the
             // counter search box to stay focused. Never autofocus elsewhere.
             'jsx-a11y/no-autofocus': 'off',
+            // Every button and link needs a name a screen reader can say.
+            'local/no-icon-only-control': 'error',
         },
     },
     // Last: turns off ESLint rules that would fight Prettier's formatting.

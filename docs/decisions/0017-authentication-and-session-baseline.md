@@ -89,3 +89,5 @@ The starter kit (ADR 0008) brings Fortify with confirmed TOTP and a per-email-an
 5. `RecoveryCodesTest` covers this: the Security page's HTML and props on load contain no codes; the endpoint returns 404; a stale confirmation is sent to confirm; codes appear on the next page once and not on the one after; and the confirmation flow shows them once.
 
 **Consequences.** A user who loses their codes must regenerate them; they can't look them up. Anyone who saw the codes before this change should regenerate.
+
+**Follow-up.** The controller override still left Fortify's GET route in place: it answered 423 outside the password-confirm window and 404 inside it. `routes/web.php` now removes that route from the collection, and the route cache is built without it. In its place is a GET that answers 404 to everyone, so the URL isn't a 405 next to the remaining POST. Regenerating (POST) is unchanged.
