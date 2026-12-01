@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-07c: people and roles, ADR 0018 amendment)
+
+- **People** page: everyone in the business with their roles and where each applies. Give a role (with the company or branch it needs), remove a role, and remove or restore access with a reason. Controls appear only where you may manage that person, and the server checks again on every change.
+- **Role editor:** create a custom role, change permissions and limits, and archive a custom role.
+  - Permissions you don't hold for the whole business can't be ticked.
+  - Limits show your own as the ceiling, and are entered in % and ₹ but stored as basis points and paise without floats.
+  - The Admin role stays not editable.
+
+### Changed
+
+- Every hierarchy refusal and user-facing service message is translated. It names permissions by their description, and limits by their label ("Maximum discount"). The Invitations page shows the real reason.
+- `config/permissions.php` gains limit labels and permission group headings. `permissions:sync` refuses a catalogue with a group that has no heading.
+
 ### Security (database guards, ADR 0021)
 
 - **Table-owner triggers that cPanel's grant synchronisation can't undo:**

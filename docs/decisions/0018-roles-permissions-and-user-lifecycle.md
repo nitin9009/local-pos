@@ -94,3 +94,16 @@ Nitin confirmed the decisions above after PR #15, with these additions:
 3. **Super Admins** have no tenant access by status. Support access (PR-09) must be time-limited, written to the tenant's audit chain, and visible to the tenant owner.
 4. **Cashier assignments** start with counters in PR-09.
 5. **`/storage` routes** stay off. Files will be served only through signed, permission-checked routes.
+
+## Amendment (2026-12-01): People page, role editor, translated refusals (PR-07c)
+
+1. **People** (People and access → People) lists everyone in the business, with their roles and where each applies.
+   - Listing needs `users.view`. Changes need `users.manage`: give a role at the right company or branch, remove a role, and remove or restore access with a reason.
+   - Each person shows controls only where `Hierarchy` says you may manage them, and the server checks again on every change, through `MembershipService`.
+   - About a dozen queries, however many people the business has.
+2. **The role editor** (`roles.manage`):
+   - Create a custom role (level 3 or 4, for a company or a branch), change a role's permissions and limits, and archive a custom role with a reason.
+   - Permissions you don't hold for the whole business are shown but can't be ticked; limits show your own as the ceiling. The server checks both again.
+   - The Admin role can't be edited.
+   - People type limits in % and ₹; the page converts them to basis points and paise with string and integer arithmetic only, and the server accepts only whole numbers.
+3. **Refusals are translated.** Every `Hierarchy` refusal, and every service message a user can see, is a `__()` sentence with placeholders. It names a permission by its translated description, a role by its name, and limits by their labels (new `label` keys in `config/permissions.php`). The role editor's group headings come from the new `permissions.groups`, and `PermissionCatalogue::problems()` requires one for every permission group. The Invitations page now shows the real reason instead of a generic message.

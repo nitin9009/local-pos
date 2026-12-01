@@ -84,6 +84,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Check permissions with `can:` / `Gate` against the company or branch concerned. A check with no model only means "held somewhere": filter the query to the user's scopes too.
   - Every new route goes behind `can:`, or into `App\Http\RouteAccess` with a reason in the PR. `RouteAuthorizationTest` enforces this.
 - Users, memberships, roles and permissions are never deleted: deactivate, archive or retire them. The last active Super Admin can't be deactivated or demoted.
+- Refusals a user can read are translated at the source: `Hierarchy` and the services throw `__()` sentences that name permissions by their description and limits by their label.
 - Tenant pages go behind `tenant` middleware, then `can:`. The session's tenant is re-checked every request by `InitializeTenantFromSession`. List a user's tenants only through `App\Tenancy\UserTenants` (ADR 0019).
 - Pages receive only the props they need. Never share a whole model.
 - Access is granted by invitation only (ADR 0012, ADR 0020), through `OwnerInvitations` and `MemberInvitations`:
