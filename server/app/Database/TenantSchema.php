@@ -47,6 +47,12 @@ final class TenantSchema
         });
 
         self::enableRowLevelSecurity($table);
+
+        // ADR 0021. Tables made before the guards existed got them from the
+        // migration that introduced them.
+        if (TableGuards::available()) {
+            TableGuards::protect($table);
+        }
     }
 
     /**

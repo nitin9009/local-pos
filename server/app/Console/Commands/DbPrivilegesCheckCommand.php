@@ -24,7 +24,7 @@ final class DbPrivilegesCheckCommand extends Command
 {
     /** @var string */
     protected $signature = 'db:privileges:check
-        {--repair : On drift, revoke the cPanel group role\'s grants and check again}';
+        {--repair : On drift, revoke the cPanel group role\'s grants, drop triggers outside the allowlist, and check again}';
 
     /** @var string */
     protected $description = 'Check the runtime user\'s effective database privileges against the pinned matrix';
@@ -47,6 +47,8 @@ final class DbPrivilegesCheckCommand extends Command
 
         try {
             $removed = $guard->revokeGroupRole() ?? 0;
+            // A trigger outside the allowlist is a possible backdoor (ADR 0021).
+            $triggersDropped = $guard->dropUnknownTriggersAsOwner();
         } catch (Throwable $e) {
             Log::critical('Database privilege repair failed', ['error' => $e->getMessage()]);
             $this->components->error('Repair failed: '.$e->getMessage());
@@ -58,6 +60,7 @@ final class DbPrivilegesCheckCommand extends Command
 
         $this->safeAudit($audit, $remaining === [] ? 'database.privileges.repaired' : 'database.privileges.repair_incomplete', [
             'grants_removed' => $removed,
+            'triggers_dropped' => $triggersDropped,
             'remaining' => $remaining,
         ]);
 
@@ -69,8 +72,8 @@ final class DbPrivilegesCheckCommand extends Command
             return self::FAILURE;
         }
 
-        Log::warning('Database privilege drift repaired', ['grants_removed' => $removed]);
-        $this->components->warn("Repaired: revoked {$removed} grant(s) from the cPanel group role.");
+        Log::warning('Database privilege drift repaired', ['grants_removed' => $removed, 'triggers_dropped' => $triggersDropped]);
+        $this->components->warn("Repaired: revoked {$removed} grant(s) from the cPanel group role and dropped {$triggersDropped} unknown trigger(s).");
 
         return self::SUCCESS;
     }
