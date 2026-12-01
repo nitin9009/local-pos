@@ -35,6 +35,11 @@ function scriptedGuard(array $driftSequence, ?int $removed = 3): PrivilegeGuard
         {
             return $this->removed;
         }
+
+        public function dropUnknownTriggersAsOwner(): int
+        {
+            return 0;
+        }
     };
 }
 

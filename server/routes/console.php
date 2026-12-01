@@ -53,14 +53,17 @@ Schedule::command('audit:verify --anchor')
 |
 | cPanel can re-grant ALL on the tables to its per-database group role at any
 | time, and through it the runtime user would gain TRUNCATE, which ignores
-| row-level security. Every hour, check the runtime user's effective rights;
+| row-level security. Every 5 minutes, check the runtime user's effective rights;
 | on drift the command logs CRITICAL, writes a platform audit entry, revokes
 | the group role's grants and checks again.
 |
 */
 
 Schedule::command('db:privileges:check --repair')
-    ->hourly()
+    // Every 5 minutes (ADR 0021): cPanel re-grants on a schedule, so the
+    // window between a re-grant and its repair stays short. A few catalog
+    // queries; the table-owner guard triggers hold in between.
+    ->everyFiveMinutes()
     ->withoutOverlapping(10)
     ->runInBackground()
     ->onFailure(fn () => Log::critical('db:privileges:check --repair could not restore the runtime user\'s privileges. Run `php artisan db:privileges:check` now.'));

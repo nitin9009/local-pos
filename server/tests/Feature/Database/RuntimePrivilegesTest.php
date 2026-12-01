@@ -43,7 +43,8 @@ it('pins the privilege matrix', function () {
 });
 
 it('gives the runtime role exactly the matrix, counting inherited rights', function () {
-    expect(PrivilegeGuard::driftFor(DB::connection(), runtimeRole()))->toBe([]);
+    // With the owner: also ownership, triggers and guards (ADR 0021).
+    expect(PrivilegeGuard::driftFor(DB::connection(), runtimeRole(), (string) config('database.connections.pgsql_owner.username')))->toBe([]);
 });
 
 it('runs against a database that reproduces cPanel\'s group role', function () {

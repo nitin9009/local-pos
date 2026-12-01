@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Database\Privileges;
 
+use App\Database\TableGuards;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
@@ -48,6 +49,23 @@ class PrivilegeGuard
     ];
 
     /** Functions the runtime user must be able to call. */
+    /**
+     * Every trigger allowed in public (ADR 0021): name => the function it
+     * runs and the tables it may sit on ('*' for every table). Anything
+     * else is drift; with --repair it is dropped. cPanel's re-grant
+     * includes TRIGGER, so an unknown trigger is a possible backdoor.
+     */
+    public const TRIGGERS = [
+        'guard_truncate' => ['function' => 'guard_truncate', 'tables' => '*'],
+        'guard_delete' => ['function' => 'guard_delete', 'tables' => TableGuards::NEVER_DELETE],
+        'audit_log_no_update_or_delete' => ['function' => 'reject_audit_change', 'tables' => ['audit_log']],
+        'audit_log_no_truncate' => ['function' => 'reject_audit_change', 'tables' => ['audit_log']],
+        'platform_audit_log_no_update_or_delete' => ['function' => 'reject_audit_change', 'tables' => ['platform_audit_log']],
+        'platform_audit_log_no_truncate' => ['function' => 'reject_audit_change', 'tables' => ['platform_audit_log']],
+        'financial_years_default_books_begin_on' => ['function' => 'financial_years_default_books_begin_on', 'tables' => ['financial_years']],
+        'memberships_sync_directory' => ['function' => 'sync_user_tenant_directory', 'tables' => ['memberships']],
+    ];
+
     public const REQUIRED_FUNCTIONS = [
         'public.platform_create_tenant(uuid, text, jsonb)',
         'public.platform_update_tenant(uuid, text, text, jsonb)',
@@ -68,7 +86,11 @@ class PrivilegeGuard
      */
     public function drift(): array
     {
-        return self::driftFor($this->db->connection(), config()->string('database.connections.pgsql.username'));
+        return self::driftFor(
+            $this->db->connection(),
+            config()->string('database.connections.pgsql.username'),
+            (string) config('database.connections.pgsql_owner.username'),
+        );
     }
 
     /**
@@ -97,9 +119,17 @@ class PrivilegeGuard
     }
 
     /**
+     * Drops triggers outside the allowlist, as the owner (ADR 0021).
+     */
+    public function dropUnknownTriggersAsOwner(): int
+    {
+        return self::dropUnknownTriggers($this->db->connection('pgsql_owner'));
+    }
+
+    /**
      * @return list<string>
      */
-    public static function driftFor(ConnectionInterface $db, string $role): array
+    public static function driftFor(ConnectionInterface $db, string $role, ?string $owner = null): array
     {
         $problems = [];
 
@@ -148,6 +178,23 @@ class PrivilegeGuard
             }
         }
 
+        // Functions owned by the runtime user, directly or through a group
+        // (ADR 0021): the public schema lets PUBLIC create objects on PG 10.
+        $ownedFunctions = $db->select(<<<'SQL'
+            SELECT p.oid::regprocedure::text AS signature
+            FROM pg_catalog.pg_proc p
+            JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND pg_catalog.pg_has_role(?, p.proowner, 'USAGE')
+            ORDER BY 1
+            SQL, [$role]);
+        foreach ($ownedFunctions as $row) {
+            $problems[] = 'function '.((array) $row)['signature']." is owned by {$role} or a role it inherits";
+        }
+
+        if ($owner !== null && $owner !== '') {
+            array_push($problems, ...self::ownershipProblems($db, $owner), ...self::triggerProblems($db));
+        }
+
         // SECURITY DEFINER functions run with the owner's rights: never for PUBLIC.
         $open = $db->select(<<<'SQL'
             SELECT p.oid::regprocedure::text AS signature
@@ -163,6 +210,131 @@ class PrivilegeGuard
         }
 
         return $problems;
+    }
+
+    /**
+     * Every relation and function in public belongs to the owner role
+     * (ADR 0006, ADR 0021).
+     *
+     * @return list<string>
+     */
+    public static function ownershipProblems(ConnectionInterface $db, string $owner): array
+    {
+        $rows = $db->select(<<<'SQL'
+            SELECT 'relation' AS kind, c.relname AS name, pg_catalog.pg_get_userbyid(c.relowner) AS owner
+            FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND pg_catalog.pg_get_userbyid(c.relowner) <> ?
+            UNION ALL
+            SELECT 'function', p.oid::regprocedure::text, pg_catalog.pg_get_userbyid(p.proowner)
+            FROM pg_catalog.pg_proc p
+            JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname = 'public' AND pg_catalog.pg_get_userbyid(p.proowner) <> ?
+            ORDER BY 1, 2
+            SQL, [$owner, $owner]);
+
+        return array_values(array_map(function (mixed $row) use ($owner): string {
+            $row = (array) $row;
+
+            return "{$row['kind']} {$row['name']} is owned by {$row['owner']}, not {$owner}";
+        }, $rows));
+    }
+
+    /**
+     * Triggers outside the allowlist, and tables missing their guards
+     * (ADR 0021).
+     *
+     * @return list<string>
+     */
+    public static function triggerProblems(ConnectionInterface $db): array
+    {
+        $problems = [];
+
+        foreach (self::triggers($db) as ['table' => $table, 'trigger' => $trigger, 'function' => $function]) {
+            $allowed = self::TRIGGERS[$trigger] ?? null;
+
+            if ($allowed === null
+                || $allowed['function'] !== $function
+                || ($allowed['tables'] !== '*' && ! in_array($table, $allowed['tables'], true))) {
+                $problems[] = "trigger {$trigger} on {$table} (function {$function}) is not in the allowlist";
+            }
+        }
+
+        $guarded = [];
+        foreach (self::triggers($db) as ['table' => $table, 'trigger' => $trigger]) {
+            $guarded[$table][$trigger] = true;
+        }
+
+        $tables = $db->select(<<<'SQL'
+            SELECT c.relname FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+            ORDER BY 1
+            SQL);
+        foreach ($tables as $row) {
+            $table = (string) ((array) $row)['relname'];
+
+            if (! isset($guarded[$table]['guard_truncate'])) {
+                $problems[] = "table {$table} has no guard_truncate trigger";
+            }
+
+            if (in_array($table, TableGuards::NEVER_DELETE, true) && ! isset($guarded[$table]['guard_delete'])) {
+                $problems[] = "table {$table} has no guard_delete trigger";
+            }
+        }
+
+        return $problems;
+    }
+
+    /**
+     * Drops triggers that aren't in the allowlist. Run as the owner, who
+     * owns every table and so may drop any trigger on it.
+     *
+     * @return int the number dropped
+     */
+    public static function dropUnknownTriggers(ConnectionInterface $owner): int
+    {
+        $dropped = 0;
+
+        foreach (self::triggers($owner) as ['table' => $table, 'trigger' => $trigger, 'function' => $function]) {
+            $allowed = self::TRIGGERS[$trigger] ?? null;
+
+            if ($allowed !== null
+                && $allowed['function'] === $function
+                && ($allowed['tables'] === '*' || in_array($table, $allowed['tables'], true))) {
+                continue;
+            }
+
+            $statement = $owner->selectOne("SELECT pg_catalog.format('DROP TRIGGER %I ON public.%I', ?::text, ?::text) AS sql", [$trigger, $table]);
+            $owner->statement((string) ((array) $statement)['sql']);
+            $dropped++;
+        }
+
+        return $dropped;
+    }
+
+    /**
+     * User-defined triggers on tables in public.
+     *
+     * @return list<array{table: string, trigger: string, function: string}>
+     */
+    private static function triggers(ConnectionInterface $db): array
+    {
+        $rows = $db->select(<<<'SQL'
+            SELECT c.relname AS "table", t.tgname AS "trigger", p.proname AS "function"
+            FROM pg_catalog.pg_trigger t
+            JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+            WHERE n.nspname = 'public' AND NOT t.tgisinternal
+            ORDER BY 1, 2
+            SQL);
+
+        return array_values(array_map(function (mixed $row): array {
+            $row = (array) $row;
+
+            return ['table' => (string) $row['table'], 'trigger' => (string) $row['trigger'], 'function' => (string) $row['function']];
+        }, $rows));
     }
 
     /**

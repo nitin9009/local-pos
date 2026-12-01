@@ -1,0 +1,165 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Database\Privileges\PrivilegeGuard;
+use App\Database\TableGuards;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+
+/*
+ * Architecture test (ADR 0021): table-owner triggers that cPanel's grant
+ * synchronisation can't undo, and a check that names any trigger, function
+ * or relation that shouldn't be there.
+ */
+
+function ownerRole(): string
+{
+    return (string) config('database.connections.pgsql_owner.username');
+}
+
+function groupRole(): string
+{
+    return config()->string('database.cpanel_group_role');
+}
+
+function groupRoleExists(): bool
+{
+    return groupRole() !== '' && DB::selectOne('SELECT 1 AS found FROM pg_catalog.pg_roles WHERE rolname = ?', [groupRole()]) !== null;
+}
+
+/** @return array<string, list<string>> table => its user-defined triggers */
+function triggersByTable(): array
+{
+    $rows = DB::select(<<<'SQL'
+        SELECT c.relname AS table_name, t.tgname AS trigger_name
+        FROM pg_catalog.pg_trigger t
+        JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public' AND NOT t.tgisinternal
+        SQL);
+
+    $byTable = [];
+    foreach ($rows as $row) {
+        $byTable[$row->table_name][] = $row->trigger_name;
+    }
+
+    return $byTable;
+}
+
+it('guards every table in public against TRUNCATE', function () {
+    $triggers = triggersByTable();
+    $tables = array_map(fn ($row) => $row->relname, DB::select("SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')"));
+
+    $unguarded = array_values(array_filter($tables, fn (string $table): bool => ! in_array('guard_truncate', $triggers[$table] ?? [], true)));
+
+    expect($tables)->not->toBeEmpty()
+        ->and($unguarded)->toBe([]);
+});
+
+it('guards the never-delete tables against DELETE', function () {
+    $triggers = triggersByTable();
+
+    expect(TableGuards::NEVER_DELETE)->toBe(['users', 'tenants', 'memberships', 'roles', 'permissions', 'tenant_invitations', 'member_invitations']);
+
+    foreach (TableGuards::NEVER_DELETE as $table) {
+        expect($triggers[$table] ?? [])->toContain('guard_delete');
+    }
+});
+
+it('pins the trigger allowlist', function () {
+    expect(array_keys(PrivilegeGuard::TRIGGERS))->toBe([
+        'guard_truncate',
+        'guard_delete',
+        'audit_log_no_update_or_delete',
+        'audit_log_no_truncate',
+        'platform_audit_log_no_update_or_delete',
+        'platform_audit_log_no_truncate',
+        'financial_years_default_books_begin_on',
+        'memberships_sync_directory',
+    ]);
+});
+
+it('finds no trigger, function or relation that shouldn\'t be there', function () {
+    expect(PrivilegeGuard::triggerProblems(DB::connection()))->toBe([])
+        ->and(PrivilegeGuard::ownershipProblems(DB::connection(), ownerRole()))->toBe([]);
+});
+
+it('stops the runtime role truncating or deleting even while cPanel has re-granted everything', function () {
+    $owner = DB::connection('pgsql_owner');
+    $group = groupRole();
+
+    // What cPanel's synchronisation does, committed so this session sees it.
+    // password_reset_tokens: nothing references it, so TRUNCATE gets as far
+    // as the trigger rather than failing on a foreign key.
+    $owner->statement("GRANT ALL ON public.users, public.password_reset_tokens TO \"{$group}\"");
+
+    $refusal = function (Closure $statement): string {
+        try {
+            DB::transaction($statement);
+        } catch (QueryException $e) {
+            return (string) $e->getCode().' '.$e->getMessage();
+        }
+
+        return 'not refused';
+    };
+
+    try {
+        // The grant really is there: only the trigger stands in the way.
+        expect(DB::selectOne("SELECT has_table_privilege('public.password_reset_tokens', 'TRUNCATE') AND has_table_privilege('public.users', 'DELETE') AS granted")->granted)->toBeTrue();
+
+        expect($refusal(fn () => DB::statement('TRUNCATE public.password_reset_tokens')))
+            ->toStartWith('42501')
+            ->toContain('TRUNCATE on public.password_reset_tokens is not allowed');
+
+        // Statement level: refused even when no row would go.
+        expect($refusal(fn () => DB::delete('DELETE FROM public.users WHERE false')))
+            ->toStartWith('42501')
+            ->toContain('DELETE on public.users is not allowed');
+    } finally {
+        $owner->statement("REVOKE ALL ON public.users, public.password_reset_tokens FROM \"{$group}\"");
+    }
+})->skip(fn () => ! groupRoleExists(), 'no cPanel group role in this database');
+
+it('flags a trigger outside the allowlist, and drops it on repair', function () {
+    $owner = DB::connection('pgsql_owner');
+    $owner->beginTransaction();
+
+    try {
+        $owner->statement('CREATE TRIGGER sneaky AFTER INSERT ON public.users FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_truncate()');
+
+        expect(implode("\n", PrivilegeGuard::triggerProblems($owner)))->toContain('trigger sneaky on users (function guard_truncate) is not in the allowlist');
+
+        expect(PrivilegeGuard::dropUnknownTriggers($owner))->toBe(1)
+            ->and(PrivilegeGuard::triggerProblems($owner))->toBe([]);
+    } finally {
+        $owner->rollBack();
+    }
+});
+
+it('flags a missing guard', function () {
+    $owner = DB::connection('pgsql_owner');
+    $owner->beginTransaction();
+
+    try {
+        $owner->statement('DROP TRIGGER guard_delete ON public.roles');
+
+        expect(PrivilegeGuard::triggerProblems($owner))->toContain('table roles has no guard_delete trigger');
+    } finally {
+        $owner->rollBack();
+    }
+});
+
+it('flags an object the runtime role created in public', function () {
+    // PostgreSQL 10 lets PUBLIC create in the public schema.
+    DB::transaction(function () {
+        DB::statement('CREATE FUNCTION public.backdoor() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$');
+
+        $problems = implode("\n", PrivilegeGuard::driftFor(DB::connection(), config()->string('database.connections.pgsql.username'), ownerRole()));
+
+        expect($problems)->toContain('function backdoor() is owned by')
+            ->and($problems)->toContain('function backdoor() is owned by '.config()->string('database.connections.pgsql.username').', not '.ownerRole());
+
+        DB::statement('DROP FUNCTION public.backdoor()');
+    });
+})->skip(fn () => DB::selectOne("SELECT has_schema_privilege('public', 'CREATE') AS can")->can !== true, 'the runtime role cannot create in public here');

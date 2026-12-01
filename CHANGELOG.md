@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (database guards, ADR 0021)
+
+- **Table-owner triggers that cPanel's grant synchronisation can't undo:**
+  - `guard_truncate` on every table refuses TRUNCATE unless the caller owns the table;
+  - `guard_delete` on users, tenants, memberships, roles, permissions and both invitation tables refuses DELETE the same way.
+  - New tables get them through `TenantSchema` or `TableGuards::protect()`.
+- **`db:privileges:check` covers more.** It now also fails on:
+  - functions owned by the runtime user;
+  - any relation or function not owned by the owner role;
+  - triggers outside the pinned allowlist;
+  - tables missing their guards.
+
+  `--repair` drops unknown triggers too.
+- The check runs **every 5 minutes** instead of hourly. cPanel re-grants at 01:00, 07:00 and 19:00 UTC.
+
 ### Added (PR-07b: invitations, ADR 0020)
 
 - **Owner invitations.** A Super Admin invites the owner of a new business from Platform → Tenants. Accepting creates the business, its system roles and the owner (Admin) in one transaction, so unaccepted invitations leave no empty tenants.

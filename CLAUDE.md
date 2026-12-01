@@ -51,6 +51,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - A table or sequence with non-default rights goes into that matrix, deliberately.
   - Never `SET ROLE adaptiv1_pos`; every object must belong to `posown`.
   - Pin the connection's `search_path` to `public`.
+  - Table-owner triggers hold while grants drift (ADR 0021): `guard_truncate` on every table, and `guard_delete` on never-delete tables (`TableGuards::NEVER_DELETE`). `TenantSchema::create` adds them; a platform table's migration calls `TableGuards::protect()`. A new trigger goes into `PrivilegeGuard::TRIGGERS` in the same PR, or the 5-minute repair drops it.
   - Schema-qualify names in trigger and policy functions, and give those functions their own `search_path`.
 - The database server is shared with other hosting customers. Never connect to, list or query any database except `adaptiv1_pos`.
 - Identity is global, with tenant memberships (ADR 0007).
