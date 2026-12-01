@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import AppLogoIcon from '@/components/app-logo-icon';
 import { LanguageSwitcher } from '@/components/language-switcher';
+import { Toaster } from '@/components/ui/sonner';
 import { useTrans } from '@/lib/i18n';
 import { home } from '@/routes';
 import type { AuthLayoutProps } from '@/types';
@@ -41,6 +42,7 @@ export default function AuthSimpleLayout({
                 </div>
             </main>
             <LanguageSwitcher />
+            <Toaster />
         </div>
     );
 }

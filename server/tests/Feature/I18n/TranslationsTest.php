@@ -35,6 +35,12 @@ it('has Hindi for every key the application uses', function () {
     expect($missing)->toBe([]);
 });
 
+it('translates labels and screen-reader text too', function () {
+    // aria-label, title, placeholder, alt, sr-only text, dialog titles:
+    // a screen reader reads them, so they need t() like visible text.
+    expect(TranslationKeys::literalLabels())->toBe([]);
+});
+
 it('has no Hindi left over for text that is gone', function () {
     $unused = array_values(array_diff(array_keys(hindi()), TranslationKeys::all()));
 

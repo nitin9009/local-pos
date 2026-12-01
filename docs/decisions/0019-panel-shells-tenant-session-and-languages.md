@@ -68,3 +68,9 @@ Listing a user's tenants crosses tenants. `memberships` has a RESTRICTIVE tenant
 - Each signed-in request with a tenant costs about 8 short queries: the tenant, the membership with its roles (5), and the context settings. These run in the same US East round trips as before; caching them is a later optimisation, keyed by tenant (ADR 0014).
 - `user_tenant_directory` is denormalised. If the trigger were ever dropped, the picker would go stale but access would not widen: every request re-checks the membership under row-level security.
 - The `@radix-ui/react-navigation-menu` package is no longer used. It stays in `package.json` until a dependency clean-up, to avoid lock-file churn in this PR.
+
+## Amendment (2026-12-01): labels, `<html lang>` and a glossary
+
+- **Labels.** Text a screen reader or tooltip reads is interface text too. `aria-label`, `title`, `placeholder`, `alt`, `sr-only` text and dialog or sheet titles go through `t()`. `TranslationsTest` scans the front end and names any literal it finds; only `email@example.com` is allowed. The toaster moved from the app root into the layouts, because only inside the app can it read the language for its label.
+- **`<html lang>`** is updated on Inertia's `success` event, which follows the POST and redirect of a language switch, as well as on `navigate` (back and forward).
+- **Glossary.** `docs/i18n/glossary.md` sets the Hindi vocabulary. It prefers the words shopkeepers and accountants use (सप्लायर, प्राइस लिस्ट, एडजस्ट, ट्रांसफ़र, अकाउंटेंट, लेजर, टू-फ़ैक्टर साइन-इन) over formal Sanskritised ones, and व्यवसाय over टेनेंट. A native speaker reviews `hi.json` against it.

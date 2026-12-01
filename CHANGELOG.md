@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (i18n follow-ups, ADR 0019)
+
+- `<html lang>` now changes as soon as the language is switched, not only after a reload.
+- Labels a screen reader or tooltip reads are translated:
+  - "Toggle sidebar", the breadcrumb label, "More", "Close", "Loading", the mobile menu's title;
+  - the notifications region, which sonner announced as "Notifications alt+T". The toaster now sits in the layouts so it can translate its label.
+- `TranslationsTest` fails on any literal `aria-label`, `title`, `placeholder` or `alt`, `sr-only` text, or dialog title in the front end.
+- The Hindi follows a new glossary (`docs/i18n/glossary.md`) of everyday retail words, applied to 34 strings:
+  - सप्लायर, प्राइस लिस्ट, एडजस्ट, ट्रांसफ़र, अकाउंटेंट, लेजर;
+  - टू-फ़ैक्टर साइन-इन, वेरिफ़ाई;
+  - व्यवसाय instead of टेनेंट.
+
 ### Security (recovery codes, ADR 0017 amendment)
 
 - **Recovery codes are shown once.** The Security page fetched and displayed every recovery code on load. It no longer does: Fortify's `GET /user/two-factor-recovery-codes` returns 404.

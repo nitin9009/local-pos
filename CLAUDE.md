@@ -92,6 +92,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - the front end uses `t('English text')`, or `tk()` for strings outside components;
   - the server uses `__('English text')`;
   - add the Hindi to `lang/hi.json`, or to `lang/hi/*.php` for framework messages.
+  - this includes `aria-label`, `title`, `placeholder`, `alt`, `sr-only` text and dialog titles;
+  - write the Hindi by `docs/i18n/glossary.md`, which prefers everyday retail words (सप्लायर, प्राइस लिस्ट, एडजस्ट);
   - `TranslationsTest` enforces this. The Hindi should be reviewed by a native speaker before customers see it.
 - Colours come from the tokens in `packages/ui/src/tokens.css`. `DesignTokensContrastTest` checks AA in light and dark: 4.5:1 for text, 3:1 for focus rings and field borders.
 - Everything works from the keyboard: labelled controls, visible focus, `role="status"` for messages, and no `tabIndex={-1}` on controls.
