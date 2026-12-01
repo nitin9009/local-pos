@@ -17,6 +17,8 @@
 #   status                   print the current and previous release SHAs
 #   verify-release <dir>     fail unless <dir> holds every required path
 #                            (prepare runs it; so does CI on the archive)
+#   health <sha> <host> [ip]  the gating health check, from the server itself:
+#                            /up must report ok, this SHA and database ok
 #
 # Layout under $APP_ROOT (default ~/apps/local-pos):
 #   releases/<sha>/   one directory per release; its public/ is served
@@ -287,6 +289,61 @@ restart_workers() {
         || log "WARNING: queue:restart failed; workers pick up new code within a minute anyway"
 }
 
+# Is the /up response in <file> healthy for <sha>? Laravel returns compact
+# JSON, so plain pattern matching is enough: the host may not have jq.
+health_ok() {
+    local body sha="$2"
+    body="$(head -c 2000 "$1" 2>/dev/null || true)"
+    [[ "$body" == *'"status":"ok"'* && "$body" == *"\"release\":\"$sha\""* && "$body" == *'"database":"ok"'* ]]
+}
+
+# The first 200 bytes of a response, on one line, for the log.
+body_snippet() {
+    head -c 200 "$1" 2>/dev/null | tr '\r\n\t' '   ' || true
+}
+
+# The gating health check (ADR 0013): GET https://<host>/up from the server
+# itself, so nothing in front of LiteSpeed (Imunify360 greylisting cloud
+# IPs, for one) can block it. --resolve keeps TLS and the virtual host
+# exact. The fallback IP is tried only when the loopback gives no HTTP
+# answer at all.
+cmd_health() {
+    local sha="${1:-}" host="${2:-}" fallback="${3:-}" attempts="${4:-24}" delay="${5:-5}"
+    [[ "$fallback" == "-" ]] && fallback=""
+    is_sha "$sha" || die "health: expected a 40-character commit SHA"
+    [[ "$host" =~ ^[a-z0-9.-]+$ ]] || die "health: expected a host name"
+    [[ -z "$fallback" || "$fallback" =~ ^[0-9.]+$ ]] || die "health: the fallback must be an IPv4 address"
+    [[ "$attempts" =~ ^[0-9]+$ && "$delay" =~ ^[0-9]+$ ]] || die "health: attempts and delay must be whole numbers"
+    command -v curl >/dev/null || die "health: curl is not available on the server"
+
+    local body code i ip ips=(127.0.0.1)
+    [[ -n "$fallback" ]] && ips+=("$fallback")
+    body="$(mktemp)"
+
+    for ((i = 1; i <= attempts; i++)); do
+        for ip in "${ips[@]}"; do
+            : > "$body"
+            code="$(curl -sS --max-time 5 -o "$body" -w '%{http_code}' -H 'Cache-Control: no-cache' \
+                --resolve "$host:443:$ip" "https://$host/up" 2>/dev/null || true)"
+
+            if health_ok "$body" "$sha"; then
+                log "healthy via $ip: release $sha, database ok (attempt $i)"
+                rm -f "$body"
+                return 0
+            fi
+
+            log "attempt $i/$attempts via $ip: HTTP ${code:-000}: $(body_snippet "$body")"
+            # An HTTP answer, even a bad one, means the server was reached:
+            # the fallback address would say the same.
+            [[ "${code:-000}" != "000" ]] && break
+        done
+        (( i < attempts )) && sleep "$delay"
+    done
+
+    rm -f "$body"
+    die "release $sha is not healthy on https://$host/up (checked from the server)"
+}
+
 # Fails unless <dir> holds every path a release needs. Used by prepare,
 # before anything can go live, and by CI on the packaged archive.
 cmd_verify_release() {
@@ -312,7 +369,8 @@ main() {
         prune)    take_lock; cmd_prune ;;
         status)   cmd_status ;;
         verify-release) cmd_verify_release "$@" ;;
-        *) die "usage: remote.sh prepare <sha> <sha256> | activate <sha> | rollback [<sha>] | prune | status | verify-release <dir>" ;;
+        health)   cmd_health "$@" ;;
+        *) die "usage: remote.sh prepare <sha> <sha256> | activate <sha> | rollback [<sha>] | prune | status | verify-release <dir> | health <sha> <host> [fallback-ip]" ;;
     esac
 }
 

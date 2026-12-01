@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (deploy health check, ADR 0013 amendment)
+
+- **Random red deploys.** The host's firewall can greylist GitHub runner IPs before LiteSpeed, so the runner's `/up` check failed and rolled back healthy releases (deploy #13).
+  - The gating check now runs on the server over SSH (`remote.sh health`): `curl --resolve <host>:443:127.0.0.1`, with the public IP as a fallback when the loopback gives no answer. It must see status ok, the release SHA and database ok.
+  - The check from the runner only warns. The job summary shows its HTTP code, content type and first 200 bytes of the body.
+- Both checks log the HTTP code and a body snippet for every failed attempt. Neither needs `jq`.
+- `deploy/tests/health-test.sh` covers the gate, the fallback, old-release and database failures, and "public blocked, server ok", which succeeds with a warning. The rollback workflow uses the same gate.
+
 ### Fixed (after PR-08)
 
 - **Hindi never showed in production.** The release archive left out `lang/`, so every string fell back to English. Fixed with three changes:

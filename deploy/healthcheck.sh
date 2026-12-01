@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Waits until GET <url> reports status "ok" and the expected release SHA.
+# Waits until GET <url> reports status "ok", the expected release SHA and
+# database "ok". Checking the SHA, not just HTTP 200, catches an old release
+# still held in OPcache after the symlink switch (host check H5).
 #
-# Runs on the GitHub runner, so it sees the site the way users do. Checking
-# the SHA, not just HTTP 200, catches an old release still held in OPcache
-# after the symlink switch (host check H5).
+# Runs on the GitHub runner, so it sees the site as the public does. That is
+# NOT the gate any more (ADR 0013): the host's firewall can greylist cloud
+# runner IPs before LiteSpeed. deploy/health-gate.sh gates on the check run
+# from the server and treats this one as a warning.
+#
+# Every failed attempt logs the HTTP code, content type and the first 200
+# bytes of the body, so a block page is recognisable in the log.
 #
 # Usage: deploy/healthcheck.sh <url> <expected-sha> [attempts] [delay-seconds]
 set -Eeuo pipefail
@@ -13,20 +19,32 @@ expected="${2:?usage: healthcheck.sh <url> <expected-sha> [attempts] [delay]}"
 attempts="${3:-30}"
 delay="${4:-5}"
 
-for ((i = 1; i <= attempts; i++)); do
-    body="$(curl -sS --max-time 10 -H 'Cache-Control: no-cache' "$url" 2>/dev/null || true)"
-    status="$(jq -r '.status // empty' <<<"$body" 2>/dev/null || true)"
-    release="$(jq -r '.release // empty' <<<"$body" 2>/dev/null || true)"
-    database="$(jq -r '.database // empty' <<<"$body" 2>/dev/null || true)"
+body="$(mktemp)"
+trap 'rm -f "$body"' EXIT
 
-    if [[ "$status" == "ok" && "$release" == "$expected" ]]; then
+for ((i = 1; i <= attempts; i++)); do
+    : > "$body"
+    meta="$(curl -sS --max-time 10 -o "$body" -w '%{http_code} %{content_type}' -H 'Cache-Control: no-cache' "$url" 2>/dev/null || true)"
+    code="${meta%% *}"
+    type="${meta#* }"
+    [[ "$type" == "$meta" ]] && type=""
+
+    # Laravel returns compact JSON; pattern matching avoids needing jq.
+    json="$(head -c 2000 "$body")"
+    status="" release="" database=""
+    [[ "$json" =~ \"status\":\"([a-z]+)\" ]] && status="${BASH_REMATCH[1]}"
+    [[ "$json" =~ \"release\":\"([0-9a-f]+)\" ]] && release="${BASH_REMATCH[1]}"
+    [[ "$json" =~ \"database\":\"([a-z]+)\" ]] && database="${BASH_REMATCH[1]}"
+
+    if [[ "$status" == "ok" && "$release" == "$expected" && "$database" == "ok" ]]; then
         echo "healthy: release $release, database $database (attempt $i)"
         exit 0
     fi
 
-    echo "attempt $i/$attempts: status=${status:-none} release=${release:-none} database=${database:-none}"
-    sleep "$delay"
+    snippet="$(head -c 200 "$body" | tr '\r\n\t' '   ')"
+    echo "attempt $i/$attempts: HTTP ${code:-000}, content-type ${type:-none}, status=${status:-none} release=${release:-none} database=${database:-none}, body: ${snippet:-(empty)}"
+    (( i < attempts )) && sleep "$delay"
 done
 
-echo "unhealthy: $url did not report release $expected" >&2
+echo "unhealthy: $url did not report release $expected (last: HTTP ${code:-000}, content-type ${type:-none}, body: ${snippet:-(empty)})" >&2
 exit 1
