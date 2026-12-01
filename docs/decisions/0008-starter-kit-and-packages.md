@@ -23,3 +23,14 @@ The brief requires asking before adding any package not named in the architectur
 - Once generated, the starter kit is our code; upstream changes aren't pulled in automatically. It's reorganised into the domain modules, and its UI components move to `/packages/ui` in PR-08.
 - Fortify's features are configured to the brief's rules: 12-character minimum, breached-password check, TOTP required by role, and lockout.
 - The permission system is ours to test thoroughly. It's covered in PR-07.
+
+## Amendment (2026-12-01): major updates held back
+
+Dependabot proposes every new version. Two majors don't suit us yet, so `.github/dependabot.yml` ignores them, each with a trigger to revisit. Patch and minor updates still arrive, are rebased onto `main`, and are merged one at a time once CI is green, because every merge deploys.
+
+| Package | Held at | Why | Revisit when |
+| --- | --- | --- | --- |
+| `@types/node` | major 24 | The type definitions must match the Node major we run (`.nvmrc` and CI use Node 24). Newer types would accept Node APIs the runtime doesn't have. | We move Node to a new major: bump `.nvmrc`, CI and `@types/node` together in one PR. |
+| `typescript` | 5.x | TypeScript 7.0 (the native port) ships no compiler API; one is expected in 7.1. typescript-eslint, which our ESLint uses, supports TypeScript `>=4.8.4 <6.1.0`. Our `tsconfig` uses none of the options 7.0 removes, so the move should be small. | typescript-eslint's supported range (typescript-eslint.io/users/dependency-versions) includes 7.x. |
+
+Closed on this basis: #20 (`@types/node` 24 → 26) and #5 (TypeScript 5.9 → 7.0).

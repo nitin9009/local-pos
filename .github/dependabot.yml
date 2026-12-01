@@ -40,6 +40,16 @@ updates:
     commit-message:
       prefix: build
     labels: [dependencies]
+    # Majors held back on purpose (ADR 0008, amendment of 1 Dec 2026), each with
+    # a trigger to revisit it.
+    ignore:
+      # Must match the Node major we run (.nvmrc, CI). Move together with Node.
+      - dependency-name: '@types/node'
+        update-types: ['version-update:semver-major']
+      # TypeScript 7 has no compiler API yet and typescript-eslint supports
+      # >=4.8.4 <6.1.0. Revisit when typescript-eslint supports 7.
+      - dependency-name: 'typescript'
+        update-types: ['version-update:semver-major']
     groups:
       react:
         patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
