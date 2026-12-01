@@ -121,7 +121,7 @@ check "current unchanged after the failed check" '[[ $(basename $(readlink $LOCA
 echo "== 6c. a release without its Hindi never goes live (ADR 0019)"
 sum=$(make_release "$C" lang/hi)
 check "prepare fails when lang/hi is missing" '! run prepare "$C" "$sum" 2>/dev/null'
-check "the error names the missing path" 'sum=$(make_release "$C" lang/hi); run prepare "$C" "$sum" 2>&1 | grep -q "missing: .*lang/hi/auth.php"'
+check "the error names the missing path" 'sum=$(make_release "$C" lang/hi); out=$(run prepare "$C" "$sum" 2>&1); grep -q "missing: .*lang/hi/auth.php" <<< "$out"'
 sum=$(make_release "$C" public/build/manifest.json)
 check "prepare fails without built assets" '! run prepare "$C" "$sum" 2>/dev/null'
 check "current unchanged after the failed checks" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
