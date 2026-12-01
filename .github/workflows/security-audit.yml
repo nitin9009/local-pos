@@ -1,0 +1,43 @@
+name: Security audit
+
+# Daily composer and npm audit of main (ADR 0013, amendment of 1 Dec 2026).
+# A newly published advisory fails CI on main and blocks every deploy; this
+# finds it first and keeps one issue labelled security-advisory up to date,
+# closing it when the audits are clean. The fix PR always goes first.
+
+on:
+  schedule:
+    - cron: '30 0 * * *' # 06:00 IST
+  workflow_dispatch:
+
+# The only workflow allowed to write issues. CI stays read-only.
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: security-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    name: Audit main's lock files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+          tools: composer:v2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Audit, and open, update or close the advisory issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/security-audit.sh .

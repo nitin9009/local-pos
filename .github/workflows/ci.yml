@@ -178,10 +178,13 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: ShellCheck
-        run: shellcheck deploy/*.sh deploy/tests/*.sh scripts/tunnel.sh
+        run: shellcheck deploy/*.sh deploy/tests/*.sh scripts/*.sh scripts/tests/*.sh
 
       - name: Exercise remote.sh (deploy, rollback, prune, guards)
         run: bash deploy/tests/remote-test.sh deploy/remote.sh
+
+      - name: Exercise the daily security audit (issue open, update, close)
+        run: bash scripts/tests/security-audit-test.sh
 
       - name: Exercise the health check (server gate, non-blocking public check)
         run: bash deploy/tests/health-test.sh
