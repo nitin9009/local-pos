@@ -26,7 +26,7 @@ The host is shared cPanel hosting. It has SSH and no Node.js. Whether rsync is i
 4. **PHP guard.** `prepare` stops if the CLI PHP is below **8.3** (Nitin's floor), if required extensions are missing, or if Composer's platform check rejects the PHP version. The platform check enforces the release's own minimum, which is 8.4.1 today (ADR 0010). The CLI binary comes from `shared/deploy.env` (`PHP_BIN`). It falls back to `/usr/local/bin/php`, which follows the account's selected version and so matches the website, then to the pinned 8.4 paths.
 5. **Migrate before the switch**, as the owner user (`--database=pgsql_owner`, ADR 0006). The old release keeps serving while migrations run, so migrations are expand/contract. A rollback never reverses them.
 6. **Atomic switch.** `current` and `previous` are relative symlinks, replaced with `ln -sfn` then `mv -T`. Touching `~/.lsphp_restart.txt` asks LiteSpeed to restart the account's PHP processes, which clears OPcache. `queue:restart` tells workers to pick up the new code.
-7. **Health check from GitHub's side.** `/up` must report `status: ok` **and the new SHA**. If it doesn't within about a minute, the workflow rolls back to `previous`.
+7. **Health check, gated from the server** (amended 2026-12-01, see below). `/up` must report `status: ok`, **the new SHA** and `database: ok`. If it doesn't within about two minutes, the workflow rolls back to `previous`.
 8. **Standing approval for pruning** (Nitin, plan approval on 24 Nov 2026):
    - keep the newest 5 releases;
    - never delete `current` or `previous`;
@@ -68,3 +68,25 @@ The host is shared cPanel hosting. It has SSH and no Node.js. Whether rsync is i
 **Consequences.** The only exposure is the first scan itself. An attacker would have had to sit on the network path between the development PC and the server at that moment, and every later connection is checked against those keys. Until the host confirms, that small window remains.
 
 **Status:** awaiting the host's fingerprints.
+
+## Amendment (2026-12-01): the gating health check runs on the server
+
+**Context.** Deploy #13 rolled back a healthy release. Every SSH step worked, but all 30 HTTPS requests to `/up` from the GitHub runner returned no usable answer. None of them appears in the site's SSL access log, while a browser's `/up` at the same time does. Something in front of LiteSpeed intercepted HTTPS from that runner's IP, most likely Imunify360 greylisting or a CAPTCHA for cloud IP ranges. Runner IPs change with every run, so the failure recurs at random. A re-run passed.
+
+**Decision.**
+1. **Gate.** `deploy/health-gate.sh` runs `remote.sh health <sha> <host> <fallback-ip>` over the existing SSH connection:
+   - from the server, `curl --resolve <host>:443:127.0.0.1 https://<host>/up` must report `status: ok`, the release SHA and `database: ok`;
+   - `--resolve` keeps TLS (SNI) and the virtual host exactly as for real visitors, while skipping the network path the firewall filters;
+   - the host's public IP (`HEALTH_FALLBACK_IP`) is tried only when the loopback gives no HTTP answer at all;
+   - 24 attempts, 5 seconds apart. Failure rolls the release back, as before.
+2. **Public check, warning only.** `deploy/healthcheck.sh` still runs from the runner (6 attempts). If it fails, the deploy succeeds with a `::warning::`, and the job summary shows the HTTP code, content type and first 200 bytes of the body, so a firewall page is recognisable.
+3. Both checks log the HTTP code and a body snippet for every failed attempt.
+4. Neither needs `jq`: the compact JSON from `/up` is matched with bash patterns, because the host may not have it.
+5. `deploy/tests/health-test.sh` (CI, with and without `/dev/fd`) covers:
+   - loopback ok;
+   - fallback when the loopback is refused;
+   - an old release, and a database failure;
+   - a blocked public check with a passing server check: success with a warning;
+   - a failing server check: the gate fails.
+
+**Consequences.** A deploy no longer goes red because of the runner's IP. What it no longer proves is that the site is reachable from the internet. The warning shows when that fails, so a real outage can be told apart from greylisting. The rollback workflow uses the same gate.

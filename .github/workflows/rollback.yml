@@ -22,6 +22,7 @@ concurrency:
 
 env:
   HEALTH_URL: https://pos.adaptiveenterprisesolutions.com/up
+  HEALTH_FALLBACK_IP: 65.181.111.250
 
 jobs:
   rollback:
@@ -84,8 +85,8 @@ jobs:
       - name: Roll back
         run: ssh deploy-target "bash -s -- rollback ${{ steps.target.outputs.sha }}" < deploy/remote.sh
 
-      - name: Health check
-        run: bash deploy/healthcheck.sh "$HEALTH_URL" "${{ steps.target.outputs.sha }}"
+      - name: Health check (from the server; public check warns only, ADR 0013)
+        run: bash deploy/health-gate.sh "${{ steps.target.outputs.sha }}" "$HEALTH_URL" "$HEALTH_FALLBACK_IP"
 
       - name: Remove SSH key
         if: ${{ always() }}

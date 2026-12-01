@@ -18,7 +18,8 @@ push to main → CI green → Deploy workflow (GitHub Actions)
        permissions:sync (catalogue and system roles, ADR 0018) ─ fails → not activated
        artisan optimize
   4. activate: current → releases/<sha> (atomic), previous → old release, OPcache refresh
-  5. health check from GitHub: /up must report status ok and this SHA
+  5. health check from the server over SSH (gate): /up must report status ok, this SHA, database ok
+       └─ then the same check from GitHub's runner: warning only (firewalls greylist runner IPs)
        └─ fails → automatic rollback to previous
   6. prune: keep the newest 5 releases (never current or previous)
 ```
@@ -231,6 +232,7 @@ JetBackup in cPanel keeps backups of the home directory (including `~/apps/local
 | Migration error during **Prepare** | The migration failed | Nothing went live: `current` still serves the old release. Fix it in a new pull request |
 | Health check keeps reporting the **old SHA** | OPcache is still serving the old release | Run `touch ~/.lsphp_restart.txt`, wait a minute, and run Deploy again. If that doesn't help, ask the host how to reset OPcache for the account, and record the answer here (H5) |
 | Health check reports `"database":"fail"` | The database is unreachable or `.env` is wrong | Check `shared/storage/logs/laravel.log` |
+| Deploy succeeded with a warning "public check from this runner failed" | The host's firewall (Imunify360) blocked the runner's IP before LiteSpeed; the server-side check passed, so the release is live and healthy | Nothing to do if the site works in a browser. The summary shows the HTTP code and body. If it repeats for every run, ask the host to allow `/up` or GitHub's IP ranges (ADR 0013, amendment of 1 Dec 2026) |
 | `another deploy or rollback is running` | A previous run is still active, or was killed | Wait. If no run is active in GitHub, remove `~/apps/local-pos/.deploy.lock` |
 | `the runtime user's database privileges don't match the matrix` | The runtime user has rights outside the matrix in `PrivilegeGuard`, usually a direct grant, because `enforce` has already revoked the cPanel group role's | Nothing went live. Run `php artisan db:privileges:check` in the release folder to see each difference, fix the grant as the owner, and deploy again (ADR 0016) |
 | `permissions:sync failed` | `config/permissions.php` is malformed (the command prints each problem), or a tenant's system roles couldn't be installed | Nothing went live. Run `php artisan permissions:sync` in the release folder to see the error, fix the catalogue in code, and deploy again (ADR 0018) |

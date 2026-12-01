@@ -25,6 +25,8 @@ concurrency:
 
 env:
   HEALTH_URL: https://pos.adaptiveenterprisesolutions.com/up
+  # The host's public IP: the server-side check uses it when the loopback doesn't answer.
+  HEALTH_FALLBACK_IP: 65.181.111.250
   APP_DIR: apps/local-pos
 
 jobs:
@@ -111,10 +113,12 @@ jobs:
       - name: Activate (switch the current symlink)
         run: ssh deploy-target "bash -s -- activate ${{ steps.release.outputs.sha }}" < deploy/remote.sh
 
+      # Gate: /up checked from the server over SSH. The public check from this
+      # runner only warns: the host's firewall can greylist runner IPs (ADR 0013).
       - name: Health check
         id: health
         if: ${{ !inputs.first_deploy }}
-        run: bash deploy/healthcheck.sh "$HEALTH_URL" "${{ steps.release.outputs.sha }}"
+        run: bash deploy/health-gate.sh "${{ steps.release.outputs.sha }}" "$HEALTH_URL" "$HEALTH_FALLBACK_IP"
 
       - name: Roll back after a failed health check
         if: ${{ failure() && steps.health.outcome == 'failure' }}

@@ -183,6 +183,9 @@ jobs:
       - name: Exercise remote.sh (deploy, rollback, prune, guards)
         run: bash deploy/tests/remote-test.sh deploy/remote.sh
 
+      - name: Exercise the health check (server gate, non-blocking public check)
+        run: bash deploy/tests/health-test.sh
+
       # The host's CageFS has no /dev/fd, which broke process substitution in
       # the first deploy. Repeat the run in a private mount namespace where
       # /dev is a minimal tmpfs without fd, stdin, stdout or stderr links.
@@ -198,6 +201,7 @@ jobs:
             mount --bind "$fakedev" /dev
             if [ -e /dev/fd ]; then echo "/dev/fd is still present"; exit 1; fi
             bash deploy/tests/remote-test.sh deploy/remote.sh
+            bash deploy/tests/health-test.sh
           '
 
   # Builds the archive exactly as the deploy workflow does, unpacks it, and
