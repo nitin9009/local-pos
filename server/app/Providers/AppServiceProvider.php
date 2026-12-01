@@ -9,9 +9,11 @@ use App\Models\Branch;
 use App\Models\Company;
 use App\Models\FinancialYear;
 use App\Models\Godown;
+use App\Models\MemberInvitation;
 use App\Models\Membership;
 use App\Models\Role;
 use App\Models\Tenant;
+use App\Models\TenantInvitation;
 use App\Models\User;
 use App\Observers\UserObserver;
 use Carbon\CarbonImmutable;
@@ -62,6 +64,8 @@ class AppServiceProvider extends ServiceProvider
             'financial_year' => FinancialYear::class,
             'role' => Role::class,
             'membership' => Membership::class,
+            'member_invitation' => MemberInvitation::class,
+            'tenant_invitation' => TenantInvitation::class,
         ]);
 
         // Keyed on configuration, not APP_ENV: local development points at the
