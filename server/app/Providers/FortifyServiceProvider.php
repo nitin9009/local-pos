@@ -3,6 +3,8 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Http\Controllers\Auth\RecoveryCodeController;
+use App\Http\Responses\TwoFactorConfirmedResponse;
 use App\Models\User;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -14,8 +16,10 @@ use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
+use Laravel\Fortify\Contracts\TwoFactorConfirmedResponse as TwoFactorConfirmedResponseContract;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Controllers\RecoveryCodeController as FortifyRecoveryCodeController;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -24,7 +28,11 @@ class FortifyServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Recovery codes are shown once, never fetched (ADR 0017 amendment):
+        // our controller answers Fortify's recovery-code routes, and the
+        // confirmation response shows the new codes once.
+        $this->app->bind(FortifyRecoveryCodeController::class, RecoveryCodeController::class);
+        $this->app->singleton(TwoFactorConfirmedResponseContract::class, TwoFactorConfirmedResponse::class);
     }
 
     /**
@@ -89,7 +97,9 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/two-factor-challenge'));
 
-        Fortify::confirmPasswordView(fn () => Inertia::render('auth/confirm-password'));
+        Fortify::confirmPasswordView(fn (Request $request) => Inertia::render('auth/confirm-password', [
+            'status' => $request->session()->get('status'),
+        ]));
     }
 
     /**

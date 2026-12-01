@@ -18,7 +18,7 @@ export default function AlertError({
             <AlertDescription>
                 <ul className="list-inside list-disc text-sm">
                     {Array.from(new Set(errors)).map((error, index) => (
-                        <li key={index}>{error}</li>
+                        <li key={index}>{t(error)}</li>
                     ))}
                 </ul>
             </AlertDescription>

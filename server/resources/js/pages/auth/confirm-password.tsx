@@ -7,12 +7,21 @@ import { Spinner } from '@/components/ui/spinner';
 import { tk, useTrans } from '@/lib/i18n';
 import { store } from '@/routes/password/confirm';
 
-export default function ConfirmPassword() {
+export default function ConfirmPassword({ status }: { status?: string }) {
     const { t } = useTrans();
 
     return (
         <>
             <Head title={t('Confirm password')} />
+
+            {status && (
+                <p
+                    role="status"
+                    className="mb-4 text-center text-sm font-medium text-green-700 dark:text-green-400"
+                >
+                    {status}
+                </p>
+            )}
 
             <Form {...store.form()} resetOnSuccess={['password']}>
                 {({ processing, errors }) => (

@@ -1,11 +1,11 @@
 import { useHttp } from '@inertiajs/react';
 import { useCallback, useState } from 'react';
-import { qrCode, recoveryCodes, secretKey } from '@/routes/two-factor';
+import { tk } from '@/lib/i18n';
+import { qrCode, secretKey } from '@/routes/two-factor';
 
 export type UseTwoFactorAuthReturn = {
     qrCodeSvg: string | null;
     manualSetupKey: string | null;
-    recoveryCodesList: string[];
     hasSetupData: boolean;
     errors: string[];
     clearErrors: () => void;
@@ -14,7 +14,6 @@ export type UseTwoFactorAuthReturn = {
     fetchQrCode: () => Promise<void>;
     fetchSetupKey: () => Promise<void>;
     fetchSetupData: () => Promise<void>;
-    fetchRecoveryCodes: () => Promise<void>;
 };
 
 export const OTP_MAX_LENGTH = 6;
@@ -24,7 +23,6 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
 
     const [qrCodeSvg, setQrCodeSvg] = useState<string | null>(null);
     const [manualSetupKey, setManualSetupKey] = useState<string | null>(null);
-    const [recoveryCodesList, setRecoveryCodesList] = useState<string[]>([]);
     const [errors, setErrors] = useState<string[]>([]);
 
     const hasSetupData = qrCodeSvg !== null && manualSetupKey !== null;
@@ -43,7 +41,6 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
         setManualSetupKey(null);
         setQrCodeSvg(null);
         setErrors([]);
-        setRecoveryCodesList([]);
     }, []);
 
     const fetchQrCode = useCallback(async (): Promise<void> => {
@@ -55,7 +52,7 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
 
             setQrCodeSvg(svg);
         } catch {
-            setErrors((prev) => [...prev, 'Failed to fetch QR code']);
+            setErrors((prev) => [...prev, tk('Failed to fetch QR code')]);
             setQrCodeSvg(null);
         }
     }, [submit]);
@@ -68,19 +65,8 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
 
             setManualSetupKey(key);
         } catch {
-            setErrors((prev) => [...prev, 'Failed to fetch a setup key']);
+            setErrors((prev) => [...prev, tk('Failed to fetch a setup key')]);
             setManualSetupKey(null);
-        }
-    }, [submit]);
-
-    const fetchRecoveryCodes = useCallback(async (): Promise<void> => {
-        try {
-            setErrors([]);
-            const codes = (await submit(recoveryCodes())) as string[];
-            setRecoveryCodesList(codes);
-        } catch {
-            setErrors((prev) => [...prev, 'Failed to fetch recovery codes']);
-            setRecoveryCodesList([]);
         }
     }, [submit]);
 
@@ -97,7 +83,6 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     return {
         qrCodeSvg,
         manualSetupKey,
-        recoveryCodesList,
         hasSetupData,
         errors,
         clearErrors,
@@ -106,6 +91,5 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
         fetchQrCode,
         fetchSetupKey,
         fetchSetupData,
-        fetchRecoveryCodes,
     };
 };
