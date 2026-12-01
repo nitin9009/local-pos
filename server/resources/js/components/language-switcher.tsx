@@ -1,8 +1,7 @@
-import { router, usePage } from '@inertiajs/react';
+import { usePage } from '@inertiajs/react';
 import { Languages } from 'lucide-react';
-import { useTrans } from '@/lib/i18n';
+import { switchLocale, useTrans } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { update as updateLocale } from '@/routes/locale';
 
 /**
  * English / हिन्दी. Saved on the user when signed in, and in the session
@@ -32,14 +31,7 @@ export function LanguageSwitcher({ className }: { className?: string }) {
                     type="button"
                     lang={code}
                     aria-pressed={locale === code}
-                    onClick={() =>
-                        locale !== code &&
-                        router.post(
-                            updateLocale().url,
-                            { locale: code },
-                            { preserveScroll: true },
-                        )
-                    }
+                    onClick={() => locale !== code && switchLocale(code)}
                     className={cn(
                         'rounded-md px-3 py-1 text-sm transition-colors',
                         locale === code

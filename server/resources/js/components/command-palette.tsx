@@ -10,8 +10,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { useAppearance } from '@/hooks/use-appearance';
-import { useTrans } from '@/lib/i18n';
-import { update as updateLocale } from '@/routes/locale';
+import { switchLocale, useTrans } from '@/lib/i18n';
 import { edit as editProfile } from '@/routes/profile';
 import { select as selectTenant } from '@/routes/tenant';
 
@@ -44,6 +43,9 @@ export function CommandPalette() {
                 event.key.toLowerCase() === 'k'
             ) {
                 event.preventDefault();
+                // Every open starts empty, however it was closed.
+                setQuery('');
+                setActive(0);
                 setOpen((wasOpen) => !wasOpen);
             }
         };
@@ -102,12 +104,7 @@ export function CommandPalette() {
                     id: `locale:${code}`,
                     label: name,
                     group: t('Language'),
-                    run: () =>
-                        router.post(
-                            updateLocale().url,
-                            { locale: code },
-                            { preserveScroll: true },
-                        ),
+                    run: () => switchLocale(code),
                 })),
         );
 
@@ -129,7 +126,7 @@ export function CommandPalette() {
             return;
         }
 
-        setOpen(false);
+        onOpenChange(false);
         command.run();
     };
 
