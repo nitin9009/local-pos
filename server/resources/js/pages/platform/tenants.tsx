@@ -1,0 +1,321 @@
+import { EmptyState } from '@local-pos/ui';
+import { Form, Head } from '@inertiajs/react';
+import { Building2 } from 'lucide-react';
+import Heading from '@/components/heading';
+import InputError from '@/components/input-error';
+import { InvitationStatus } from '@/components/invitation-status';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { tk, useTrans } from '@/lib/i18n';
+import { resend, revoke, store } from '@/routes/platform/invitations';
+import { index as tenantsIndex } from '@/routes/platform/tenants';
+
+type Props = {
+    tenants: {
+        id: string;
+        name: string;
+        status: string;
+        created_at: string | null;
+    }[];
+    invitations: {
+        id: string;
+        business_name: string;
+        email: string;
+        status: string;
+        open: boolean;
+        expires_at: string | null;
+        send_count: number;
+    }[];
+    validHours: number;
+};
+
+const tenantStatus: Record<string, string> = {
+    active: tk('Active'),
+    suspended: tk('Suspended'),
+};
+
+/**
+ * Businesses and invitations to own a new one (ADR 0012, ADR 0020).
+ * Super Admins see names and status here, never a business's data.
+ */
+export default function PlatformTenants({
+    tenants,
+    invitations,
+    validHours,
+}: Props) {
+    const { t, locale } = useTrans();
+    const date = (iso: string | null) =>
+        iso
+            ? new Date(iso).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN')
+            : '—';
+
+    return (
+        <>
+            <Head title={t('Tenants')} />
+            <div className="flex flex-1 flex-col gap-8 p-4 md:p-6">
+                <Heading
+                    title={t('Tenants')}
+                    description={t(
+                        'Businesses on the platform. A new business is created when its owner accepts the invitation.',
+                    )}
+                />
+
+                <section
+                    aria-labelledby="invite-heading"
+                    className="max-w-xl space-y-4"
+                >
+                    <h2 id="invite-heading" className="text-base font-semibold">
+                        {t('Invite a new business')}
+                    </h2>
+                    <Form
+                        {...store.form()}
+                        resetOnSuccess
+                        className="grid gap-4"
+                    >
+                        {({ processing, errors }) => (
+                            <>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="business_name">
+                                        {t('Business name')}
+                                    </Label>
+                                    <Input
+                                        id="business_name"
+                                        name="business_name"
+                                        required
+                                        maxLength={150}
+                                    />
+                                    <InputError
+                                        message={errors.business_name}
+                                    />
+                                </div>
+                                <div className="grid gap-2">
+                                    <Label htmlFor="owner_email">
+                                        {t('Owner’s email address')}
+                                    </Label>
+                                    <Input
+                                        id="owner_email"
+                                        name="email"
+                                        type="email"
+                                        required
+                                        autoComplete="off"
+                                    />
+                                    <InputError message={errors.email} />
+                                </div>
+                                <p className="text-sm text-muted-foreground">
+                                    {t(
+                                        'The link works once and expires in :hours hours.',
+                                        { hours: validHours },
+                                    )}
+                                </p>
+                                <div>
+                                    <Button type="submit" disabled={processing}>
+                                        {t('Send invitation')}
+                                    </Button>
+                                </div>
+                            </>
+                        )}
+                    </Form>
+                </section>
+
+                <section
+                    aria-labelledby="invitations-heading"
+                    className="space-y-4"
+                >
+                    <h2
+                        id="invitations-heading"
+                        className="text-base font-semibold"
+                    >
+                        {t('Owner invitations')}
+                    </h2>
+                    {invitations.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">
+                            {t('No invitations yet.')}
+                        </p>
+                    ) : (
+                        <div className="overflow-x-auto rounded-lg border">
+                            <table className="w-full text-left text-sm">
+                                <thead className="bg-muted text-muted-foreground">
+                                    <tr>
+                                        <th
+                                            scope="col"
+                                            className="px-3 py-2 font-medium"
+                                        >
+                                            {t('Business name')}
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="px-3 py-2 font-medium"
+                                        >
+                                            {t('Email')}
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="px-3 py-2 font-medium"
+                                        >
+                                            {t('Status')}
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="px-3 py-2 font-medium"
+                                        >
+                                            {t('Link expires')}
+                                        </th>
+                                        <th
+                                            scope="col"
+                                            className="px-3 py-2 font-medium"
+                                        >
+                                            <span className="sr-only">
+                                                {t('Actions')}
+                                            </span>
+                                        </th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    {invitations.map((invitation) => (
+                                        <tr
+                                            key={invitation.id}
+                                            className="border-t"
+                                        >
+                                            <td className="px-3 py-2">
+                                                {invitation.business_name}
+                                            </td>
+                                            <td className="px-3 py-2">
+                                                {invitation.email}
+                                            </td>
+                                            <td className="px-3 py-2">
+                                                <InvitationStatus
+                                                    status={invitation.status}
+                                                />
+                                            </td>
+                                            <td className="px-3 py-2">
+                                                {date(invitation.expires_at)}
+                                            </td>
+                                            <td className="px-3 py-2">
+                                                {invitation.open && (
+                                                    <div className="flex gap-2">
+                                                        <Form
+                                                            {...resend.form(
+                                                                invitation.id,
+                                                            )}
+                                                            options={{
+                                                                preserveScroll: true,
+                                                            }}
+                                                        >
+                                                            {({
+                                                                processing,
+                                                            }) => (
+                                                                <Button
+                                                                    type="submit"
+                                                                    size="sm"
+                                                                    variant="outline"
+                                                                    disabled={
+                                                                        processing
+                                                                    }
+                                                                    aria-label={t(
+                                                                        'Send again to :email',
+                                                                        {
+                                                                            email: invitation.email,
+                                                                        },
+                                                                    )}
+                                                                >
+                                                                    {t(
+                                                                        'Send again',
+                                                                    )}
+                                                                </Button>
+                                                            )}
+                                                        </Form>
+                                                        <Form
+                                                            {...revoke.form(
+                                                                invitation.id,
+                                                            )}
+                                                            options={{
+                                                                preserveScroll: true,
+                                                            }}
+                                                        >
+                                                            {({
+                                                                processing,
+                                                            }) => (
+                                                                <Button
+                                                                    type="submit"
+                                                                    size="sm"
+                                                                    variant="destructive"
+                                                                    disabled={
+                                                                        processing
+                                                                    }
+                                                                    aria-label={t(
+                                                                        'Revoke the invitation for :email',
+                                                                        {
+                                                                            email: invitation.email,
+                                                                        },
+                                                                    )}
+                                                                >
+                                                                    {t(
+                                                                        'Revoke',
+                                                                    )}
+                                                                </Button>
+                                                            )}
+                                                        </Form>
+                                                    </div>
+                                                )}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </section>
+
+                <section
+                    aria-labelledby="tenants-heading"
+                    className="space-y-4"
+                >
+                    <h2
+                        id="tenants-heading"
+                        className="text-base font-semibold"
+                    >
+                        {t('Businesses')}
+                    </h2>
+                    {tenants.length === 0 ? (
+                        <EmptyState
+                            icon={<Building2 />}
+                            title={t('No businesses yet')}
+                            description={t(
+                                'Invite an owner above. Their business appears here once they accept.',
+                            )}
+                        />
+                    ) : (
+                        <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                            {tenants.map((tenant) => (
+                                <li
+                                    key={tenant.id}
+                                    className="flex items-center justify-between rounded-lg border p-3 text-sm"
+                                >
+                                    <span className="font-medium">
+                                        {tenant.name}
+                                    </span>
+                                    <span className="text-muted-foreground">
+                                        {t(
+                                            tenantStatus[tenant.status] ??
+                                                tenant.status,
+                                        )}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+            </div>
+        </>
+    );
+}
+
+PlatformTenants.layout = {
+    breadcrumbs: [
+        {
+            title: tk('Tenants'),
+            href: tenantsIndex(),
+        },
+    ],
+};

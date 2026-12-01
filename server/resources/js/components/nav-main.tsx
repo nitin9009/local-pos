@@ -1,6 +1,6 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
-import { LayoutGrid, Shield } from 'lucide-react';
+import { Building2, LayoutGrid, Mail, Shield } from 'lucide-react';
 import {
     SidebarGroup,
     SidebarGroupLabel,
@@ -15,6 +15,8 @@ import type { ServerNavItem } from '@/types';
 export const navIcons: Record<string, LucideIcon> = {
     'layout-grid': LayoutGrid,
     shield: Shield,
+    mail: Mail,
+    building: Building2,
 };
 
 /**

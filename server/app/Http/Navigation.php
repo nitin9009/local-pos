@@ -25,10 +25,12 @@ final class Navigation
     private const TENANT = [
         ['Business', 'Dashboard', 'dashboard', 'layout-grid', null],
         ['People and access', 'Roles', 'roles.index', 'shield', 'roles.view'],
+        ['People and access', 'Invitations', 'people.invitations.index', 'mail', 'users.manage'],
     ];
 
     private const PLATFORM = [
         ['Platform', 'Dashboard', 'dashboard', 'layout-grid', null],
+        ['Platform', 'Tenants', 'platform.tenants.index', 'building', 'platform.tenants.manage'],
     ];
 
     public function __construct(
