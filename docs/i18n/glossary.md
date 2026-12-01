@@ -1,0 +1,43 @@
+# Hindi glossary
+
+How the interface says things in Hindi (ADR 0019). The people using it are shop owners, cashiers, managers and accountants. Prefer the words they use at the counter and in Tally, usually English loanwords in Devanagari, over formal Sanskritised Hindi that reads like a government form.
+
+Rules:
+- Use the **Use** column in `lang/hi.json` and `lang/hi/*.php`. Don't use the **Avoid** column.
+- Keep product and standard names in Latin script: GST, GSTIN, HSN/SAC, QR, TOTP, 2FA, PIN, Ctrl.
+- Keep `:placeholders` exactly as in English (`TranslationsTest` checks this).
+- Use the polite imperative for buttons and actions: करें, देखें, बदलें, जोड़ें.
+- A native speaker reviews `hi.json` before customers see it. Change the glossary first, then the strings.
+
+| English | Use | Avoid |
+| --- | --- | --- |
+| business (tenant) | व्यवसाय | टेनेंट, किरायेदार |
+| supplier | सप्लायर | आपूर्तिकर्ता |
+| customer | ग्राहक | उपभोक्ता |
+| price list | प्राइस लिस्ट | मूल्य सूची |
+| adjust (stock) | एडजस्ट | समायोजित |
+| transfer (stock) | ट्रांसफ़र | स्थानांतरित |
+| stock movement | स्टॉक मूवमेंट | स्टॉक की आवाजाही |
+| unit, conversion | यूनिट, कन्वर्ज़न | इकाई, रूपांतरण |
+| accountant | अकाउंटेंट | लेखाकार |
+| ledger | लेजर | खाता बही |
+| financial statements | फ़ाइनेंशियल स्टेटमेंट | वित्तीय विवरण |
+| financial year | वित्त वर्ष | वित्तीय वर्ष |
+| opening balance | ओपनिंग बैलेंस | प्रारंभिक शेष |
+| entry, posted entry | एंट्री, पोस्ट की गई एंट्री | प्रविष्टि, दर्ज दस्तावेज़ |
+| reverse (an entry) | रिवर्स करना | उलटना |
+| bill | बिल | चालान (for a sales bill) |
+| discount | छूट | रियायत |
+| return (goods) | वापसी | प्रत्यावर्तन |
+| register (a device) | रजिस्टर करना | पंजीकृत करना |
+| deactivate | डीएक्टिवेट करना | निष्क्रिय करना |
+| manage | मैनेज करना | प्रबंधित करना |
+| two-factor sign-in, 2FA | टू-फ़ैक्टर साइन-इन | दो-चरणीय प्रमाणीकरण |
+| authentication code | साइन-इन कोड | प्रमाणीकरण कोड |
+| verify, verification | वेरिफ़ाई करना, वेरिफ़िकेशन | सत्यापित करना, सत्यापन |
+| recovery code | रिकवरी कोड | पुनर्प्राप्ति कोड |
+| platform administration | प्लेटफ़ॉर्म एडमिन | प्लेटफ़ॉर्म प्रशासन |
+| release, update | अपडेट | संस्करण |
+| edit window | बदलने की समय-सीमा | संपादन अवधि |
+| notifications | नोटिफ़िकेशन | सूचनाएँ |
+| menu, navigation | मेन्यू | नेविगेशन, सूची |

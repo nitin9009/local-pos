@@ -3,6 +3,7 @@ import { AppShell } from '@/components/app-shell';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
 import { SkipLink } from '@/components/skip-link';
+import { Toaster } from '@/components/ui/sonner';
 import type { AppLayoutProps } from '@/types';
 
 export default function AppSidebarLayout({
@@ -23,6 +24,7 @@ export default function AppSidebarLayout({
                     {children}
                 </div>
             </AppContent>
+            <Toaster />
         </AppShell>
     );
 }

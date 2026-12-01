@@ -76,6 +76,47 @@ final class TranslationKeys
         return $keys;
     }
 
+    /** Literal attribute values that are not language (an example address). */
+    private const LITERAL_ALLOWED = ['email@example.com'];
+
+    /**
+     * Places where a screen reader or a tooltip would read untranslated
+     * text: a literal aria-label, title, placeholder or alt; literal text
+     * inside an sr-only element; literal dialog or sheet titles and
+     * descriptions. Each as "path:line: snippet".
+     *
+     * @return list<string>
+     */
+    public static function literalLabels(): array
+    {
+        $base = dirname(__DIR__, 2);
+        $patterns = [
+            '/\b(?:aria-label|title|placeholder|alt)="([^"]*\p{L}[^"]*)"/u',
+            '/className="[^"]*\bsr-only\b[^"]*"[^>]*>\s*([^<{\s][^<{]*?)\s*</u',
+            '/<(?:SheetTitle|SheetDescription|DialogTitle|DialogDescription)\b[^>]*>\s*([^<{\s][^<{]*?)\s*</u',
+        ];
+
+        $found = [];
+        foreach (self::files($base.'/resources/js', ['ts', 'tsx'], ['/resources/js/routes/', '/resources/js/actions/', '/resources/js/wayfinder/']) as $path) {
+            $source = (string) file_get_contents($path);
+
+            foreach ($patterns as $pattern) {
+                preg_match_all($pattern, $source, $matches, PREG_OFFSET_CAPTURE);
+
+                foreach ($matches[1] as [$text, $offset]) {
+                    if (in_array($text, self::LITERAL_ALLOWED, true)) {
+                        continue;
+                    }
+
+                    $line = substr_count(substr($source, 0, $offset), "\n") + 1;
+                    $found[] = str_replace($base.'/', '', $path).":{$line}: {$text}";
+                }
+            }
+        }
+
+        return $found;
+    }
+
     /**
      * @param  list<string>  $extensions
      * @param  list<string>  $exclude  path fragments
