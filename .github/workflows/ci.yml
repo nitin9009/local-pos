@@ -199,3 +199,41 @@ jobs:
             if [ -e /dev/fd ]; then echo "/dev/fd is still present"; exit 1; fi
             bash deploy/tests/remote-test.sh deploy/remote.sh
           '
+
+  # Builds the archive exactly as the deploy workflow does, unpacks it, and
+  # tests it from there: a file missing from the package (lang/ was, once)
+  # passes every other job but breaks production.
+  release-package:
+    name: Release package (build as deployed, unpack, smoke test)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build and package the release
+        id: package
+        uses: ./.github/actions/build-release
+        with:
+          sha: ${{ github.sha }}
+
+      - name: Unpack into a clean directory
+        id: unpack
+        run: |
+          dir="$RUNNER_TEMP/release-smoke"
+          mkdir -p "$dir"
+          tar -xzf "${{ steps.package.outputs.archive }}" -C "$dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Required paths are in the archive (remote.sh verify-release)
+        run: bash deploy/remote.sh verify-release "${{ steps.unpack.outputs.dir }}"
+
+      - name: Boot the unpacked release and check Hindi, assets and routes
+        working-directory: ${{ steps.unpack.outputs.dir }}
+        run: |
+          # Stand-ins for what shared/ provides on the server.
+          cp "$GITHUB_WORKSPACE/server/.env.example" .env
+          mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs
+          php artisan key:generate --no-interaction
+          php "$GITHUB_WORKSPACE/deploy/tests/release-smoke.php" .
+          # The caches prepare builds on the server must build from the archive too.
+          php artisan optimize --no-interaction

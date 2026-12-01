@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Packages a release archive from server/ (ADR 0013). The only definition of
+# what a release contains: the deploy workflow and CI's release check both
+# call it, through .github/actions/build-release.
+#
+# Expects production Composer dependencies and built assets already in place.
+#
+# Usage: deploy/package.sh <server-dir> <commit-sha> <archive-path>
+set -Eeuo pipefail
+
+server="${1:?server directory}"
+sha="${2:?commit SHA}"
+archive="${3:?archive path}"
+
+cd "$server"
+echo "$sha" > REVISION
+
+# storage/ and .env come from shared/ on the server. lang/ carries the Hindi
+# (ADR 0019); without it every string falls back to English.
+tar -czf "$archive" \
+    --exclude='public/hot' \
+    --exclude='bootstrap/cache/config.php' \
+    --exclude='bootstrap/cache/routes-*.php' \
+    REVISION artisan composer.json composer.lock \
+    app bootstrap config database lang public resources/views routes vendor
+
+echo "packaged $(du -h "$archive" | cut -f1) for $sha"

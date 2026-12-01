@@ -1,5 +1,6 @@
-import { usePage } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import { useCallback } from 'react';
+import { update as updateLocale } from '@/routes/locale';
 
 /**
  * Interface text in English or Hindi (ADR 0019).
@@ -33,6 +34,20 @@ export function translate(
 /** Marks a translation key defined outside a component; returns it unchanged. */
 export function tk(key: string): string {
     return key;
+}
+
+/**
+ * Switches the interface language. The server saves it and redirects back;
+ * that response carries the new `translations`, `locale` and translated
+ * navigation, so the page re-renders in the new language at once. No
+ * manual refresh, no second request.
+ */
+export function switchLocale(locale: string): void {
+    router.post(
+        updateLocale().url,
+        { locale },
+        { preserveScroll: true, preserveState: false },
+    );
 }
 
 export function useTrans() {

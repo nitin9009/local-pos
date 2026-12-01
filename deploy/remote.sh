@@ -15,6 +15,8 @@
 #   prune                    delete releases beyond the newest 5; never
 #                            `current` or `previous` (standing approval, ADR 0013)
 #   status                   print the current and previous release SHAs
+#   verify-release <dir>     fail unless <dir> holds every required path
+#                            (prepare runs it; so does CI on the archive)
 #
 # Layout under $APP_ROOT (default ~/apps/local-pos):
 #   releases/<sha>/   one directory per release; its public/ is served
@@ -40,6 +42,15 @@ KEEP_RELEASES=5
 # minimum through Composer's platform check (8.4.1 at the time of writing).
 MIN_PHP_VERSION_ID=80300
 REQUIRED_EXTENSIONS=(bcmath ctype curl dom fileinfo filter hash intl mbstring openssl pcre pdo pdo_pgsql session tokenizer xml)
+# Paths every release must contain (deploy/package.sh). Checked before a
+# release can go live, and by CI on the packaged archive. lang/hi: without
+# it every Hindi string silently falls back to English (ADR 0019).
+REQUIRED_RELEASE_PATHS=(
+    REVISION artisan composer.json
+    vendor/autoload.php bootstrap/app.php config/app.php config/permissions.php routes/web.php
+    public/index.php public/build/manifest.json resources/views/app.blade.php
+    lang/hi.json lang/hi/auth.php lang/hi/passwords.php lang/hi/validation.php
+)
 
 log() { printf '[deploy] %s\n' "$*"; }
 die() { printf '[deploy] ERROR: %s\n' "$*" >&2; exit 1; }
@@ -150,6 +161,8 @@ cmd_prepare() {
 
     [[ "$(cat "$release/REVISION" 2>/dev/null)" == "$sha" ]] \
         || die "REVISION in the archive doesn't match $sha"
+
+    cmd_verify_release "$release"
 
     rm -rf "$release/storage"
     ln -s "$SHARED/storage" "$release/storage"
@@ -274,6 +287,21 @@ restart_workers() {
         || log "WARNING: queue:restart failed; workers pick up new code within a minute anyway"
 }
 
+# Fails unless <dir> holds every path a release needs. Used by prepare,
+# before anything can go live, and by CI on the packaged archive.
+cmd_verify_release() {
+    local dir="${1:-}" path missing=()
+    [[ -d "$dir" ]] || die "verify-release: $dir is not a directory"
+
+    for path in "${REQUIRED_RELEASE_PATHS[@]}"; do
+        [[ -e "$dir/$path" ]] || missing+=("$path")
+    done
+
+    (( ${#missing[@]} == 0 )) \
+        || die "the release is missing: ${missing[*]} (deploy/package.sh); release not activated"
+    log "release contents verified (${#REQUIRED_RELEASE_PATHS[@]} required paths)"
+}
+
 main() {
     local command="${1:-}"
     shift || true
@@ -283,7 +311,8 @@ main() {
         rollback) take_lock; cmd_rollback "$@" ;;
         prune)    take_lock; cmd_prune ;;
         status)   cmd_status ;;
-        *) die "usage: remote.sh prepare <sha> <sha256> | activate <sha> | rollback [<sha>] | prune | status" ;;
+        verify-release) cmd_verify_release "$@" ;;
+        *) die "usage: remote.sh prepare <sha> <sha256> | activate <sha> | rollback [<sha>] | prune | status | verify-release <dir>" ;;
     esac
 }
 

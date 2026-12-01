@@ -42,12 +42,18 @@ chmod +x "$WORK/php"
 echo "PHP_BIN=$WORK/php" > "$LOCALPOS_APP_ROOT/shared/deploy.env"
 printf 'APP_KEY=x\nDB_OWNER_USERNAME=adaptiv1_posown\n' > "$LOCALPOS_APP_ROOT/shared/.env"
 
-make_release() { # sha -> uploads/<sha>.tar.gz, prints checksum
-  local sha="$1" src="$WORK/src-$1"
-  mkdir -p "$src/public" "$src/vendor/composer" "$src/storage/logs" "$src/bootstrap/cache"
+make_release() { # sha [path-to-leave-out] -> uploads/<sha>.tar.gz, prints checksum
+  local sha="$1" omit="${2:-}" src="$WORK/src-$1"
+  rm -rf "$src"
+  mkdir -p "$src/public/build" "$src/vendor/composer" "$src/storage/logs" "$src/bootstrap/cache" \
+    "$src/config" "$src/routes" "$src/resources/views" "$src/lang/hi"
   echo "$sha" > "$src/REVISION"
   echo '<?php' > "$src/vendor/composer/platform_check.php"
-  touch "$src/artisan"
+  touch "$src/artisan" "$src/composer.json" "$src/vendor/autoload.php" "$src/bootstrap/app.php" \
+    "$src/config/app.php" "$src/config/permissions.php" "$src/routes/web.php" "$src/public/index.php" \
+    "$src/public/build/manifest.json" "$src/resources/views/app.blade.php" "$src/lang/hi.json" \
+    "$src/lang/hi/auth.php" "$src/lang/hi/passwords.php" "$src/lang/hi/validation.php"
+  [[ -z "$omit" ]] || rm -rf "${src:?}/$omit"
   tar -czf "$LOCALPOS_APP_ROOT/uploads/$sha.tar.gz" -C "$src" .
   sha256sum "$LOCALPOS_APP_ROOT/uploads/$sha.tar.gz" | cut -d' ' -f1
 }
@@ -111,6 +117,15 @@ echo "== 6b. a failed privilege check stops the release before it goes live"
 sum=$(make_release "$C")
 check "prepare fails when db:privileges:check fails" '! STUB_ARTISAN_FAIL=db:privileges:check run prepare "$C" "$sum" 2>/dev/null'
 check "current unchanged after the failed check" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
+
+echo "== 6c. a release without its Hindi never goes live (ADR 0019)"
+sum=$(make_release "$C" lang/hi)
+check "prepare fails when lang/hi is missing" '! run prepare "$C" "$sum" 2>/dev/null'
+check "the error names the missing path" 'sum=$(make_release "$C" lang/hi); out=$(run prepare "$C" "$sum" 2>&1); grep -q "missing: .*lang/hi/auth.php" <<< "$out"'
+sum=$(make_release "$C" public/build/manifest.json)
+check "prepare fails without built assets" '! run prepare "$C" "$sum" 2>/dev/null'
+check "current unchanged after the failed checks" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
+check "verify-release passes on a complete release" 'run verify-release "$LOCALPOS_APP_ROOT/releases/$B" >/dev/null'
 
 echo "== 7. missing owner user is rejected"
 cp "$LOCALPOS_APP_ROOT/shared/.env" "$WORK/env.bak"; echo 'APP_KEY=x' > "$LOCALPOS_APP_ROOT/shared/.env"
