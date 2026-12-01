@@ -85,6 +85,9 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Users, memberships, roles and permissions are never deleted: deactivate, archive or retire them. The last active Super Admin can't be deactivated or demoted.
 - Tenant pages go behind `tenant` middleware, then `can:`. The session's tenant is re-checked every request by `InitializeTenantFromSession`. List a user's tenants only through `App\Tenancy\UserTenants` (ADR 0019).
 - Pages receive only the props they need. Never share a whole model.
+- Access is granted by invitation only (ADR 0012, ADR 0020), through `OwnerInvitations` and `MemberInvitations`:
+  - store tokens only as hashes, and create them where they are sent (never in a queued payload);
+  - check a member invitation like assigning its role, both when it's sent and when it's accepted.
 
 ## Interface (ADR 0019)
 
