@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Fortify;
 use PragmaRX\Google2FA\Google2FA;
 
@@ -43,12 +44,20 @@ it('never puts the codes in the Security page, its HTML or its props', function 
         ->and($html)->not->toContain('recoveryCodes');
 });
 
-it('never hands out the codes from Fortify\'s endpoint', function () {
-    $this->actingAs($this->user)
-        ->withSession(['auth.password_confirmed_at' => time()])
-        ->getJson(route('two-factor.recovery-codes'))
-        ->assertNotFound();
-});
+it('has no route that hands out the codes: GET is a 404 for everyone', function (string $who) {
+    // Fortify's GET route is removed (routes/web.php); only regenerating (POST) remains.
+    expect(Route::has('two-factor.recovery-codes'))->toBeFalse()
+        ->and(Route::has('two-factor.regenerate-recovery-codes'))->toBeTrue();
+
+    match ($who) {
+        'guest' => null,
+        'signed in, not confirmed' => $this->actingAs($this->user),
+        'signed in, password confirmed' => $this->actingAs($this->user)->withSession(['auth.password_confirmed_at' => time()]),
+    };
+
+    $this->get('/user/two-factor-recovery-codes')->assertNotFound();
+    $this->getJson('/user/two-factor-recovery-codes')->assertNotFound();
+})->with(['guest', 'signed in, not confirmed', 'signed in, password confirmed']);
 
 it('asks for the password again when the last confirmation is over 5 minutes old', function () {
     $before = recoveryCodesOf($this->user);

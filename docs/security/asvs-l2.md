@@ -54,6 +54,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 4.1.5 | Access control fails securely | Met | No tenant, no membership, a deactivated user or membership, an archived role or a retired permission all deny (`TenantAccessTest`) |
 | 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; the session's business is re-checked on every request and only the user's own can be chosen (`TenantSelectionTest`, `TenantDirectoryTest`); permission checks against a company or branch (`TenantAccessTest`); per-record policies arrive with the first editable tenant pages (PR-07b onwards) |
 | — | Sensitive data not exposed to the client beyond need | Met | Pages receive a minimal user object, never the model (`TenantSelectionTest`); the tenant directory is unreadable by the runtime user (ADR 0019) |
+| — | Every control has an accessible name | Met | ESLint `local/no-icon-only-control` fails CI on icon-only buttons and links; `AccessibleNamesTest`; labels translated (`TranslationsTest`) |
 | 4.3.1 | Administrative interfaces use multi-factor authentication | Met | Two-factor sign-in required for Super Admins, and in a tenant for roles that need it (Admin and Accountant by default; `TenantAccessTest`) |
 
 ## V7 Error handling and logging
