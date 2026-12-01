@@ -118,8 +118,9 @@ it('shows a Super Admin the platform shell, without tenant pages', function () {
     $this->actingAs($superAdmin)->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('view', 'platform')
-            ->has('navigation', 1)
-            ->where('navigation.0.group', 'Platform'));
+            ->has('navigation', 2)
+            ->where('navigation.0.group', 'Platform')
+            ->where('navigation.1.title', 'Tenants'));
 
     $this->actingAs($superAdmin)->get(route('roles.index'))->assertRedirect(route('tenant.select'));
 });

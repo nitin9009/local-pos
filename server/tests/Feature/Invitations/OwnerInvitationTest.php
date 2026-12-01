@@ -100,8 +100,12 @@ it('works once only', function () {
     $url = inviteOwner($this->superAdmin);
     signOut();
     $this->post($url, ['name' => 'Asha', 'password' => 'a long new password 2026', 'password_confirmation' => 'a long new password 2026']);
+    signOut();
 
-    $this->post($url)->assertSessionHasErrors('invitation');
+    // The same link again: refused before anything else is checked.
+    $this->post($url, ['name' => 'Again', 'password' => 'a long new password 2026', 'password_confirmation' => 'a long new password 2026'])
+        ->assertSessionHasErrors('invitation');
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('mode', 'invalid'));
     expect(Tenant::query()->where('name', 'Sharma Kirana')->count())->toBe(1);
 });
 
