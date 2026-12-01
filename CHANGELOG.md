@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (dependency policy)
+
+- Dependabot no longer proposes `@types/node` majors (kept in step with the Node we run) or TypeScript majors (until typescript-eslint supports 7). The reasons and revisit triggers are in the ADR 0008 amendment.
+
 ### Fixed (i18n follow-ups, ADR 0019)
 
 - `<html lang>` now changes as soon as the language is switched, not only after a reload.
