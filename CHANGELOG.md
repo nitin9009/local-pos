@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (recovery codes, ADR 0017 amendment)
+
+- **Recovery codes are shown once.** The Security page fetched and displayed every recovery code on load. It no longer does: Fortify's `GET /user/two-factor-recovery-codes` returns 404.
+  - Codes appear only on the page view right after two-factor sign-in is confirmed or the codes are regenerated, and are gone after navigating away. A "Copy all codes" button is provided.
+  - **Regenerate** needs a password confirmation from the last 5 minutes.
+  - `user.recovery_codes_regenerated` and `user.recovery_codes_shown` are audited.
+  - The confirm-password page shows why it was opened.
+- The two-factor setup's own error messages are translated.
+
 ### Fixed (deploy health check, ADR 0013 amendment)
 
 - **Random red deploys.** The host's firewall can greylist GitHub runner IPs before LiteSpeed, so the runner's `/up` check failed and rolled back healthy releases (deploy #13).

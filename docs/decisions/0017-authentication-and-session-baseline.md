@@ -72,3 +72,20 @@ The starter kit (ADR 0008) brings Fortify with confirmed TOTP and a per-email-an
 - **Breach check:** when Have I Been Pwned is unreachable, Laravel's check lets the password through rather than blocking every password change. The rest of the policy still applies.
 - **ASVS mapping:** `docs/security/asvs-l2.md` maps the ASVS Level 2 items this covers, and lists what later PRs cover.
 - **The CSP isn't yet tested in a browser** by CI. Check the deployed pages after merge, and use `CSP_REPORT_ONLY` only if something breaks.
+
+## Amendment (2026-12-01): recovery codes are shown once
+
+**Context.** The starter kit's Security page called `GET /user/two-factor-recovery-codes` on load. Inside the 3-hour password-confirmation window it got a 200, and the page showed every code with no action from the user, so anyone at an unlocked screen could read them. Nitin's codes were displayed this way and will be regenerated after this change deploys.
+
+**Decision.**
+1. Codes are never fetched or rendered on load. `App\Http\Controllers\Auth\RecoveryCodeController` is bound over Fortify's controller, so Fortify's `GET /user/two-factor-recovery-codes` answers 404.
+2. Codes are shown **once**, and only on the page view right after:
+   - two-factor sign-in is confirmed (`App\Http\Responses\TwoFactorConfirmedResponse`), or
+   - the codes are regenerated.
+
+   They travel as Inertia flash data, which reaches only the next page and isn't kept in browser history, so they're gone after navigation. The session carrying them for that one request is encrypted (`SESSION_ENCRYPT=true`). Existing codes can't be viewed again, only replaced.
+3. **Regenerate** needs a password confirmation from the last **5 minutes**. Otherwise the user is sent to confirm, then back to Security to press it again.
+4. Audited in the platform chain: `user.recovery_codes_regenerated` (UserObserver) and `user.recovery_codes_shown` (`App\Audit\RecoveryCodesShown`, with the number of codes, never the codes).
+5. `RecoveryCodesTest` covers this: the Security page's HTML and props on load contain no codes; the endpoint returns 404; a stale confirmation is sent to confirm; codes appear on the next page once and not on the one after; and the confirmation flow shows them once.
+
+**Consequences.** A user who loses their codes must regenerate them; they can't look them up. Anyone who saw the codes before this change should regenerate.

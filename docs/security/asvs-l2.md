@@ -23,6 +23,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 2.5.6 | Password reset by a time-limited token | Met | Fortify / Laravel password broker (60-minute tokens) |
 | 2.7–2.8 | Time-based one-time passwords | Met | Fortify TOTP with confirmation; `TwoFactorRequirementTest` |
 | 2.8.3 | Brute-force protection on the second factor | Met | Fortify `two-factor` limiter (5 a minute) |
+| 2.5.x / 3.7.1 | Recovery codes protected like credentials | Met | Shown once, right after setup or regeneration, never fetched or rendered on load; regenerating needs a password confirmation from the last 5 minutes; "regenerated" and "shown" audited (`RecoveryCodesTest`, ADR 0017 amendment) |
 | — | Two-factor required for Super Admin | Met | `RequireTwoFactor`; `TwoFactorRequirementTest` |
 | — | Two-factor required for Admin and Accountant | Planned | PR-07 (roles) |
 

@@ -27,8 +27,6 @@ export default function ManageTwoFactor(props: Props) {
         clearSetupData,
         clearTwoFactorAuthData,
         fetchSetupData,
-        recoveryCodesList,
-        fetchRecoveryCodes,
         errors,
     } = useTwoFactorAuth();
     const [showSetupModal, setShowSetupModal] = useState<boolean>(false);
@@ -77,11 +75,7 @@ export default function ManageTwoFactor(props: Props) {
                         </Form>
                     </div>
 
-                    <TwoFactorRecoveryCodes
-                        recoveryCodesList={recoveryCodesList}
-                        fetchRecoveryCodes={fetchRecoveryCodes}
-                        errors={errors}
-                    />
+                    <TwoFactorRecoveryCodes />
                 </div>
             ) : (
                 <div className="flex flex-col items-start justify-start space-y-4">
