@@ -63,6 +63,7 @@ it('installs missing system roles in existing tenants and gives the Admin role n
     $tenant = Tenant::factory()->create();
 
     config()->set('permissions.tenant', [...config('permissions.tenant'), 'widgets.view' => 'See widgets']);
+    config()->set('permissions.groups.widgets', 'Widgets');
     $this->artisan('permissions:sync')->assertSuccessful();
 
     app(TenantContext::class)->run($tenant, function () {
