@@ -35,6 +35,9 @@ class PrivilegeGuard
         'users' => ['SELECT', 'INSERT', 'UPDATE'],
         // Read only through public.platform_user_tenants(); kept by a trigger (ADR 0019).
         'user_tenant_directory' => [],
+        // Revoked or accepted, kept for the record (ADR 0020).
+        'member_invitations' => ['SELECT', 'INSERT', 'UPDATE'],
+        'tenant_invitations' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];

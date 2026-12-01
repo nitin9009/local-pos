@@ -21,6 +21,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 2.5.2 | No password hints or security questions | Met | None exist |
 | 2.5.4 | No shared or default accounts | Met | First Super Admin created by the CLI with an individual password |
 | 2.5.6 | Password reset by a time-limited token | Met | Fortify / Laravel password broker (60-minute tokens) |
+| 2.3.1 / 2.5.1 | Activation and invitation secrets: random, time-limited, single use, stored hashed | Met | Invitations: 48-character random token kept only as SHA-256, signed link, 72-hour expiry, locked and cleared on acceptance, bound to the invited email (`OwnerInvitationTest`, `MemberInvitationTest`, ADR 0020) |
 | 2.7–2.8 | Time-based one-time passwords | Met | Fortify TOTP with confirmation; `TwoFactorRequirementTest` |
 | 2.8.3 | Brute-force protection on the second factor | Met | Fortify `two-factor` limiter (5 a minute) |
 | 2.5.x / 3.7.1 | Recovery codes protected like credentials | Met | Shown once, right after setup or regeneration, never fetched or rendered on load; regenerating needs a password confirmation from the last 5 minutes; "regenerated" and "shown" audited (`RecoveryCodesTest`, ADR 0017 amendment) |
@@ -50,6 +51,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | --- | --- | --- | --- |
 | 4.1.1 | Access rules enforced on the server | Met | `Gate::before` answers every catalogue permission from the user's roles in the current tenant (ADR 0018); `RouteAuthorizationTest` fails on any route that isn't public, self-service or behind `can:` |
 | 4.1.2 | Attributes used by access control can't be changed by users | Met | `is_super_admin`, membership status, owner flag and `system_key` are never mass-assignable; roles and memberships change only through `RoleService` and `MembershipService` (`HierarchyTest`) |
+| — | Granting access by invitation follows the same rules as assigning a role | Met | Invitations are checked with `Hierarchy::assertCanAssign` when sent and again when accepted; a deactivated inviter's invitations stop working (`MemberInvitationTest`) |
 | 4.1.3 | Least privilege | Met | Users grant only permissions they hold, where they hold them, and limits no wider than theirs; Super Admins hold no tenant permission by status (`HierarchyTest`, `TenantAccessTest`); database privileges pinned (ADR 0016) |
 | 4.1.5 | Access control fails securely | Met | No tenant, no membership, a deactivated user or membership, an archived role or a retired permission all deny (`TenantAccessTest`) |
 | 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; the session's business is re-checked on every request and only the user's own can be chosen (`TenantSelectionTest`, `TenantDirectoryTest`); permission checks against a company or branch (`TenantAccessTest`); per-record policies arrive with the first editable tenant pages (PR-07b onwards) |

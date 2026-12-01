@@ -105,6 +105,67 @@ final class MembershipService
         });
     }
 
+    /**
+     * $user joins the current tenant by accepting an invitation (ADR 0020).
+     * The inviter's right to give this role here is checked again now, as
+     * it may have changed since the invitation was sent. An existing active
+     * membership just gains the role; a deactivated one can't be revived
+     * this way.
+     *
+     * @param  array<string, mixed>  $context  invitation ID and inviter, for the audit entry
+     */
+    public function joinByInvitation(User $user, User $inviter, Role $role, Company|Branch|null $scope, array $context): Membership
+    {
+        if (! $user->isActive()) {
+            throw new InvalidArgumentException('A deactivated user can\'t join a business.');
+        }
+
+        $this->assertScopeFits($role, $scope);
+
+        $existing = $this->access->load($user->id);
+
+        if ($existing !== null && ! $existing->isActive()) {
+            throw new InvalidArgumentException('Your membership of this business was deactivated. Ask its Admin to reactivate it.');
+        }
+
+        $target = $existing ?? new Membership(['user_id' => $user->id]);
+        if ($existing === null) {
+            $target->setRelation('assignments', MembershipRole::query()->getModel()->newCollection());
+        }
+
+        $this->hierarchy->assertCanAssign($inviter, $target, $role, $scope);
+
+        return $this->db->connection()->transaction(function () use ($user, $role, $scope, $target, $existing, $context): Membership {
+            $actor = Actor::user($user->id);
+            $request = [...(RequestContext::fromRequest(request()) ?? []), ...$context];
+
+            if ($existing === null) {
+                $target->save();
+                $this->audit->record('membership.created', $target, null, ['user_id' => $user->id], $request, $actor);
+            }
+
+            $alreadyHeld = $target->assignments->contains(
+                fn (MembershipRole $assignment): bool => $assignment->role_id === $role->id
+                    && $assignment->company_id === ($scope instanceof Company ? $scope->id : null)
+                    && $assignment->branch_id === ($scope instanceof Branch ? $scope->id : null),
+            );
+
+            if (! $alreadyHeld) {
+                $assignment = $this->attach($target, $role, $scope);
+                $this->audit->record('membership.role_assigned', $target, null, [
+                    'role_id' => $role->id,
+                    'role' => $role->name,
+                    'company_id' => $assignment->company_id,
+                    'branch_id' => $assignment->branch_id,
+                ], $request, $actor);
+            }
+
+            $this->access->forget();
+
+            return $target;
+        });
+    }
+
     public function assignRole(User $actor, Membership $target, Role $role, Company|Branch|null $scope = null): MembershipRole
     {
         $target = $this->fresh($target);
@@ -245,7 +306,7 @@ final class MembershipService
         ]);
     }
 
-    private function assertScopeFits(Role $role, Company|Branch|null $scope): void
+    public function assertScopeFits(Role $role, Company|Branch|null $scope): void
     {
         $fits = match ($role->scope_type) {
             Role::SCOPE_TENANT => $scope === null,

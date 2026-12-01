@@ -30,6 +30,8 @@ it('pins the privilege matrix', function () {
             'roles' => ['SELECT', 'INSERT', 'UPDATE'],
             'users' => ['SELECT', 'INSERT', 'UPDATE'],
             'user_tenant_directory' => [],
+            'member_invitations' => ['SELECT', 'INSERT', 'UPDATE'],
+            'tenant_invitations' => ['SELECT', 'INSERT', 'UPDATE'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])

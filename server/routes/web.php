@@ -2,7 +2,10 @@
 
 use App\Http\Controllers\Access\RoleIndexController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\People\InvitationsController as PeopleInvitations;
+use App\Http\Controllers\Platform\TenantsController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route;
@@ -25,7 +28,31 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Tenant pages: a chosen tenant, then a permission (ADR 0018).
     Route::middleware('tenant')->group(function () {
         Route::get('roles', RoleIndexController::class)->middleware('can:roles.view')->name('roles.index');
+
+        // Invitations to join this business (ADR 0020).
+        Route::middleware('can:users.manage')->prefix('people/invitations')->name('people.invitations.')->group(function () {
+            Route::get('/', [PeopleInvitations::class, 'index'])->name('index');
+            Route::post('/', [PeopleInvitations::class, 'store'])->middleware('throttle:20,1')->name('store');
+            Route::post('{invitation}/resend', [PeopleInvitations::class, 'resend'])->whereUuid('invitation')->middleware('throttle:20,1')->name('resend');
+            Route::post('{invitation}/revoke', [PeopleInvitations::class, 'revoke'])->whereUuid('invitation')->name('revoke');
+        });
     });
+
+    // Platform pages, for Super Admins (ADR 0012).
+    Route::middleware('can:platform.tenants.manage')->prefix('platform')->name('platform.')->group(function () {
+        Route::get('tenants', [TenantsController::class, 'index'])->name('tenants.index');
+        Route::post('invitations', [TenantsController::class, 'store'])->middleware('throttle:20,1')->name('invitations.store');
+        Route::post('invitations/{invitation}/resend', [TenantsController::class, 'resend'])->whereUuid('invitation')->middleware('throttle:20,1')->name('invitations.resend');
+        Route::post('invitations/{invitation}/revoke', [TenantsController::class, 'revoke'])->whereUuid('invitation')->name('invitations.revoke');
+    });
+});
+
+// Invitation links (ADR 0020): signed and expiring, open to guests, single use.
+Route::middleware('signed')->prefix('invitations')->name('invitations.')->group(function () {
+    Route::get('business/{invitation}', [AcceptInvitationController::class, 'showOwner'])->whereUuid('invitation')->name('owner.show');
+    Route::post('business/{invitation}', [AcceptInvitationController::class, 'acceptOwner'])->whereUuid('invitation')->middleware('throttle:10,1')->name('owner.accept');
+    Route::get('{tenant}/{invitation}', [AcceptInvitationController::class, 'showMember'])->whereUuid(['tenant', 'invitation'])->name('member.show');
+    Route::post('{tenant}/{invitation}', [AcceptInvitationController::class, 'acceptMember'])->whereUuid(['tenant', 'invitation'])->middleware('throttle:10,1')->name('member.accept');
 });
 
 require __DIR__.'/settings.php';

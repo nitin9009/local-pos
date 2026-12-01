@@ -73,7 +73,7 @@ it('renders every page in both languages', function (string $locale) {
             ->assertInertia(fn (Assert $page) => $page->where('locale', $locale));
     }
 
-    $pages = ['home', 'dashboard', 'tenant.select', 'roles.index', 'profile.edit', 'appearance.edit'];
+    $pages = ['home', 'dashboard', 'tenant.select', 'roles.index', 'people.invitations.index', 'profile.edit', 'appearance.edit'];
     foreach ($pages as $name) {
         $this->actingAs($user)->get(route($name))
             ->assertOk()

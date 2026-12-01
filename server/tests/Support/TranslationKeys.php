@@ -14,7 +14,7 @@ use ReflectionClass;
 /**
  * Every translation key the application uses (ADR 0019):
  *  - t('…') and tk('…') in resources/js (generated routes excluded);
- *  - __('…') with a sentence key in app/;
+ *  - __('…') with a sentence key in app/ and resources/views (emails);
  *  - the permission descriptions and system role names in config;
  *  - the navigation groups and titles.
  * Framework keys such as auth.failed live in lang/hi/*.php instead.
@@ -42,7 +42,7 @@ final class TranslationKeys
             }
         }
 
-        foreach (self::files($base.'/app', ['php']) as $path) {
+        foreach ([...self::files($base.'/app', ['php']), ...self::files($base.'/resources/views', ['php'])] as $path) {
             preg_match_all(self::PHP_CALL, (string) file_get_contents($path), $matches);
             foreach ($matches[1] as $key) {
                 $key = self::unescape($key);

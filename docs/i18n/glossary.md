@@ -41,3 +41,9 @@ Rules:
 | edit window | बदलने की समय-सीमा | संपादन अवधि |
 | notifications | नोटिफ़िकेशन | सूचनाएँ |
 | menu, navigation | मेन्यू | नेविगेशन, सूची |
+| invitation, invite | निमंत्रण, आमंत्रित करना | आमंत्रण-पत्र |
+| owner (of a business) | मालिक | स्वामी |
+| pending | पेंडिंग | लंबित |
+| active (status) | चालू | सक्रिय |
+| suspended | रोका गया | निलंबित |
+| revoke | रद्द करना | निरस्त करना |

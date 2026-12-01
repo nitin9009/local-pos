@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-07b: invitations, ADR 0020)
+
+- **Owner invitations.** A Super Admin invites the owner of a new business from Platform → Tenants. Accepting creates the business, its system roles and the owner (Admin) in one transaction, so unaccepted invitations leave no empty tenants.
+- **Member invitations.** People with `users.manage` invite someone into the business with one role, for the whole business, a company or a branch, from People and access → Invitations. Each invitation is checked like giving the role (ADR 0018), when sent and again when accepted.
+- **Links** are signed, expire after 72 hours (`INVITATION_TTL_HOURS`), work once, and are bound to the invited email address.
+  - Tokens are stored only as SHA-256 hashes, and are created inside the send job, so they never reach the queue table or the audit log.
+  - Sending again issues a new link and kills the old one. Invitations can be revoked.
+- **Acceptance page.** Someone new sets a name and password (the email counts as verified). Someone with an account signs in and comes back. Someone signed in as another address is refused. If acceptance fails, no account is kept.
+- **Records.** `tenant_invitations` (platform) and `member_invitations` (tenant, row-level security), with no DELETE for the runtime user. Every step is audited.
+- Invitation email in English or Hindi.
+
 ### Changed (lucide-react 1.x, accessible names)
 
 - `lucide-react` 0.475.0 → 1.82.0 (from Dependabot #21). No icon imports needed renaming: every name we use, including old aliases such as `Loader2Icon` and `MoreHorizontal`, still exists. Icons are now `aria-hidden` unless given an accessible name.
