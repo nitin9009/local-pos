@@ -244,3 +244,32 @@ jobs:
           php "$GITHUB_WORKSPACE/deploy/tests/release-smoke.php" .
           # The caches prepare builds on the server must build from the archive too.
           php artisan optimize --no-interaction
+
+  # ADR 0024: what support may change is a security decision. A pull request
+  # that touches config/support.php must say, in its description under
+  # "Support write access:", why each change is safe for support.
+  support-allowlist:
+    name: Support write access needs a reason (ADR 0024)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Require a reason for changes to config/support.php
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if git diff --quiet "$BASE_SHA"...HEAD -- server/config/support.php; then
+            echo "config/support.php unchanged."
+            exit 0
+          fi
+          # The template's own <!-- hint --> is not a reason.
+          # Only the rest of that one line counts.
+          reason="$(printf '%s\n' "$PR_BODY" | sed 's/<!--.*-->//g' | grep -m1 '^Support write access:' | sed 's/^Support write access:[[:space:]]*//' | tr -d '[:space:]' || true)"
+          if [ -z "$reason" ]; then
+            echo "::error::This pull request changes server/config/support.php. Add 'Support write access:' to its description, followed by why each change is safe for support to have (ADR 0024)."
+            exit 1
+          fi
+          echo "Reason given."

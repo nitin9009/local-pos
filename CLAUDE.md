@@ -104,7 +104,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Support access (ADR 0024):
   - Change support sessions and elevations only through `App\SupportAccess\SupportAccess`. The Gate answers a Super Admin in support mode from `SupportContext`: reads (`*.view`, `reports.*`), plus a current approved elevation's permissions, nothing else.
   - Exports and downloads are always their own permission, never part of a `.view`. Add each to `support.excluded_permissions`; `SupportPermissionsTest` fails otherwise.
-  - `support.write_permissions` may never contain people, roles, devices, support, PIN or platform permissions; boot refuses it.
+  - `support.write_permissions` may never contain people, roles, devices, support, PIN or platform permissions; boot refuses it. A PR that changes `config/support.php` says why under `Support write access:` (CI checks).
+  - The Tenants list reads support status from the platform audit chain only (`PlatformSupportStatus`), never a business's tables.
   - `SupportModeGuard` records every support-mode request and sets READ ONLY without an elevation. A new self-service route that writes to the user's own account goes into its `EXEMPT` list.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 ## Interface (ADR 0019)

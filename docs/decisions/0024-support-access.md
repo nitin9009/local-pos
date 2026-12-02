@@ -151,3 +151,20 @@ Not applicable:
   - a tenant page and platform controls.
 
   Their Hindi ships in the same PR.
+
+## Amendment (2026-12-04): Tenants list status, and changes to the allowlist
+
+**Support status on the Tenants list.**
+- Each business shows "Support request pending", "Support active until 14:30", or nothing.
+- The status is read from the platform audit chain only, never from the business's own tables:
+  - the latest of `support.requested`, `support.approved`, `support.denied`, `support.ended` and `support.expired` for that business in the last 25 hours decides;
+  - `support.requested` carries `request_expires_at`, and `support.approved` carries `access_until`;
+  - expiry is now written to the platform chain too.
+- It is one query, served by a new index on `platform_audit_log (action, occurred_at)`.
+- The Super Admin's controls stay on a page per business, because row-level security binds even the owner role across businesses.
+
+**Changes to `support.write_permissions`** are a security decision every time:
+- The pull request description must say, under `Support write access:`, why each added permission is safe for a Super Admin in support mode to change.
+- The PR template prompts for it.
+- A CI job (`support-allowlist`) fails any pull request that changes `server/config/support.php` without that line.
+- `CODEOWNERS` names Nitin for `server/config/support.php`, the permission catalogue, `docs/decisions/` and `docs/security/`. It only requests his review: GitHub enforces code-owner review only if branch protection is set to require it, and a pull request opened from his own account can't satisfy that.

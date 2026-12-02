@@ -18,6 +18,8 @@ type Props = {
         name: string;
         status: string;
         created_at: string | null;
+        // From the platform audit chain (ADR 0024).
+        support: { status: 'pending' | 'active'; until: string } | null;
     }[];
     invitations: {
         id: string;
@@ -50,6 +52,11 @@ export default function PlatformTenants({
         iso
             ? new Date(iso).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN')
             : '—';
+    const formatTime = (iso: string) =>
+        new Intl.DateTimeFormat(`${locale}-IN`, {
+            hour: 'numeric',
+            minute: '2-digit',
+        }).format(new Date(iso));
 
     return (
         <>
@@ -303,6 +310,24 @@ export default function PlatformTenants({
                                                     tenant.status,
                                             )}
                                         </span>
+                                        {tenant.support && (
+                                            <span className="text-muted-foreground">
+                                                {tenant.support.status ===
+                                                'active'
+                                                    ? t(
+                                                          'Support active until :time',
+                                                          {
+                                                              time: formatTime(
+                                                                  tenant.support
+                                                                      .until,
+                                                              ),
+                                                          },
+                                                      )
+                                                    : t(
+                                                          'Support request pending',
+                                                      )}
+                                            </span>
+                                        )}
                                         <Link
                                             href={supportShow(tenant.id)}
                                             className="underline underline-offset-4"

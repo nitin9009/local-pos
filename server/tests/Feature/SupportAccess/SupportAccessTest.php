@@ -368,3 +368,32 @@ it('limits step-ups on their own, not on a counter shared with other actions', f
     }
     $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(1)])->assertStatus(429);
 });
+
+it('shows each business\'s support status on the Tenants list from the platform chain only', function () {
+    $status = function () {
+        $statements = [];
+        DB::listen(function (QueryExecuted $query) use (&$statements): void {
+            $statements[] = $query->sql;
+        });
+
+        $tenant = collect($this->actingAs($this->superAdmin)->get(route('platform.tenants.index'))->assertOk()->viewData('page')['props']['tenants'])
+            ->firstWhere('id', $this->tenant->id);
+
+        // Never the business's own tables.
+        expect(collect($statements)->filter(fn (string $sql): bool => str_contains($sql, 'support_sessions'))->all())->toBe([]);
+
+        return $tenant['support'];
+    };
+
+    expect($status())->toBeNull();
+
+    $session = requestSupport();
+    expect($status()['status'])->toBe('pending');
+
+    approveSupport($session);
+    expect($status()['status'])->toBe('active')
+        ->and(now()->diffInMinutes($status()['until']))->toEqualWithDelta(60, 0.1);
+
+    $this->context->run($this->tenant, fn () => app(SupportAccess::class)->end($this->owner, SupportSession::query()->with('requester')->findOrFail($session->id)));
+    expect($status())->toBeNull();
+});

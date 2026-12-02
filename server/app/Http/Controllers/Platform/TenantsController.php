@@ -9,6 +9,7 @@ use App\Invitations\OwnerInvitations;
 use App\Models\Tenant;
 use App\Models\TenantInvitation;
 use App\Models\User;
+use App\SupportAccess\PlatformSupportStatus;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,10 +24,16 @@ use InvalidArgumentException;
  */
 final class TenantsController extends Controller
 {
-    public function __construct(private readonly OwnerInvitations $invitations) {}
+    public function __construct(
+        private readonly OwnerInvitations $invitations,
+        private readonly PlatformSupportStatus $support,
+    ) {}
 
     public function index(): Response
     {
+        // Support status from the platform audit chain only (ADR 0024).
+        $support = $this->support->all();
+
         $tenants = [];
         foreach (Tenant::query()->orderBy('name')->limit(500)->get(['id', 'name', 'status', 'created_at']) as $tenant) {
             if ($tenant instanceof Tenant) {
@@ -35,6 +42,7 @@ final class TenantsController extends Controller
                     'name' => $tenant->name,
                     'status' => $tenant->status,
                     'created_at' => $tenant->created_at?->toIso8601String(),
+                    'support' => $support[$tenant->id] ?? null,
                 ];
             }
         }

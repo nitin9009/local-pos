@@ -78,7 +78,7 @@ final readonly class SupportAccess
             ])->save();
 
             $this->audit->record('support.requested', $session, null, ['reason' => $reason, 'minutes' => $minutes], RequestContext::fromRequest(request()), Actor::support($superAdmin->id));
-            $this->platform('support.requested', $superAdmin, $tenant, ['session_id' => $session->id, 'minutes' => $minutes, 'reason' => $reason]);
+            $this->platform('support.requested', $superAdmin, $tenant, ['session_id' => $session->id, 'minutes' => $minutes, 'reason' => $reason, 'request_expires_at' => $session->request_expires_at->toIso8601String()]);
             $this->notices->toOwner(Notices::SUPPORT_REQUESTED, ['name' => $superAdmin->name, 'minutes' => $minutes, 'reason' => $reason]);
 
             return $session;
@@ -108,7 +108,7 @@ final readonly class SupportAccess
             ])->save();
 
             $this->audit->record('support.approved', $session, null, ['access_until' => $session->access_until?->toIso8601String()], RequestContext::fromRequest(request()), Actor::user($owner->id));
-            $this->platform('support.approved', $owner, null, ['session_id' => $session->id]);
+            $this->platform('support.approved', $owner, null, ['session_id' => $session->id, 'access_until' => $session->access_until?->toIso8601String()]);
 
             return $session;
         });
@@ -410,6 +410,7 @@ final readonly class SupportAccess
                 $this->close($session, SupportSession::STATUS_EXPIRED, null, null);
                 $this->endElevations($session, null);
                 $this->audit->record('support.expired', $session, null, null, null, Actor::system());
+                $this->platform('support.expired', null, null, ['session_id' => $session->id]);
 
                 if ($wasApproved) {
                     $this->notices->toOwner(Notices::SUPPORT_ENDED, ['name' => $session->requester->name ?? '', 'how' => 'expired']);
@@ -533,13 +534,21 @@ final readonly class SupportAccess
     }
 
     /**
+     * The lifecycle in the platform chain too: the Tenants list reads each
+     * business's support status from there, never from the business.
+     *
      * @param  array<string, mixed>  $context
      */
-    private function platform(string $action, User $actor, ?Tenant $tenant, array $context): void
+    private function platform(string $action, ?User $actor, ?Tenant $tenant, array $context): void
     {
         $tenantId = $tenant !== null ? $tenant->id : ($this->tenants->id() ?? throw new LogicException('Support access needs a business.'));
+        $who = match (true) {
+            $actor === null => Actor::system(),
+            $actor->is_super_admin => Actor::support($actor->id),
+            default => Actor::user($actor->id),
+        };
 
-        $this->platformAudit->record($action, $actor->is_super_admin ? Actor::support($actor->id) : Actor::user($actor->id), 'tenant', $tenantId, null, null, $context);
+        $this->platformAudit->record($action, $who, 'tenant', $tenantId, null, null, $context);
     }
 
     private static function validReason(string $reason, int $minimum = self::MIN_REASON): string

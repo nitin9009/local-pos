@@ -1,0 +1,11 @@
+# Changes to these need Nitin's review.
+
+# What a Super Admin in support mode may read or change (ADR 0024).
+/server/config/support.php @nitin9009
+
+# The permission catalogue and system roles (ADR 0018).
+/server/config/permissions.php @nitin9009
+
+# Decisions and the security baseline.
+/docs/decisions/ @nitin9009
+/docs/security/ @nitin9009

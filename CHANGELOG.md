@@ -21,6 +21,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - The business's Admins see when support is working there (deferred prop).
   - The colours come from new `--warning` tokens, which pass AA.
 - `support:expire` runs every minute.
+- The Tenants list shows each business's support status (pending, or active until a time), read only from the platform audit chain.
+- **Process:** a PR template, `CODEOWNERS`, and a CI job that fails a pull request changing `config/support.php` unless its description gives a `Support write access:` reason.
 
 ### Security (PR-09c)
 

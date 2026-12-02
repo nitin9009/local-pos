@@ -79,6 +79,8 @@ return new class extends Migration
         DB::statement("ALTER TABLE public.support_elevations ADD CONSTRAINT support_elevations_status_check CHECK (status IN ('requested', 'approved', 'denied', 'expired', 'ended'))");
 
         DB::statement('CREATE INDEX audit_log_tenant_id_actor_occurred_at_index ON public.audit_log (tenant_id, actor_type, actor_id, occurred_at)');
+        // The Tenants list reads support status from the platform chain (ADR 0024).
+        DB::statement('CREATE INDEX platform_audit_log_action_occurred_at_index ON public.platform_audit_log (action, occurred_at)');
 
         $runtime = DatabaseRoles::runtime();
 
