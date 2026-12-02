@@ -38,6 +38,7 @@ type Device = {
     counter: string | null;
     fingerprint: string | null;
     app_version: string | null;
+    key_protection: 'tpm' | 'software' | null;
     last_seen_at: string | null;
     signed_up_at: string | null;
     approved_by: string | null;
@@ -243,6 +244,11 @@ function PendingDevice({
                     when: formatRelative(device.signed_up_at, locale),
                 })}
             </p>
+            <p className="text-sm">
+                {t('Key storage: :storage', {
+                    storage: keyStorage(device.key_protection, t),
+                })}
+            </p>
             <div className="grid gap-4 md:grid-cols-2">
                 <Form
                     {...approve.form(device.id)}
@@ -316,6 +322,8 @@ function ActiveDevice({ device }: { device: Device }) {
                 <dd className="font-mono">{device.fingerprint}</dd>
                 <dt className="text-muted-foreground">{t('App version')}</dt>
                 <dd>{device.app_version ?? t('Not reported')}</dd>
+                <dt className="text-muted-foreground">{t('Key storage')}</dt>
+                <dd>{keyStorage(device.key_protection, t)}</dd>
                 <dt className="text-muted-foreground">{t('Approved by')}</dt>
                 <dd>{device.approved_by ?? '—'}</dd>
             </dl>
@@ -594,6 +602,25 @@ function CounterRow({ counter }: { counter: Counter }) {
             </div>
         </li>
     );
+}
+
+/**
+ * Where the PC keeps its keys, as it reports it (ADR 0023 §6): in the TPM
+ * chip, or in Windows' software key store.
+ */
+function keyStorage(
+    protection: Device['key_protection'],
+    t: (key: string) => string,
+): string {
+    if (protection === 'tpm') {
+        return t('TPM chip (hardware)');
+    }
+
+    if (protection === 'software') {
+        return t('Software only');
+    }
+
+    return t('Not reported');
 }
 
 function intlLocale(locale: string): string {

@@ -4,6 +4,30 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-09b: cashier PIN, ADR 0023)
+
+- **Cashiers at counters.** The Cashier role can be given at a whole branch or at one counter. A counter assignment covers that counter only. People and Invitations offer it.
+- **Counter PIN on the People page.**
+  - Set, reset and unlock a cashier's PIN. The temporary PIN is shown once, lasts 24 hours and must be changed at first use.
+  - **Reset all PINs** needs a password confirmation and a reason, and gives a printable list with a "destroy after use" note.
+- **Counter API** (`/api/v1/counter`):
+  - lists who may sign in at this counter;
+  - PIN sign-in opens a session bound to the device, with only counter permissions, ended after 5 idle minutes or 12 hours;
+  - change PIN; sign out.
+- **PIN rules:** 6 to 8 digits; no repeated digits, runs, repeated patterns, common PINs, dates or the branch code; none of the last 3 PINs.
+- **Devices** report where they keep their keys (TPM or software), and the Devices page shows it.
+- `pins:pepper-check` runs in every deploy before activation; `pins:pepper-status` shows PINs per pepper version.
+
+### Security (PR-09b)
+
+- **PIN hashing.** PINs are hashed as bcrypt over the hex HMAC-SHA256 of the PIN under a versioned pepper kept only in `.env`, bound to the membership.
+  - Hashes are moved to the current pepper at the next sign-in.
+  - A lost or changed pepper stops the deploy. A missing one fails `/up`.
+- **One answer for every refusal.** Every refusal before the PIN matches gives the same answer and takes the same time.
+- **Lockouts.** 5 wrong PINs lock the cashier for 5 minutes, doubling up to an hour, until an Admin unlocks them. 10 failures on a device pause its PIN entry for 15 minutes.
+- **Sessions end** when the PIN is reset, the role is removed, the person is deactivated, or the device is revoked.
+- **`device_enrolments` contract step (ADR 0022 amendment).** The runtime user keeps only INSERT, and `guard_delete` is added.
+- `cashier_pins` and `pin_peppers` are never deleted.
 ### Security (PR-09a follow-up, ADR 0022 amendment)
 
 - Device sign-up codes are read and used up only through two owner-owned SECURITY DEFINER functions, so the runtime user won't need to list other businesses' codes. The runtime user's SELECT, UPDATE and DELETE on `device_enrolments` are revoked in the next release (expand/contract).

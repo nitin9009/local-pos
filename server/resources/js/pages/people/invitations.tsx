@@ -19,7 +19,7 @@ import {
 type Role = {
     id: string;
     name: string;
-    scope_type: 'tenant' | 'company' | 'branch';
+    scope_type: 'tenant' | 'company' | 'branch' | 'counter';
 };
 
 type Props = {
@@ -157,7 +157,8 @@ export default function PeopleInvitations({
                                         </div>
                                     )}
 
-                                    {scopeType === 'branch' && (
+                                    {(scopeType === 'branch' ||
+                                        scopeType === 'counter') && (
                                         <div className="grid gap-2">
                                             <Label htmlFor="branch_id">
                                                 {t('Branch')}

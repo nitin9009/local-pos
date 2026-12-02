@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import { deactivate, index as peopleIndex, reactivate } from '@/routes/people';
+import { issue as issuePin, unlock as unlockPin } from '@/routes/people/pin';
+import { resetAll as resetAllPins } from '@/routes/people/pins';
 import { assign, remove } from '@/routes/people/roles';
 
 type Member = {
@@ -21,20 +23,33 @@ type Member = {
     active: boolean;
     roles: { id: string; role: string; where: string | null }[];
     can_manage: boolean;
+    pin: PinState | null;
+};
+
+type PinState = {
+    state: 'none' | 'set' | 'temporary' | 'expired' | 'locked';
+    locked_until: string | null;
+    expires_at: string | null;
 };
 
 type Role = {
     id: string;
     name: string;
-    scope_type: 'tenant' | 'company' | 'branch';
+    scope_type: 'tenant' | 'company' | 'branch' | 'counter';
 };
+
+type Counter = { id: string; name: string; branch_id: string };
+
+type TemporaryPin = { name: string; pin: string };
 
 type Props = {
     members: Member[];
     roles: Role[];
     companies: { id: string; name: string }[];
     branches: { id: string; name: string }[];
+    counters: Counter[];
     canManage: boolean;
+    canResetAllPins: boolean;
 };
 
 const selectClass =
@@ -50,10 +65,17 @@ export default function PeopleIndex({
     roles,
     companies,
     branches,
+    counters,
     canManage,
+    canResetAllPins,
 }: Props) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
+    const page = usePage();
+    const { errors } = page.props as { errors?: Record<string, string> };
+    const temporaryPins = Array.isArray(page.flash?.temporaryPins)
+        ? (page.flash.temporaryPins as TemporaryPin[])
+        : [];
+    const hasCashiers = members.some((member) => member.pin !== null);
 
     return (
         <>
@@ -75,6 +97,10 @@ export default function PeopleIndex({
                     </p>
                 )}
 
+                {temporaryPins.length > 0 && (
+                    <TemporaryPins pins={temporaryPins} />
+                )}
+
                 {members.length === 0 ? (
                     <EmptyState
                         icon={<Users />}
@@ -92,11 +118,14 @@ export default function PeopleIndex({
                                 roles={roles}
                                 companies={companies}
                                 branches={branches}
+                                counters={counters}
                                 canManage={canManage}
                             />
                         ))}
                     </ul>
                 )}
+
+                {canResetAllPins && hasCashiers && <ResetAllPins />}
             </div>
         </>
     );
@@ -107,16 +136,22 @@ function MemberCard({
     roles,
     companies,
     branches,
+    counters,
     canManage,
 }: {
     member: Member;
     roles: Role[];
     companies: Props['companies'];
     branches: Props['branches'];
+    counters: Counter[];
     canManage: boolean;
 }) {
     const { t } = useTrans();
     const [roleId, setRoleId] = useState(roles[0]?.id ?? '');
+    const [branchId, setBranchId] = useState(branches[0]?.id ?? '');
+    const branchCounters = counters.filter(
+        (counter) => counter.branch_id === branchId,
+    );
     const scopeType = roles.find((role) => role.id === roleId)?.scope_type;
     const manage = canManage && member.can_manage;
 
@@ -248,7 +283,8 @@ function MemberCard({
                                             </select>
                                         </>
                                     )}
-                                    {scopeType === 'branch' && (
+                                    {(scopeType === 'branch' ||
+                                        scopeType === 'counter') && (
                                         <>
                                             <Label
                                                 htmlFor={`branch-${member.id}`}
@@ -260,6 +296,12 @@ function MemberCard({
                                                 name="branch_id"
                                                 required
                                                 className={selectClass}
+                                                value={branchId}
+                                                onChange={(event) =>
+                                                    setBranchId(
+                                                        event.target.value,
+                                                    )
+                                                }
                                             >
                                                 {branches.map((branch) => (
                                                     <option
@@ -269,6 +311,36 @@ function MemberCard({
                                                         {branch.name}
                                                     </option>
                                                 ))}
+                                            </select>
+                                        </>
+                                    )}
+                                    {scopeType === 'counter' && (
+                                        <>
+                                            <Label
+                                                htmlFor={`counter-${member.id}`}
+                                            >
+                                                {t('Counter')}
+                                            </Label>
+                                            <select
+                                                id={`counter-${member.id}`}
+                                                name="counter_id"
+                                                className={selectClass}
+                                            >
+                                                <option value="">
+                                                    {t(
+                                                        'Every counter in this branch',
+                                                    )}
+                                                </option>
+                                                {branchCounters.map(
+                                                    (counter) => (
+                                                        <option
+                                                            key={counter.id}
+                                                            value={counter.id}
+                                                        >
+                                                            {counter.name}
+                                                        </option>
+                                                    ),
+                                                )}
                                             </select>
                                         </>
                                     )}
@@ -285,6 +357,10 @@ function MemberCard({
                                 </fieldset>
                             )}
                         </Form>
+                    )}
+
+                    {member.pin !== null && member.active && (
+                        <PinControls member={member} pin={member.pin} />
                     )}
 
                     <Form
@@ -335,6 +411,197 @@ function MemberCard({
             )}
         </li>
     );
+}
+
+/** A cashier's PIN state, with Set or Reset, and Unlock while locked (ADR 0023). */
+function PinControls({ member, pin }: { member: Member; pin: PinState }) {
+    const { t, locale } = useTrans();
+    const status = {
+        none: t('No PIN yet'),
+        set: t('PIN set'),
+        temporary: t('Temporary PIN, valid until :time', {
+            time: formatDateTime(pin.expires_at, locale),
+        }),
+        expired: t('Temporary PIN expired'),
+        locked: t('Locked until :time', {
+            time: formatDateTime(pin.locked_until, locale),
+        }),
+    }[pin.state];
+
+    return (
+        <section
+            aria-label={t('Counter PIN for :name', { name: member.name })}
+            className="grid content-start gap-2"
+        >
+            <h3 className="text-sm font-medium">{t('Counter PIN')}</h3>
+            <p className="text-sm text-muted-foreground">{status}</p>
+            <div className="flex flex-wrap gap-2">
+                <Form
+                    {...issuePin.form(member.id)}
+                    options={{ preserveScroll: true }}
+                >
+                    {({ processing }) => (
+                        <Button
+                            type="submit"
+                            size="sm"
+                            variant="secondary"
+                            disabled={processing}
+                        >
+                            {pin.state === 'none'
+                                ? t('Set a PIN for :name', {
+                                      name: member.name,
+                                  })
+                                : t('Reset the PIN of :name', {
+                                      name: member.name,
+                                  })}
+                        </Button>
+                    )}
+                </Form>
+                {pin.state === 'locked' && (
+                    <Form
+                        {...unlockPin.form(member.id)}
+                        options={{ preserveScroll: true }}
+                    >
+                        {({ processing }) => (
+                            <Button
+                                type="submit"
+                                size="sm"
+                                variant="secondary"
+                                disabled={processing}
+                            >
+                                {t('Unlock the PIN of :name', {
+                                    name: member.name,
+                                })}
+                            </Button>
+                        )}
+                    </Form>
+                )}
+            </div>
+        </section>
+    );
+}
+
+/**
+ * Temporary PINs, shown once (ADR 0023 §5): after one Set or Reset, or as
+ * the printable list from "Reset all PINs".
+ */
+function TemporaryPins({ pins }: { pins: TemporaryPin[] }) {
+    const { t } = useTrans();
+
+    return (
+        <section
+            role="status"
+            aria-labelledby="temporary-pins-heading"
+            className="grid gap-3 rounded-xl border-2 border-primary p-4"
+        >
+            <h2 id="temporary-pins-heading" className="text-base font-semibold">
+                {t('Temporary PINs')}
+            </h2>
+            <p className="text-sm">
+                {t(
+                    'Each works once, for 24 hours, and must be changed at the counter. They are shown only now.',
+                )}
+            </p>
+            <table className="w-full max-w-md text-sm">
+                <thead>
+                    <tr className="text-left">
+                        <th scope="col" className="py-1 font-medium">
+                            {t('Name')}
+                        </th>
+                        <th scope="col" className="py-1 font-medium">
+                            {t('Temporary PIN')}
+                        </th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {pins.map((entry) => (
+                        <tr key={entry.name} className="border-t">
+                            <td className="py-1">{entry.name}</td>
+                            <td className="py-1 font-mono text-lg tracking-widest select-all">
+                                {entry.pin}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+            <p className="text-sm font-medium">
+                {t(
+                    'Destroy this list after each cashier has changed their PIN.',
+                )}
+            </p>
+            <div className="print:hidden">
+                <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => window.print()}
+                >
+                    {t('Print this list')}
+                </Button>
+            </div>
+        </section>
+    );
+}
+
+/**
+ * "Reset all PINs" (ADR 0023 §5): for a lost pepper, or the end of a
+ * rotation. The server asks for the password first if needed.
+ */
+function ResetAllPins() {
+    const { t } = useTrans();
+
+    return (
+        <Form
+            {...resetAllPins.form()}
+            options={{ preserveScroll: true }}
+            resetOnSuccess
+            className="grid max-w-xl gap-2 rounded-xl border p-4"
+        >
+            {({ processing, errors }) => (
+                <fieldset className="grid gap-2">
+                    <legend className="text-base font-semibold">
+                        {t('Reset all PINs')}
+                    </legend>
+                    <p className="text-sm text-muted-foreground">
+                        {t(
+                            'Gives every cashier you manage a new temporary PIN and signs everyone out of the counters. Use it only if PINs can no longer be trusted.',
+                        )}
+                    </p>
+                    <Label htmlFor="reset-all-reason">
+                        {t('Reason (kept in the audit log)')}
+                    </Label>
+                    <Input
+                        id="reset-all-reason"
+                        name="reason"
+                        required
+                        maxLength={500}
+                    />
+                    <InputError message={errors.reason} />
+                    <div>
+                        <Button
+                            type="submit"
+                            size="sm"
+                            variant="destructive"
+                            disabled={processing}
+                        >
+                            {t('Reset all PINs')}
+                        </Button>
+                    </div>
+                </fieldset>
+            )}
+        </Form>
+    );
+}
+
+function formatDateTime(iso: string | null, locale: string): string {
+    if (iso === null) {
+        return '';
+    }
+
+    return new Intl.DateTimeFormat(`${locale}-IN`, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    }).format(new Date(iso));
 }
 
 PeopleIndex.layout = {
