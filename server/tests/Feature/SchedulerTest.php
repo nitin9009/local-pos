@@ -47,3 +47,14 @@ it('checks and repairs the runtime user\'s database privileges every 5 minutes',
         ->and($check->expression)->toBe('*/5 * * * *')
         ->and($check->withoutOverlapping)->toBeTrue();
 });
+
+it('prunes expired device tokens and sign-up codes every night', function () {
+    /** @var Event|null $prune */
+    $prune = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'devices:prune'));
+
+    expect($prune)->not->toBeNull()
+        ->and($prune->expression)->toBe('15 3 * * *')
+        ->and($prune->timezone)->toBe('Asia/Kolkata')
+        ->and($prune->withoutOverlapping)->toBeTrue();
+});

@@ -47,3 +47,8 @@ Rules:
 | active (status) | चालू | सक्रिय |
 | suspended | रोका गया | निलंबित |
 | revoke | रद्द करना | निरस्त करना |
+| device, counter | डिवाइस, काउंटर | उपकरण, पटल |
+| sign-up code (for a device) | साइन-अप कोड | पंजीकरण कूट |
+| approve, approval | मंज़ूर करना, मंज़ूरी | अनुमोदित करना, अनुमोदन |
+| reject | अस्वीकार करना | ख़ारिज करना |
+| key code (a device key's fingerprint) | पहचान कोड | फ़िंगरप्रिंट, कुंजी |

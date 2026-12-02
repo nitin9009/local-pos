@@ -8,7 +8,7 @@ namespace App\Http;
  * Routes that are deliberately reachable without a permission check
  * (brief §3: authorise every route; ADR 0018). Every other route must carry
  * `can:` middleware with a permission from config/permissions.php or a
- * policy ability. RouteAuthorizationTest fails on any route that is
+ * policy ability, or, on the device API, `device:<ability>` (ADR 0022). RouteAuthorizationTest fails on any route that is
  * neither, naming it.
  *
  * Keep these lists short. Adding to them is a security decision: say why
@@ -42,6 +42,12 @@ final class RouteAccess
         'invitations.owner.accept',
         'invitations.member.show',
         'invitations.member.accept',
+        // Device sign-up and token (ADR 0022): before a device holds a token.
+        // Rate-limited per IP and device; a sign-up needs a one-time code,
+        // and a token needs a signature from the device's registered key.
+        'api.v1.devices.enrol',
+        'api.v1.devices.challenge',
+        'api.v1.devices.token',
     ];
 
     /**

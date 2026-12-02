@@ -22,6 +22,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 2.5.4 | No shared or default accounts | Met | First Super Admin created by the CLI with an individual password |
 | 2.5.6 | Password reset by a time-limited token | Met | Fortify / Laravel password broker (60-minute tokens) |
 | 2.3.1 / 2.5.1 | Activation and invitation secrets: random, time-limited, single use, stored hashed | Met | Invitations: 48-character random token kept only as SHA-256, signed link, 72-hour expiry, locked and cleared on acceptance, bound to the invited email (`OwnerInvitationTest`, `MemberInvitationTest`, ADR 0020) |
+| 2.3.1 / 2.5.1 (devices) | Device sign-up codes: random, short-lived, single use, stored hashed | Met | 8 characters (about 40 bits), 15 minutes, used up atomically, kept only as SHA-256, rate-limited per IP; then an Admin approves by typing the start of the key code shown on the device (`DeviceApiTest`, `DevicesPageTest`, ADR 0022) |
 | 2.7–2.8 | Time-based one-time passwords | Met | Fortify TOTP with confirmation; `TwoFactorRequirementTest` |
 | 2.8.3 | Brute-force protection on the second factor | Met | Fortify `two-factor` limiter (5 a minute) |
 | 2.5.x / 3.7.1 | Recovery codes protected like credentials | Met | Shown once, right after setup or regeneration, never fetched or rendered on load; regenerating needs a password confirmation from the last 5 minutes; "regenerated" and "shown" audited (`RecoveryCodesTest`, ADR 0017 amendment) |
@@ -41,7 +42,8 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 3.4.2 | `HttpOnly` cookie attribute | Met | `SessionSecurityTest` |
 | 3.4.3 | `SameSite` cookie attribute | Met | `SameSite=Lax`; `SessionSecurityTest` |
 | 3.4.4 | `__Host-` cookie prefix | Met (staging/production) | `SESSION_COOKIE=__Host-local_pos_session` (deploy runbook) |
-| 3.5.1 | Users can revoke sessions and tokens | Planned | PR-09 (device tokens) |
+| 3.5.1 | Users can revoke sessions and tokens | Met (devices) | Revoking a device deletes its tokens in the same transaction; its next request is refused (`DeviceApiTest`, `DevicesPageTest`, ADR 0022) |
+| 3.5.2 / 3.5.3 | Static API secrets avoided; tokens resist tampering | Met (devices) | Device tokens last an hour and are issued only for a challenge signed with the device's non-exportable ECDSA P-256 key; one-use 60-second nonces bound to tenant and device; tokens stored as SHA-256 (ADR 0022) |
 | 3.7.1 | Re-authentication before sensitive changes | Met | Fortify password confirmation before two-factor changes |
 | — | No "remember me" that outlasts the session limits | Met | `IgnoreRememberMe`; `SessionSecurityTest` |
 

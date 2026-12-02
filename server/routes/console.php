@@ -67,3 +67,19 @@ Schedule::command('db:privileges:check --repair')
     ->withoutOverlapping(10)
     ->runInBackground()
     ->onFailure(fn () => Log::critical('db:privileges:check --repair could not restore the runtime user\'s privileges. Run `php artisan db:privileges:check` now.'));
+
+/*
+|--------------------------------------------------------------------------
+| Device tokens and sign-up codes (ADR 0022)
+|--------------------------------------------------------------------------
+|
+| Tokens last an hour and sign-up codes 15 minutes. Once a day, delete those
+| that expired more than a day ago.
+|
+*/
+
+Schedule::command('devices:prune')
+    ->dailyAt('03:15')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping(30)
+    ->runInBackground();

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Devices\DeviceAbility;
 use App\Http\RouteAccess;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
@@ -23,7 +24,7 @@ it('authorises every route', function () {
         $allowed = ($name !== null && (in_array($name, RouteAccess::PUBLIC, true) || in_array($name, RouteAccess::SELF_SERVICE, true)))
             || ($name === null && in_array($route->uri(), RouteAccess::REDIRECTS, true))
             || array_intersect($middleware, RouteAccess::AUTHORIZING_MIDDLEWARE) !== []
-            || array_filter($middleware, fn (mixed $m): bool => is_string($m) && str_starts_with($m, 'can:')) !== [];
+            || array_filter($middleware, fn (mixed $m): bool => is_string($m) && (str_starts_with($m, 'can:') || str_starts_with($m, 'device:'))) !== [];
 
         if (! $allowed) {
             $unauthorised[] = implode('|', $route->methods()).' '.$route->uri().($name === null ? '' : " ({$name})");
@@ -54,4 +55,27 @@ it('lists only routes that exist', function () {
 it('no longer serves the private disk over HTTP', function () {
     expect(Route::has('storage.local'))->toBeFalse()
         ->and(Route::has('storage.local.upload'))->toBeFalse();
+});
+
+it('names a known ability on every device route', function () {
+    $found = 0;
+
+    foreach (Route::getRoutes()->getRoutes() as $route) {
+        /** @var RoutingRoute $route */
+        foreach ($route->gatherMiddleware() as $middleware) {
+            if (is_string($middleware) && str_starts_with($middleware, 'device:')) {
+                $found++;
+                foreach (explode(',', substr($middleware, strlen('device:'))) as $ability) {
+                    expect(DeviceAbility::ALL)->toContain($ability);
+                }
+            }
+        }
+
+        // Device routes are API routes: no session, cookies or CSRF.
+        if (str_starts_with($route->uri(), 'api/')) {
+            expect($route->gatherMiddleware())->not->toContain('web');
+        }
+    }
+
+    expect($found)->toBeGreaterThan(0);
 });

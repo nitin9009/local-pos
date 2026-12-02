@@ -50,7 +50,7 @@ make_release() { # sha [path-to-leave-out] -> uploads/<sha>.tar.gz, prints check
   echo "$sha" > "$src/REVISION"
   echo '<?php' > "$src/vendor/composer/platform_check.php"
   touch "$src/artisan" "$src/composer.json" "$src/vendor/autoload.php" "$src/bootstrap/app.php" \
-    "$src/config/app.php" "$src/config/permissions.php" "$src/routes/web.php" "$src/public/index.php" \
+    "$src/config/app.php" "$src/config/permissions.php" "$src/routes/web.php" "$src/routes/api.php" "$src/public/index.php" \
     "$src/public/build/manifest.json" "$src/resources/views/app.blade.php" "$src/lang/hi.json" \
     "$src/lang/hi/auth.php" "$src/lang/hi/passwords.php" "$src/lang/hi/validation.php"
   [[ -z "$omit" ]] || rm -rf "${src:?}/$omit"

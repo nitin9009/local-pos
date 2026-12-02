@@ -90,6 +90,11 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Access is granted by invitation only (ADR 0012, ADR 0020), through `OwnerInvitations` and `MemberInvitations`:
   - store tokens only as hashes, and create them where they are sent (never in a queued payload);
   - check a member invitation like assigning its role, both when it's sent and when it's accepted.
+- Devices (ADR 0022):
+  - Change counters and devices only through `CounterService`, `DeviceEnrolments` and `DeviceService`, checked with `devices.manage` at the branch.
+  - The server stores only a device's public key (ECDSA P-256; the host has no sodium). Tokens come only from a signed, one-use challenge (`DeviceTokens`) and last an hour.
+  - Device API routes go behind `device:<ability>` (`AuthenticateDevice`), never `auth:sanctum`; abilities live in `DeviceAbility`.
+  - Before a device proves its key, refuse with the same `DeviceRefused` answer whatever the cause. Never log codes, nonces, signatures or tokens.
 
 ## Interface (ADR 0019)
 

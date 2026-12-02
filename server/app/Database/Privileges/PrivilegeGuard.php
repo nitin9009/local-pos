@@ -39,6 +39,9 @@ class PrivilegeGuard
         // Revoked or accepted, kept for the record (ADR 0020).
         'member_invitations' => ['SELECT', 'INSERT', 'UPDATE'],
         'tenant_invitations' => ['SELECT', 'INSERT', 'UPDATE'],
+        // Archived or revoked, kept for the record (ADR 0022).
+        'counters' => ['SELECT', 'INSERT', 'UPDATE'],
+        'devices' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];
