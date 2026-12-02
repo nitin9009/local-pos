@@ -47,7 +47,14 @@ it('notifies every Admin, and shows each their own notices with the unread count
             ->where('notices', fn ($notices) => collect($notices)->pluck('id')->doesntContain(noticeOf($this->otherAdmin)->id))
             ->where('notices.0.id', noticeOf($this->admin)->id));
 
-    $this->actingAs($this->admin)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notices.unread', 1));
+    // Deferred: not in the page itself, then 1 when the bell asks.
+    $this->actingAs($this->admin)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->missing('noticeBell')
+        ->loadDeferredProps('bell', fn (Assert $bell) => $bell->where('noticeBell.unread', 1)));
+
+    // The Notices page's own list doesn't hide the bell's count.
+    $this->actingAs($this->admin)->get(route('notices.index'))->assertInertia(fn (Assert $page) => $page
+        ->loadDeferredProps('bell', fn (Assert $bell) => $bell->where('noticeBell.unread', 1)));
 });
 
 it('marks one or all of your own notices read, never someone else\'s', function () {
@@ -60,11 +67,13 @@ it('marks one or all of your own notices read, never someone else\'s', function 
     $this->actingAs($this->otherAdmin)->post(route('notices.read-all'))->assertRedirect();
     expect(noticeOf($this->otherAdmin)->read_at)->not->toBeNull();
 
-    $this->actingAs($this->admin)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notices.unread', 0));
+    $this->actingAs($this->admin)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->loadDeferredProps('bell', fn (Assert $bell) => $bell->where('noticeBell.unread', 0)));
 });
 
 it('shows no bell outside a business', function () {
-    $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('notices', null));
+    $this->actingAs(User::factory()->create())->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
+        ->loadDeferredProps('bell', fn (Assert $bell) => $bell->where('noticeBell', null)));
 });
 
 it('refuses unknown kinds', function () {

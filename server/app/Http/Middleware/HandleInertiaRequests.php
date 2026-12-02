@@ -9,6 +9,7 @@ use App\Notices\Notices;
 use App\Support\Locales;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -67,8 +68,11 @@ class HandleInertiaRequests extends Middleware
             'locales' => Locales::SUPPORTED,
             'translations' => Locales::translations($locale),
             'navigation' => fn () => app(Navigation::class)->for($user),
-            // Unread in-app notices for the bell (ADR 0023 amendment): one query.
-            'notices' => fn (): ?array => self::noticeSummary($user),
+            // Unread in-app notices for the bell (ADR 0023 amendment). Deferred:
+            // the page renders first, and the count follows in its own small
+            // request, so its query is never on a page's critical path. Not
+            // `notices`: the Notices page has a prop of that name.
+            'noticeBell' => Inertia::defer(fn (): ?array => self::noticeSummary($user), 'bell'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

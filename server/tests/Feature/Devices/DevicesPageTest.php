@@ -82,8 +82,7 @@ it('lists branches, counters and devices in a fixed number of queries, without a
         pendingDevice($this->admin, $counter);
     }
 
-    // +1 for the notices bell on every tenant page (ADR 0023 amendment).
-    $response = assertMaxQueries(26, fn () => $this->actingAs($this->admin)->get(route('devices.index')));
+    $response = assertMaxQueries(25, fn () => $this->actingAs($this->admin)->get(route('devices.index')));
 
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('devices/index')

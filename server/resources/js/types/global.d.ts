@@ -19,7 +19,8 @@ declare module '@inertiajs/core' {
             locales: Record<string, string>;
             translations: Record<string, string>;
             navigation: ServerNavItem[];
-            notices: { unread: number } | null;
+            // Deferred (loaded after the page): undefined until then.
+            noticeBell?: { unread: number } | null;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

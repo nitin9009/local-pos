@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (notices bell)
+
+- The bell's unread count is a deferred prop, loaded after the page, so its query is never on a page's critical path. It is renamed `noticeBell`: on the Notices page, the page's own `notices` list hid the count.
+
 ### Changed (PR-09b follow-up, ADR 0023 amendment)
 
 - Only an explicit counter role (Cashier, or a custom counter-scoped role) for that counter or its branch opens a counter, Admins and Managers included. Once in, the session carries the counter permissions of every role that applies there.

@@ -28,12 +28,13 @@ export function AppSidebarHeader({
 
 /**
  * The member's in-app notices (ADR 0023 amendment), inside a business only.
+ * The count is a deferred prop: nothing shows until it arrives.
  */
 function NoticesBell() {
     const { t } = useTrans();
-    const { notices } = usePage().props;
+    const notices = usePage().props.noticeBell;
 
-    if (notices === null) {
+    if (notices === null || notices === undefined) {
         return null;
     }
 

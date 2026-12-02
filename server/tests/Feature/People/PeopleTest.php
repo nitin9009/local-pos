@@ -49,8 +49,7 @@ it('lists people with their roles and what you may change, in a fixed number of 
     });
 
     // 25, plus PIN rows, counters and role permissions for cashiers (ADR 0023).
-    // +1 for the notices bell on every tenant page (ADR 0023 amendment).
-    $response = assertMaxQueries(29, fn () => $this->actingAs($this->admin)->get(route('people.index')));
+    $response = assertMaxQueries(28, fn () => $this->actingAs($this->admin)->get(route('people.index')));
 
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('people/index')
