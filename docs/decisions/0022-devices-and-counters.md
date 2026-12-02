@@ -56,7 +56,7 @@ Facts that shape the decision:
    - creates the device as `pending` and marks the code used, in one transaction;
    - writes `device.enrolled` to the tenant's audit chain with the device as actor;
    - returns the tenant ID, the device ID and the fingerprint.
-3. **Fingerprint:** the first 80 bits of SHA-256(SPKI), written as 16 base32 characters in four groups. The device shows it. The Admin compares it on the Devices page, then approves or rejects with a reason. This needs `devices.manage` at the device's branch, and both actions are audited.
+3. **Fingerprint:** the first 80 bits of SHA-256(SPKI), written as 16 base32 characters in four groups. The device shows it, and the Devices page calls it the key code. To approve, the Admin types its first 4 characters as read off the PC; the page doesn't show a waiting device's key code, so approving needs a look at the PC itself. Rejecting needs a reason. This needs `devices.manage` at the device's branch, and both actions are audited.
 
 ### 4. Tokens (proof that the device holds its key)
 
@@ -103,7 +103,7 @@ Facts that shape the decision:
 - Contents:
   - counters by branch: add, rename, archive;
   - for each counter, a "Create sign-up code" action that shows the code once;
-  - devices with name, counter, status, last seen (relative, with the exact time on hover), app version, who approved it, and the fingerprint;
+  - devices with name, counter, status, last seen (relative, with the exact time on hover), app version, who approved it, and the key code (not for a waiting device);
   - actions approve, reject and revoke, each asking for a reason.
 - Every string is translated, and everything works from the keyboard (ADR 0019).
 

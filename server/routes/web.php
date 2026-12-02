@@ -3,6 +3,7 @@
 use App\Http\Controllers\Access\RoleEditorController;
 use App\Http\Controllers\Access\RoleIndexController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\People\InvitationsController as PeopleInvitations;
@@ -48,6 +49,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('roles/{assignment}/remove', [PeopleController::class, 'removeRole'])->whereUuid('assignment')->name('roles.remove');
             Route::post('deactivate', [PeopleController::class, 'deactivate'])->name('deactivate');
             Route::post('reactivate', [PeopleController::class, 'reactivate'])->name('reactivate');
+        });
+
+        // Counters and devices (ADR 0022): devices.manage somewhere for the
+        // page; each change is checked again at the branch concerned.
+        Route::middleware('can:devices.manage')->name('devices.')->group(function () {
+            Route::get('devices', [DevicesController::class, 'index'])->name('index');
+            Route::post('counters', [DevicesController::class, 'storeCounter'])->middleware('throttle:30,1')->name('counters.store');
+            Route::put('counters/{counter}', [DevicesController::class, 'renameCounter'])->whereUuid('counter')->middleware('throttle:30,1')->name('counters.rename');
+            Route::post('counters/{counter}/archive', [DevicesController::class, 'archiveCounter'])->whereUuid('counter')->name('counters.archive');
+            Route::post('counters/{counter}/sign-up-codes', [DevicesController::class, 'createCode'])->whereUuid('counter')->middleware('throttle:10,1')->name('codes.store');
+            Route::post('devices/{device}/approve', [DevicesController::class, 'approve'])->whereUuid('device')->middleware('throttle:20,1')->name('approve');
+            Route::post('devices/{device}/reject', [DevicesController::class, 'reject'])->whereUuid('device')->name('reject');
+            Route::post('devices/{device}/revoke', [DevicesController::class, 'revoke'])->whereUuid('device')->name('revoke');
         });
 
         // Invitations to join this business (ADR 0020).

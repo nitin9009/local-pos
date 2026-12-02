@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-09a: counters and devices, ADR 0022)
+
+- **Counters and devices** page (`devices.manage`, checked at each branch):
+  - add, rename and archive counters;
+  - create a one-time sign-up code for a counter, shown once;
+  - approve a waiting device by typing the first 4 characters of the key code the PC shows, or reject it;
+  - revoke an approved device at once, with a reason. Last seen, app version and who approved it are shown.
+- **Device API v1** (`/api/v1`): sign-up with the code and the device's ECDSA P-256 public key; a challenge signed with the device's key gets a token that lasts an hour; `GET /api/v1/device` returns the device and its offline lease (7 days).
+- `devices:prune` runs nightly and deletes expired tokens and sign-up codes.
+- Laravel Sanctum 4.5 (TDR-9), for token hashing, abilities and expiry only. Its cookie-based SPA sign-in and CSRF-cookie route are off.
+
+### Security (PR-09a)
+
+- Device tokens are stored as SHA-256, last an hour, and are issued only to a device that signs a one-use, 60-second challenge with its registered key. Revoking deletes them in the same transaction.
+- Before a device proves its key, every refusal is the same, so a probe can't tell a wrong code, an unknown device or a bad signature apart. Sign-up and token requests are rate-limited per IP and per device.
+- `counters` and `devices` are never deleted: `guard_delete` and no DELETE for the runtime user.
+
 ### Added (PR-07c: people and roles, ADR 0018 amendment)
 
 - **People** page: everyone in the business with their roles and where each applies. Give a role (with the company or branch it needs), remove a role, and remove or restore access with a reason. Controls appear only where you may manage that person, and the server checks again on every change.

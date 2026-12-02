@@ -1,0 +1,184 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Devices;
+
+use App\Devices\CounterService;
+use App\Devices\DeviceAuthorization;
+use App\Devices\DeviceEnrolments;
+use App\Devices\DeviceService;
+use App\Http\Controllers\Controller;
+use App\Models\Branch;
+use App\Models\Counter;
+use App\Models\Device;
+use App\Models\User;
+use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Inertia\Response;
+use InvalidArgumentException;
+
+/**
+ * Counters and devices (ADR 0022): add counters, create sign-up codes, and
+ * approve, reject or revoke devices. The route needs devices.manage
+ * somewhere; the page lists only branches where the user holds it, and
+ * every change is checked again against the branch concerned.
+ */
+final class DevicesController extends Controller
+{
+    public function __construct(
+        private readonly DeviceAuthorization $authorization,
+        private readonly CounterService $counters,
+        private readonly DeviceEnrolments $enrolments,
+        private readonly DeviceService $devices,
+    ) {}
+
+    /**
+     * A fixed number of queries, however many counters and devices.
+     */
+    public function index(#[CurrentUser] User $user): Response
+    {
+        $branches = $this->authorization->manageableBranches($user);
+        $branchIds = array_map(fn (Branch $branch): string => $branch->id, $branches);
+
+        $counters = Counter::query()
+            ->whereIn('branch_id', $branchIds)
+            ->whereNull('archived_at')
+            ->orderBy('name')
+            ->get(['id', 'branch_id', 'name']);
+
+        $devices = Device::query()
+            ->whereIn('branch_id', $branchIds)
+            ->with(['counter:id,name', 'branch:id,name', 'approver:id,name'])
+            ->orderBy('created_at', 'desc')
+            ->get();
+
+        return Inertia::render('devices/index', [
+            'branches' => array_map(fn (Branch $branch): array => ['id' => $branch->id, 'name' => $branch->name], $branches),
+            'counters' => $counters->map(fn (Counter $counter): array => [
+                'id' => $counter->id,
+                'branch_id' => $counter->branch_id,
+                'name' => $counter->name,
+                'devices_in_use' => $devices->where('counter_id', $counter->id)
+                    ->whereIn('status', [Device::STATUS_ACTIVE, Device::STATUS_PENDING])
+                    ->count(),
+            ])->values()->all(),
+            'devices' => $devices->map(fn (Device $device): array => [
+                'id' => $device->id,
+                'name' => $device->name,
+                'status' => $device->status,
+                'branch' => $device->branch->name,
+                'counter' => $device->counter?->name,
+                // Not for a pending device: the approver must read it off the PC itself.
+                'fingerprint' => $device->isPending() ? null : $device->formattedFingerprint(),
+                'app_version' => $device->app_version,
+                'last_seen_at' => $device->last_seen_at?->toIso8601String(),
+                'signed_up_at' => $device->created_at?->toIso8601String(),
+                'approved_by' => $device->approver?->name,
+                'reason' => $device->revocation_reason ?? $device->rejection_reason,
+            ])->values()->all(),
+            'confirmLength' => DeviceService::CONFIRM_LENGTH,
+        ]);
+    }
+
+    public function storeCounter(Request $request, #[CurrentUser] User $user): RedirectResponse
+    {
+        $input = $request->validate([
+            'branch_id' => ['required', 'uuid'],
+            'name' => ['required', 'string', 'max:100'],
+        ]);
+
+        $branch = Branch::query()->findOrFail((string) $input['branch_id']);
+
+        return $this->attempt(fn () => $this->counters->create($user, $branch, (string) $input['name']), __('Counter added.'));
+    }
+
+    public function renameCounter(Request $request, #[CurrentUser] User $user, string $counter): RedirectResponse
+    {
+        $name = (string) $request->validate(['name' => ['required', 'string', 'max:100']])['name'];
+
+        return $this->attempt(fn () => $this->counters->rename($user, $this->counter($counter), $name), __('Counter renamed.'));
+    }
+
+    public function archiveCounter(#[CurrentUser] User $user, string $counter): RedirectResponse
+    {
+        return $this->attempt(fn () => $this->counters->archive($user, $this->counter($counter)), __('Counter archived.'));
+    }
+
+    /**
+     * The code is shown once, on the page this redirects to, and never
+     * stored in plain text.
+     */
+    public function createCode(#[CurrentUser] User $user, string $counter): RedirectResponse
+    {
+        $found = $this->counter($counter);
+
+        try {
+            $issued = $this->enrolments->createCode($user, $found);
+        } catch (AuthorizationException|InvalidArgumentException $e) {
+            return back()->withErrors(['devices' => $e->getMessage()]);
+        }
+
+        Inertia::flash('enrolment', [
+            'counter_id' => $found->id,
+            'counter' => $found->name,
+            'code' => $issued['code'],
+            'expires_at' => $issued['expires_at']->toIso8601String(),
+        ]);
+
+        return back();
+    }
+
+    public function approve(Request $request, #[CurrentUser] User $user, string $device): RedirectResponse
+    {
+        $typed = (string) $request->validate(['fingerprint_start' => ['required', 'string', 'max:20']])['fingerprint_start'];
+
+        return $this->attempt(fn () => $this->devices->approve($user, $this->device($device), $typed), __('Device approved. It can now sign in.'));
+    }
+
+    public function reject(Request $request, #[CurrentUser] User $user, string $device): RedirectResponse
+    {
+        $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+
+        return $this->attempt(fn () => $this->devices->reject($user, $this->device($device), $reason), __('Device rejected. The change is in the audit log.'));
+    }
+
+    public function revoke(Request $request, #[CurrentUser] User $user, string $device): RedirectResponse
+    {
+        $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+
+        return $this->attempt(fn () => $this->devices->revoke($user, $this->device($device), $reason), __('Device revoked. It is signed out now.'));
+    }
+
+    /** Row-level security keeps these to the current business. */
+    private function counter(string $id): Counter
+    {
+        return Counter::query()->with('branch')->findOrFail($id);
+    }
+
+    private function device(string $id): Device
+    {
+        return Device::query()->with(['branch', 'counter'])->findOrFail($id);
+    }
+
+    /**
+     * @param  Closure(): mixed  $change
+     */
+    private function attempt(Closure $change, string $done): RedirectResponse
+    {
+        try {
+            $change();
+        } catch (AuthorizationException|InvalidArgumentException $e) {
+            // The services give translated reasons (ADR 0019).
+            return back()->withErrors(['devices' => $e->getMessage()]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $done]);
+
+        return back();
+    }
+}
