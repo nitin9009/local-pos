@@ -52,8 +52,10 @@ final class InitializeTenantFromSession
 
     public function handle(Request $request, Closure $next): Response
     {
-        // Every request decides afresh (scoped already, but be explicit).
+        // Every request decides afresh (scoped already, but be explicit: a
+        // long-lived worker, or a test, must never carry support mode over).
         $this->access->forget();
+        $this->supportContext->clear();
 
         $user = $request->user();
 

@@ -11,6 +11,7 @@ use App\Models\SupportSession;
 use App\Models\User;
 use App\SupportAccess\StepUp;
 use App\SupportAccess\SupportAccess;
+use App\SupportAccess\SupportContext;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
@@ -46,9 +47,16 @@ beforeEach(function () {
     });
 });
 
-function supportCode(): string
+/**
+ * The authenticator code for the current 30-second window, or a
+ * neighbouring one: Fortify refuses a code used before, so two step-ups
+ * within one window need different codes.
+ */
+function supportCode(int $window = 0): string
 {
-    return app(Google2FA::class)->getCurrentOtp(test()->secret);
+    $totp = app(Google2FA::class);
+
+    return $totp->oathTotp(test()->secret, $totp->getTimestamp() + $window);
 }
 
 function requestSupport(int $minutes = 60): SupportSession
@@ -199,7 +207,7 @@ it('writes the access entry before going read-only, and is read-write again afte
 
     $this->get(route('people.index'))->assertOk();
 
-    $audit = collect($statements)->search(fn (string $sql): bool => str_contains($sql, 'insert into "audit_log"'));
+    $audit = collect($statements)->search(fn (string $sql): bool => str_starts_with($sql, 'INSERT INTO public.audit_log'));
     $readOnly = array_search(SupportModeGuard::READ_ONLY, $statements, true);
     $readWrite = array_search(SupportModeGuard::READ_WRITE, $statements, true);
 
@@ -224,9 +232,9 @@ it('gives write access only after its own approval, for allowlisted permissions,
     // Not without a fresh step-up, and only from the allowlist.
     $ask = fn (array $permissions) => $this->post(route('platform.support.elevations.store'), ['permissions' => $permissions, 'reason' => 'Fixing the invoice series setting for the owner', 'minutes' => 30]);
     $ask(['settings.manage'])->assertSessionHasErrors('support');
-    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode()]);
+    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(-1)])->assertSessionHasNoErrors();
     $ask(['users.manage'])->assertSessionHasErrors('support');
-    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode()]);
+    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(1)])->assertSessionHasNoErrors();
     $ask(['settings.manage'])->assertSessionHasNoErrors();
 
     $elevation = $this->context->run($this->tenant, fn () => SupportElevation::query()->with('session.requester')->sole());
@@ -323,4 +331,20 @@ it('shows the business every session, with what was done in it', function () {
     // The Admins see, after the page loads, that support is working here.
     $this->actingAs($this->admin)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
         ->loadDeferredProps('bell', fn (Assert $deferred) => $deferred->where('supportActivity.open.name', 'Sam Support')));
+});
+
+it('never carries support mode into another user\'s request on the same worker', function () {
+    enterSupport();
+    $this->get(route('people.index'))->assertOk();
+
+    $this->flushSession();
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = $query->sql;
+    });
+
+    $this->actingAs($this->owner)->get(route('people.index'))->assertOk();
+
+    expect($statements)->not->toContain(SupportModeGuard::READ_ONLY)
+        ->and(app(SupportContext::class)->active())->toBeFalse();
 });

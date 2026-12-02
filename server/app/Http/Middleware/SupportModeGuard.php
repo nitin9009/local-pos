@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use App\SupportAccess\SupportAccess;
 use App\SupportAccess\SupportContext;
 use Closure;
@@ -58,7 +59,9 @@ final class SupportModeGuard
 
         $route = (string) $request->route()?->getName();
 
-        if ($session === null || str_starts_with($route, 'platform.') || in_array($route, self::EXEMPT, true)) {
+        $user = $request->user();
+
+        if ($session === null || ! $user instanceof User || ! $this->context->isFor($user) || str_starts_with($route, 'platform.') || in_array($route, self::EXEMPT, true)) {
             return $next($request);
         }
 
