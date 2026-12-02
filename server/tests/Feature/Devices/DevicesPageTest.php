@@ -43,7 +43,7 @@ function addCounter(User $user, Branch $branch, string $name = 'Counter 1'): Cou
 {
     test()->actingAs($user)->post(route('devices.counters.store'), ['branch_id' => $branch->id, 'name' => $name])->assertSessionHasNoErrors();
 
-    return app(TenantContext::class)->run(test()->tenant, fn () => Counter::query()->where('branch_id', $branch->id)->where('name', $name)->sole());
+    return app(TenantContext::class)->run(test()->tenant, fn () => Counter::query()->where('branch_id', $branch->id)->where('name', $name)->whereNull('archived_at')->sole());
 }
 
 /**
@@ -241,6 +241,9 @@ it('can\'t reach another business\'s devices', function () {
 
     $outsider = User::factory()->withTwoFactor()->create();
     $this->context->run(tenantWithRoles('Other shop'), fn () => giveRole($outsider, 'admin', owner: true));
+
+    // A fresh session: the admin's chosen business must not carry over.
+    $this->flushSession();
 
     $this->actingAs($outsider)->post(route('devices.revoke', $deviceId), ['reason' => 'x'])->assertNotFound();
     $this->actingAs($outsider)->post(route('devices.codes.store', $counter->id))->assertNotFound();
