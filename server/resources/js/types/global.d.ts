@@ -19,6 +19,7 @@ declare module '@inertiajs/core' {
             locales: Record<string, string>;
             translations: Record<string, string>;
             navigation: ServerNavItem[];
+            notices: { unread: number } | null;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

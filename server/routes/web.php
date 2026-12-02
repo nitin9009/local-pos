@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\NoticesController;
 use App\Http\Controllers\People\InvitationsController as PeopleInvitations;
 use App\Http\Controllers\People\PeopleController;
 use App\Http\Controllers\Platform\TenantsController;
@@ -69,6 +70,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('devices/{device}/reject', [DevicesController::class, 'reject'])->whereUuid('device')->name('reject');
             Route::post('devices/{device}/revoke', [DevicesController::class, 'revoke'])->whereUuid('device')->name('revoke');
         });
+
+        // The member's own notices (ADR 0023 amendment): self-service.
+        Route::get('notices', [NoticesController::class, 'index'])->name('notices.index');
+        Route::post('notices/read', [NoticesController::class, 'markAllRead'])->name('notices.read-all');
+        Route::post('notices/{notice}/read', [NoticesController::class, 'markRead'])->whereUuid('notice')->name('notices.read');
 
         // Invitations to join this business (ADR 0020).
         Route::middleware('can:users.manage')->prefix('people/invitations')->name('people.invitations.')->group(function () {

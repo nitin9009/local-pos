@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (PR-09b follow-up, ADR 0023 amendment)
+
+- Only an explicit counter role (Cashier, or a custom counter-scoped role) for that counter or its branch opens a counter, Admins and Managers included. Once in, the session carries the counter permissions of every role that applies there.
+
+### Added (PR-09b follow-up)
+
+- **In-app notices:** a tenant-scoped `notices` table, a bell with the unread count in the header, and a Notices page (own notices only). Notices older than 90 days are pruned nightly.
+- **Lockout alert:** a cashier's 3rd PIN lock within 24 hours notifies every Admin of the business and is audited, once per 24 hours.
+- An index on `audit_log (tenant_id, subject_id, occurred_at)`.
+
 ### Added (PR-09b: cashier PIN, ADR 0023)
 
 - **Cashiers at counters.** The Cashier role can be given at a whole branch or at one counter. A counter assignment covers that counter only. People and Invitations offer it.
