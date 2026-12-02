@@ -1,6 +1,7 @@
 <?php
 
 use App\Devices\DeviceAbility;
+use App\Http\Controllers\Api\CounterController;
 use App\Http\Controllers\Api\DeviceAuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -23,4 +24,18 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::get('device', [DeviceAuthController::class, 'show'])
         ->middleware(['device:'.DeviceAbility::DEVICE, 'throttle:120,1'])
         ->name('device.show');
+
+    // Cashier PIN sign-in and counter sessions (ADR 0023). Sign-in is limited
+    // here per device and IP; CounterSessions also locks cashiers and pauses
+    // the device after repeated wrong PINs.
+    Route::middleware('device:'.DeviceAbility::PIN_LOGIN)->prefix('counter')->name('counter.')->group(function () {
+        Route::get('cashiers', [CounterController::class, 'cashiers'])->middleware('throttle:60,1')->name('cashiers');
+        Route::post('sessions', [CounterController::class, 'signIn'])->middleware('throttle:counter-pin')->name('sessions.store');
+
+        Route::middleware(['counter.session:any', 'throttle:120,1'])->group(function () {
+            Route::get('session', [CounterController::class, 'show'])->name('session.show');
+            Route::put('pin', [CounterController::class, 'changePin'])->name('pin.update');
+            Route::delete('sessions/current', [CounterController::class, 'signOut'])->name('sessions.destroy');
+        });
+    });
 });

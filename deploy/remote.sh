@@ -189,6 +189,13 @@ cmd_prepare() {
     (cd "$release" && "$php" artisan db:privileges:check --no-interaction) \
         || die "the runtime user's database privileges don't match the matrix; release not activated (ADR 0016)"
 
+    # Cashier PIN peppers (ADR 0023): the current one is set, long enough, and
+    # every recorded version still matches. A lost or mistyped pepper would
+    # silently invalidate every PIN; stop here instead.
+    log "checking the PIN peppers"
+    (cd "$release" && "$php" artisan pins:pepper-check --no-interaction) \
+        || die "the PIN pepper check failed; release not activated (ADR 0023, docs/runbooks/deploy.md)"
+
     # The permission catalogue comes from config/permissions.php; system roles
     # missing from any tenant are installed (ADR 0018). Idempotent.
     log "syncing the permission catalogue"

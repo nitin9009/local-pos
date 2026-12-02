@@ -44,7 +44,6 @@ final class InvitationsController extends Controller
         $roles = Role::query()
             ->whereNull('archived_at')
             ->where(fn ($query) => $query->where('level', '>', $level)->when($isOwner, fn ($q) => $q->orWhere('level', 2)))
-            ->where('scope_type', '!=', Role::SCOPE_COUNTER)
             ->orderBy('level')
             ->orderBy('name')
             ->get(['id', 'name', 'system_key', 'level', 'scope_type']);

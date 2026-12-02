@@ -9,6 +9,7 @@ use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Counter;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
@@ -114,7 +115,7 @@ final class MembershipService
      *
      * @param  array<string, mixed>  $context  invitation ID and inviter, for the audit entry
      */
-    public function joinByInvitation(User $user, User $inviter, Role $role, Company|Branch|null $scope, array $context): Membership
+    public function joinByInvitation(User $user, User $inviter, Role $role, Company|Branch|Counter|null $scope, array $context): Membership
     {
         if (! $user->isActive()) {
             throw new InvalidArgumentException((string) __('A deactivated user can\'t join a business.'));
@@ -146,8 +147,9 @@ final class MembershipService
 
             $alreadyHeld = $target->assignments->contains(
                 fn (MembershipRole $assignment): bool => $assignment->role_id === $role->id
-                    && $assignment->company_id === ($scope instanceof Company ? $scope->id : null)
-                    && $assignment->branch_id === ($scope instanceof Branch ? $scope->id : null),
+                    && $assignment->company_id === self::scopeColumns($scope)['company_id']
+                    && $assignment->branch_id === self::scopeColumns($scope)['branch_id']
+                    && $assignment->counter_id === self::scopeColumns($scope)['counter_id'],
             );
 
             if (! $alreadyHeld) {
@@ -166,7 +168,7 @@ final class MembershipService
         });
     }
 
-    public function assignRole(User $actor, Membership $target, Role $role, Company|Branch|null $scope = null): MembershipRole
+    public function assignRole(User $actor, Membership $target, Role $role, Company|Branch|Counter|null $scope = null): MembershipRole
     {
         $target = $this->fresh($target);
         $this->assertScopeFits($role, $scope);
@@ -184,6 +186,7 @@ final class MembershipService
                 'role' => $role->name,
                 'company_id' => $assignment->company_id,
                 'branch_id' => $assignment->branch_id,
+                'counter_id' => $assignment->counter_id,
             ], RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             $this->access->forget();
@@ -204,6 +207,7 @@ final class MembershipService
                 'role_id' => $assignment->role_id,
                 'company_id' => $assignment->company_id,
                 'branch_id' => $assignment->branch_id,
+                'counter_id' => $assignment->counter_id,
             ], null, RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             $this->access->forget();
@@ -296,24 +300,48 @@ final class MembershipService
         });
     }
 
-    private function attach(Membership $membership, Role $role, Company|Branch|null $scope): MembershipRole
+    private function attach(Membership $membership, Role $role, Company|Branch|Counter|null $scope): MembershipRole
     {
         return MembershipRole::query()->create([
             'membership_id' => $membership->id,
             'role_id' => $role->id,
-            'company_id' => $scope instanceof Company ? $scope->id : null,
-            'branch_id' => $scope instanceof Branch ? $scope->id : null,
+            ...self::scopeColumns($scope),
         ]);
     }
 
-    public function assertScopeFits(Role $role, Company|Branch|null $scope): void
+    /**
+     * The assignment columns for a scope. A counter keeps its branch too
+     * (ADR 0023), so branch checks still see where it is.
+     *
+     * @return array{company_id: string|null, branch_id: string|null, counter_id: string|null}
+     */
+    public static function scopeColumns(Company|Branch|Counter|null $scope): array
+    {
+        return [
+            'company_id' => $scope instanceof Company ? $scope->id : null,
+            'branch_id' => match (true) {
+                $scope instanceof Branch => $scope->id,
+                $scope instanceof Counter => $scope->branch_id,
+                default => null,
+            },
+            'counter_id' => $scope instanceof Counter ? $scope->id : null,
+        ];
+    }
+
+    public function assertScopeFits(Role $role, Company|Branch|Counter|null $scope): void
     {
         $fits = match ($role->scope_type) {
             Role::SCOPE_TENANT => $scope === null,
             Role::SCOPE_COMPANY => $scope instanceof Company,
             Role::SCOPE_BRANCH => $scope instanceof Branch,
+            // A counter role (Cashier) at one counter, or at every counter of a branch (ADR 0023).
+            Role::SCOPE_COUNTER => $scope instanceof Counter || $scope instanceof Branch,
             default => false,
         };
+
+        if ($scope instanceof Counter && $scope->isArchived()) {
+            throw new InvalidArgumentException((string) __('This counter is archived.'));
+        }
 
         if (! $fits) {
             $name = ['role' => $role->isSystem() ? (string) __($role->name) : $role->name];
@@ -322,14 +350,14 @@ final class MembershipService
                 Role::SCOPE_TENANT => __('The :role role applies to the whole business, not one company or branch.', $name),
                 Role::SCOPE_COMPANY => __('Choose the company the :role role applies to.', $name),
                 Role::SCOPE_BRANCH => __('Choose the branch the :role role applies to.', $name),
-                default => __('The :role role is given at a counter; counters arrive with device registration.', $name),
+                default => __('Choose the branch, or the counter, the :role role applies to.', $name),
             });
         }
     }
 
-    private function scopeOf(MembershipRole $assignment): Company|Branch|null
+    private function scopeOf(MembershipRole $assignment): Company|Branch|Counter|null
     {
-        return $assignment->branch()->first() ?? $assignment->company()->first();
+        return $assignment->counter()->with('branch')->first() ?? $assignment->branch()->first() ?? $assignment->company()->first();
     }
 
     /**

@@ -7,6 +7,8 @@ namespace App\Devices;
 use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
+use App\Counter\CounterSessions;
+use App\Models\CounterSession;
 use App\Models\Device;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -101,9 +103,9 @@ final readonly class DeviceService
     }
 
     /**
-     * Ends an approved device at once: its tokens are deleted in the same
-     * transaction, so its next request is refused. It can't be approved
-     * again; it signs up again with a new key.
+     * Ends an approved device at once: its tokens are deleted and its counter
+     * sessions ended in the same transaction, so its next request is
+     * refused. It can't be approved again; it signs up again with a new key.
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
@@ -127,11 +129,13 @@ final readonly class DeviceService
             ])->save();
 
             $tokens = $device->tokens()->delete();
+            $sessions = CounterSessions::endForDevice($device, CounterSession::END_DEVICE_REVOKED);
 
             $this->audit->record('device.revoked', $device, ['status' => Device::STATUS_ACTIVE], ['status' => Device::STATUS_REVOKED], [
                 ...(RequestContext::fromRequest(request()) ?? []),
                 'reason' => $reason,
                 'tokens_deleted' => $tokens,
+                'counter_sessions_ended' => $sessions,
             ], Actor::user($actor->id));
 
             return $device;

@@ -20,9 +20,11 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $role_id
  * @property string|null $company_id
  * @property string|null $branch_id
+ * @property string|null $counter_id
  * @property-read Role $role
  * @property-read Company|null $company
  * @property-read Branch|null $branch
+ * @property-read Counter|null $counter
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -31,7 +33,7 @@ class MembershipRole extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    protected $fillable = ['membership_id', 'role_id', 'company_id', 'branch_id'];
+    protected $fillable = ['membership_id', 'role_id', 'company_id', 'branch_id', 'counter_id'];
 
     /** @return BelongsTo<Membership, $this> */
     public function membership(): BelongsTo
@@ -55,6 +57,21 @@ class MembershipRole extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    /** @return BelongsTo<Counter, $this> */
+    public function counter(): BelongsTo
+    {
+        return $this->belongsTo(Counter::class);
+    }
+
+    /**
+     * The Company, Branch or Counter this assignment is limited to, or null
+     * for the whole business. Uses loaded relations where there are any.
+     */
+    public function scope(): Company|Branch|Counter|null
+    {
+        return $this->counter ?? $this->branch ?? $this->company;
     }
 
     public function isTenantWide(): bool

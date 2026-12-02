@@ -6,12 +6,15 @@ use App\Audit\Actor;
 use App\Authorization\TenantAccess;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Counter;
+use App\Models\Device;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Platform\Tenants\TenantService;
+use App\Tenancy\TenantContext;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
@@ -20,6 +23,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\MessageBag;
 use Illuminate\Support\Str;
 use Illuminate\Support\ViewErrorBag;
+use Tests\Support\DeviceKeyPair;
 use Tests\TestCase;
 
 /*
@@ -190,4 +194,44 @@ function roleLimits(array $overrides = []): array
         'see_cost_and_margin' => false,
         ...$overrides,
     ];
+}
+
+/**
+ * An approved counter device with an hour-long token (ADR 0022), made
+ * directly rather than through sign-up: [device, "Bearer" token].
+ *
+ * @param  list<string>  $abilities
+ * @return array{Device, string}
+ */
+function approvedCounterDevice(Tenant $tenant, Counter $counter, array $abilities = ['device', 'pin-login']): array
+{
+    $pair = DeviceKeyPair::generate();
+
+    $device = app(TenantContext::class)->run($tenant, function () use ($counter, $pair): Device {
+        $device = new Device;
+        $device->forceFill([
+            'branch_id' => $counter->branch_id,
+            'counter_id' => $counter->id,
+            'kind' => Device::KIND_COUNTER,
+            'name' => 'Counter PC '.Str::random(4),
+            'public_key' => $pair->spki,
+            'key_fingerprint' => $pair->fingerprint(),
+            'status' => Device::STATUS_ACTIVE,
+            'approved_at' => now(),
+        ])->save();
+
+        return $device;
+    });
+
+    $secret = 'lpd_'.Str::random(40);
+    $token = $device->tokens()->create([
+        'name' => 'counter',
+        'token' => hash('sha256', $secret),
+        'abilities' => $abilities,
+        // Longer than a real token, so tests can travel in time.
+        'expires_at' => now()->addDays(3),
+        'device_tenant_id' => $tenant->id,
+    ]);
+
+    return [$device, $token->id.'|'.$secret];
 }

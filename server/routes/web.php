@@ -49,7 +49,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('roles/{assignment}/remove', [PeopleController::class, 'removeRole'])->whereUuid('assignment')->name('roles.remove');
             Route::post('deactivate', [PeopleController::class, 'deactivate'])->name('deactivate');
             Route::post('reactivate', [PeopleController::class, 'reactivate'])->name('reactivate');
+            // Cashier PINs (ADR 0023): a temporary PIN shown once; unlock.
+            Route::post('pin', [PeopleController::class, 'issuePin'])->middleware('throttle:20,1')->name('pin.issue');
+            Route::post('pin/unlock', [PeopleController::class, 'unlockPin'])->name('pin.unlock');
         });
+        Route::post('people/pins/reset-all', [PeopleController::class, 'resetAllPins'])
+            ->middleware(['can:users.manage', 'throttle:5,1'])
+            ->name('people.pins.reset-all');
 
         // Counters and devices (ADR 0022): devices.manage somewhere for the
         // page; each change is checked again at the branch concerned.

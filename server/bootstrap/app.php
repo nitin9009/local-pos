@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\HealthController;
+use App\Http\Middleware\AuthenticateCounterSession;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\EndTenancy;
 use App\Http\Middleware\EnforceAbsoluteSessionLifetime;
@@ -40,6 +41,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant' => EnsureTenantSelected::class,
             // Device API routes: device:<ability> (ADR 0022).
             'device' => AuthenticateDevice::class,
+            // The cashier's PIN session, after device: (ADR 0023).
+            'counter.session' => AuthenticateCounterSession::class,
         ]);
         // Always before `can:`: without a tenant, send to the picker, not a 403.
         $middleware->prependToPriorityList(Authorize::class, EnsureTenantSelected::class);
