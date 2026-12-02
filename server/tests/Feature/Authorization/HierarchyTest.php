@@ -153,7 +153,8 @@ it('assigns a role only at the scope its type requires', function () {
 
     expect(fn () => $this->members->assignRole($this->admin, $newcomer, $manager))->toThrow(InvalidArgumentException::class, 'Choose the branch')
         ->and(fn () => $this->members->assignRole($this->admin, $newcomer, $manager, $this->company))->toThrow(InvalidArgumentException::class, 'Choose the branch')
-        ->and(fn () => $this->members->assignRole($this->admin, $newcomer, $cashier, $this->branch))->toThrow(InvalidArgumentException::class, 'counter');
+        // A Cashier goes at a branch or one counter (ADR 0023), never a whole company.
+        ->and(fn () => $this->members->assignRole($this->admin, $newcomer, $cashier, $this->company))->toThrow(InvalidArgumentException::class, 'Choose the branch, or the counter');
 });
 
 it('shapes roles only below the actor, from permissions the actor holds tenant-wide', function () {
