@@ -38,7 +38,8 @@ A Super Admin has no membership in the business, so `Hierarchy`-checked services
 - **`support_elevations`** (write access, approved separately):
   - the session it belongs to, the permissions asked for, and a reason;
   - the length: 30 minutes by default, 60 at most, and never past the session's `access_until`;
-  - the same request, approve, deny and end fields as sessions.
+  - the same request, approve, deny and end fields as sessions;
+  - `first_used_at`, set by the first request that uses one of its permissions.
 - **Write allowlist:** `config/support.php` `write_permissions`.
   - It ships empty. PR-10 (settings) and PR-12 (masters) add their permissions.
   - A boot-time check refuses `users.*`, `roles.*`, `devices.*`, `support.*`, PIN actions, and platform permissions in it.
@@ -48,29 +49,48 @@ A Super Admin has no membership in the business, so `Hierarchy`-checked services
 
 1. **Request.**
    - The Super Admin requests access on the Tenants page (`platform.support.access`), with a reason and a length.
+   - **Limits per business:**
+     - at most one open session: a request waiting for approval, or an approved session still within its window. Another request is refused until it ends;
+     - at most 3 requests in any 24 hours, counted from `support_sessions` (a durable count, not the cache);
+     - a request still pending after 24 hours expires, as before.
    - It is recorded in the business's chain, with actor `support` and the Super Admin's ID, and in the platform chain.
    - The owner gets an in-app notice. Email comes when mail notifications exist.
 2. **Approve or deny, on the business's new Support access page.** The page needs `can:support.view`.
    - **Approving needs** the owner flag, a password confirmation from the last 5 minutes, and an approver who isn't the requester.
    - **Denying needs** a reason.
    - **Both are audited.** A request still pending after 24 hours expires.
-3. **Entry.**
-   - Within the window, the Super Admin chooses "Enter" on the Tenants page. The session stores `support.session_id` and the business.
+3. **Step-up.** Entering a business in support mode, and requesting write access, each need a fresh step-up.
+   - The Super Admin enters their password and a current TOTP code. The step-up lasts 5 minutes.
+   - A TOTP code can't be used twice (Fortify's replay cache), and attempts are rate-limited.
+   - Failures are recorded in the platform chain, without what was typed.
+4. **Entry.**
+   - Within the window, and within 5 minutes of a step-up, the Super Admin chooses "Enter" on the Tenants page. The session stores `support.session_id` and the business.
    - `InitializeTenantFromSession` gains a second path, checked on every request: the support session must be approved, not ended, before `access_until`, belong to this user, and the business must be active. If anything fails, the business is cleared and the Super Admin is sent back to the platform pages with the reason.
    - Choosing a business normally (the tenant picker) clears `support.session_id`.
 
 ### 3. What a support session may do
 
 - **The Gate** answers a support session from `App\SupportAccess\SupportContext` (scoped, per request):
-  - read: every tenant permission ending in `.view`, and `reports.*`;
+  - read: every tenant permission ending in `.view`, and `reports.*`, except the excluded permissions below;
   - write: exactly the permissions of an approved elevation that is current now;
   - nothing else.
+- **Exports and downloads are excluded from support entirely**, for both read and write access.
+  - They are listed by name in `config/support.php` `excluded_permissions`. The catalogue has none today.
+  - Exporting must always be its own permission (for example `reports.sales.export`), never part of a `.view` or `reports.*` permission.
+  - An architecture test fails if any catalogue key that contains `export`, `download`, `backup`, `bulk` or `print` is missing from the list. A new export permission therefore can't slip into read-only support.
+  - The write allowlist can't contain them either.
 - **Read-only backstop.** For a request with no current elevation, middleware:
   1. writes the access audit entry;
   2. sets `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`;
   3. restores read-write in `finally`, before the session is saved.
 
   The Gate is the boundary; the backstop catches a mistake.
+
+  Tests prove the order and the reset:
+  - the access audit entry is written before READ ONLY;
+  - READ ONLY is set for the rest of the request;
+  - the next request on the same connection is read-write again, which guards against persistent connections and Octane;
+  - on a connection outside the test's transaction, a write after READ ONLY fails with SQLSTATE 25006.
 - **Write access.** The Super Admin requests write access from the banner (permissions from the allowlist, a reason, minutes). The owner approves it separately, again with a password confirmation.
 - **Audit actor.** Changes made in support mode are audited with `Actor::support`, through `AuditActor::for($user)`. Services adopt it as their permissions join the allowlist.
 
@@ -88,7 +108,15 @@ A Super Admin has no membership in the business, so `Hierarchy`-checked services
 
 - **Every request in support mode** writes `support.access` to the business's chain before the request is handled: method, route name and session ID.
 - **Request, approval, denial, entry, end and expiry** go into both the business chain and the platform chain.
-- **The Support access page** lists pending, active and past sessions. Each past session opens its trail: entries with `actor_type = 'support'`, the Super Admin's ID, and the session's time window.
+- **The owner is notified in the app** (and by email later) when:
+  - support access is requested;
+  - the Super Admin enters;
+  - write access is requested or approved;
+  - write access is first used;
+  - the session ends or expires.
+- **The Support access page** lists pending, active and past sessions.
+  - Each session shows a summary: pages viewed (its `support.access` entries) and changes made (its other support entries), with any write access.
+  - Each session opens its trail: entries with `actor_type = 'support'`, the Super Admin's ID, and the session's time window.
   - Those are equality and timestamp-range filters, usable under row-level security.
   - A new index on `audit_log (tenant_id, actor_type, actor_id, occurred_at)` serves them.
   - This is a read-only view of the business's own chain, limited to support sessions.
