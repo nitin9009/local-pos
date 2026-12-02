@@ -37,6 +37,8 @@ it('pins the privilege matrix', function () {
             'device_enrolments' => ['INSERT'],
             'cashier_pins' => ['SELECT', 'INSERT', 'UPDATE'],
             'pin_peppers' => ['SELECT', 'INSERT'],
+            'support_sessions' => ['SELECT', 'INSERT', 'UPDATE'],
+            'support_elevations' => ['SELECT', 'INSERT', 'UPDATE'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])

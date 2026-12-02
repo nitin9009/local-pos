@@ -39,6 +39,7 @@ return [
         'financial_years.manage' => 'Open financial years',
         'financial_years.lock' => 'Lock and unlock financial years',
         'devices.manage' => 'Register and revoke counters and devices',
+        'support.view' => 'See and end support access to this business; the owner also approves it',
         'settings.view' => 'See business settings',
         'settings.manage' => 'Change business settings',
 
@@ -89,6 +90,7 @@ return [
         'branches' => 'Branches and godowns',
         'financial_years' => 'Financial years',
         'devices' => 'Counters and devices',
+        'support' => 'Support access',
         'settings' => 'Settings',
         'items' => 'Items',
         'parties' => 'Customers and suppliers',

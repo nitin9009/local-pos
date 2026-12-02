@@ -4,6 +4,29 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-09c: Super Admin support access, ADR 0024)
+
+- **Super Admin side.** From the Tenants page, a Super Admin asks a business for support access, with a reason and a length (60 minutes by default, 240 at most).
+  - One open request per business at a time, and at most 3 a day.
+  - Requests not approved within 24 hours expire.
+- **Owner approval.** The business's owner approves or denies on the new **Support access** page, after a password confirmation. Any Admin with the new permission `support.view` can see sessions and end them.
+- **Entering.** Entering the business, and asking for write access, each need a fresh password and authenticator-code step-up. It lasts 5 minutes and works once.
+- **What support mode allows.**
+  - Read-only by default: `*.view` and `reports.*`, never exports, downloads or `support.*`.
+  - Write access is a separate, shorter approval, limited to `support.write_permissions`, which is empty until settings and masters exist.
+- **Recording.** Every request in support mode is written to the business's audit chain first. The Support access page shows each session's pages viewed and changes made, and links to its full trail.
+- **Notices to the owner:** when support access is requested, when support enters, when write access is requested, approved or first used, and when the session ends or expires.
+- **Banners.**
+  - The Super Admin sees a banner on every page: read-only or write, when it ends, ask for write access, leave, end.
+  - The business's Admins see when support is working there (deferred prop).
+  - The colours come from new `--warning` tokens, which pass AA.
+- `support:expire` runs every minute.
+
+### Security (PR-09c)
+
+- **Read-only backstop.** Without write access, support-mode requests run with the database session READ ONLY, set after the access entry is written and reset in `finally`. Tests prove the order, the reset, and the database's refusal.
+- **Tables.** `support_sessions` and `support_elevations` are never deleted. A new index on `audit_log (tenant_id, actor_type, actor_id, occurred_at)` serves the session trail.
+
 ### Changed (notices bell)
 
 - The bell's unread count is a deferred prop, loaded after the page, so its query is never on a page's critical path. It is renamed `noticeBell`: on the Notices page, the page's own `notices` list hid the count.

@@ -42,6 +42,8 @@ final class TableGuards
         'device_enrolments',
         'cashier_pins',
         'pin_peppers',
+        'support_sessions',
+        'support_elevations',
     ];
 
     /**

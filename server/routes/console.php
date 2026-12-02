@@ -98,3 +98,19 @@ Schedule::command('notices:prune')
     ->timezone('Asia/Kolkata')
     ->withoutOverlapping(30)
     ->runInBackground();
+
+/*
+|--------------------------------------------------------------------------
+| Support access (ADR 0024)
+|--------------------------------------------------------------------------
+|
+| Every minute, mark support requests, sessions and write access whose time
+| is up, and tell the owner. Each request in support mode is checked anyway;
+| this keeps the record and the owner's notices on time.
+|
+*/
+
+Schedule::command('support:expire')
+    ->everyMinute()
+    ->withoutOverlapping(5)
+    ->runInBackground();
