@@ -34,24 +34,61 @@ What shapes the decision:
 
 ### 2. The PIN and how it is stored
 
-- **Exactly 6 digits.** Refused:
-  - all one digit;
-  - straight runs up or down (`123456`, `987654`);
-  - repeated pairs or triples (`121212`, `123123`);
-  - a short list of the most common PINs (`112233`, `159753`, `102030` and the like);
-  - the cashier's previous PIN.
+**The PIN policy** (`PinPolicy`, one place for every check; each refusal is translated and names the rule):
 
-  The refusal is translated.
-- **`cashier_pins`**, a tenant table with one row per membership, never deleted. It holds:
-  - `pin_hash`: bcrypt of `HMAC-SHA256(PIN_PEPPER, membership_id ":" PIN)`, as hex. Binding to the membership means two cashiers with the same PIN have unrelated hashes;
-  - `pepper_version`;
+- **6 to 8 digits.** Counter keypads are numeric.
+- **Refused:**
+  - all one digit (`000000`, `777777`);
+  - straight runs up or down (`123456`, `987654`, `01234567`);
+  - repeated pairs or triples (`121212`, `123123`);
+  - a short list of the most common PINs (`112233`, `159753`, `102030`, `147258` and the like);
+  - anything that reads as a calendar date:
+    - 6 digits: `DDMMYY` or `MMDDYY`;
+    - 8 digits: `DDMMYYYY`, `MMDDYYYY` or `YYYYMMDD`.
+
+    This shuts out birthdays, at the cost of about 7% of 6-digit PINs;
+  - the cashier's last 3 PINs;
+  - a code where the cashier is assigned: a branch's `code`, and a counter's code once counters have one. It is compared as typed.
+- **Temporary PINs** made by the server pass the same rules.
+
+**The hash** (`PinHasher`):
+
+- **`pin_hash = bcrypt(hex(HMAC-SHA256(pepper_v, membership_id ":" PIN)))`.**
+  - Hex, 64 characters. The raw binary HMAC never reaches `password_hash()`: bcrypt stops at a NUL byte and ignores input past 72 bytes. Hex has neither problem.
+  - Binding to the membership means two cashiers with the same PIN have unrelated hashes.
+  - Tests cover it:
+    - the bcrypt input is always 64 hex characters;
+    - two PINs whose raw HMACs both begin with a NUL byte (found by search under the test pepper) don't verify against each other.
+- **`cashier_pins`** is a tenant table with one row per membership, never deleted. It holds:
+  - `pin_hash` and its `pepper_version`;
+  - `previous_pins`: the last 3 hashes, each with its pepper version, for the reuse rule;
   - `pin_version`: incremented on every set, reset or change;
   - `must_change` and `temporary_expires_at`;
   - `set_by` and `set_at`;
   - the lock state (§4).
-- **`PIN_PEPPER`** is 32 random bytes (base64) in the shared `.env` only. It is never in the database, git, logs or chat, so a copy of the database alone can't be used to try PINs. bcrypt adds cost if both leak.
-- **Without a valid pepper, `/up` answers 503.** The deploy's health gate then rolls the release back, instead of serving a counter that can't sign anyone in. CI sets a test value; staging and production need theirs before this PR is merged.
-- **Rotation, when needed** (runbook): set `PIN_PEPPER_PREVIOUS` to the old value and `PIN_PEPPER` to a new one. A successful sign-in rehashes under the new version. Cashiers who don't sign in get a reset.
+
+**Versioned peppers:**
+
+- **Where they live.**
+  - Peppers are `PIN_PEPPER_V1`, `PIN_PEPPER_V2`, …, each 32 random bytes (base64), in the shared `.env` only. They are never in the database, git, logs or chat, so a copy of the database alone can't be used to try PINs. bcrypt adds cost if both leak.
+  - `PIN_PEPPER_VERSION` (default `1`) names the current one.
+  - `config/pins.php` reads versions 1 to 9, so `config:cache` keeps them.
+- **Each hash records the version it was made with, and is verified with that version.** After a successful sign-in under an older version, the PIN is rehashed under the current version, in the same transaction. That moves its `previous_pins` entries too, as far as they can be.
+- **A wrong pepper is caught before release.**
+  - `pin_peppers` is a platform table holding, per version, `HMAC-SHA256(pepper, "local-pos/pin-pepper-check")` and when it was first seen. It holds no secret.
+  - The deploy runs `pins:pepper-check` before activation, next to `db:privileges:check`. The check:
+    - records a version the first time it appears;
+    - fails, so the release isn't activated, when the current pepper is missing or shorter than 32 bytes, or when any stored version's check value no longer matches.
+
+  A typo or a regenerated pepper therefore stops the deploy instead of silently invalidating every PIN.
+- **`/up` answers 503 if the current pepper is missing**, so a release that slipped past the deploy check is rolled back by the health gate.
+- **Rotation (runbook):**
+  1. Add `PIN_PEPPER_V{n+1}` to the shared `.env`. Keep `V{n}`.
+  2. Set `PIN_PEPPER_VERSION={n+1}` and deploy, or run `config:cache`. The deploy's pepper check records the new version.
+  3. Sign-ins move PINs to the new version as they happen. `pins:pepper-status` shows how many PINs are still on each version, counted per business through `TenantContext`.
+  4. When a version reaches zero, or after a cut-off you choose, reset the remaining PINs ("Reset all PINs", §5, per business). Only then remove `PIN_PEPPER_V{n}`.
+
+  Removing a version that still has PINs makes them fail closed: the cashier is told to ask for a reset, and the error is logged.
 
 ### 3. Signing in at the counter
 
@@ -101,20 +138,44 @@ What shapes the decision:
   - The server makes a temporary PIN that passes the rules and shows it once (flash, like recovery codes and sign-up codes). It is valid for 24 hours, `must_change` is set, and any lock is cleared.
   - The reset increments `pin_version` and ends the cashier's open counter sessions. It is audited without the value.
 - **The cashier changes the PIN at the counter**, with the current one: `PUT /api/v1/counter/pin`, audited.
+- **"Reset all PINs": the disaster path.**
+  - If a pepper is lost (the `.env` is gone and there's no copy), every PIN made with it is invalid, and nobody can recover them. The pepper check (§2) stops deploys until the missing version is restored or deliberately retired.
+  - In each business, someone with `users.manage` for the whole business (the Admins) can then use "Reset all PINs" on the People page. It needs a password confirmation from the last 5 minutes and a reason.
+  - In one transaction it:
+    - gives every cashier the Admin may manage a new temporary PIN (24 hours, must change);
+    - clears locks;
+    - increments every `pin_version`;
+    - ends all counter sessions in the business.
+  - The temporary PINs are shown once, as a list the Admin can print and hand out.
+  - It is audited as one business-level entry, `cashier.pins_reset_all`, with the reason and the count, plus one `cashier.pin_reset` per cashier, never with values.
+  - The same action serves the last step of a pepper rotation (§2).
+  - The runbook asks Nitin to keep a copy of each pepper in his password manager, so this path stays a last resort.
 - **Other events that end sessions:**
   - deactivating a membership, or removing the role that covered the counter, ends its sessions at the next request;
   - revoking a device (ADR 0022) also ends that device's sessions, in the same transaction.
 
-### 6. How this works offline at the counter (Phase 2 contract)
+### 6. How this works when the counter is offline (Phase 2 contract)
 
-- **Only cashiers who signed in online on this device in the last 7 days** can sign in offline. The window is the device's `offline_until`.
-- **A local verifier, not the server's hash.**
-  - After each online sign-in, the counter stores an HMAC of the PIN under a key held in the TPM (Windows CNG, non-exportable), with `pin_version`, inside the SQLCipher database.
-  - The pepper never leaves the server.
-  - A copied database file can't be tried without that PC's TPM.
-- **The same limits apply locally** (5 in a row, 10 a day, 10 per device in 15 minutes). An offline lock lasts until the counter is back online.
-- **Sessions and failures recorded offline go through the outbox.** They are audited with the device as actor, the device's sequence number, and the counter's own time, marked as device time.
-- **Revocations arrive first on every pull:** a changed `pin_version`, deactivated memberships and removed assignments. The counter wipes those cashiers' local verifiers before anything else. An old PIN or a removed cashier therefore works offline only until the next sync, and never beyond the 7-day window.
+**Offline PIN sign-in is allowed**, because stores must be able to change cashiers during an internet outage. It is allowed only under these rules, which the counter app must meet before it ships.
+
+- **Who.** Only a cashier who signed in online on this device within the last 7 days, and while the device's lease (`offline_until`, ADR 0022) is still valid. Anyone else can't sign in until the counter is online. The cashier already signed in stays signed in, subject to the idle and 12-hour limits counted on the device.
+- **What the counter keeps.** The server never sends its PIN hash or the pepper. After each successful online sign-in, the counter itself:
+  - computes `HMAC-SHA256(K_device, membership_id ":" PIN)`, where `K_device` is a non-exportable key in the OS keystore (Windows CNG, in the TPM where the PC has one);
+  - stores that verifier, with `pin_version`, inside the SQLCipher database.
+
+  The verifier is wrapped by the device key in the keystore. A copied database file can't be tried without that PC's keystore.
+- **Local lockout, enforced on the device.**
+  - The same limits as online: 5 in a row means 15 minutes; 10 in 24 hours means locked; 10 per device in 15 minutes means paused.
+  - Counts and locks are kept in the encrypted database, keyed by the device's monotonic sequence, not its clock.
+  - A cashier locked offline stays locked until the counter is online again and the server's state decides.
+  - Failures and offline sessions go through the outbox and are audited with the device as actor, its sequence number, and the counter's own time, marked as device time.
+- **When the local cache is cleared.** All verifiers are wiped:
+  - for every cashier, when the device is revoked or rejected: the next server answer is 401 or 403 `revoked`, and the counter wipes them before anything else, keeping only the unsent outbox for upload;
+  - for every cashier, when the lease expires;
+  - for one cashier:
+    - when the pull reports a changed `pin_version` (reset, change or "Reset all PINs"), a deactivated membership or a removed assignment. Revocations come first in every pull;
+    - when that cashier's last online sign-in on this device is more than 7 days old.
+- **Residual risk.** Someone who controls the running PC (unlocked Windows session, or malware) can ask the keystore to compute verifiers, and so try PINs without the counter app's lockout. At TPM speed that takes hours, not seconds. This is covered by revoking the device, Windows sign-in on the PC, and the 7-day window. The counter phase records the key's protection level (TPM or software) so the Devices page can show it.
 
 ### 7. API contract (version 1)
 
@@ -131,12 +192,16 @@ What shapes the decision:
 
 ## Consequences
 
-- **New secret:** `PIN_PEPPER`, set by Nitin in `~/apps/local-pos/shared/.env` before this PR is merged. Otherwise `/up` fails and the deploy rolls back. Changing it later without the rotation steps invalidates every PIN.
+- **New secret:** `PIN_PEPPER_V1`, with `PIN_PEPPER_VERSION=1` optional because it's the default. Nitin sets it in `~/apps/local-pos/shared/.env` before this PR is merged and keeps a copy in his password manager. Without it, the deploy's pepper check fails and the release isn't activated. Replacing it without the rotation steps is refused by the same check.
 - **New tables:**
   - `cashier_pins` and `counter_sessions` are tenant tables made with `TenantSchema`;
-  - `cashier_pins` is never deleted;
+  - `pin_peppers` is a platform table of check values;
+  - `cashier_pins` and `pin_peppers` are never deleted;
   - `counter_sessions` rows are ended, not deleted, and pruning old ones is left for later.
-- **Privilege matrix:** `cashier_pins` is SELECT, INSERT, UPDATE. `counter_sessions` keeps the defaults.
+- **Privilege matrix:**
+  - `cashier_pins` is SELECT, INSERT, UPDATE;
+  - `pin_peppers` is SELECT, INSERT;
+  - `counter_sessions` keeps the defaults.
 - **Same PR:** the ADR 0022 amendment's contract step. Revoke the runtime user's SELECT, UPDATE and DELETE on `device_enrolments`, add `guard_delete`, and move tests onto the functions.
 - **Cost:** the People page and invitations gain the counter choice for Cashiers, and the Hindi for all new strings ships in the same PR. Sign-in costs one bcrypt run (about 100–250 ms on the host), the same for success and failure.
 - **Open for the counter phase:** cashiers who have no email address. Sign-in is invite-only by email (ADR 0012, ADR 0020). Nothing here depends on it.
