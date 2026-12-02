@@ -55,7 +55,7 @@ $check('English stays English', __('Log in') === 'Log in');
 $manifest = json_decode((string) @file_get_contents($dir.'/public/build/manifest.json'), true);
 $check('the Vite manifest has the app entry', is_array($manifest) && isset($manifest['resources/js/app.tsx']));
 
-$check('routes load', app('router')->has(['login', 'dashboard', 'locale.update']));
+$check('routes load', app('router')->has(['login', 'dashboard', 'locale.update', 'api.v1.devices.token']));
 
 $catalogue = app(App\Authorization\PermissionCatalogue::class);
 $check('the permission catalogue is well formed', $catalogue->problems() === [] && $catalogue->tenantKeys() !== []);

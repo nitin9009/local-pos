@@ -49,7 +49,7 @@ REQUIRED_EXTENSIONS=(bcmath ctype curl dom fileinfo filter hash intl mbstring op
 # it every Hindi string silently falls back to English (ADR 0019).
 REQUIRED_RELEASE_PATHS=(
     REVISION artisan composer.json
-    vendor/autoload.php bootstrap/app.php config/app.php config/permissions.php routes/web.php
+    vendor/autoload.php bootstrap/app.php config/app.php config/permissions.php routes/web.php routes/api.php
     public/index.php public/build/manifest.json resources/views/app.blade.php
     lang/hi.json lang/hi/auth.php lang/hi/passwords.php lang/hi/validation.php
 )

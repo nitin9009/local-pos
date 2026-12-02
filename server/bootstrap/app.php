@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\HealthController;
+use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\EndTenancy;
 use App\Http\Middleware\EnforceAbsoluteSessionLifetime;
 use App\Http\Middleware\EnsureTenantSelected;
@@ -22,6 +23,8 @@ use Illuminate\Support\Facades\Route;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        // The device API (ADR 0022): stateless, under /api.
+        api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         then: function (): void {
             // Registered outside the "web" group: no session, cookies or CSRF,
@@ -35,6 +38,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             // The page needs a chosen tenant; otherwise go to the picker (ADR 0019).
             'tenant' => EnsureTenantSelected::class,
+            // Device API routes: device:<ability> (ADR 0022).
+            'device' => AuthenticateDevice::class,
         ]);
         // Always before `can:`: without a tenant, send to the picker, not a 403.
         $middleware->prependToPriorityList(Authorize::class, EnsureTenantSelected::class);

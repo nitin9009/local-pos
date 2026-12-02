@@ -18,8 +18,8 @@ use InvalidArgumentException;
  *    caller owns the table. TRUNCATE ignores row-level security, so this
  *    also protects every tenant's rows.
  *  - guard_delete: tables whose rows are never deleted (users, memberships,
- *    roles, permissions, tenants, invitations). DELETE is refused unless
- *    the caller owns the table.
+ *    roles, permissions, tenants, invitations, counters, devices). DELETE
+ *    is refused unless the caller owns the table.
  *
  * TenantSchema::create adds guard_truncate itself. Platform tables call
  * protect() in their migration. TableGuardsTest and db:privileges:check
@@ -36,6 +36,8 @@ final class TableGuards
         'permissions',
         'tenant_invitations',
         'member_invitations',
+        'counters',
+        'devices',
     ];
 
     /**

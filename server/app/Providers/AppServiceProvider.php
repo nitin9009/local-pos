@@ -7,6 +7,9 @@ use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Counter;
+use App\Models\Device;
+use App\Models\DeviceToken;
 use App\Models\FinancialYear;
 use App\Models\Godown;
 use App\Models\MemberInvitation;
@@ -17,13 +20,17 @@ use App\Models\TenantInvitation;
 use App\Models\User;
 use App\Observers\UserObserver;
 use Carbon\CarbonImmutable;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Sanctum\Sanctum;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -66,7 +73,12 @@ class AppServiceProvider extends ServiceProvider
             'membership' => Membership::class,
             'member_invitation' => MemberInvitation::class,
             'tenant_invitation' => TenantInvitation::class,
+            'counter' => Counter::class,
+            'device' => Device::class,
         ]);
+
+        // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).
+        Sanctum::usePersonalAccessTokenModel(DeviceToken::class);
 
         // Keyed on configuration, not APP_ENV: local development points at the
         // shared hosted database, so it must be protected too (CLAUDE.md).
@@ -86,6 +98,25 @@ class AppServiceProvider extends ServiceProvider
         User::observe(UserObserver::class);
 
         $this->configureAuthorization();
+        $this->configureDeviceRateLimits();
+    }
+
+    /**
+     * The public device API (ADR 0022): sign-up codes and challenges are
+     * guessed only slowly. Limits count per IP address, and per device ID
+     * for challenges and tokens.
+     */
+    protected function configureDeviceRateLimits(): void
+    {
+        RateLimiter::for('device-enrol', fn (Request $request): array => [
+            Limit::perMinute(10)->by('enrol-minute:'.$request->ip()),
+            Limit::perHour(50)->by('enrol-hour:'.$request->ip()),
+        ]);
+
+        RateLimiter::for('device-auth', fn (Request $request): array => [
+            Limit::perMinute(30)->by('device-auth-ip:'.$request->ip()),
+            Limit::perMinute(10)->by('device-auth-device:'.$request->string('device_id')->limit(64, '')),
+        ]);
     }
 
     /**
