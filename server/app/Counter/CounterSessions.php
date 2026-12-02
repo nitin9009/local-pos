@@ -13,6 +13,7 @@ use App\Models\Counter;
 use App\Models\CounterSession;
 use App\Models\Device;
 use App\Models\Membership;
+use App\Notices\Notices;
 use App\Pins\PinHasher;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiter;
@@ -35,6 +36,9 @@ final readonly class CounterSessions
     /** last_activity_at is written at most this often. */
     public const TOUCH_SECONDS = 30;
 
+    /** This many locks for one cashier within 24 hours alert the business's Admins. */
+    public const ALERT_LOCKOUTS = 3;
+
     public function __construct(
         private TenantAccess $access,
         private CounterAccess $counterAccess,
@@ -42,6 +46,7 @@ final readonly class CounterSessions
         private RateLimiter $limiter,
         private AuditLogger $audit,
         private DatabaseManager $db,
+        private Notices $notices,
     ) {}
 
     /**
@@ -58,7 +63,7 @@ final readonly class CounterSessions
             ->with(['user:id,name,deactivated_at', 'assignments.role.permissions', 'assignments.branch', 'assignments.counter'])
             ->get()
             ->filter(fn (Membership $membership): bool => ($membership->user?->isActive() ?? false)
-                && $this->counterAccess->assignmentsAt($membership, $counter) !== []);
+                && $this->counterAccess->mayUse($membership, $counter));
 
         $pins = CashierPin::query()->whereIn('membership_id', $members->modelKeys())->get(['membership_id', 'pin_version'])->keyBy('membership_id');
 
@@ -93,7 +98,7 @@ final readonly class CounterSessions
         $eligible = $membership !== null
             && $membership->isActive()
             && ($membership->user?->isActive() ?? false)
-            && $this->counterAccess->assignmentsAt($membership, $counter) !== [];
+            && $this->counterAccess->mayUse($membership, $counter);
         $row = $eligible ? CashierPin::query()->where('membership_id', $membershipId)->first() : null;
 
         if ($row !== null && $row->isLocked()) {
@@ -150,7 +155,7 @@ final readonly class CounterSessions
         $membership = $ending === null ? $this->access->loadMembership($session->membership_id) : null;
 
         if ($ending === null && ($membership === null || ! $membership->isActive() || ! ($membership->user?->isActive() ?? false)
-            || $this->counterAccess->assignmentsAt($membership, $this->counterOf($device)) === [])) {
+            || ! $this->counterAccess->mayUse($membership, $this->counterOf($device)))) {
             $ending = CounterSession::END_ACCESS_REMOVED;
         }
 
@@ -298,7 +303,41 @@ final readonly class CounterSessions
                 'lock_level' => $locked->lock_level,
                 'minutes' => $minutes,
             ], null, Actor::device($device->id));
+
+            $this->alertOnRepeatedLocks($membership, $device);
         });
+    }
+
+    /**
+     * The 3rd lock of one cashier within 24 hours notifies every Admin of the
+     * business in-app and is audited; at most once per cashier per 24 hours
+     * (ADR 0023 amendment). Counted from the audit chain by subject and time,
+     * which the audit_log subject index serves.
+     */
+    private function alertOnRepeatedLocks(Membership $membership, Device $device): void
+    {
+        $since = now()->subDay();
+        $recent = fn (string $action) => $this->db->connection()->table('audit_log')
+            ->where('subject_id', $membership->id)
+            ->where('occurred_at', '>=', $since)
+            ->where('action', $action);
+
+        $locks = $recent('cashier.pin_locked')->count();
+
+        if ($locks < self::ALERT_LOCKOUTS || $recent('cashier.pin_lockout_alert')->exists()) {
+            return;
+        }
+
+        $notified = $this->notices->toAdmins(Notices::CASHIER_LOCKOUTS, [
+            'membership_id' => $membership->id,
+            'name' => $membership->user->name ?? '',
+            'locks' => $locks,
+        ]);
+
+        $this->audit->record('cashier.pin_lockout_alert', $membership, null, [
+            'locks' => $locks,
+            'admins_notified' => $notified,
+        ], null, Actor::device($device->id));
     }
 
     /** No PIN to compare: spend the same time as a wrong one, then refuse. */

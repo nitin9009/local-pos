@@ -13,8 +13,10 @@ use App\Models\CounterSession;
 use App\Models\Device;
 use App\Models\Membership;
 use App\Models\MembershipRole;
+use App\Models\Notice;
 use App\Models\Role;
 use App\Models\User;
+use App\Notices\Notices;
 use App\Pins\CashierPins;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\JsonResponse;
@@ -107,9 +109,9 @@ it('lists who may sign in at this counter, by name', function () {
 
     $cashiers = collect($this->getJson(route('api.v1.counter.cashiers'), ['Authorization' => "Bearer {$this->token}"])->assertOk()->json('cashiers'))->keyBy('name');
 
-    // The Admin holds every permission, so may bill here too.
-    expect($cashiers->keys()->all())->toContain('Bina Branch', 'Chhaya Cashier', $this->admin->name)
-        ->not->toContain('Farah Far', 'Dev Other', 'Indu Inventory')
+    // Only explicit counter roles: the Admin holds every permission, but has no Cashier role here.
+    expect($cashiers->keys()->all())->toContain('Bina Branch', 'Chhaya Cashier')
+        ->not->toContain('Farah Far', 'Dev Other', 'Indu Inventory', $this->admin->name)
         ->and($cashiers['Bina Branch']['has_pin'])->toBeFalse()
         ->and($cashiers['Chhaya Cashier']['has_pin'])->toBeTrue()
         ->and($cashiers['Chhaya Cashier']['pin_version'])->toBe(1)
@@ -315,10 +317,23 @@ it('signs out', function () {
     expect(storedSession($session)->end_reason)->toBe(CounterSession::END_SIGNED_OUT);
 });
 
-it('gives a Manager signing in by PIN only the counter permissions', function () {
+it('keeps a Manager off the counter until given a Cashier role there', function () {
+    $manager = User::factory()->create(['name' => 'Mohan Manager']);
+    $membership = $this->context->run($this->tenant, fn () => giveRole($manager, 'manager', $this->branch));
+
+    $names = collect($this->getJson(route('api.v1.counter.cashiers'), ['Authorization' => "Bearer {$this->token}"])->json('cashiers'))->pluck('name');
+    expect($names)->not->toContain('Mohan Manager');
+
+    // No counter role, so no PIN either.
+    $this->context->run($this->tenant, fn () => expect(fn () => app(CashierPins::class)->issueTemporary($this->admin, $membership))
+        ->toThrow(InvalidArgumentException::class, 'Only an active person with a counter role can have a PIN.'));
+});
+
+it('gives a Manager who is also a Cashier there every counter permission, and nothing more', function () {
     $manager = User::factory()->create();
     $pin = $this->context->run($this->tenant, function () use ($manager) {
         $membership = giveRole($manager, 'manager', $this->branch);
+        $membership = cashierAt($this->admin, $manager, $this->branch);
 
         return [$membership, app(CashierPins::class)->issueTemporary($this->admin, $membership)];
     });
@@ -354,4 +369,36 @@ it('records sign-ins and lock events in the business\'s audit chain, never the P
             ->and($entry->device_id)->toBe($this->device->id)
             ->and(DB::table('audit_log')->whereRaw('coalesce(new_values::text, \'\') || coalesce(context::text, \'\') || coalesce(old_values::text, \'\') LIKE ?', ["%{$this->tempPin}%"])->exists())->toBeFalse();
     });
+});
+
+it('alerts the business Admins on a cashier\'s 3rd lock in 24 hours, once', function () {
+    $wrong = otherPin($this->tempPin);
+    $lockOnce = function () use ($wrong): void {
+        foreach (range(1, 5) as $attempt) {
+            pinSignIn($this->token, $this->cashier->id, $wrong)->assertStatus(422);
+        }
+    };
+    $alerts = fn (): int => $this->context->run($this->tenant, fn () => DB::table('audit_log')->where('action', 'cashier.pin_lockout_alert')->count());
+
+    $lockOnce();                       // lock 1: 5 minutes
+    $this->travel(6)->minutes();
+    $lockOnce();                       // lock 2: 10 minutes; the device is paused too
+    expect($alerts())->toBe(0);
+
+    $this->travel(16)->minutes();      // both lock and pause are over
+    $lockOnce();                       // lock 3: the alert
+
+    expect($alerts())->toBe(1);
+    $this->context->run($this->tenant, function () {
+        $notices = Notice::query()->where('kind', Notices::CASHIER_LOCKOUTS)->get();
+        $admin = Membership::query()->where('user_id', $this->admin->id)->sole();
+
+        expect($notices)->toHaveCount(1)
+            ->and($notices->first()?->membership_id)->toBe($admin->id)
+            ->and($notices->first()?->data)->toMatchArray(['name' => 'Chhaya Cashier', 'locks' => 3, 'membership_id' => $this->cashier->id]);
+    });
+
+    $this->travel(61)->minutes();
+    $lockOnce();                       // lock 4, same 24 hours: no second alert
+    expect($alerts())->toBe(1);
 });

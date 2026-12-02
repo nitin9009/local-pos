@@ -10,11 +10,18 @@ use App\Models\Branch;
 use App\Models\Counter;
 use App\Models\Membership;
 use App\Models\MembershipRole;
+use App\Models\Role;
 
 /**
- * What a person may do at a counter (ADR 0023 §3): only the counter
- * permissions, and only those their roles hold at that counter. A Manager
- * signing in by PIN gets no back-office access through it.
+ * Who may use a counter, and what they may do there (ADR 0023 §3 and the
+ * amendment of 3 Dec 2026):
+ *  - only someone with an explicit counter role (Cashier, or a custom role
+ *    with the counter scope) given for that counter or its branch may sign
+ *    in there. Admins and Managers included: holding sales permissions
+ *    elsewhere is not enough;
+ *  - once in, the session carries the counter permissions of every role
+ *    that applies at that counter, so a Manager who is also a Cashier there
+ *    can approve; never any back-office permission.
  *
  * Memberships must come with assignments.role.permissions, .branch and
  * .counter loaded (TenantAccess::load does this).
@@ -28,13 +35,30 @@ final readonly class CounterAccess
         private PermissionCatalogue $catalogue,
     ) {}
 
+    /** Whether $membership has an explicit counter role that applies at $counter. */
+    public function mayUse(Membership $membership, Counter $counter): bool
+    {
+        foreach (TenantAccess::activeAssignmentsOf($membership) as $assignment) {
+            if (self::isCounterRole($assignment) && $this->access->covers($assignment, $counter)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /**
-     * Active assignments that apply at $counter and hold a counter permission.
+     * Active assignments that apply at $counter and hold a counter
+     * permission; none at all without an explicit counter role there.
      *
      * @return list<MembershipRole>
      */
     public function assignmentsAt(Membership $membership, Counter $counter): array
     {
+        if (! $this->mayUse($membership, $counter)) {
+            return [];
+        }
+
         return array_values(array_filter(
             TenantAccess::activeAssignmentsOf($membership),
             fn (MembershipRole $assignment): bool => $this->access->covers($assignment, $counter)
@@ -66,16 +90,21 @@ final readonly class CounterAccess
         ));
     }
 
-    /** Whether any active role of $membership holds a counter permission anywhere. */
+    /** Whether $membership has an explicit counter role anywhere: who may have a PIN. */
     public function isCashier(Membership $membership): bool
     {
         foreach (TenantAccess::activeAssignmentsOf($membership) as $assignment) {
-            if (array_intersect($assignment->role->permissionKeys(), self::PERMISSIONS) !== []) {
+            if (self::isCounterRole($assignment)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    public static function isCounterRole(MembershipRole $assignment): bool
+    {
+        return $assignment->role->scope_type === Role::SCOPE_COUNTER;
     }
 
     /**
@@ -90,7 +119,7 @@ final readonly class CounterAccess
         $codes = [];
 
         foreach (TenantAccess::activeAssignmentsOf($membership) as $assignment) {
-            if (array_intersect($assignment->role->permissionKeys(), self::PERMISSIONS) === []) {
+            if (! self::isCounterRole($assignment)) {
                 continue;
             }
 

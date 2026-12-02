@@ -68,7 +68,8 @@ it('gives the Cashier role at one counter, keeping its branch', function () {
     $this->actingAs($this->admin)->get(route('people.index'))->assertInertia(fn (Assert $page) => $page
         ->where('members', fn ($members) => collect($members)->firstWhere('name', 'Chhaya Cashier')['roles'][0]['where'] === 'Counter 1 at Main Road')
         ->where('members', fn ($members) => collect($members)->firstWhere('name', 'Chhaya Cashier')['pin']['state'] === 'none')
-        ->where('members', fn ($members) => collect($members)->firstWhere('name', 'Asha Admin')['pin'] !== null)
+        // Only explicit counter roles have a PIN: not the Admin.
+        ->where('members', fn ($members) => collect($members)->firstWhere('name', 'Asha Admin')['pin'] === null)
         ->has('counters', 1)
         ->where('canResetAllPins', true));
 });
