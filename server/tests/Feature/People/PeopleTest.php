@@ -48,7 +48,8 @@ it('lists people with their roles and what you may change, in a fixed number of 
         }
     });
 
-    $response = assertMaxQueries(25, fn () => $this->actingAs($this->admin)->get(route('people.index')));
+    // 25, plus PIN rows, counters and role permissions for cashiers (ADR 0023).
+    $response = assertMaxQueries(28, fn () => $this->actingAs($this->admin)->get(route('people.index')));
 
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('people/index')

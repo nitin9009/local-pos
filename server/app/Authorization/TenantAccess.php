@@ -6,6 +6,7 @@ namespace App\Authorization;
 
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Counter;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\User;
@@ -22,8 +23,9 @@ use Illuminate\Database\Eloquent\Model;
  * A permission is held through an active role assignment. Where the
  * assignment applies depends on its scope:
  *  - tenant-wide: everywhere in the tenant;
- *  - a company: that company and its branches;
- *  - a branch: that branch only.
+ *  - a company: that company, its branches and their counters;
+ *  - a branch: that branch and its counters;
+ *  - a counter (ADR 0023): that counter only, never its whole branch.
  * Checked against no target, the question is "anywhere?", which is only
  * enough for showing a page; queries behind it must still be limited to
  * the scopes the user holds.
@@ -72,7 +74,19 @@ final class TenantAccess
     {
         return Membership::query()
             ->where('user_id', $userId)
-            ->with(['assignments.role.permissions', 'assignments.branch'])
+            ->with(['assignments.role.permissions', 'assignments.branch', 'assignments.counter'])
+            ->first();
+    }
+
+    /**
+     * One membership of the current tenant by its ID, with its user and
+     * what access checks need, active or not. Null when it isn't there.
+     */
+    public function loadMembership(string $membershipId): ?Membership
+    {
+        return Membership::query()
+            ->whereKey($membershipId)
+            ->with(['user:id,name,deactivated_at', 'assignments.role.permissions', 'assignments.branch', 'assignments.counter'])
             ->first();
     }
 
@@ -183,7 +197,8 @@ final class TenantAccess
 
     /**
      * Whether an assignment applies to $target: null (anywhere), a Company, a
-     * Branch, or any tenant model with company_id or branch_id columns.
+     * Branch, a Counter, or any tenant model with company_id, branch_id or
+     * counter_id columns (a device, for example).
      */
     public function covers(MembershipRole $assignment, mixed $target): bool
     {
@@ -195,12 +210,17 @@ final class TenantAccess
             return $this->coversAssignment($assignment, $target);
         }
 
-        [$companyId, $branchId] = match (true) {
-            $target instanceof Company => [$target->id, null],
-            $target instanceof Branch => [$target->company_id, $target->id],
-            $target instanceof Model => [self::attribute($target, 'company_id'), self::attribute($target, 'branch_id')],
-            default => [null, null],
+        [$companyId, $branchId, $counterId] = match (true) {
+            $target instanceof Company => [$target->id, null, null],
+            $target instanceof Branch => [$target->company_id, $target->id, null],
+            $target instanceof Counter => [$target->branch->company_id, $target->branch_id, $target->id],
+            $target instanceof Model => [self::attribute($target, 'company_id'), self::attribute($target, 'branch_id'), self::attribute($target, 'counter_id')],
+            default => [null, null, null],
         };
+
+        if ($assignment->counter_id !== null) {
+            return $counterId !== null && $assignment->counter_id === $counterId;
+        }
 
         if ($assignment->branch_id !== null) {
             return $branchId !== null && $assignment->branch_id === $branchId;
@@ -220,6 +240,10 @@ final class TenantAccess
 
         if ($other->isTenantWide()) {
             return false;
+        }
+
+        if ($holder->counter_id !== null) {
+            return $other->counter_id === $holder->counter_id;
         }
 
         if ($holder->branch_id !== null) {

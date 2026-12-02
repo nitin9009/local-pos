@@ -37,6 +37,8 @@ final class DeviceAuthController extends Controller
             'device_id' => ['required', 'uuid:7'],
             'name' => ['required', 'string', 'max:100'],
             'app_version' => ['nullable', 'string', 'max:50'],
+            // Where the device keeps its keys, as it reports it (ADR 0023 §6).
+            'key_protection' => ['nullable', 'string', 'in:tpm,software'],
         ]);
 
         try {
@@ -52,6 +54,7 @@ final class DeviceAuthController extends Controller
                 (string) $input['device_id'],
                 trim((string) $input['name']),
                 isset($input['app_version']) ? (string) $input['app_version'] : null,
+                isset($input['key_protection']) ? (string) $input['key_protection'] : null,
             );
         } catch (DeviceRefused $refused) {
             return $this->refused($request, $refused, 'enrol');

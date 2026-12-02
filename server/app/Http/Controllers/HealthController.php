@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Pins\PinPeppers;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -18,7 +19,7 @@ use Throwable;
  */
 final class HealthController
 {
-    public function __invoke(): JsonResponse
+    public function __invoke(PinPeppers $peppers): JsonResponse
     {
         $database = 'ok';
 
@@ -29,12 +30,20 @@ final class HealthController
             Log::error('Health check: database unreachable', ['exception' => $e::class]);
         }
 
-        $healthy = $database === 'ok';
+        // Without its current pepper no cashier can sign in (ADR 0023): fail,
+        // so the deploy's health gate rolls the release back.
+        $pins = $peppers->hasCurrent() ? 'ok' : 'fail';
+        if ($pins === 'fail') {
+            Log::critical('Health check: the current PIN pepper is missing or too short');
+        }
+
+        $healthy = $database === 'ok' && $pins === 'ok';
 
         return response()->json([
             'status' => $healthy ? 'ok' : 'fail',
             'release' => self::release(),
             'database' => $database,
+            'pins' => $pins,
         ], $healthy ? 200 : 503, [
             'Cache-Control' => 'no-store',
         ]);

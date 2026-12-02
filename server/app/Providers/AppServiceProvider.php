@@ -6,8 +6,10 @@ use App\Audit\AuthenticationAuditor;
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
 use App\Models\Branch;
+use App\Models\CashierPin;
 use App\Models\Company;
 use App\Models\Counter;
+use App\Models\CounterSession;
 use App\Models\Device;
 use App\Models\DeviceToken;
 use App\Models\FinancialYear;
@@ -75,6 +77,8 @@ class AppServiceProvider extends ServiceProvider
             'tenant_invitation' => TenantInvitation::class,
             'counter' => Counter::class,
             'device' => Device::class,
+            'cashier_pin' => CashierPin::class,
+            'counter_session' => CounterSession::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).
@@ -108,6 +112,12 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureDeviceRateLimits(): void
     {
+        // PIN sign-in (ADR 0023): on top of the per-cashier lock and the
+        // per-device pause in CounterSessions.
+        RateLimiter::for('counter-pin', fn (Request $request): array => [
+            Limit::perMinute(30)->by('counter-pin-ip:'.$request->ip()),
+        ]);
+
         RateLimiter::for('device-enrol', fn (Request $request): array => [
             Limit::perMinute(10)->by('enrol-minute:'.$request->ip()),
             Limit::perHour(50)->by('enrol-hour:'.$request->ip()),

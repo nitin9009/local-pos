@@ -89,7 +89,7 @@ final readonly class DeviceEnrolments
      *
      * @throws DeviceRefused
      */
-    public function enrol(string $code, DeviceKey $key, string $deviceId, string $name, ?string $appVersion): Device
+    public function enrol(string $code, DeviceKey $key, string $deviceId, string $name, ?string $appVersion, ?string $keyProtection = null): Device
     {
         $code = self::normalize($code);
 
@@ -114,7 +114,7 @@ final readonly class DeviceEnrolments
 
         try {
             return $this->tenants->run($tenant, fn (): Device => $this->db->connection()->transaction(
-                fn (): Device => $this->createPending($enrolmentId, $counterId, $key, $deviceId, $name, $appVersion),
+                fn (): Device => $this->createPending($enrolmentId, $counterId, $key, $deviceId, $name, $appVersion, $keyProtection),
             ));
         } catch (QueryException $e) {
             // The device ID or key is already registered (23505): refuse like any other bad attempt.
@@ -141,7 +141,7 @@ final readonly class DeviceEnrolments
         return hash_hmac('sha256', $normalizedCode, 'device-enrolment|'.config()->string('app.key'));
     }
 
-    private function createPending(string $enrolmentId, string $counterId, DeviceKey $key, string $deviceId, string $name, ?string $appVersion): Device
+    private function createPending(string $enrolmentId, string $counterId, DeviceKey $key, string $deviceId, string $name, ?string $appVersion, ?string $keyProtection): Device
     {
         $counter = Counter::query()->with('branch')->find($counterId);
 
@@ -157,6 +157,7 @@ final readonly class DeviceEnrolments
             'kind' => Device::KIND_COUNTER,
             'name' => $name,
             'app_version' => $appVersion,
+            'key_protection' => $keyProtection,
             'public_key' => $key->base64(),
             'key_fingerprint' => $key->fingerprint(),
             'status' => Device::STATUS_PENDING,
@@ -179,6 +180,7 @@ final readonly class DeviceEnrolments
             'branch_id' => $counter->branch_id,
             'key_fingerprint' => $device->key_fingerprint,
             'app_version' => $appVersion,
+            'key_protection' => $keyProtection,
             'enrolment_id' => $enrolmentId,
         ], RequestContext::fromRequest(request()), Actor::device($device->id));
 

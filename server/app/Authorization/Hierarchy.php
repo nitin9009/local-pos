@@ -6,6 +6,7 @@ namespace App\Authorization;
 
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Counter;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
@@ -71,7 +72,7 @@ final class Hierarchy
     /**
      * May $actor give $role to $target, for $scope?
      */
-    public function assertCanAssign(User $actor, Membership $target, Role $role, Company|Branch|null $scope): void
+    public function assertCanAssign(User $actor, Membership $target, Role $role, Company|Branch|Counter|null $scope): void
     {
         $this->assertManages($actor, $target, assigning: true);
 
@@ -82,12 +83,13 @@ final class Hierarchy
         $actorMembership = $this->activeMembership($actor);
         $this->assertOutranks($actorMembership, $role->level, __('You can\'t give the :role role: it is at your level or above.', ['role' => $this->roleName($role)]));
 
-        $assignment = new MembershipRole([
-            'company_id' => $scope instanceof Company ? $scope->id : null,
-            'branch_id' => $scope instanceof Branch ? $scope->id : null,
-        ]);
+        $assignment = new MembershipRole(MembershipService::scopeColumns($scope));
         if ($scope instanceof Branch) {
             $assignment->setRelation('branch', $scope);
+        }
+        if ($scope instanceof Counter) {
+            $assignment->setRelation('branch', $scope->branch);
+            $assignment->setRelation('counter', $scope);
         }
 
         $this->assertManagesScope($actor, 'users.manage', [$assignment]);
@@ -147,7 +149,7 @@ final class Hierarchy
     /**
      * @param  array<string, int|bool>  $limits
      */
-    private function assertLimitsWithin(User $actor, array $limits, Company|Branch|null $scope): void
+    private function assertLimitsWithin(User $actor, array $limits, Company|Branch|Counter|null $scope): void
     {
         $exceeding = $this->catalogue->exceeding($limits, $this->access->limits($actor, $scope));
 

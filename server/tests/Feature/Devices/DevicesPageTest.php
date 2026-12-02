@@ -127,8 +127,10 @@ it('shows a sign-up code once, stores only its hash and records that one was mad
 
     expect($code)->toMatch('/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/');
 
-    $stored = DB::table('device_enrolments')->where('counter_id', $counter->id)->sole();
-    expect($stored->code_hash)->toBe(DeviceEnrolments::hash(DeviceEnrolments::normalize($code)));
+    // Stored as an HMAC, found only through the owner's function (ADR 0022 amendment).
+    $stored = DB::selectOne('SELECT counter_id FROM public.platform_device_enrolment(?)', [DeviceEnrolments::hash(DeviceEnrolments::normalize($code))]);
+    expect($stored?->counter_id)->toBe($counter->id)
+        ->and(DB::selectOne('SELECT * FROM public.platform_device_enrolment(?)', [hash('sha256', DeviceEnrolments::normalize($code))]))->toBeNull();
 
     $this->context->run($this->tenant, function () use ($code) {
         $entry = DB::table('audit_log')->where('action', 'device.enrolment_created')->sole();

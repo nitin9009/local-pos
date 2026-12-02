@@ -7,13 +7,17 @@ namespace App\Http\Controllers\People;
 use App\Authorization\Hierarchy;
 use App\Authorization\MembershipService;
 use App\Authorization\TenantAccess;
+use App\Counter\CounterAccess;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
+use App\Models\CashierPin;
 use App\Models\Company;
+use App\Models\Counter;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
 use App\Models\User;
+use App\Pins\CashierPins;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -29,6 +33,9 @@ use InvalidArgumentException;
  * roles and where they apply. Listing needs users.view; every change needs
  * users.manage and then goes through MembershipService, which applies the
  * hierarchy. A refusal comes back as a translated message on the page.
+ *
+ * Cashiers (ADR 0023) get their role at a branch or one counter, and their
+ * PIN is set, reset or unlocked here. Temporary PINs are shown once.
  */
 final class PeopleController extends Controller
 {
@@ -36,7 +43,12 @@ final class PeopleController extends Controller
         private readonly MembershipService $memberships,
         private readonly Hierarchy $hierarchy,
         private readonly TenantAccess $access,
+        private readonly CashierPins $pins,
+        private readonly CounterAccess $counterAccess,
     ) {}
+
+    /** Resetting every PIN needs a password confirmation this recent (seconds). */
+    public const CONFIRMATION_WINDOW = 300;
 
     /**
      * About a dozen queries, however many people the business has.
@@ -47,20 +59,22 @@ final class PeopleController extends Controller
             ->with([
                 'user:id,name,email,deactivated_at',
                 'assignments.role:id,tenant_id,name,system_key,level,scope_type,archived_at',
+                'assignments.role.permissions:id,tenant_id,role_id,permission_key',
                 'assignments.company:id,tenant_id,name',
                 'assignments.branch:id,tenant_id,name,company_id',
+                'assignments.counter:id,tenant_id,name,branch_id',
             ])
             ->get()
             ->sortBy(fn (Membership $membership): string => mb_strtolower($membership->user->name ?? ''))
             ->values();
 
         $canManageUsers = $this->access->allows($user, 'users.manage');
+        $pins = CashierPin::query()->whereIn('membership_id', $members->modelKeys())->get()->keyBy('membership_id');
         $level = $this->access->level($user) ?? TenantAccess::UNASSIGNED_LEVEL;
         $isOwner = $this->access->isOwner($user);
 
         $roles = Role::query()
             ->whereNull('archived_at')
-            ->where('scope_type', '!=', Role::SCOPE_COUNTER)
             ->where(fn ($query) => $query->where('level', '>', $level)->when($isOwner, fn ($q) => $q->orWhere('level', 2)))
             ->orderBy('level')
             ->orderBy('name')
@@ -79,9 +93,12 @@ final class PeopleController extends Controller
                     ->map(fn (MembershipRole $assignment): array => [
                         'id' => $assignment->id,
                         'role' => $this->roleName($assignment->role),
-                        'where' => $assignment->branch->name ?? $assignment->company->name ?? null,
+                        'where' => $assignment->counter !== null
+                            ? __(':counter at :branch', ['counter' => $assignment->counter->name, 'branch' => $assignment->branch->name ?? ''])
+                            : ($assignment->branch->name ?? $assignment->company->name ?? null),
                     ])->values()->all(),
                 'can_manage' => $canManageUsers && $this->allowed(fn () => $this->hierarchy->assertCanManageMember($user, $membership)),
+                'pin' => $this->counterAccess->isCashier($membership) ? self::pinState($pins->get($membership->id)) : null,
             ])->all(),
             'roles' => $roles->map(fn (Role $role): array => [
                 'id' => $role->id,
@@ -90,7 +107,12 @@ final class PeopleController extends Controller
             ])->values()->all(),
             'companies' => Company::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])->toArray(),
             'branches' => Branch::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])->toArray(),
+            'counters' => Counter::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'branch_id'])->toArray(),
             'canManage' => $canManageUsers,
+            'canResetAllPins' => $canManageUsers && array_filter(
+                $this->access->assignmentsHolding($user, 'users.manage'),
+                fn (MembershipRole $assignment): bool => $assignment->isTenantWide(),
+            ) !== [],
         ]);
     }
 
@@ -100,12 +122,15 @@ final class PeopleController extends Controller
             'role_id' => ['required', 'uuid', Rule::exists(Role::class, 'id')],
             'company_id' => ['nullable', 'uuid', Rule::exists(Company::class, 'id')],
             'branch_id' => ['nullable', 'uuid', Rule::exists(Branch::class, 'id')],
+            'counter_id' => ['nullable', 'uuid', Rule::exists(Counter::class, 'id')],
         ]);
 
         $role = Role::query()->with('permissions')->findOrFail((string) $validated['role_id']);
-        $scope = isset($validated['branch_id'])
+        $scope = isset($validated['counter_id'])
+            ? Counter::query()->with('branch')->findOrFail((string) $validated['counter_id'])
+            : (isset($validated['branch_id'])
             ? Branch::query()->findOrFail((string) $validated['branch_id'])
-            : (isset($validated['company_id']) ? Company::query()->findOrFail((string) $validated['company_id']) : null);
+            : (isset($validated['company_id']) ? Company::query()->findOrFail((string) $validated['company_id']) : null));
 
         return $this->attempt(
             fn () => $this->memberships->assignRole($user, $this->membership($membership), $role, $scope),
@@ -142,11 +167,81 @@ final class PeopleController extends Controller
     }
 
     /**
+     * A new temporary PIN, shown once on the page this redirects to.
+     */
+    public function issuePin(#[CurrentUser] User $user, string $membership): RedirectResponse
+    {
+        $target = $this->membership($membership);
+
+        try {
+            $pin = $this->pins->issueTemporary($user, $target);
+        } catch (AuthorizationException|InvalidArgumentException $e) {
+            return back()->withErrors(['people' => $e->getMessage()]);
+        }
+
+        Inertia::flash('temporaryPins', [['name' => $target->user->name ?? '', 'pin' => $pin]]);
+
+        return back();
+    }
+
+    public function unlockPin(#[CurrentUser] User $user, string $membership): RedirectResponse
+    {
+        return $this->attempt(fn () => $this->pins->unlock($user, $this->membership($membership)), __('PIN unlocked. The change is in the audit log.'));
+    }
+
+    /**
+     * "Reset all PINs" (ADR 0023 §5): needs a password confirmation from the
+     * last 5 minutes and a reason. The temporary PINs are shown once.
+     */
+    public function resetAllPins(Request $request, #[CurrentUser] User $user): RedirectResponse
+    {
+        $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+        $confirmedAt = (int) $request->session()->get('auth.password_confirmed_at', 0);
+
+        if (time() - $confirmedAt > self::CONFIRMATION_WINDOW) {
+            $request->session()->put('url.intended', route('people.index'));
+
+            return redirect()->route('password.confirm')
+                ->with('status', __('Confirm your password, then reset all PINs again.'));
+        }
+
+        try {
+            $issued = $this->pins->resetAll($user, $reason);
+        } catch (AuthorizationException|InvalidArgumentException $e) {
+            return back()->withErrors(['people' => $e->getMessage()]);
+        }
+
+        Inertia::flash('temporaryPins', $issued);
+
+        return back();
+    }
+
+    /**
+     * What the page may show about a PIN: never the hash.
+     *
+     * @return array{state: string, locked_until: string|null, expires_at: string|null}
+     */
+    private static function pinState(?CashierPin $pin): array
+    {
+        return [
+            'state' => match (true) {
+                $pin === null => 'none',
+                $pin->isLocked() => 'locked',
+                $pin->must_change && $pin->isTemporaryExpired() => 'expired',
+                $pin->must_change => 'temporary',
+                default => 'set',
+            },
+            'locked_until' => $pin?->isLocked() === true ? $pin->locked_until?->toIso8601String() : null,
+            'expires_at' => $pin?->must_change === true ? $pin->temporary_expires_at?->toIso8601String() : null,
+        ];
+    }
+
+    /**
      * Row-level security keeps this to the current business.
      */
     private function membership(string $id): Membership
     {
-        return Membership::query()->findOrFail($id);
+        return Membership::query()->with('user:id,name')->findOrFail($id);
     }
 
     /**

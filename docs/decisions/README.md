@@ -30,6 +30,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0020](0020-invitations.md) | Invitations: owners of new businesses and members of existing ones | Proposed |
 | [0021](0021-guards-cpanel-cannot-undo.md) | Database guards that cPanel can't undo | Proposed |
 | [0022](0022-devices-and-counters.md) | Counters and devices: sign-up, approval, keys and tokens | Proposed |
+| [0023](0023-cashier-pin.md) | Cashier PIN sign-in at a registered counter | Proposed |
 
 ## Template
 

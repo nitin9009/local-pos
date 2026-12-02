@@ -220,6 +220,32 @@ JetBackup in cPanel keeps backups of the home directory (including `~/apps/local
 
 **Restore test (NFR-7, monthly):** download a database backup from JetBackup, restore it into a scratch database such as `adaptiv1_posrestore` created in cPanel, check the table counts, then drop the scratch database. Record the date and the result in this runbook's log.
 
+## 5a. Cashier PIN peppers (ADR 0023)
+
+Every cashier PIN is hashed with a pepper that lives only in `shared/.env`: `PIN_PEPPER_V1`, later `V2`, and so on. `PIN_PEPPER_VERSION` (default `1`) names the current one. Each deploy runs `php artisan pins:pepper-check` before activation:
+- a missing or short current pepper stops the release;
+- so does a pepper that no longer matches the check value recorded the first time it was seen.
+
+**First setup.** Generate the pepper on the server, so it never leaves it:
+
+```sh
+printf 'PIN_PEPPER_V1=%s\n' "$(php -r 'echo base64_encode(random_bytes(32));')" >> ~/apps/local-pos/shared/.env
+grep -c '^PIN_PEPPER_V1=' ~/apps/local-pos/shared/.env   # prints 1
+```
+
+Keep a copy of the value in your password manager. Without it, a lost `.env` means every cashier needs a new PIN.
+
+**Rotate** (only when needed):
+1. Add `PIN_PEPPER_V2` the same way, and keep `PIN_PEPPER_V1`.
+2. Set `PIN_PEPPER_VERSION=2`, then run Deploy. Its pepper check records version 2.
+3. Cashiers move to version 2 as they sign in. `php artisan pins:pepper-status` (in `current`) shows how many PINs are still on each version.
+4. When version 1 has no PINs left, or after a cut-off you choose, an Admin of each business uses **Reset all PINs** on the People page. Only then remove `PIN_PEPPER_V1`. The check will warn that version 1 is retired; that is expected.
+
+**Lost pepper.** If `PIN_PEPPER_V1` is gone and there is no copy:
+1. Deploys stop at the pepper check. Restore the value if you can.
+2. If you can't, add a new version (`V2`), set `PIN_PEPPER_VERSION=2`, and remove `V1`. The check then only warns.
+3. Ask each business's Admin to use **Reset all PINs**. It needs a password confirmation and a reason, gives every cashier a temporary PIN shown once as a printable list, and signs everyone out of the counters.
+
 ## 6. Troubleshooting
 
 | Symptom | Cause | What to do |
@@ -236,6 +262,8 @@ JetBackup in cPanel keeps backups of the home directory (including `~/apps/local
 | Deploy succeeded with a warning "public check from this runner failed" | The host's firewall (Imunify360) blocked the runner's IP before LiteSpeed; the server-side check passed, so the release is live and healthy | Nothing to do if the site works in a browser. The summary shows the HTTP code and body. If it repeats for every run, ask the host to allow `/up` or GitHub's IP ranges (ADR 0013, amendment of 1 Dec 2026) |
 | `another deploy or rollback is running` | A previous run is still active, or was killed | Wait. If no run is active in GitHub, remove `~/apps/local-pos/.deploy.lock` |
 | `the runtime user's database privileges don't match the matrix` | The runtime user has rights outside the matrix in `PrivilegeGuard`, usually a direct grant, because `enforce` has already revoked the cPanel group role's | Nothing went live. Run `php artisan db:privileges:check` in the release folder to see each difference, fix the grant as the owner, and deploy again (ADR 0016) |
+| `the PIN pepper check failed` | `PIN_PEPPER_V{n}` is missing, shorter than 32 bytes, or no longer the value recorded for that version | Nothing went live. Restore the original value in `shared/.env` (section 5a). Never replace a pepper with a new value under the same version number |
+| Health check reports `"pins":"fail"` | The current PIN pepper is missing or too short | Section 5a |
 | `permissions:sync failed` | `config/permissions.php` is malformed (the command prints each problem), or a tenant's system roles couldn't be installed | Nothing went live. Run `php artisan permissions:sync` in the release folder to see the error, fix the catalogue in code, and deploy again (ADR 0018) |
 | `the release is missing: …` | `deploy/package.sh` left something out of the archive (once, `lang/`, so Hindi fell back to English) | Nothing went live. Add the path to `deploy/package.sh`. CI's "Release package" job checks the same list (`remote.sh verify-release`), so the pull request should have failed first; if it didn't, add the path to `REQUIRED_RELEASE_PATHS` too |
 | CI on `main` fails at `composer audit` or `npm audit`, and Deploy is skipped | A new advisory was published for a package we use (an issue labelled `security-advisory` says which; the daily Security audit opens it) | **Fix PR first**: a small PR that updates the package, lock file only, no `--force`, all four CI jobs green. Merge it before anything else; its deploy carries everything merged since. The issue closes itself on the next clean daily run (or run **Security audit** by hand) (ADR 0013, amendment of 1 Dec 2026) |

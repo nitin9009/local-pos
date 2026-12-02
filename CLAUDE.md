@@ -95,7 +95,11 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - The server stores only a device's public key (ECDSA P-256; the host has no sodium). Tokens come only from a signed, one-use challenge (`DeviceTokens`) and last an hour.
   - Device API routes go behind `device:<ability>` (`AuthenticateDevice`), never `auth:sanctum`; abilities live in `DeviceAbility`.
   - Before a device proves its key, refuse with the same `DeviceRefused` answer whatever the cause. Never log codes, nonces, signatures or tokens.
-
+- Cashier PINs (ADR 0023):
+  - Hash only through `PinHasher`: bcrypt over hex HMAC, never raw binary. Change PINs only through `CashierPins` and sign in only through `CounterSessions`.
+  - Peppers are `PIN_PEPPER_V{n}` in `.env` only. Never change or remove one outside the rotation in the deploy runbook.
+  - Counter routes go behind `device:pin-login` and `counter.session`. Use `counter.session:any` only where a temporary PIN may act (the session itself, changing the PIN, signing out).
+  - A PIN session carries only `CounterAccess::PERMISSIONS`. Never log or audit a PIN.
 ## Interface (ADR 0019)
 
 - Every string a user can read is translated, in the same PR:

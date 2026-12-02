@@ -52,3 +52,7 @@ Rules:
 | approve, approval | मंज़ूर करना, मंज़ूरी | अनुमोदित करना, अनुमोदन |
 | reject | अस्वीकार करना | ख़ारिज करना |
 | key code (a device key's fingerprint) | पहचान कोड | फ़िंगरप्रिंट, कुंजी |
+| PIN, temporary PIN | पिन, अस्थायी पिन | व्यक्तिगत पहचान संख्या |
+| lock, unlock (a PIN) | लॉक, अनलॉक करना | ताला लगाना, खोलना |
+| key storage | की कहाँ रखी है | कुंजी भंडारण |
+| session (at the counter) | सेशन | सत्र |

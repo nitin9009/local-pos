@@ -76,8 +76,8 @@ check "remote.sh uses no process substitution <(...) or >(...)" \
 echo "== 1. first deploy of A"
 sum=$(make_release "$A"); run prepare "$A" "$sum" && run activate "$A"
 artisan_order="$(tr '\n' ' ' < "$STUB_ARTISAN_LOG")"
-check "prepare runs migrate, enforce, check, permissions:sync, then optimize (ADR 0016, 0018)" \
-    '[[ "$artisan_order" == "migrate db:privileges:enforce db:privileges:check permissions:sync optimize queue:restart " ]]'
+check "prepare runs migrate, enforce, check, the pepper check, permissions:sync, then optimize (ADR 0016, 0018, 0023)" \
+    '[[ "$artisan_order" == "migrate db:privileges:enforce db:privileges:check pins:pepper-check permissions:sync optimize queue:restart " ]]'
 check "current is A" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $A ]]'
 check "no previous yet" '[[ ! -e $LOCALPOS_APP_ROOT/previous ]]'
 check "storage linked to shared" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/storage) == $LOCALPOS_APP_ROOT/shared/storage ]]'
@@ -117,6 +117,11 @@ echo "== 6b. a failed privilege check stops the release before it goes live"
 sum=$(make_release "$C")
 check "prepare fails when db:privileges:check fails" '! STUB_ARTISAN_FAIL=db:privileges:check run prepare "$C" "$sum" 2>/dev/null'
 check "current unchanged after the failed check" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
+
+echo "== 6b2. a failed PIN pepper check stops the release before it goes live (ADR 0023)"
+sum=$(make_release "$C")
+check "prepare fails when pins:pepper-check fails" '! STUB_ARTISAN_FAIL=pins:pepper-check run prepare "$C" "$sum" 2>/dev/null'
+check "current unchanged after the failed pepper check" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
 
 echo "== 6c. a release without its Hindi never goes live (ADR 0019)"
 sum=$(make_release "$C" lang/hi)

@@ -21,6 +21,9 @@
         <env name="APP_ENV" value="testing"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
+        <!-- Test-only PIN peppers (ADR 0023): not secrets. -->
+        <env name="PIN_PEPPER_V1" value="dGVzdC1waW4tcGVwcGVyLXYxLW5vdC1hLXNlY3JldC0wMQ=="/>
+        <env name="PIN_PEPPER_VERSION" value="1"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
         <env name="CACHE_STORE" value="array"/>
         <!--

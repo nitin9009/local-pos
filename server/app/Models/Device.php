@@ -25,6 +25,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $kind
  * @property string $name
  * @property string|null $app_version
+ * @property string|null $key_protection 'tpm' or 'software', as the device reports it
  * @property string $public_key
  * @property string $key_fingerprint
  * @property string $status

@@ -76,6 +76,7 @@ final class DevicesController extends Controller
                 // Not for a pending device: the approver must read it off the PC itself.
                 'fingerprint' => $device->isPending() ? null : $device->formattedFingerprint(),
                 'app_version' => $device->app_version,
+                'key_protection' => $device->key_protection,
                 'last_seen_at' => $device->last_seen_at?->toIso8601String(),
                 'signed_up_at' => $device->created_at?->toIso8601String(),
                 'approved_by' => $device->approver?->name,
