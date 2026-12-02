@@ -73,8 +73,8 @@ Schedule::command('db:privileges:check --repair')
 | Device tokens and sign-up codes (ADR 0022)
 |--------------------------------------------------------------------------
 |
-| Tokens last an hour and sign-up codes 15 minutes. Once a day, delete those
-| that expired more than a day ago.
+| Tokens last an hour. Once a day, delete those that expired more than a day
+| ago. Sign-up codes are kept for the record (ADR 0022 amendment).
 |
 */
 

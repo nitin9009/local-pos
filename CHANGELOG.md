@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (PR-09a follow-up, ADR 0022 amendment)
+
+- Device sign-up codes are read and used up only through two owner-owned SECURITY DEFINER functions, so the runtime user won't need to list other businesses' codes. The runtime user's SELECT, UPDATE and DELETE on `device_enrolments` are revoked in the next release (expand/contract).
+- Codes are hashed with HMAC-SHA256 under the application key instead of plain SHA-256. Sign-up attempts are also capped at 300 an hour across all addresses.
+- Used and expired sign-up codes are kept for the record; `devices:prune` deletes only expired tokens.
+
 ### Added (PR-09a: counters and devices, ADR 0022)
 
 - **Counters and devices** page (`devices.manage`, checked at each branch):

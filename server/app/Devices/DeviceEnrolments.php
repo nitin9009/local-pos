@@ -97,16 +97,24 @@ final readonly class DeviceEnrolments
             throw DeviceRefused::enrolment();
         }
 
-        $enrolment = DeviceEnrolment::query()->where('code_hash', self::hash($code))->first();
-        $tenant = $enrolment === null ? null : Tenant::query()->find($enrolment->enrolment_tenant_id);
+        // Only through the owner's function: the runtime user can't list codes (ADR 0022 amendment).
+        $found = $this->db->connection()->selectOne(
+            'SELECT enrolment_id, tenant_id, counter_id FROM public.platform_device_enrolment(?)',
+            [self::hash($code)],
+        );
+        $row = is_object($found) ? (array) $found : [];
+        $tenant = isset($row['tenant_id']) ? Tenant::query()->find((string) $row['tenant_id']) : null;
 
-        if ($enrolment === null || ! $enrolment->isUsable() || ! $tenant instanceof Tenant || $tenant->status !== Tenant::STATUS_ACTIVE) {
+        if (! $tenant instanceof Tenant || $tenant->status !== Tenant::STATUS_ACTIVE) {
             throw DeviceRefused::enrolment();
         }
 
+        $enrolmentId = (string) $row['enrolment_id'];
+        $counterId = (string) $row['counter_id'];
+
         try {
             return $this->tenants->run($tenant, fn (): Device => $this->db->connection()->transaction(
-                fn (): Device => $this->createPending($enrolment, $key, $deviceId, $name, $appVersion),
+                fn (): Device => $this->createPending($enrolmentId, $counterId, $key, $deviceId, $name, $appVersion),
             ));
         } catch (QueryException $e) {
             // The device ID or key is already registered (23505): refuse like any other bad attempt.
@@ -124,27 +132,20 @@ final readonly class DeviceEnrolments
         return (string) preg_replace('/[^A-Z0-9]/', '', strtoupper($code));
     }
 
+    /**
+     * HMAC-SHA256 under the application key: a copy of the database alone
+     * isn't enough to try all 31^8 codes offline.
+     */
     public static function hash(string $normalizedCode): string
     {
-        return hash('sha256', $normalizedCode);
+        return hash_hmac('sha256', $normalizedCode, 'device-enrolment|'.config()->string('app.key'));
     }
 
-    private function createPending(DeviceEnrolment $enrolment, DeviceKey $key, string $deviceId, string $name, ?string $appVersion): Device
+    private function createPending(string $enrolmentId, string $counterId, DeviceKey $key, string $deviceId, string $name, ?string $appVersion): Device
     {
-        $counter = Counter::query()->with('branch')->find($enrolment->counter_id);
+        $counter = Counter::query()->with('branch')->find($counterId);
 
         if ($counter === null || $counter->isArchived() || $counter->branch->archived_at !== null) {
-            throw DeviceRefused::enrolment();
-        }
-
-        // Used up atomically: of two devices sending the same code at once, one wins.
-        $claimed = DeviceEnrolment::query()
-            ->whereKey($enrolment->id)
-            ->whereNull('used_at')
-            ->where('expires_at', '>', now())
-            ->update(['used_at' => now(), 'updated_at' => now()]);
-
-        if ($claimed !== 1) {
             throw DeviceRefused::enrolment();
         }
 
@@ -161,7 +162,16 @@ final readonly class DeviceEnrolments
             'status' => Device::STATUS_PENDING,
         ])->save();
 
-        DeviceEnrolment::query()->whereKey($enrolment->id)->update(['device_id' => $device->id]);
+        // Used up atomically, in this transaction: of two devices sending the
+        // same code at once, one wins and the other's device row rolls back.
+        $claimed = $this->db->connection()->selectOne(
+            'SELECT public.platform_claim_device_enrolment(?, ?) AS claimed',
+            [$enrolmentId, $device->id],
+        );
+
+        if (! is_object($claimed) || ((array) $claimed)['claimed'] !== true) {
+            throw DeviceRefused::enrolment();
+        }
 
         $this->audit->record('device.enrolled', $device, null, [
             'name' => $name,
@@ -169,7 +179,7 @@ final readonly class DeviceEnrolments
             'branch_id' => $counter->branch_id,
             'key_fingerprint' => $device->key_fingerprint,
             'app_version' => $appVersion,
-            'enrolment_id' => $enrolment->id,
+            'enrolment_id' => $enrolmentId,
         ], RequestContext::fromRequest(request()), Actor::device($device->id));
 
         return $device;
