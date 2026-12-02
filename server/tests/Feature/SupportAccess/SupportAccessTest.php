@@ -352,3 +352,19 @@ it('never carries support mode into another user\'s request on the same worker',
     expect($statements)->not->toContain(SupportModeGuard::READ_ONLY)
         ->and(app(SupportContext::class)->active())->toBeFalse();
 });
+
+it('limits step-ups on their own, not on a counter shared with other actions', function () {
+    $session = approveSupport(requestSupport());
+    $this->actingAs($this->superAdmin);
+
+    // Other throttled actions don't use up the step-up allowance.
+    foreach (range(1, 6) as $attempt) {
+        $this->post(route('platform.support.enter', ['tenant' => $this->tenant->id, 'session' => $session->id]))->assertSessionHasErrors('support');
+    }
+    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode()])->assertSessionHasNoErrors();
+
+    foreach (range(1, 4) as $attempt) {
+        $this->post(route('platform.support.step-up'), ['password' => 'wrong-password', 'code' => '000000']);
+    }
+    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(1)])->assertStatus(429);
+});

@@ -123,6 +123,11 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureDeviceRateLimits(): void
     {
+        // Support access (ADR 0024): named, so they don't share the one
+        // per-user counter that every numeric throttle:N,1 uses.
+        RateLimiter::for('support-step-up', fn (Request $request): Limit => Limit::perMinute(5)->by('support-step-up:'.$request->user()?->getAuthIdentifier()));
+        RateLimiter::for('support-action', fn (Request $request): Limit => Limit::perMinute(10)->by('support-action:'.$request->user()?->getAuthIdentifier()));
+
         // PIN sign-in (ADR 0023): on top of the per-cashier lock and the
         // per-device pause in CounterSessions.
         RateLimiter::for('counter-pin', fn (Request $request): array => [

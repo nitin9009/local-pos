@@ -103,12 +103,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Support access, the Super Admin's side (ADR 0024).
     Route::middleware('can:platform.support.access')->prefix('platform')->name('platform.support.')->group(function () {
         Route::get('tenants/{tenant}/support', [SupportController::class, 'show'])->whereUuid('tenant')->name('show');
-        Route::post('tenants/{tenant}/support', [SupportController::class, 'store'])->whereUuid('tenant')->middleware('throttle:10,1')->name('store');
-        Route::post('tenants/{tenant}/support/{session}/enter', [SupportController::class, 'enter'])->whereUuid(['tenant', 'session'])->middleware('throttle:10,1')->name('enter');
-        Route::post('support/step-up', [SupportController::class, 'stepUp'])->middleware('throttle:5,1')->name('step-up');
+        Route::post('tenants/{tenant}/support', [SupportController::class, 'store'])->whereUuid('tenant')->middleware('throttle:support-action')->name('store');
+        Route::post('tenants/{tenant}/support/{session}/enter', [SupportController::class, 'enter'])->whereUuid(['tenant', 'session'])->middleware('throttle:support-action')->name('enter');
+        Route::post('support/step-up', [SupportController::class, 'stepUp'])->middleware('throttle:support-step-up')->name('step-up');
         Route::post('support/leave', [SupportController::class, 'leave'])->name('leave');
         Route::post('support/end', [SupportController::class, 'end'])->name('end');
-        Route::post('support/elevations', [SupportController::class, 'requestElevation'])->middleware('throttle:10,1')->name('elevations.store');
+        Route::post('support/elevations', [SupportController::class, 'requestElevation'])->middleware('throttle:support-action')->name('elevations.store');
     });
 
     // Platform pages, for Super Admins (ADR 0012).
