@@ -123,19 +123,28 @@ What shapes the decision:
 
 | Limit | Default | Effect | Where it's kept |
 | --- | --- | --- | --- |
-| Per cashier | 5 wrong PINs in a row | Locked for 15 minutes | The `cashier_pins` row |
-| Per cashier | 10 wrong PINs in 24 hours | Locked until an Admin resets the PIN | The `cashier_pins` row |
+| Per cashier | 5 wrong PINs in a row | Locked for 5 minutes. Each further lock doubles it (10, 20, 40), up to 60 minutes | The `cashier_pins` row: wrong-in-a-row count, lock level, `locked_until` |
 | Per device | 10 failed sign-ins in 15 minutes, any cashier | PIN entry paused on that device for 15 minutes | Rate limiter (database cache) |
 
-- A cashier's lock is stored in their PIN row, so clearing the cache never unlocks anyone. The device pause is a second layer and may live in the cache.
-- A successful sign-in clears the in-a-row count but not the 24-hour count.
-- Audited in the tenant chain: each lock (with its reason), each device pause, every set, reset and change, and each session start and end. A single wrong PIN is counted and logged, never audited one by one. The PIN is never logged anywhere.
+- **Escalation.**
+  - A lock starts the in-a-row count again. The next 5 wrong PINs lock for twice as long, up to an hour.
+  - A successful sign-in clears both the count and the lock level.
+  - Once escalated, a cashier's PIN can be guessed at most 5 times an hour. On top of the PIN rules and the device pause, that replaces the "10 in 24 hours, then reset" rule of the first draft.
+- **Admin unlock.** "Unlock PIN" on the People page, with `users.manage` and `Hierarchy::assertCanManageMember`, clears the lock and the lock level at once. It is audited as `cashier.pin_unlocked`. A reset (§5) also unlocks.
+- **Where it's kept.** A cashier's lock is stored in their PIN row, so clearing the cache never unlocks anyone. The device pause is a second layer and may live in the cache.
+- **Audit.**
+  - Audited in the tenant chain: each lock (with its level and duration), each unlock, each device pause, every set, reset and change, and each session start and end.
+  - A single wrong PIN is counted and logged, never audited one by one.
+  - The PIN is never logged anywhere.
 
 ### 5. Setting and resetting PINs
 
 - **Admins set or reset a PIN on the People page** ("Set PIN" / "Reset PIN").
   - It needs `users.manage` and `Hierarchy::assertCanManageMember`, so only someone above the cashier can do it.
-  - The server makes a temporary PIN that passes the rules and shows it once (flash, like recovery codes and sign-up codes). It is valid for 24 hours, `must_change` is set, and any lock is cleared.
+  - The server makes a temporary PIN that passes the rules and shows it once (flash, like recovery codes and sign-up codes), with the same "destroy after use" note.
+  - Any lock is cleared.
+  - **Temporary PINs expire 24 hours after they are issued if unused.** An expired one is refused like any wrong PIN, and the cashier is told to ask for a new one.
+  - At first use, the PIN must be changed: the session it opens may only change the PIN or sign out.
   - The reset increments `pin_version` and ends the cashier's open counter sessions. It is audited without the value.
 - **The cashier changes the PIN at the counter**, with the current one: `PUT /api/v1/counter/pin`, audited.
 - **"Reset all PINs": the disaster path.**
@@ -146,7 +155,7 @@ What shapes the decision:
     - clears locks;
     - increments every `pin_version`;
     - ends all counter sessions in the business.
-  - The temporary PINs are shown once, as a list the Admin can print and hand out.
+  - The temporary PINs are shown once, as a list the Admin can print and hand out. The list says, in the interface language, "Destroy this list after each cashier has changed their PIN".
   - It is audited as one business-level entry, `cashier.pins_reset_all`, with the reason and the count, plus one `cashier.pin_reset` per cashier, never with values.
   - The same action serves the last step of a pepper rotation (§2).
   - The runbook asks Nitin to keep a copy of each pepper in his password manager, so this path stays a last resort.
@@ -160,13 +169,16 @@ What shapes the decision:
 
 - **Who.** Only a cashier who signed in online on this device within the last 7 days, and while the device's lease (`offline_until`, ADR 0022) is still valid. Anyone else can't sign in until the counter is online. The cashier already signed in stays signed in, subject to the idle and 12-hour limits counted on the device.
 - **What the counter keeps.** The server never sends its PIN hash or the pepper. After each successful online sign-in, the counter itself:
-  - computes `HMAC-SHA256(K_device, membership_id ":" PIN)`, where `K_device` is a non-exportable key in the OS keystore (Windows CNG, in the TPM where the PC has one);
+  - computes `HMAC-SHA256(K_device, membership_id ":" PIN)`, where `K_device` is a non-exportable key in the OS keystore:
+    - on Windows, a TPM-backed key from the **Microsoft Platform Crypto Provider** where the PC has a TPM 2.0;
+    - otherwise the Microsoft Software Key Storage Provider, still marked non-exportable;
   - stores that verifier, with `pin_version`, inside the SQLCipher database.
 
   The verifier is wrapped by the device key in the keystore. A copied database file can't be tried without that PC's keystore.
-- **Local lockout, enforced on the device.**
-  - The same limits as online: 5 in a row means 15 minutes; 10 in 24 hours means locked; 10 per device in 15 minutes means paused.
-  - Counts and locks are kept in the encrypted database, keyed by the device's monotonic sequence, not its clock.
+- **Local lockout, enforced on the device, with identical rules.**
+  - 5 wrong in a row locks for 5 minutes, doubling per repeat up to 60. 10 failures per device in 15 minutes pause PIN entry.
+  - Counts and locks are kept in the encrypted database, each failure numbered with the device's sequence.
+  - Lock times run on the OS monotonic clock, never the wall clock. After a restart, a lock in progress starts its full time again. Changing the system clock or rebooting can therefore never shorten a lock.
   - A cashier locked offline stays locked until the counter is online again and the server's state decides.
   - Failures and offline sessions go through the outbox and are audited with the device as actor, its sequence number, and the counter's own time, marked as device time.
 - **When the local cache is cleared.** All verifiers are wiped:
@@ -175,7 +187,16 @@ What shapes the decision:
   - for one cashier:
     - when the pull reports a changed `pin_version` (reset, change or "Reset all PINs"), a deactivated membership or a removed assignment. Revocations come first in every pull;
     - when that cashier's last online sign-in on this device is more than 7 days old.
-- **Residual risk.** Someone who controls the running PC (unlocked Windows session, or malware) can ask the keystore to compute verifiers, and so try PINs without the counter app's lockout. At TPM speed that takes hours, not seconds. This is covered by revoking the device, Windows sign-in on the PC, and the 7-day window. The counter phase records the key's protection level (TPM or software) so the Devices page can show it.
+- **Which keystore holds the key.**
+  - The counter reports whether its keys are in the TPM or in software, as `key_protection`. The Devices page shows it.
+  - This PR adds `devices.key_protection` (`tpm`, `software`, or empty when not reported) and accepts it at sign-up.
+  - It is reported by the device, so it's informative only. An Admin can choose not to approve a software-only PC.
+- **Residual risk, and what the TPM does and doesn't add.**
+  - Someone who controls the running PC (an unlocked Windows session, or malware) can ask the keystore to compute verifiers, and so try PINs without the counter app's lockout.
+  - A TPM keeps the key on the chip and limits speed: tens of operations a second, so a 6-digit PIN takes hours, not seconds.
+  - The TPM's anti-hammering lockout counts only failed key authorisations. An HMAC key with no usage authorisation isn't limited by it.
+  - Getting hardware lockout would mean each cashier's verifier key takes a PIN-derived usage authorisation. That lockout counter is shared with Windows Hello on the same PC, so the counter phase must test the effect before choosing it.
+  - Until then, the risk is covered by revoking the device, Windows sign-in on the PC, and the 7-day window.
 
 ### 7. API contract (version 1)
 
