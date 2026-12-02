@@ -233,8 +233,12 @@ it('gives write access only after its own approval, for allowlisted permissions,
     $ask = fn (array $permissions) => $this->post(route('platform.support.elevations.store'), ['permissions' => $permissions, 'reason' => 'Fixing the invoice series setting for the owner', 'minutes' => 30]);
     $ask(['settings.manage'])->assertSessionHasErrors('support');
     $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(-1)])->assertSessionHasNoErrors();
+    expect(session(StepUp::SESSION_KEY))->toBeInt();
     $ask(['users.manage'])->assertSessionHasErrors('support');
+    expect(sessionError('support'))->toBe('Choose write permissions from the support list.')
+        ->and(session(StepUp::SESSION_KEY))->toBeNull();
     $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(1)])->assertSessionHasNoErrors();
+    expect(session(StepUp::SESSION_KEY))->toBeInt();
     $ask(['settings.manage'])->assertSessionHasNoErrors();
 
     $elevation = $this->context->run($this->tenant, fn () => SupportElevation::query()->with('session.requester')->sole());
