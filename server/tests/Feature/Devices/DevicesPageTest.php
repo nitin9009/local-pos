@@ -128,7 +128,7 @@ it('shows a sign-up code once, stores only its hash and records that one was mad
     expect($code)->toMatch('/^[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}$/');
 
     $stored = DB::table('device_enrolments')->where('counter_id', $counter->id)->sole();
-    expect($stored->code_hash)->toBe(hash('sha256', DeviceEnrolments::normalize($code)));
+    expect($stored->code_hash)->toBe(DeviceEnrolments::hash(DeviceEnrolments::normalize($code)));
 
     $this->context->run($this->tenant, function () use ($code) {
         $entry = DB::table('audit_log')->where('action', 'device.enrolment_created')->sole();

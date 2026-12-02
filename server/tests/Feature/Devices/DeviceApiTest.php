@@ -124,7 +124,8 @@ it('signs a device up as pending with a one-time code, kept only as a hash', fun
 
     $normalized = DeviceEnrolments::normalize($code);
     $enrolment = DB::table('device_enrolments')->where('enrolment_tenant_id', $this->tenant->id)->sole();
-    expect($enrolment->code_hash)->toBe(hash('sha256', $normalized))
+    expect($enrolment->code_hash)->toBe(DeviceEnrolments::hash($normalized))
+        ->and($enrolment->code_hash)->not->toBe(hash('sha256', $normalized))
         ->and($enrolment->used_at)->not->toBeNull()
         ->and($enrolment->device_id)->toBe($deviceId);
 
@@ -355,4 +356,26 @@ it('slows down guessing of sign-up codes', function () {
     }
 
     enrolDevice('AAAA-AAAA', DeviceKeyPair::generate())->assertStatus(429);
+});
+
+it('finds and uses up codes only through the owner\'s functions', function () {
+    $code = DeviceEnrolments::normalize(signUpCode($this->tenant, $this->admin, $this->counter));
+    $find = fn (string $hash): ?object => DB::selectOne('SELECT enrolment_id, tenant_id, counter_id FROM public.platform_device_enrolment(?)', [$hash]);
+
+    $found = $find(DeviceEnrolments::hash($code));
+    expect($found)->not->toBeNull()
+        ->and($found->tenant_id)->toBe($this->tenant->id)
+        ->and($found->counter_id)->toBe($this->counter->id)
+        ->and($find(hash('sha256', $code)))->toBeNull();
+
+    $deviceId = (string) enrolDevice($code, DeviceKeyPair::generate())->assertCreated()->json('device_id');
+
+    // Used: no longer found, and can't be claimed again.
+    expect($find(DeviceEnrolments::hash($code)))->toBeNull()
+        ->and(DB::selectOne('SELECT public.platform_claim_device_enrolment(?, ?) AS claimed', [$found->enrolment_id, $deviceId])->claimed)->toBeFalse();
+
+    // Expired: not found either.
+    $expired = DeviceEnrolments::normalize(signUpCode($this->tenant, $this->admin, $this->counter));
+    $this->travel(DeviceEnrolments::CODE_MINUTES + 1)->minutes();
+    expect($find(DeviceEnrolments::hash($expired)))->toBeNull();
 });

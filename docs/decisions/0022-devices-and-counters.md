@@ -143,3 +143,25 @@ Facts that shape the decision:
 - If the key is software-only (no TPM), malware on that PC could use it but not copy it out. The counter phase may show the key's protection level; it is reported by the device and so is only informative.
 - Device identity proven by a signature is also what the later PIN sign-in (ADR 0023) and the signed outbox build on.
 - `CLAUDE.md`, `docs/security/asvs-l2.md` (V2, V3), `PrivilegeGuard`, `TableGuards::NEVER_DELETE`, `RouteAccess`, the CHANGELOG and the Hindi are updated in the same PR.
+
+## Amendment (2026-12-03): sign-up codes only through owner functions
+
+**Why `device_enrolments` is a platform table (confirmed).** A device presents its code before anyone knows its tenant, so the lookup can't run under row-level security. With table rights, though, the runtime user could list every business's codes. Their hashes cover only about 40 bits, so they could be brute-forced offline in minutes. A device signed up that way would still need the business's Admin to approve it by typing the key code shown on the PC, but listing codes is still more than the runtime user needs.
+
+**Decision:**
+
+1. **Two owner-owned SECURITY DEFINER functions** with a pinned `search_path` and schema-qualified names, executable only by the runtime user. They are listed in `PrivilegeGuard::REQUIRED_FUNCTIONS`.
+   - `platform_device_enrolment(code_hash)` returns the one usable code with that hash (unused and not expired) and nothing else.
+   - `platform_claim_device_enrolment(id, device_id)` uses the code up once. It runs in the same transaction as the new device row, so of two devices sending the same code, the second waits on the row lock, gets `false` and rolls back.
+2. **The runtime user loses SELECT, UPDATE and DELETE** on `device_enrolments` and keeps INSERT to create codes. This is the contract step, shipped with PR-09b: the release before this amendment still reads, updates and deletes the table directly (expand/contract, CLAUDE.md).
+3. **Keep used and expired codes** for the record, instead of pruning them. The table joins `TableGuards::NEVER_DELETE` (`guard_delete`) in the contract step, and `devices:prune` now deletes only expired tokens. The rows are small: one per sign-up code.
+4. **Codes are hashed with HMAC-SHA256 under the application key**, not plain SHA-256, so a copy of the database alone isn't enough to try all codes. Codes created in the 15 minutes before the deploy stop working; the Admin creates a new one.
+5. **Attempts.** Codes stay single-use and last 15 minutes. Sign-up attempts are limited:
+   - 10 a minute and 50 an hour per IP, as before;
+   - now also 300 an hour across all addresses.
+
+   A per-device limit means nothing at sign-up, because the device ID in the request is chosen by the caller. Challenge and token requests keep their per-device limit.
+
+**Consequences.**
+- **Grant drift:** while cPanel's re-grant is in effect, the runtime user could read the table again, for up to 5 minutes until `db:privileges:check --repair` revokes it. This is the same window as for every table (ADR 0021). The HMAC keeps the hashes useless without the application key.
+- **Tests:** tests that read `device_enrolments` directly move to the functions in the contract step.

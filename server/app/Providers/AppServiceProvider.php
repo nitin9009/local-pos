@@ -111,6 +111,8 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('device-enrol', fn (Request $request): array => [
             Limit::perMinute(10)->by('enrol-minute:'.$request->ip()),
             Limit::perHour(50)->by('enrol-hour:'.$request->ip()),
+            // Across all addresses: bounds guessing from many IPs at once.
+            Limit::perHour(300)->by('enrol-all'),
         ]);
 
         RateLimiter::for('device-auth', fn (Request $request): array => [

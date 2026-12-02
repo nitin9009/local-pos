@@ -41,6 +41,8 @@ it('pins the privilege matrix', function () {
             'public.platform_create_tenant(uuid, text, jsonb)',
             'public.platform_update_tenant(uuid, text, text, jsonb)',
             'public.platform_user_tenants(uuid)',
+            'public.platform_device_enrolment(text)',
+            'public.platform_claim_device_enrolment(uuid, uuid)',
         ]);
 });
 
