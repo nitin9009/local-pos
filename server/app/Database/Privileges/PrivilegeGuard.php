@@ -42,6 +42,12 @@ class PrivilegeGuard
         // Archived or revoked, kept for the record (ADR 0022).
         'counters' => ['SELECT', 'INSERT', 'UPDATE'],
         'devices' => ['SELECT', 'INSERT', 'UPDATE'],
+        // Read and used only through platform_device_enrolment() and
+        // platform_claim_device_enrolment(); kept for the record (ADR 0022 amendment).
+        'device_enrolments' => ['INSERT'],
+        // Never deleted (ADR 0023).
+        'cashier_pins' => ['SELECT', 'INSERT', 'UPDATE'],
+        'pin_peppers' => ['SELECT', 'INSERT'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];

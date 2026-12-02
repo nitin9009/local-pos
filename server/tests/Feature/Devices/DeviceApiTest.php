@@ -139,16 +139,14 @@ it('signs a device up as pending with a one-time code, kept only as a hash', fun
         ->and($device->key_fingerprint)->toBe($pair->fingerprint());
 
     $normalized = DeviceEnrolments::normalize($code);
-    $enrolment = DB::table('device_enrolments')->where('enrolment_tenant_id', $this->tenant->id)->sole();
-    expect($enrolment->code_hash)->toBe(DeviceEnrolments::hash($normalized))
-        ->and($enrolment->code_hash)->not->toBe(hash('sha256', $normalized))
-        ->and($enrolment->used_at)->not->toBeNull()
-        ->and($enrolment->device_id)->toBe($deviceId);
+    // Used up: the owner's lookup no longer finds it (ADR 0022 amendment).
+    expect(DB::selectOne('SELECT * FROM public.platform_device_enrolment(?)', [DeviceEnrolments::hash($normalized)]))->toBeNull();
 
     $this->context->run($this->tenant, function () use ($deviceId, $normalized) {
         $entry = DB::table('audit_log')->where('action', 'device.enrolled')->sole();
         expect($entry->actor_type)->toBe('device')
             ->and($entry->device_id)->toBe($deviceId)
+            ->and(json_decode((string) $entry->new_values, true)['enrolment_id'] ?? null)->not->toBeNull()
             ->and(DB::table('audit_log')->whereRaw('new_values::text LIKE ?', ["%{$normalized}%"])->exists())->toBeFalse();
     });
 });
