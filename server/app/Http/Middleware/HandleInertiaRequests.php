@@ -2,8 +2,10 @@
 
 namespace App\Http\Middleware;
 
+use App\Authorization\TenantAccess;
 use App\Http\Navigation;
 use App\Models\User;
+use App\Notices\Notices;
 use App\Support\Locales;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
@@ -65,7 +67,21 @@ class HandleInertiaRequests extends Middleware
             'locales' => Locales::SUPPORTED,
             'translations' => Locales::translations($locale),
             'navigation' => fn () => app(Navigation::class)->for($user),
+            // Unread in-app notices for the bell (ADR 0023 amendment): one query.
+            'notices' => fn (): ?array => self::noticeSummary($user),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
+    }
+
+    /**
+     * The bell's count: only inside a business, for one of its members.
+     *
+     * @return array{unread: int}|null
+     */
+    private static function noticeSummary(?User $user): ?array
+    {
+        $membership = $user === null ? null : app(TenantAccess::class)->membership($user);
+
+        return $membership === null ? null : ['unread' => app(Notices::class)->unreadCount($membership)];
     }
 }

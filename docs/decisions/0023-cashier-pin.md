@@ -226,3 +226,24 @@ What shapes the decision:
 - **Same PR:** the ADR 0022 amendment's contract step. Revoke the runtime user's SELECT, UPDATE and DELETE on `device_enrolments`, add `guard_delete`, and move tests onto the functions.
 - **Cost:** the People page and invitations gain the counter choice for Cashiers, and the Hindi for all new strings ships in the same PR. Sign-in costs one bcrypt run (about 100–250 ms on the host), the same for success and failure.
 - **Open for the counter phase:** cashiers who have no email address. Sign-in is invite-only by email (ADR 0012, ADR 0020). Nothing here depends on it.
+
+## Amendment (2026-12-03): explicit counter roles, lockout alert, in-app notices
+
+**Explicit counter roles.**
+- Who may sign in: only through a role with the counter scope (Cashier, or a custom counter role) given for that counter or its branch. Holding sales permissions elsewhere isn't enough, and that includes Admins and Managers.
+- What the session can do: once that gate is passed, the session carries the counter permissions of every role that applies at that counter. A Manager who is also a Cashier there can therefore approve; nobody gets back-office permissions.
+- PINs: the same rule decides who may have one (Set PIN, Reset all PINs) and who is listed at a counter (`CounterAccess::mayUse`, `isCashier`).
+
+**Lockout alert.**
+- Trigger: a cashier's 3rd PIN lock within 24 hours.
+- Effect: every active Admin of the business gets an in-app notice, and `cashier.pin_lockout_alert` goes into the tenant audit chain. At most one alert per cashier per 24 hours.
+- Counting: locks are counted from the audit chain by subject and a time range, served by a new index on `audit_log (tenant_id, subject_id, occurred_at)`. Equality and a timestamp range keep it usable under row-level security.
+- Email follows when mail notifications exist.
+
+**In-app notices.**
+- A tenant table, `notices`, made with `TenantSchema`, not Laravel's `notifications`. Laravel's table is keyed by user across tenants, so the runtime user could read every business's notices.
+- Each notice has a recipient membership, a kind, display data (names and counts, never a secret), and a read time.
+- Old notices are deleted after 90 days by `notices:prune`, business by business.
+- The bell in the header shows the unread count, at one query per tenant page. The page query caps rise by one for it.
+- The Notices page lists and marks only the member's own notices (`RouteAccess::SELF_SERVICE`).
+- Support access (ADR 0024) uses the same mechanism.

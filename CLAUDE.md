@@ -100,6 +100,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Peppers are `PIN_PEPPER_V{n}` in `.env` only. Never change or remove one outside the rotation in the deploy runbook.
   - Counter routes go behind `device:pin-login` and `counter.session`. Use `counter.session:any` only where a temporary PIN may act (the session itself, changing the PIN, signing out).
   - A PIN session carries only `CounterAccess::PERMISSIONS`. Never log or audit a PIN.
+  - Only an explicit counter role for that counter or branch opens a counter (`CounterAccess::mayUse`), Admins included.
+- In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 ## Interface (ADR 0019)
 
 - Every string a user can read is translated, in the same PR:

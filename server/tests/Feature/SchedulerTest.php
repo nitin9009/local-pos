@@ -58,3 +58,13 @@ it('prunes expired device tokens and sign-up codes every night', function () {
         ->and($prune->timezone)->toBe('Asia/Kolkata')
         ->and($prune->withoutOverlapping)->toBeTrue();
 });
+
+it('prunes old notices every night', function () {
+    /** @var Event|null $prune */
+    $prune = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'notices:prune'));
+
+    expect($prune)->not->toBeNull()
+        ->and($prune->expression)->toBe('30 3 * * *')
+        ->and($prune->timezone)->toBe('Asia/Kolkata');
+});

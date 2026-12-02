@@ -79,6 +79,11 @@ final class RouteAccess
         'two-factor.qr-code',
         'two-factor.secret-key',
         'two-factor.regenerate-recovery-codes',
+        // The member's own notices in the chosen business: listed and marked
+        // read only for their own membership (ADR 0023 amendment).
+        'notices.index',
+        'notices.read',
+        'notices.read-all',
     ];
 
     /**

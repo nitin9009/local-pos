@@ -83,3 +83,18 @@ Schedule::command('devices:prune')
     ->timezone('Asia/Kolkata')
     ->withoutOverlapping(30)
     ->runInBackground();
+
+/*
+|--------------------------------------------------------------------------
+| In-app notices (ADR 0023 amendment)
+|--------------------------------------------------------------------------
+|
+| Notices older than 90 days are deleted every night, business by business.
+|
+*/
+
+Schedule::command('notices:prune')
+    ->dailyAt('03:30')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping(30)
+    ->runInBackground();
