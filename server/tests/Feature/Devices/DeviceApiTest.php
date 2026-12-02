@@ -47,6 +47,22 @@ function signUpCode(Tenant $tenant, User $admin, Counter $counter): string
 }
 
 /**
+ * A code that expired a minute ago by the database's clock, which is what
+ * the owner functions check: made in the past, because time travel moves
+ * only PHP's clock.
+ */
+function expiredSignUpCode(Tenant $tenant, User $admin, Counter $counter): string
+{
+    test()->travel(-(DeviceEnrolments::CODE_MINUTES + 1))->minutes();
+
+    try {
+        return signUpCode($tenant, $admin, $counter);
+    } finally {
+        test()->travelBack();
+    }
+}
+
+/**
  * @return TestResponse<JsonResponse>
  */
 function enrolDevice(string $code, DeviceKeyPair $pair, ?string $deviceId = null): TestResponse
@@ -141,8 +157,7 @@ it('refuses a used, expired or wrong code with the same answer', function () {
     $code = signUpCode($this->tenant, $this->admin, $this->counter);
     enrolDevice($code, DeviceKeyPair::generate())->assertCreated();
 
-    $expired = signUpCode($this->tenant, $this->admin, $this->counter);
-    $this->travel(DeviceEnrolments::CODE_MINUTES + 1)->minutes();
+    $expired = expiredSignUpCode($this->tenant, $this->admin, $this->counter);
 
     $answers = [
         enrolDevice($code, DeviceKeyPair::generate())->assertStatus(422)->json(),
@@ -375,7 +390,6 @@ it('finds and uses up codes only through the owner\'s functions', function () {
         ->and(DB::selectOne('SELECT public.platform_claim_device_enrolment(?, ?) AS claimed', [$found->enrolment_id, $deviceId])->claimed)->toBeFalse();
 
     // Expired: not found either.
-    $expired = DeviceEnrolments::normalize(signUpCode($this->tenant, $this->admin, $this->counter));
-    $this->travel(DeviceEnrolments::CODE_MINUTES + 1)->minutes();
+    $expired = DeviceEnrolments::normalize(expiredSignUpCode($this->tenant, $this->admin, $this->counter));
     expect($find(DeviceEnrolments::hash($expired)))->toBeNull();
 });
