@@ -13,6 +13,7 @@ use App\Http\Middleware\InitializeTenantFromSession;
 use App\Http\Middleware\RequireTwoFactor;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetLocale;
+use App\Http\Middleware\SupportModeGuard;
 use Illuminate\Auth\Middleware\Authorize;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -65,6 +66,9 @@ return Application::configure(basePath: dirname(__DIR__))
             SetLocale::class,
             InitializeTenantFromSession::class,
             RequireTwoFactor::class,
+            // A Super Admin in support mode: every request audited, read-only
+            // without approved write access (ADR 0024).
+            SupportModeGuard::class,
             HandleAppearance::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,

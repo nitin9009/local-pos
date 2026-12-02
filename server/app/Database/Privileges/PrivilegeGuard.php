@@ -48,6 +48,9 @@ class PrivilegeGuard
         // Never deleted (ADR 0023).
         'cashier_pins' => ['SELECT', 'INSERT', 'UPDATE'],
         'pin_peppers' => ['SELECT', 'INSERT'],
+        // Ended or expired, kept for the record (ADR 0024).
+        'support_sessions' => ['SELECT', 'INSERT', 'UPDATE'],
+        'support_elevations' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];

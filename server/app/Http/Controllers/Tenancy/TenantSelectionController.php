@@ -40,6 +40,8 @@ final class TenantSelectionController extends Controller
 
         // A new tenant is a change of privilege: new session ID (ASVS 3.2.1).
         $request->session()->regenerate();
+        // Choosing a business the normal way leaves support mode (ADR 0024).
+        $request->session()->forget(InitializeTenantFromSession::SUPPORT_KEY);
         $request->session()->put(InitializeTenantFromSession::SESSION_KEY, $tenantId);
 
         return redirect()->route('dashboard');

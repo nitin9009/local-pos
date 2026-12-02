@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { tk, useTrans } from '@/lib/i18n';
 import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
+import { index as supportAccessIndex } from '@/routes/support-access';
 
 type Notice = {
     id: string;
@@ -128,6 +129,55 @@ function NoticeText({ notice }: { notice: Notice }) {
                     className="underline underline-offset-4"
                 >
                     {t('Open People')}
+                </Link>
+            </p>
+        );
+    }
+
+    const name = String(notice.data.name ?? '');
+    const support: Record<string, string> = {
+        'support.requested': t(
+            ':name from support asks to see your business for :minutes minutes. Reason: :reason',
+            {
+                name,
+                minutes: Number(notice.data.minutes ?? 0),
+                reason: String(notice.data.reason ?? ''),
+            },
+        ),
+        'support.entered': t(':name from support has entered your business.', {
+            name,
+        }),
+        'support.elevation_requested': t(
+            ':name from support asks to make changes for :minutes minutes. Reason: :reason',
+            {
+                name,
+                minutes: Number(notice.data.minutes ?? 0),
+                reason: String(notice.data.reason ?? ''),
+            },
+        ),
+        'support.elevation_approved': t(
+            'Write access for :name from support was approved.',
+            { name },
+        ),
+        'support.elevation_used': t(
+            ':name from support has started making changes.',
+            { name },
+        ),
+        'support.ended':
+            notice.data.how === 'expired'
+                ? t('Support access for :name has expired.', { name })
+                : t('Support access for :name has ended.', { name }),
+    };
+
+    if (notice.kind in support) {
+        return (
+            <p className="text-sm">
+                {support[notice.kind]}{' '}
+                <Link
+                    href={supportAccessIndex()}
+                    className="underline underline-offset-4"
+                >
+                    {t('Open support access')}
                 </Link>
             </p>
         );

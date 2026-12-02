@@ -3,6 +3,10 @@ import { AppShell } from '@/components/app-shell';
 import { AppSidebar } from '@/components/app-sidebar';
 import { AppSidebarHeader } from '@/components/app-sidebar-header';
 import { SkipLink } from '@/components/skip-link';
+import {
+    SupportActivityBanner,
+    SupportBanner,
+} from '@/components/support-banner';
 import { Toaster } from '@/components/ui/sonner';
 import type { AppLayoutProps } from '@/types';
 
@@ -15,6 +19,8 @@ export default function AppSidebarLayout({
             <SkipLink />
             <AppSidebar />
             <AppContent variant="sidebar" className="min-w-0 overflow-x-clip">
+                <SupportBanner />
+                <SupportActivityBanner />
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
                 <div
                     id="main-content"

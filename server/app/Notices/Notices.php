@@ -19,7 +19,28 @@ final class Notices
     /** A cashier was locked out of their PIN 3 times in 24 hours. */
     public const CASHIER_LOCKOUTS = 'cashier.pin_lockouts';
 
-    public const KINDS = [self::CASHIER_LOCKOUTS];
+    /** Support access (ADR 0024): told to the business's owner. */
+    public const SUPPORT_REQUESTED = 'support.requested';
+
+    public const SUPPORT_ENTERED = 'support.entered';
+
+    public const SUPPORT_ELEVATION_REQUESTED = 'support.elevation_requested';
+
+    public const SUPPORT_ELEVATION_APPROVED = 'support.elevation_approved';
+
+    public const SUPPORT_ELEVATION_USED = 'support.elevation_used';
+
+    public const SUPPORT_ENDED = 'support.ended';
+
+    public const KINDS = [
+        self::CASHIER_LOCKOUTS,
+        self::SUPPORT_REQUESTED,
+        self::SUPPORT_ENTERED,
+        self::SUPPORT_ELEVATION_REQUESTED,
+        self::SUPPORT_ELEVATION_APPROVED,
+        self::SUPPORT_ELEVATION_USED,
+        self::SUPPORT_ENDED,
+    ];
 
     /**
      * Notifies every active Admin of the business.
@@ -29,9 +50,7 @@ final class Notices
      */
     public function toAdmins(string $kind, array $data): int
     {
-        if (! in_array($kind, self::KINDS, true)) {
-            throw new InvalidArgumentException("Unknown notice kind [{$kind}].");
-        }
+        $this->assertKind($kind);
 
         $admins = Membership::query()
             ->where('status', Membership::STATUS_ACTIVE)
@@ -40,16 +59,33 @@ final class Notices
             ->pluck('id');
 
         foreach ($admins as $membershipId) {
-            $notice = new Notice;
-            $notice->forceFill([
-                'membership_id' => $membershipId,
-                'kind' => $kind,
-                'data' => $data,
-                'created_at' => now(),
-            ])->save();
+            $this->create((string) $membershipId, $kind, $data);
         }
 
         return $admins->count();
+    }
+
+    /**
+     * Notifies the business's owner, if active.
+     *
+     * @param  array<string, string|int|bool|null>  $data  names and counts, never a secret
+     */
+    public function toOwner(string $kind, array $data): bool
+    {
+        $this->assertKind($kind);
+
+        $owner = Membership::query()
+            ->where('is_owner', true)
+            ->where('status', Membership::STATUS_ACTIVE)
+            ->value('id');
+
+        if (! is_string($owner)) {
+            return false;
+        }
+
+        $this->create($owner, $kind, $data);
+
+        return true;
     }
 
     public function unreadCount(Membership $membership): int
@@ -80,5 +116,26 @@ final class Notices
             ->whereNull('read_at')
             ->when($noticeId !== null, fn (Builder $query) => $query->whereKey($noticeId))
             ->update(['read_at' => now()]);
+    }
+
+    /**
+     * @param  array<string, string|int|bool|null>  $data
+     */
+    private function create(string $membershipId, string $kind, array $data): void
+    {
+        $notice = new Notice;
+        $notice->forceFill([
+            'membership_id' => $membershipId,
+            'kind' => $kind,
+            'data' => $data,
+            'created_at' => now(),
+        ])->save();
+    }
+
+    private function assertKind(string $kind): void
+    {
+        if (! in_array($kind, self::KINDS, true)) {
+            throw new InvalidArgumentException("Unknown notice kind [{$kind}].");
+        }
     }
 }

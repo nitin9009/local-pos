@@ -9,7 +9,9 @@ use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\NoticesController;
 use App\Http\Controllers\People\InvitationsController as PeopleInvitations;
 use App\Http\Controllers\People\PeopleController;
+use App\Http\Controllers\Platform\SupportController;
 use App\Http\Controllers\Platform\TenantsController;
+use App\Http\Controllers\Support\SupportAccessController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route;
@@ -76,6 +78,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('notices/read', [NoticesController::class, 'markAllRead'])->name('notices.read-all');
         Route::post('notices/{notice}/read', [NoticesController::class, 'markRead'])->whereUuid('notice')->name('notices.read');
 
+        // Support access to this business (ADR 0024): see and end with
+        // support.view; the owner approves (SupportAccess checks).
+        Route::middleware('can:support.view')->prefix('support-access')->name('support-access.')->group(function () {
+            Route::get('/', [SupportAccessController::class, 'index'])->name('index');
+            Route::get('{session}', [SupportAccessController::class, 'show'])->whereUuid('session')->name('show');
+            Route::post('{session}/approve', [SupportAccessController::class, 'approve'])->whereUuid('session')->middleware('throttle:10,1')->name('approve');
+            Route::post('{session}/deny', [SupportAccessController::class, 'deny'])->whereUuid('session')->name('deny');
+            Route::post('{session}/end', [SupportAccessController::class, 'end'])->whereUuid('session')->name('end');
+            Route::post('elevations/{elevation}/approve', [SupportAccessController::class, 'approveElevation'])->whereUuid('elevation')->middleware('throttle:10,1')->name('elevations.approve');
+            Route::post('elevations/{elevation}/deny', [SupportAccessController::class, 'denyElevation'])->whereUuid('elevation')->name('elevations.deny');
+            Route::post('elevations/{elevation}/end', [SupportAccessController::class, 'endElevation'])->whereUuid('elevation')->name('elevations.end');
+        });
+
         // Invitations to join this business (ADR 0020).
         Route::middleware('can:users.manage')->prefix('people/invitations')->name('people.invitations.')->group(function () {
             Route::get('/', [PeopleInvitations::class, 'index'])->name('index');
@@ -83,6 +98,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{invitation}/resend', [PeopleInvitations::class, 'resend'])->whereUuid('invitation')->middleware('throttle:20,1')->name('resend');
             Route::post('{invitation}/revoke', [PeopleInvitations::class, 'revoke'])->whereUuid('invitation')->name('revoke');
         });
+    });
+
+    // Support access, the Super Admin's side (ADR 0024).
+    Route::middleware('can:platform.support.access')->prefix('platform')->name('platform.support.')->group(function () {
+        Route::get('tenants/{tenant}/support', [SupportController::class, 'show'])->whereUuid('tenant')->name('show');
+        Route::post('tenants/{tenant}/support', [SupportController::class, 'store'])->whereUuid('tenant')->middleware('throttle:support-action')->name('store');
+        Route::post('tenants/{tenant}/support/{session}/enter', [SupportController::class, 'enter'])->whereUuid(['tenant', 'session'])->middleware('throttle:support-action')->name('enter');
+        Route::post('support/step-up', [SupportController::class, 'stepUp'])->middleware('throttle:support-step-up')->name('step-up');
+        Route::post('support/leave', [SupportController::class, 'leave'])->name('leave');
+        Route::post('support/end', [SupportController::class, 'end'])->name('end');
+        Route::post('support/elevations', [SupportController::class, 'requestElevation'])->middleware('throttle:support-action')->name('elevations.store');
     });
 
     // Platform pages, for Super Admins (ADR 0012).

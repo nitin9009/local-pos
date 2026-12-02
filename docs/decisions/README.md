@@ -31,6 +31,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0021](0021-guards-cpanel-cannot-undo.md) | Database guards that cPanel can't undo | Proposed |
 | [0022](0022-devices-and-counters.md) | Counters and devices: sign-up, approval, keys and tokens | Proposed |
 | [0023](0023-cashier-pin.md) | Cashier PIN sign-in at a registered counter | Proposed |
+| [0024](0024-support-access.md) | Super Admin support access | Proposed |
 
 ## Template
 

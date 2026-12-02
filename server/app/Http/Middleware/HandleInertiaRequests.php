@@ -2,13 +2,20 @@
 
 namespace App\Http\Middleware;
 
+use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
+use App\Http\Controllers\Platform\SupportController;
 use App\Http\Navigation;
+use App\Models\SupportSession;
 use App\Models\User;
 use App\Notices\Notices;
 use App\Support\Locales;
+use App\SupportAccess\StepUp;
+use App\SupportAccess\SupportContext;
+use App\SupportAccess\SupportPermissions;
 use App\Tenancy\TenantContext;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Middleware;
 
@@ -73,6 +80,11 @@ class HandleInertiaRequests extends Middleware
             // request, so its query is never on a page's critical path. Not
             // `notices`: the Notices page has a prop of that name.
             'noticeBell' => Inertia::defer(fn (): ?array => self::noticeSummary($user), 'bell'),
+            // The Super Admin's support-mode banner (ADR 0024): from memory, no query.
+            'support' => fn (): ?array => self::supportBanner($request),
+            // For the business's Admins: support working here now, or waiting
+            // for approval. Deferred, off the page's critical path.
+            'supportActivity' => Inertia::defer(fn (): ?array => self::supportActivity($user), 'bell'),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }
@@ -87,5 +99,50 @@ class HandleInertiaRequests extends Middleware
         $membership = $user === null ? null : app(TenantAccess::class)->membership($user);
 
         return $membership === null ? null : ['unread' => app(Notices::class)->unreadCount($membership)];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private static function supportBanner(Request $request): ?array
+    {
+        $context = app(SupportContext::class);
+        $session = $context->session();
+
+        if ($session === null) {
+            return null;
+        }
+
+        return [
+            'session_id' => $session->id,
+            'read_only' => $context->isReadOnly(),
+            'write_permissions' => $context->writePermissions(),
+            'access_until' => $session->access_until?->toIso8601String(),
+            'write_until' => collect($context->elevations())->map(fn ($elevation) => $elevation->access_until)->filter()->min()?->toIso8601String(),
+            'write_options' => SupportController::writeOptions(app(SupportPermissions::class), app(PermissionCatalogue::class)),
+            'write_minutes' => config('support.write_minutes'),
+            'stepped_up' => StepUp::isFresh($request),
+        ];
+    }
+
+    /**
+     * @return array{open: array{name: string, until: string|null}|null, pending: int}|null
+     */
+    private static function supportActivity(?User $user): ?array
+    {
+        if ($user === null || app(SupportContext::class)->active() || ! app(TenantContext::class)->isInitialized() || ! Gate::forUser($user)->allows('support.view')) {
+            return null;
+        }
+
+        $sessions = SupportSession::query()
+            ->with('requester:id,name')
+            ->whereIn('status', [SupportSession::STATUS_REQUESTED, SupportSession::STATUS_APPROVED])
+            ->get();
+        $open = $sessions->first(fn (SupportSession $session): bool => $session->isOpen());
+
+        return [
+            'open' => $open === null ? null : ['name' => $open->requester->name ?? '', 'until' => $open->access_until?->toIso8601String()],
+            'pending' => $sessions->filter(fn (SupportSession $session): bool => $session->isPending())->count(),
+        ];
     }
 }

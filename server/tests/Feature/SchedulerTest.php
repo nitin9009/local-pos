@@ -68,3 +68,13 @@ it('prunes old notices every night', function () {
         ->and($prune->expression)->toBe('30 3 * * *')
         ->and($prune->timezone)->toBe('Asia/Kolkata');
 });
+
+it('expires support access every minute', function () {
+    /** @var Event|null $expire */
+    $expire = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'support:expire'));
+
+    expect($expire)->not->toBeNull()
+        ->and($expire->expression)->toBe('* * * * *')
+        ->and($expire->withoutOverlapping)->toBeTrue();
+});

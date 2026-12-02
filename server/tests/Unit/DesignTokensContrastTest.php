@@ -123,6 +123,7 @@ it('meets 4.5:1 for every text colour on its background', function (string $them
         'sidebar primary' => [$t['sidebar-primary-foreground'], $t['sidebar-primary']],
         'sidebar accent' => [$t['sidebar-accent-foreground'], $t['sidebar-accent']],
         'muted text in the sidebar' => [$t['muted-foreground'], $t['sidebar']],
+        'support banner' => [$t['warning-foreground'], $t['warning']],
     ];
 
     $failures = [];

@@ -3,6 +3,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
     Building2,
     LayoutGrid,
+    LifeBuoy,
     Mail,
     Monitor,
     Shield,
@@ -26,6 +27,7 @@ export const navIcons: Record<string, LucideIcon> = {
     building: Building2,
     users: Users,
     monitor: Monitor,
+    'life-buoy': LifeBuoy,
 };
 
 /**

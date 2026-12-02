@@ -28,6 +28,7 @@ final class Navigation
         ['People and access', 'Roles', 'roles.index', 'shield', 'roles.view'],
         ['People and access', 'Invitations', 'people.invitations.index', 'mail', 'users.manage'],
         ['Counters and devices', 'Devices', 'devices.index', 'monitor', 'devices.manage'],
+        ['People and access', 'Support access', 'support-access.index', 'life-buoy', 'support.view'],
     ];
 
     private const PLATFORM = [

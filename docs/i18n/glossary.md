@@ -56,3 +56,6 @@ Rules:
 | lock, unlock (a PIN) | लॉक, अनलॉक करना | ताला लगाना, खोलना |
 | key storage | की कहाँ रखी है | कुंजी भंडारण |
 | session (at the counter) | सेशन | सत्र |
+| support, support access | सपोर्ट, सपोर्ट एक्सेस | सहायता पहुँच |
+| read-only | सिर्फ़ देखना | केवल-पठन |
+| write access | बदलाव की अनुमति | लेखन पहुँच |

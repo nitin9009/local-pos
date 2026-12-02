@@ -1,5 +1,5 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { Building2 } from 'lucide-react';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import { resend, revoke, store } from '@/routes/platform/invitations';
+import { show as supportShow } from '@/routes/platform/support';
 import { index as tenantsIndex } from '@/routes/platform/tenants';
 
 type Props = {
@@ -17,6 +18,8 @@ type Props = {
         name: string;
         status: string;
         created_at: string | null;
+        // From the platform audit chain (ADR 0024).
+        support: { status: 'pending' | 'active'; until: string } | null;
     }[];
     invitations: {
         id: string;
@@ -49,6 +52,11 @@ export default function PlatformTenants({
         iso
             ? new Date(iso).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN')
             : '—';
+    const formatTime = (iso: string) =>
+        new Intl.DateTimeFormat(`${locale}-IN`, {
+            hour: 'numeric',
+            minute: '2-digit',
+        }).format(new Date(iso));
 
     return (
         <>
@@ -295,11 +303,41 @@ export default function PlatformTenants({
                                     <span className="font-medium">
                                         {tenant.name}
                                     </span>
-                                    <span className="text-muted-foreground">
-                                        {t(
-                                            tenantStatus[tenant.status] ??
-                                                tenant.status,
+                                    <span className="flex items-center gap-3">
+                                        <span className="text-muted-foreground">
+                                            {t(
+                                                tenantStatus[tenant.status] ??
+                                                    tenant.status,
+                                            )}
+                                        </span>
+                                        {tenant.support && (
+                                            <span className="text-muted-foreground">
+                                                {tenant.support.status ===
+                                                'active'
+                                                    ? t(
+                                                          'Support active until :time',
+                                                          {
+                                                              time: formatTime(
+                                                                  tenant.support
+                                                                      .until,
+                                                              ),
+                                                          },
+                                                      )
+                                                    : t(
+                                                          'Support request pending',
+                                                      )}
+                                            </span>
                                         )}
+                                        <Link
+                                            href={supportShow(tenant.id)}
+                                            className="underline underline-offset-4"
+                                            aria-label={t(
+                                                'Support access to :name',
+                                                { name: tenant.name },
+                                            )}
+                                        >
+                                            {t('Support')}
+                                        </Link>
                                     </span>
                                 </li>
                             ))}

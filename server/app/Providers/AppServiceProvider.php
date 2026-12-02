@@ -17,10 +17,14 @@ use App\Models\Godown;
 use App\Models\MemberInvitation;
 use App\Models\Membership;
 use App\Models\Role;
+use App\Models\SupportElevation;
+use App\Models\SupportSession;
 use App\Models\Tenant;
 use App\Models\TenantInvitation;
 use App\Models\User;
 use App\Observers\UserObserver;
+use App\SupportAccess\SupportContext;
+use App\SupportAccess\SupportPermissions;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -44,6 +48,8 @@ class AppServiceProvider extends ServiceProvider
         // One per request or job, never shared between them (ADR 0002: no
         // request or tenant state in singletons).
         $this->app->scoped(TenantAccess::class);
+        // The support session of one request (ADR 0024).
+        $this->app->scoped(SupportContext::class);
     }
 
     /**
@@ -79,6 +85,8 @@ class AppServiceProvider extends ServiceProvider
             'device' => Device::class,
             'cashier_pin' => CashierPin::class,
             'counter_session' => CounterSession::class,
+            'support_session' => SupportSession::class,
+            'support_elevation' => SupportElevation::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).
@@ -103,6 +111,9 @@ class AppServiceProvider extends ServiceProvider
 
         $this->configureAuthorization();
         $this->configureDeviceRateLimits();
+
+        // Support may never be handed people, roles, devices or exports (ADR 0024).
+        SupportPermissions::assertSafeConfiguration();
     }
 
     /**
@@ -112,6 +123,11 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function configureDeviceRateLimits(): void
     {
+        // Support access (ADR 0024): named, so they don't share the one
+        // per-user counter that every numeric throttle:N,1 uses.
+        RateLimiter::for('support-step-up', fn (Request $request): Limit => Limit::perMinute(5)->by('support-step-up:'.$request->user()?->getAuthIdentifier()));
+        RateLimiter::for('support-action', fn (Request $request): Limit => Limit::perMinute(10)->by('support-action:'.$request->user()?->getAuthIdentifier()));
+
         // PIN sign-in (ADR 0023): on top of the per-cashier lock and the
         // per-device pause in CounterSessions.
         RateLimiter::for('counter-pin', fn (Request $request): array => [
@@ -148,6 +164,15 @@ class AppServiceProvider extends ServiceProvider
             }
 
             if ($catalogue->isTenant($ability)) {
+                // A Super Admin in support mode (ADR 0024): read permissions,
+                // plus those of a current approved elevation. Nothing else.
+                $support = $this->app->make(SupportContext::class);
+                if ($support->active() && $support->isFor($user)) {
+                    $permissions = $this->app->make(SupportPermissions::class);
+
+                    return $support->allows($ability, $permissions->readable(), $permissions->writable());
+                }
+
                 return $this->app->make(TenantAccess::class)->allows($user, $ability, $arguments[0] ?? null);
             }
 
