@@ -24,8 +24,7 @@ function signedInMember(string $role, bool $twoFactor = true): User
 it('lists the roles, with the Admin role locked, in a fixed number of queries', function () {
     $admin = signedInMember('admin');
 
-    // +1 for the notices bell on every tenant page (ADR 0023 amendment).
-    $response = assertMaxQueries(17, fn () => $this->actingAs($admin)->get(route('roles.index')));
+    $response = assertMaxQueries(16, fn () => $this->actingAs($admin)->get(route('roles.index')));
 
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('roles/index')
