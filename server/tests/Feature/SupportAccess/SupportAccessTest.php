@@ -197,6 +197,24 @@ it('reads but never writes in read-only support, and records every request', fun
     });
 });
 
+it('reads settings but never changes them in support mode', function () {
+    // The write allowlist is empty, so settings.manage is never granted.
+    expect(config('support.write_permissions'))->not->toContain('settings.manage');
+
+    enterSupport();
+
+    $this->get(route('business-settings.index'))->assertOk();
+    $this->put(route('business-settings.update'), ['key' => 'billing.rounding', 'level' => 'tenant', 'value' => 'none'])->assertForbidden();
+    $this->post(route('business-settings.reset'), ['key' => 'billing.rounding', 'level' => 'tenant'])->assertForbidden();
+    $this->get(route('setup.show'))->assertForbidden();
+    $this->post(route('setup.business'), ['name' => 'Changed', 'state_code' => '07'])->assertForbidden();
+    $this->post(route('setup.invoice'), ['format' => '{SEQ:5}'])->assertForbidden();
+    $this->post(route('setup.complete', 'printer'))->assertForbidden();
+
+    $this->context->run($this->tenant, fn () => expect(DB::table('setting_values')->count())->toBe(0)
+        ->and(DB::table('audit_log')->where('action', 'setting.changed')->count())->toBe(0));
+});
+
 it('writes the access entry before going read-only, and is read-write again after', function () {
     enterSupport();
 

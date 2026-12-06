@@ -45,6 +45,8 @@ final class TableGuards
         'support_sessions',
         'support_elevations',
         'platform_settings',
+        'document_series',
+        'document_numbers',
     ];
 
     /**

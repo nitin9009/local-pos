@@ -1,6 +1,6 @@
 # 0025. Settings: typed definitions, scoped values, one resolver
 
-- Status: Proposed
+- Status: Proposed (amended 2026-12-06 after the #41 review: document numbering)
 - Date: 2026-12-06
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §4 ("Nothing a business would reasonably want to change is hard-coded"), §5 (setup wizard), §6, PR-10 in the milestone plan; architecture.md ADM-06, the caching row ("per-tenant masters … cached … invalidated on change"), §8 (offline sync); ADRs 0001, 0003, 0014, 0015, 0018, 0019, 0022, 0024
@@ -115,7 +115,8 @@ An architecture test (`SettingsCatalogueTest`) checks that every definition:
     - refuses any character other than letters, digits, `-` and `/`;
     - requires `{SEQ}` and `{FY}`, because the series must be unique within a financial year.
   - It also refuses two counters of the same company whose formats could produce the same number in a year. Each must differ by `{CTR}`, or by a fixed part that differs.
-  - **PR-10 stores and validates the format only.** Gap-free numbering (a per-series counter row locked at posting) belongs to the billing PR, which reads this setting.
+  - There is no suffix: `{SEQ:n}` must come last and its width is fixed, so the longest number is the longest prefix plus `n`.
+  - Numbers are issued by `DocumentNumbering`, and the database enforces Rule 46 (see the amendment below).
 
 ### 6. Offline at the counter (Phase 2 contract)
 
@@ -162,7 +163,35 @@ Only these in PR-10; others arrive with the features that use them.
   - `SettingsCatalogueTest`.
 - **Later features** add their settings by adding definitions, plus a test for any special validator. No new tables.
 - **When Redis arrives,** the resolver gains a tenant-keyed, versioned cache in one place.
-- **Gap-free invoice numbering is not in this PR.** The billing PR must use `billing.series_format` and Rule 46 uniqueness per financial year.
+- **Document numbering is in this PR** (see the amendment below). The billing PR calls `DocumentNumbering::issue()` inside the transaction that saves the invoice.
+
+## Amendment (2026-12-06): document numbering, enforced by the database
+
+The #41 review asked for Rule 46 (1)(b) to be enforced by the database, not by the application alone.
+
+- **`document_series`** (tenant table) holds the last number used per company, document type, financial year (by its starting year) and expanded prefix. Inside the caller's transaction, `DocumentNumbering::issue()`:
+  - creates the row on first use (`ON CONFLICT DO NOTHING`);
+  - locks it `FOR UPDATE`;
+  - takes the next number.
+
+  Numbers are therefore consecutive, and a rolled-back document gives its number back.
+- **The counter starts again on 1 April**, in two ways:
+  - the format must contain `{FY}`;
+  - a new financial year is a new series row, starting at 1.
+
+  A document dated in the old year continues the old year's series.
+- **`document_numbers`** (tenant table) records every number issued:
+  - it is unique on `(tenant_id, company_id, financial_year, doc_type, number)`. A company has one GSTIN, so this means unique per GSTIN and year;
+  - `number` is `varchar(16)`, and a CHECK allows only `^[A-Za-z0-9/-]+$`;
+  - `doc_type` is checked against the known types (`sales_invoice` for now). Each new type widens the CHECK in its own migration.
+- **Never deleted:**
+  - both tables are in `TableGuards::NEVER_DELETE`;
+  - the runtime user has SELECT, INSERT and UPDATE only;
+  - a cancelled invoice keeps its number.
+- **`issue()` refuses before the database does:**
+  - a prefix plus width over 16, for example from a format stored before these rules;
+  - a running number that would outgrow `{SEQ:n}`. It stops rather than lengthen the number.
+- **The forms check too.** The Settings page and the setup wizard show length and character problems as you type, and disable Save. The server is still the authority.
 
 ## Questions for Nitin (my default in brackets)
 

@@ -40,6 +40,8 @@ it('pins the privilege matrix', function () {
             'support_sessions' => ['SELECT', 'INSERT', 'UPDATE'],
             'support_elevations' => ['SELECT', 'INSERT', 'UPDATE'],
             'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
+            'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
+            'document_numbers' => ['SELECT', 'INSERT', 'UPDATE'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])

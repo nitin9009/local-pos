@@ -76,6 +76,34 @@ final readonly class CompanyService
     }
 
     /**
+     * The setup wizard's business step: the main company (created on first
+     * use, otherwise changed) and, if it has none, its first branch. One
+     * transaction, so a refused branch leaves no company behind; each is
+     * checked against its own permission and audited.
+     *
+     * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function setUpMain(User $actor, array $data, ?string $branchName, ?string $branchCode): Company
+    {
+        return $this->db->connection()->transaction(function () use ($actor, $data, $branchName, $branchCode): Company {
+            $company = Company::query()->whereNull('archived_at')->orderBy('created_at')->first();
+            $company = $company === null ? $this->create($actor, $data) : $this->update($actor, $company, $data);
+
+            if (! Branch::query()->where('company_id', $company->id)->exists()) {
+                if ($branchName === null || $branchCode === null || trim($branchName) === '' || trim($branchCode) === '') {
+                    throw new InvalidArgumentException((string) __('Give the first branch a name and a short code.'));
+                }
+
+                $this->createBranch($actor, $company, $branchName, $branchCode);
+            }
+
+            return $company;
+        });
+    }
+
+    /**
      * A branch code appears in invoice numbers ({BR}), so it uses only
      * letters, digits, "-" and "/".
      *

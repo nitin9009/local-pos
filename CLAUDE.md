@@ -111,6 +111,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Declare every setting in `config/settings.php` (type, default, scopes, permission, label); never hard-code a value a business might change, and never store a secret as a setting.
   - Read through `App\Settings\Settings` (scoped, one load per request) and change only through `SettingsService`. Retire a key with `retired: true`; never delete it.
   - Invoice number formats go through `SeriesFormat` and `SeriesCheck` (CGST Rule 46: ≤ 16 characters, unique per year across the company's counters).
+  - Issue document numbers only through `DocumentNumbering::issue()`, inside the transaction that saves the document. `document_numbers` enforces Rule 46 in the database; never delete a number or a series.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 ## Interface (ADR 0019)
 

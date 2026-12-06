@@ -53,6 +53,9 @@ class PrivilegeGuard
         'support_elevations' => ['SELECT', 'INSERT', 'UPDATE'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
+        // A number once issued stays issued (CGST Rule 46, ADR 0025).
+        'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
+        'document_numbers' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];

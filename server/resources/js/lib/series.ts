@@ -30,3 +30,22 @@ export function seriesPreview(format: string, sample: SeriesSample): string {
         },
     );
 }
+
+/**
+ * What's wrong with the format, as the form can tell before saving: the
+ * first number is over 16 characters, or the text around the tokens has a
+ * character GST doesn't allow. The server checks every rule again, with
+ * the longest real codes.
+ */
+export function seriesProblem(
+    format: string,
+    sample: SeriesSample,
+): 'characters' | 'length' | null {
+    const literal = format.replace(TOKEN, '');
+
+    if (literal !== '' && !/^[A-Za-z0-9/-]+$/.test(literal)) {
+        return 'characters';
+    }
+
+    return seriesPreview(format, sample).length > 16 ? 'length' : null;
+}

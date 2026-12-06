@@ -82,23 +82,12 @@ final class SetupController extends Controller
 
         // One transaction: a refused branch leaves no half-made company.
         return $this->attempt(fn () => DB::transaction(function () use ($user, $input): void {
-            $data = [
+            $this->companies->setUpMain($user, [
                 'name' => (string) $input['name'],
                 'legal_name' => isset($input['legal_name']) ? (string) $input['legal_name'] : null,
                 'gstin' => isset($input['gstin']) ? (string) $input['gstin'] : null,
                 'state_code' => (string) $input['state_code'],
-            ];
-
-            $company = Company::query()->whereNull('archived_at')->orderBy('created_at')->first();
-            $company = $company === null ? $this->companies->create($user, $data) : $this->companies->update($user, $company, $data);
-
-            if (! Branch::query()->where('company_id', $company->id)->exists()) {
-                if (! isset($input['branch_name'], $input['branch_code'])) {
-                    throw new InvalidArgumentException((string) __('Give the first branch a name and a short code.'));
-                }
-
-                $this->companies->createBranch($user, $company, (string) $input['branch_name'], (string) $input['branch_code']);
-            }
+            ], isset($input['branch_name']) ? (string) $input['branch_name'] : null, isset($input['branch_code']) ? (string) $input['branch_code'] : null);
 
             $this->markDone($user, 'business');
         }), __('Business profile saved.'));

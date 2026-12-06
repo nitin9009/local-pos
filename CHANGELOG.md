@@ -18,6 +18,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - printer and first-items placeholders.
   - A dashboard prompt shows until it's done.
 - **Invoice number formats** (`{FY}`, `{FY:-}`, `{BR}`, `{CTR}`, `{SEQ:n}`) are checked against CGST Rule 46: at most 16 characters, allowed characters only, and no two counters able to issue the same number.
+- **Document numbering** (`DocumentNumbering`, ADR 0025 amendment):
+  - consecutive numbers per company, document type and financial year, starting again on 1 April;
+  - the database enforces CGST Rule 46: `document_numbers` is unique per company and year, `varchar(16)`, and a CHECK allows only letters, digits, `-` and `/`;
+  - issued numbers and series are never deleted.
+- The Settings page and the setup wizard flag a format that is too long or uses another character as you type, and disable Save.
 - **Counter codes** (up to 4 letters or digits), numbered C1, C2, … across a company; existing counters are backfilled.
 - **GSTIN check character** (mod 36) on new and changed GSTINs. `companies:gstin-report` lists stored ones that fail.
 - First settings: display name, series format, rounding, payment modes, receipt paper, e-invoicing threshold, setup progress.

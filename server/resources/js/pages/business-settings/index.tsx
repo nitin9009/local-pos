@@ -1,13 +1,14 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import { useState } from 'react';
 import Heading from '@/components/heading';
+import { SeriesProblem } from '@/components/series-problem';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import { paiseToRupees, rupeesToPaise } from '@/lib/limits';
-import { seriesPreview } from '@/lib/series';
+import { seriesPreview, seriesProblem } from '@/lib/series';
 import {
     index as settingsIndex,
     reset as resetSetting,
@@ -155,6 +156,15 @@ function SettingRow({
             : setting.value,
     );
     const [saving, setSaving] = useState(false);
+    const sample = {
+        year: currentYear(),
+        branch: codes.branch,
+        counter: codes.counter,
+    };
+    const problem =
+        setting.type === 'series_format'
+            ? seriesProblem(String(value), sample)
+            : null;
     const id = `setting-${setting.key.replace(/\./g, '-')}`;
     const source = {
         default: t('Standard value'),
@@ -196,15 +206,14 @@ function SettingRow({
             />
 
             {setting.type === 'series_format' && (
-                <p className="text-sm text-muted-foreground">
-                    {t('First number this year: :example', {
-                        example: seriesPreview(String(value), {
-                            year: currentYear(),
-                            branch: codes.branch,
-                            counter: codes.counter,
-                        }),
-                    })}
-                </p>
+                <>
+                    <p className="text-sm text-muted-foreground">
+                        {t('First number this year: :example', {
+                            example: seriesPreview(String(value), sample),
+                        })}
+                    </p>
+                    <SeriesProblem problem={problem} />
+                </>
             )}
 
             {setting.can_change && (
@@ -213,7 +222,7 @@ function SettingRow({
                         type="button"
                         size="sm"
                         onClick={save}
-                        disabled={saving}
+                        disabled={saving || problem !== null}
                     >
                         {t('Save :setting', { setting: setting.label })}
                     </Button>
