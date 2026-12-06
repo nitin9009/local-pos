@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (dependencies)
+
+- minimatch 11.0.9 → 11.0.10 (GHSA-3924-r96c-gp9w, low; a dev dependency of ESLint). Lock file only.
+
 ### Added (PR-09c: Super Admin support access, ADR 0024)
 
 - **Super Admin side.** From the Tenants page, a Super Admin asks a business for support access, with a reason and a length (60 minutes by default, 240 at most).
