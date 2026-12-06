@@ -1,0 +1,178 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Business;
+
+use App\Audit\Actor;
+use App\Audit\AuditLogger;
+use App\Audit\RequestContext;
+use App\Authorization\PermissionCatalogue;
+use App\Authorization\TenantAccess;
+use App\Models\Branch;
+use App\Models\Company;
+use App\Models\MembershipRole;
+use App\Models\User;
+use App\Settings\Gstin;
+use App\Settings\SeriesFormat;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Auth\Access\Gate;
+use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\QueryException;
+use InvalidArgumentException;
+
+/**
+ * Creates and changes companies and their branches (ADR 0025 §7, for the
+ * setup wizard): companies.manage and branches.manage, checked where they
+ * apply, GSTIN with its check character, and every change audited.
+ */
+final readonly class CompanyService
+{
+    public function __construct(
+        private TenantAccess $access,
+        private PermissionCatalogue $permissions,
+        private Gate $gate,
+        private AuditLogger $audit,
+        private DatabaseManager $db,
+    ) {}
+
+    /**
+     * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function create(User $actor, array $data): Company
+    {
+        $this->assertTenantWide($actor, 'companies.manage');
+        $data = $this->valid($data);
+
+        return $this->saving(function () use ($actor, $data): Company {
+            $company = new Company($data);
+            $company->save();
+
+            $this->audit->record('company.created', $company, null, $data, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $company;
+        });
+    }
+
+    /**
+     * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function update(User $actor, Company $company, array $data): Company
+    {
+        $this->assertAt($actor, 'companies.manage', $company);
+        $data = $this->valid($data);
+
+        return $this->saving(function () use ($actor, $company, $data): Company {
+            $company->fill($data)->save();
+
+            $this->audit->recordChange('company.changed', $company, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $company;
+        });
+    }
+
+    /**
+     * A branch code appears in invoice numbers ({BR}), so it uses only
+     * letters, digits, "-" and "/".
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function createBranch(User $actor, Company $company, string $name, string $code): Branch
+    {
+        $this->assertAt($actor, 'branches.manage', $company);
+        $name = trim($name);
+        $code = strtoupper(trim($code));
+
+        if ($name === '' || mb_strlen($name) > 150) {
+            throw new InvalidArgumentException((string) __('Give the branch a name of up to 150 characters.'));
+        }
+
+        if (strlen($code) > 10 || ! SeriesFormat::codeFits($code)) {
+            throw new InvalidArgumentException((string) __('A branch code is up to 10 letters, digits, "-" or "/".'));
+        }
+
+        return $this->saving(function () use ($actor, $company, $name, $code): Branch {
+            $branch = new Branch(['company_id' => $company->id, 'name' => $name, 'code' => $code]);
+            $branch->save();
+
+            $this->audit->record('branch.created', $branch, null, ['company_id' => $company->id, 'name' => $name, 'code' => $code], RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $branch;
+        });
+    }
+
+    /**
+     * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
+     * @return array{name: string, legal_name: string|null, gstin: string|null, state_code: string}
+     */
+    private function valid(array $data): array
+    {
+        $name = trim($data['name']);
+        $legal = trim((string) ($data['legal_name'] ?? ''));
+        $gstin = strtoupper(trim((string) ($data['gstin'] ?? '')));
+        $state = trim($data['state_code']);
+
+        if ($name === '' || mb_strlen($name) > 150) {
+            throw new InvalidArgumentException((string) __('Give the company a name of up to 150 characters.'));
+        }
+
+        if (! array_key_exists($state, (array) config('gst.states'))) {
+            throw new InvalidArgumentException((string) __('Choose the company’s state.'));
+        }
+
+        if ($gstin !== '') {
+            Gstin::assertValid($gstin, $state);
+        }
+
+        return ['name' => $name, 'legal_name' => $legal === '' ? null : $legal, 'gstin' => $gstin === '' ? null : $gstin, 'state_code' => $state];
+    }
+
+    /**
+     * @template T
+     *
+     * @param  \Closure(): T  $change
+     * @return T
+     */
+    private function saving(\Closure $change): mixed
+    {
+        try {
+            return $this->db->connection()->transaction($change);
+        } catch (QueryException $e) {
+            if ((string) $e->getCode() === '23505') {
+                throw new InvalidArgumentException((string) __('Another company or branch in this business already uses that GSTIN or code.'));
+            }
+
+            throw $e;
+        }
+    }
+
+    private function assertTenantWide(User $actor, string $permission): void
+    {
+        $held = array_filter(
+            $this->access->assignmentsHolding($actor, $permission),
+            fn (MembershipRole $assignment): bool => $assignment->isTenantWide(),
+        );
+
+        if ($held === []) {
+            $this->deny($permission);
+        }
+    }
+
+    private function assertAt(User $actor, string $permission, Company $company): void
+    {
+        if (! $this->gate->forUser($actor)->allows($permission, [$company])) {
+            $this->deny($permission);
+        }
+    }
+
+    private function deny(string $permission): never
+    {
+        throw new AuthorizationException((string) __('You need the permission “:permission” to do this.', [
+            'permission' => __($this->permissions->tenantPermissions()[$permission] ?? $permission),
+        ]));
+    }
+}

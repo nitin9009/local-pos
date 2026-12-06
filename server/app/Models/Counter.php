@@ -20,6 +20,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $tenant_id
  * @property string $branch_id
  * @property string $name
+ * @property string|null $code up to 4 letters or digits, for invoice numbers (ADR 0025)
  * @property CarbonImmutable|null $archived_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -30,7 +31,7 @@ class Counter extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    protected $fillable = ['branch_id', 'name'];
+    protected $fillable = ['branch_id', 'name', 'code'];
 
     /** @return BelongsTo<Branch, $this> */
     public function branch(): BelongsTo

@@ -109,7 +109,8 @@ final readonly class CounterAccess
 
     /**
      * Branch codes where the cashier's counter roles apply: a PIN may not be
-     * one of them (ADR 0023 §2). Counters have no code yet.
+     * one of them (ADR 0023 §2). Counter codes (at most 4 characters, ADR
+     * 0025) are always shorter than a PIN.
      *
      * @param  iterable<Branch>  $branches  the tenant's branches
      * @return list<string>

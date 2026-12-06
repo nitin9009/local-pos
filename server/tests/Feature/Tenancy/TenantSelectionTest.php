@@ -33,8 +33,9 @@ it('opens the only business a user belongs to, straight after sign-in', function
             ->component('dashboard')
             ->where('view', 'tenant')
             ->where('tenant.name', 'Only shop')
-            ->where('navigation.1.href', '/people')
-            ->where('navigation.2.href', '/roles'));
+            ->where('navigation.1.href', '/business-settings')
+            ->where('navigation.2.href', '/people')
+            ->where('navigation.3.href', '/roles'));
 });
 
 it('lists only the user\'s own businesses in the picker', function () {
@@ -119,7 +120,7 @@ it('shows a Super Admin the platform shell, without tenant pages', function () {
     $this->actingAs($superAdmin)->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('view', 'platform')
-            ->has('navigation', 2)
+            ->has('navigation', 3)
             ->where('navigation.0.group', 'Platform')
             ->where('navigation.1.title', 'Tenants'));
 

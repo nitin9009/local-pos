@@ -9,8 +9,11 @@ use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\NoticesController;
 use App\Http\Controllers\People\InvitationsController as PeopleInvitations;
 use App\Http\Controllers\People\PeopleController;
+use App\Http\Controllers\Platform\PlatformSettingsController;
 use App\Http\Controllers\Platform\SupportController;
 use App\Http\Controllers\Platform\TenantsController;
+use App\Http\Controllers\Settings\BusinessSettingsController;
+use App\Http\Controllers\Settings\SetupController;
 use App\Http\Controllers\Support\SupportAccessController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
 use Illuminate\Routing\RouteCollection;
@@ -91,6 +94,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('elevations/{elevation}/end', [SupportAccessController::class, 'endElevation'])->whereUuid('elevation')->name('elevations.end');
         });
 
+        // Business settings (ADR 0025): see with settings.view; each change
+        // is checked again against the setting's own permission and level.
+        Route::get('business-settings', [BusinessSettingsController::class, 'index'])->middleware('can:settings.view')->name('business-settings.index');
+        Route::middleware(['can:settings.manage', 'throttle:60,1'])->group(function () {
+            Route::put('business-settings', [BusinessSettingsController::class, 'update'])->name('business-settings.update');
+            Route::post('business-settings/reset', [BusinessSettingsController::class, 'reset'])->name('business-settings.reset');
+        });
+
+        // The setup wizard skeleton (ADR 0025 §7).
+        Route::middleware('can:settings.manage')->prefix('setup')->name('setup.')->group(function () {
+            Route::get('/', [SetupController::class, 'show'])->name('show');
+            Route::post('business', [SetupController::class, 'business'])->middleware('throttle:20,1')->name('business');
+            Route::post('invoice', [SetupController::class, 'invoice'])->middleware('throttle:20,1')->name('invoice');
+            Route::post('steps/{step}', [SetupController::class, 'complete'])->whereIn('step', ['printer', 'items'])->name('complete');
+        });
+
         // Invitations to join this business (ADR 0020).
         Route::middleware('can:users.manage')->prefix('people/invitations')->name('people.invitations.')->group(function () {
             Route::get('/', [PeopleInvitations::class, 'index'])->name('index');
@@ -109,6 +128,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('support/leave', [SupportController::class, 'leave'])->name('leave');
         Route::post('support/end', [SupportController::class, 'end'])->name('end');
         Route::post('support/elevations', [SupportController::class, 'requestElevation'])->middleware('throttle:support-action')->name('elevations.store');
+    });
+
+    // Platform defaults (ADR 0025).
+    Route::middleware('can:platform.settings.manage')->prefix('platform')->name('platform.settings.')->group(function () {
+        Route::get('settings', [PlatformSettingsController::class, 'index'])->name('index');
+        Route::put('settings', [PlatformSettingsController::class, 'update'])->middleware('throttle:30,1')->name('update');
     });
 
     // Platform pages, for Super Admins (ADR 0012).

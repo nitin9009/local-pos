@@ -44,6 +44,7 @@ final class TableGuards
         'pin_peppers',
         'support_sessions',
         'support_elevations',
+        'platform_settings',
     ];
 
     /**

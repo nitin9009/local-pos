@@ -59,3 +59,6 @@ Rules:
 | support, support access | सपोर्ट, सपोर्ट एक्सेस | सहायता पहुँच |
 | read-only | सिर्फ़ देखना | केवल-पठन |
 | write access | बदलाव की अनुमति | लेखन पहुँच |
+| setting, default | सेटिंग, डिफ़ॉल्ट | विन्यास, पूर्वनिर्धारित |
+| invoice, invoice number | इनवॉइस, इनवॉइस नंबर | बीजक, बीजक संख्या |
+| running number (series) | चलता नंबर | क्रमांक |

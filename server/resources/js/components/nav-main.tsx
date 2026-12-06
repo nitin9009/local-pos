@@ -6,6 +6,7 @@ import {
     LifeBuoy,
     Mail,
     Monitor,
+    Settings,
     Shield,
     Users,
 } from 'lucide-react';
@@ -28,6 +29,7 @@ export const navIcons: Record<string, LucideIcon> = {
     users: Users,
     monitor: Monitor,
     'life-buoy': LifeBuoy,
+    settings: Settings,
 };
 
 /**

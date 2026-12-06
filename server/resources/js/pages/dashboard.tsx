@@ -4,14 +4,17 @@ import { Building2, Inbox, LayoutGrid, ServerCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { tk, useTrans } from '@/lib/i18n';
 import { dashboard } from '@/routes';
+import { show as setupShow } from '@/routes/setup';
 import { select as selectTenant } from '@/routes/tenant';
 
 type Props = {
     /** tenant: inside a business; platform: a Super Admin; choose or none: no business chosen. */
     view: 'tenant' | 'platform' | 'choose' | 'none';
+    /** The setup wizard's progress, for those who can finish it (ADR 0025). */
+    setup: { done: number; total: number } | null;
 };
 
-export default function Dashboard({ view }: Props) {
+export default function Dashboard({ view, setup }: Props) {
     const { tenant } = usePage().props;
     const { t } = useTrans();
 
@@ -24,6 +27,26 @@ export default function Dashboard({ view }: Props) {
                         <h1 className="text-2xl font-semibold tracking-tight">
                             {tenant.name}
                         </h1>
+                        {setup && setup.done < setup.total && (
+                            <section className="grid max-w-xl gap-2 rounded-xl border p-4">
+                                <h2 className="text-base font-semibold">
+                                    {t('Finish setting up your business')}
+                                </h2>
+                                <p className="text-sm text-muted-foreground">
+                                    {t(':done of :total steps done.', {
+                                        done: setup.done,
+                                        total: setup.total,
+                                    })}
+                                </p>
+                                <div>
+                                    <Button asChild size="sm">
+                                        <Link href={setupShow()}>
+                                            {t('Continue setup')}
+                                        </Link>
+                                    </Button>
+                                </div>
+                            </section>
+                        )}
                         <EmptyState
                             icon={<LayoutGrid />}
                             title={t('Nothing to show yet')}
