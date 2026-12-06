@@ -42,6 +42,12 @@ class Branch extends Model
         return $this->belongsTo(Company::class);
     }
 
+    /** @return HasMany<Counter, $this> */
+    public function counters(): HasMany
+    {
+        return $this->hasMany(Counter::class);
+    }
+
     /** @return HasMany<Godown, $this> */
     public function godowns(): HasMany
     {

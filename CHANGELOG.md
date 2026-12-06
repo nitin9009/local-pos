@@ -4,6 +4,29 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-10: settings, ADR 0025)
+
+- **Settings framework.**
+  - Definitions in `config/settings.php`: type, default, levels, permission, label.
+  - Values per business, company, branch or counter (`setting_values`), plus Super Admin platform defaults (`platform_settings`).
+  - One resolver per request: two queries, then counter → branch → company → business → platform → default.
+  - Every change and reset is audited with its old and new value.
+- **Business Settings page:** each level's settings, where each value comes from, set here, and reset to the level above. **Platform defaults** page for Super Admins.
+- **Setup wizard skeleton:**
+  - business profile (creates the main company and its first branch);
+  - invoice number format with a live preview;
+  - printer and first-items placeholders.
+  - A dashboard prompt shows until it's done.
+- **Invoice number formats** (`{FY}`, `{FY:-}`, `{BR}`, `{CTR}`, `{SEQ:n}`) are checked against CGST Rule 46: at most 16 characters, allowed characters only, and no two counters able to issue the same number.
+- **Document numbering** (`DocumentNumbering`, ADR 0025 amendment):
+  - consecutive numbers per company, document type and financial year, starting again on 1 April;
+  - the database enforces CGST Rule 46: `document_numbers` is unique per company and year, `varchar(16)`, and a CHECK allows only letters, digits, `-` and `/`;
+  - issued numbers and series are never deleted.
+- The Settings page and the setup wizard flag a format that is too long or uses another character as you type, and disable Save.
+- **Counter codes** (up to 4 letters or digits), numbered C1, C2, … across a company; existing counters are backfilled.
+- **GSTIN check character** (mod 36) on new and changed GSTINs. `companies:gstin-report` lists stored ones that fail.
+- First settings: display name, series format, rounding, payment modes, receipt paper, e-invoicing threshold, setup progress.
+
 ### Security (dependencies)
 
 - minimatch 11.0.9 → 11.0.10 (GHSA-3924-r96c-gp9w, low; a dev dependency of ESLint). Lock file only.

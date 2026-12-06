@@ -111,6 +111,7 @@ return [
         'platform.users.manage' => 'Deactivate and reactivate users; grant and revoke Super Admin',
         'platform.support.access' => 'Open time-limited, reason-logged support access to a tenant',
         'platform.masters.manage' => 'Global masters: state codes, HSN library, default GST rates',
+        'platform.settings.manage' => 'Change platform defaults for every business',
     ],
 
     /*

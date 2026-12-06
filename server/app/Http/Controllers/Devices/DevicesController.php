@@ -18,6 +18,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -49,7 +50,7 @@ final class DevicesController extends Controller
             ->whereIn('branch_id', $branchIds)
             ->whereNull('archived_at')
             ->orderBy('name')
-            ->get(['id', 'branch_id', 'name']);
+            ->get(['id', 'branch_id', 'name', 'code']);
 
         $devices = Device::query()
             ->whereIn('branch_id', $branchIds)
@@ -63,6 +64,7 @@ final class DevicesController extends Controller
                 'id' => $counter->id,
                 'branch_id' => $counter->branch_id,
                 'name' => $counter->name,
+                'code' => $counter->code,
                 'devices_in_use' => $devices->where('counter_id', $counter->id)
                     ->whereIn('status', [Device::STATUS_ACTIVE, Device::STATUS_PENDING])
                     ->count(),
@@ -91,18 +93,33 @@ final class DevicesController extends Controller
         $input = $request->validate([
             'branch_id' => ['required', 'uuid'],
             'name' => ['required', 'string', 'max:100'],
+            // Optional: C1, C2, … across the company otherwise (ADR 0025).
+            'code' => ['nullable', 'string', 'max:4'],
         ]);
 
         $branch = Branch::query()->findOrFail((string) $input['branch_id']);
 
-        return $this->attempt(fn () => $this->counters->create($user, $branch, (string) $input['name']), __('Counter added.'));
+        return $this->attempt(fn () => $this->counters->create($user, $branch, (string) $input['name'], isset($input['code']) ? (string) $input['code'] : null), __('Counter added.'));
     }
 
+    /**
+     * The name, and the code that appears in invoice numbers (ADR 0025).
+     */
     public function renameCounter(Request $request, #[CurrentUser] User $user, string $counter): RedirectResponse
     {
-        $name = (string) $request->validate(['name' => ['required', 'string', 'max:100']])['name'];
+        $input = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'code' => ['nullable', 'string', 'max:4'],
+        ]);
+        $found = $this->counter($counter);
 
-        return $this->attempt(fn () => $this->counters->rename($user, $this->counter($counter), $name), __('Counter renamed.'));
+        return $this->attempt(fn () => DB::transaction(function () use ($user, $found, $input): void {
+            $this->counters->rename($user, $found, (string) $input['name']);
+
+            if (isset($input['code']) && $input['code'] !== '') {
+                $this->counters->changeCode($user, $found, (string) $input['code']);
+            }
+        }), __('Counter saved.'));
     }
 
     public function archiveCounter(#[CurrentUser] User $user, string $counter): RedirectResponse

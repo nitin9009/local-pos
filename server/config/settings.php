@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+|--------------------------------------------------------------------------
+| Settings catalogue (ADR 0025)
+|--------------------------------------------------------------------------
+|
+| Every setting the product reads, with its type, default, the levels where
+| it can be set, the permission needed to change it, extra validation, and
+| a label and group (English; Hindi in lang/hi.json). Values set by the
+| business live in setting_values; the Super Admin's platform defaults in
+| platform_settings. App\Settings\Settings resolves counter → branch →
+| company → tenant → platform → default.
+|
+| Types: bool, int, string, enum (with options), list (of options), paise,
+| basis_points, series_format. `counter: true` marks what the counter app
+| needs offline (ADR 0025 §6). Retire a key with `retired: true`; never
+| remove it, so stored values stay readable. Never put a secret here
+| (SettingsCatalogueTest refuses suspicious keys).
+|
+*/
+
+return [
+
+    'groups' => [
+        'business' => 'Business',
+        'billing' => 'Billing',
+        'printing' => 'Printing',
+        'einvoice' => 'E-invoicing',
+        'setup' => 'Setup',
+    ],
+
+    'definitions' => [
+
+        'business.display_name' => [
+            'label' => 'Name shown on bills and screens',
+            'group' => 'business',
+            'type' => 'string',
+            'default' => '',
+            'scopes' => ['tenant', 'company'],
+            'permission' => 'settings.manage',
+            'rules' => ['max:60'],
+        ],
+
+        'billing.series_format' => [
+            'label' => 'Invoice number format',
+            'group' => 'billing',
+            'type' => 'series_format',
+            'default' => '{CTR}/{FY}/{SEQ:5}',
+            'scopes' => ['company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+            'counter' => true,
+        ],
+
+        'billing.rounding' => [
+            'label' => 'Round bill totals to',
+            'group' => 'billing',
+            'type' => 'enum',
+            'options' => ['none' => 'No rounding', '0.50' => 'Nearest 50 paise', '1.00' => 'Nearest rupee'],
+            'default' => '1.00',
+            'scopes' => ['tenant', 'company', 'branch'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+            'counter' => true,
+        ],
+
+        'billing.payment_modes' => [
+            'label' => 'Payment modes accepted',
+            'group' => 'billing',
+            'type' => 'list',
+            'options' => ['cash' => 'Cash', 'upi' => 'UPI', 'card' => 'Card', 'credit' => 'Credit (pay later)'],
+            'default' => ['cash', 'upi', 'card'],
+            'scopes' => ['tenant', 'company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => ['min:1'],
+            'counter' => true,
+        ],
+
+        'printing.paper' => [
+            'label' => 'Receipt paper',
+            'group' => 'printing',
+            'type' => 'enum',
+            'options' => ['58mm' => '58 mm thermal', '80mm' => '80 mm thermal', 'a4' => 'A4', 'a5' => 'A5'],
+            'default' => '80mm',
+            'scopes' => ['tenant', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+            'counter' => true,
+        ],
+
+        'einvoice.threshold_paise' => [
+            'label' => 'E-invoicing applies from this yearly turnover',
+            'group' => 'einvoice',
+            'type' => 'paise',
+            // ₹5 crore, the aggregate turnover limit in force since 1 August 2023.
+            'default' => 5_000_000_000,
+            'scopes' => ['platform'],
+            'permission' => 'platform.settings.manage',
+            'rules' => ['min:0'],
+        ],
+
+        'setup.completed_steps' => [
+            'label' => 'Setup steps completed',
+            'group' => 'setup',
+            'type' => 'list',
+            'options' => ['business' => 'Business profile', 'invoice' => 'Invoice format', 'printer' => 'Printer test', 'items' => 'First items'],
+            'default' => [],
+            'scopes' => ['tenant'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+        ],
+
+    ],
+
+];

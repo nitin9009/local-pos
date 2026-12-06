@@ -28,6 +28,7 @@ type Counter = {
     branch_id: string;
     name: string;
     devices_in_use: number;
+    code: string | null;
 };
 
 type Device = {
@@ -509,6 +510,18 @@ function CountersSection({
                             placeholder={t('For example, Counter 1')}
                         />
                         <InputError message={errors.name} />
+                        <Label htmlFor="counter-code">
+                            {t(
+                                'Counter code for invoice numbers (optional, up to 4 letters or digits)',
+                            )}
+                        </Label>
+                        <Input
+                            id="counter-code"
+                            name="code"
+                            maxLength={4}
+                            className="max-w-24 font-mono uppercase"
+                        />
+                        <InputError message={errors.code} />
                         <div>
                             <Button
                                 type="submit"
@@ -532,6 +545,9 @@ function CounterRow({ counter }: { counter: Counter }) {
         <li className="grid gap-3 rounded-md border p-3">
             <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{counter.name}</span>
+                {counter.code && (
+                    <span className="font-mono text-sm">{counter.code}</span>
+                )}
                 <span className="text-sm text-muted-foreground">
                     {t(':count devices in use', {
                         count: counter.devices_in_use,
@@ -571,13 +587,25 @@ function CounterRow({ counter }: { counter: Counter }) {
                                 />
                                 <InputError message={errors.name} />
                             </div>
+                            <div className="grid gap-1">
+                                <Label htmlFor={`code-${counter.id}`}>
+                                    {t('Code')}
+                                </Label>
+                                <Input
+                                    id={`code-${counter.id}`}
+                                    name="code"
+                                    maxLength={4}
+                                    defaultValue={counter.code ?? ''}
+                                    className="w-20 font-mono uppercase"
+                                />
+                            </div>
                             <Button
                                 type="submit"
                                 size="sm"
                                 variant="secondary"
                                 disabled={processing}
                             >
-                                {t('Rename :counter', {
+                                {t('Save :counter', {
                                     counter: counter.name,
                                 })}
                             </Button>

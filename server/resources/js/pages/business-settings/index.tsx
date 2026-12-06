@@ -1,0 +1,355 @@
+import { Head, router, usePage } from '@inertiajs/react';
+import { useState } from 'react';
+import Heading from '@/components/heading';
+import { SeriesProblem } from '@/components/series-problem';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { tk, useTrans } from '@/lib/i18n';
+import { paiseToRupees, rupeesToPaise } from '@/lib/limits';
+import { seriesPreview, seriesProblem } from '@/lib/series';
+import {
+    index as settingsIndex,
+    reset as resetSetting,
+    update as updateSetting,
+} from '@/routes/business-settings';
+
+type Value = string | number | boolean | string[];
+
+type Setting = {
+    key: string;
+    label: string;
+    group: string;
+    type: string;
+    options: Record<string, string>;
+    value: Value;
+    source: string;
+    set_here: boolean;
+    can_change: boolean;
+};
+
+type Props = {
+    level: string;
+    levels: { value: string; label: string }[];
+    settings: Setting[];
+    codes: { branch: string; counter: string };
+    seriesProblem: string | null;
+};
+
+const selectClass =
+    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
+
+/**
+ * The business's settings (ADR 0025): choose a level, see each setting's
+ * value and where it comes from, set it here or reset it to the level above.
+ */
+export default function BusinessSettings({
+    level,
+    levels,
+    settings,
+    codes,
+    seriesProblem,
+}: Props) {
+    const { t } = useTrans();
+    const { errors } = usePage().props as { errors?: Record<string, string> };
+    const groups = [...new Set(settings.map((setting) => setting.group))];
+
+    return (
+        <>
+            <Head title={t('Settings')} />
+            <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+                <Heading
+                    title={t('Settings')}
+                    description={t(
+                        'A setting made for a company, branch or counter overrides the one above it. Every change is recorded.',
+                    )}
+                />
+
+                <div className="grid max-w-md gap-2">
+                    <Label htmlFor="settings-level">{t('Settings for')}</Label>
+                    <select
+                        id="settings-level"
+                        className={selectClass}
+                        value={level}
+                        onChange={(event) =>
+                            router.get(
+                                settingsIndex({
+                                    query: { level: event.target.value },
+                                }).url,
+                                {},
+                                { preserveScroll: true },
+                            )
+                        }
+                    >
+                        {levels.map((option) => (
+                            <option key={option.value} value={option.value}>
+                                {option.label}
+                            </option>
+                        ))}
+                    </select>
+                </div>
+
+                {errors?.settings && (
+                    <p
+                        role="alert"
+                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
+                    >
+                        {errors.settings}
+                    </p>
+                )}
+
+                {seriesProblem && (
+                    <p
+                        role="status"
+                        className="rounded-md border border-warning-foreground/40 bg-warning px-4 py-3 text-sm text-warning-foreground"
+                    >
+                        {seriesProblem}
+                    </p>
+                )}
+
+                {settings.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                        {t('Nothing can be set at this level.')}
+                    </p>
+                )}
+
+                {groups.map((group) => (
+                    <section
+                        key={group}
+                        aria-label={group}
+                        className="grid gap-3"
+                    >
+                        <h2 className="text-lg font-semibold">{group}</h2>
+                        <ul className="grid gap-3">
+                            {settings
+                                .filter((setting) => setting.group === group)
+                                .map((setting) => (
+                                    <SettingRow
+                                        key={setting.key}
+                                        setting={setting}
+                                        level={level}
+                                        codes={codes}
+                                    />
+                                ))}
+                        </ul>
+                    </section>
+                ))}
+            </div>
+        </>
+    );
+}
+
+function SettingRow({
+    setting,
+    level,
+    codes,
+}: {
+    setting: Setting;
+    level: string;
+    codes: Props['codes'];
+}) {
+    const { t } = useTrans();
+    const [value, setValue] = useState<Value>(
+        setting.type === 'paise'
+            ? paiseToRupees(Number(setting.value))
+            : setting.value,
+    );
+    const [saving, setSaving] = useState(false);
+    const sample = {
+        year: currentYear(),
+        branch: codes.branch,
+        counter: codes.counter,
+    };
+    const problem =
+        setting.type === 'series_format'
+            ? seriesProblem(String(value), sample)
+            : null;
+    const id = `setting-${setting.key.replace(/\./g, '-')}`;
+    const source = {
+        default: t('Standard value'),
+        platform: t('Platform default'),
+        tenant: t('Set for the whole business'),
+        company: t('Set for the company'),
+        branch: t('Set for the branch'),
+        counter: t('Set for the counter'),
+    }[setting.source];
+
+    const save = () => {
+        const sent =
+            setting.type === 'paise' ? rupeesToPaise(String(value)) : value;
+        setSaving(true);
+        router.put(
+            updateSetting().url,
+            { key: setting.key, level, value: sent },
+            { preserveScroll: true, onFinish: () => setSaving(false) },
+        );
+    };
+
+    return (
+        <li className="grid gap-2 rounded-xl border p-4">
+            <div className="flex flex-wrap items-center gap-2">
+                <Label htmlFor={id} className="text-base font-medium">
+                    {setting.label}
+                </Label>
+                <Badge variant={setting.set_here ? 'default' : 'secondary'}>
+                    {setting.set_here ? t('Set here') : source}
+                </Badge>
+            </div>
+
+            <SettingInput
+                id={id}
+                setting={setting}
+                value={value}
+                onChange={setValue}
+                disabled={!setting.can_change}
+            />
+
+            {setting.type === 'series_format' && (
+                <>
+                    <p className="text-sm text-muted-foreground">
+                        {t('First number this year: :example', {
+                            example: seriesPreview(String(value), sample),
+                        })}
+                    </p>
+                    <SeriesProblem problem={problem} />
+                </>
+            )}
+
+            {setting.can_change && (
+                <div className="flex flex-wrap gap-2">
+                    <Button
+                        type="button"
+                        size="sm"
+                        onClick={save}
+                        disabled={saving || problem !== null}
+                    >
+                        {t('Save :setting', { setting: setting.label })}
+                    </Button>
+                    {setting.set_here && (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="secondary"
+                            disabled={saving}
+                            onClick={() =>
+                                router.post(
+                                    resetSetting().url,
+                                    { key: setting.key, level },
+                                    { preserveScroll: true },
+                                )
+                            }
+                        >
+                            {t('Reset :setting to the level above', {
+                                setting: setting.label,
+                            })}
+                        </Button>
+                    )}
+                </div>
+            )}
+        </li>
+    );
+}
+
+function SettingInput({
+    id,
+    setting,
+    value,
+    onChange,
+    disabled,
+}: {
+    id: string;
+    setting: Setting;
+    value: Value;
+    onChange: (value: Value) => void;
+    disabled: boolean;
+}) {
+    if (setting.type === 'bool') {
+        return (
+            <input
+                id={id}
+                type="checkbox"
+                checked={Boolean(value)}
+                disabled={disabled}
+                onChange={(event) => onChange(event.target.checked)}
+            />
+        );
+    }
+
+    if (setting.type === 'enum') {
+        return (
+            <select
+                id={id}
+                className={selectClass}
+                value={String(value)}
+                disabled={disabled}
+                onChange={(event) => onChange(event.target.value)}
+            >
+                {Object.entries(setting.options).map(([key, label]) => (
+                    <option key={key} value={key}>
+                        {label}
+                    </option>
+                ))}
+            </select>
+        );
+    }
+
+    if (setting.type === 'list') {
+        const chosen = Array.isArray(value) ? value : [];
+
+        return (
+            <fieldset id={id} className="flex flex-wrap gap-4">
+                <legend className="sr-only">{setting.label}</legend>
+                {Object.entries(setting.options).map(([key, label]) => (
+                    <label
+                        key={key}
+                        className="flex items-center gap-2 text-sm"
+                    >
+                        <input
+                            type="checkbox"
+                            checked={chosen.includes(key)}
+                            disabled={disabled}
+                            onChange={(event) =>
+                                onChange(
+                                    event.target.checked
+                                        ? [...chosen, key]
+                                        : chosen.filter((item) => item !== key),
+                                )
+                            }
+                        />
+                        {label}
+                    </label>
+                ))}
+            </fieldset>
+        );
+    }
+
+    return (
+        <Input
+            id={id}
+            value={String(value)}
+            disabled={disabled}
+            inputMode={
+                setting.type === 'paise' || setting.type === 'int'
+                    ? 'decimal'
+                    : undefined
+            }
+            className={
+                setting.type === 'series_format'
+                    ? 'max-w-sm font-mono'
+                    : 'max-w-md'
+            }
+            onChange={(event) => onChange(event.target.value)}
+        />
+    );
+}
+
+function currentYear(): number {
+    const now = new Date();
+
+    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+}
+
+BusinessSettings.layout = {
+    breadcrumbs: [{ title: tk('Settings'), href: settingsIndex() }],
+};

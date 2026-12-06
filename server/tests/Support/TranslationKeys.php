@@ -16,6 +16,7 @@ use ReflectionClass;
  *  - t('…') and tk('…') in resources/js (generated routes excluded);
  *  - __('…') with a sentence key in app/ and resources/views (emails);
  *  - the permission descriptions and system role names in config;
+ *  - the settings labels, groups and options (config/settings.php);
  *  - the navigation groups and titles.
  * Framework keys such as auth.failed live in lang/hi/*.php instead.
  */
@@ -63,6 +64,17 @@ final class TranslationKeys
             $keys[$limit['label']] = true;
         }
         foreach ((array) config('permissions.groups', []) as $label) {
+            $keys[(string) $label] = true;
+        }
+
+        // The settings catalogue (ADR 0025): labels, groups and option labels.
+        foreach ((array) config('settings.definitions', []) as $definition) {
+            $keys[(string) $definition['label']] = true;
+            foreach ((array) ($definition['options'] ?? []) as $label) {
+                $keys[(string) $label] = true;
+            }
+        }
+        foreach ((array) config('settings.groups', []) as $label) {
             $keys[(string) $label] = true;
         }
 

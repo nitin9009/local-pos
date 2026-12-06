@@ -23,6 +23,7 @@ use App\Models\Tenant;
 use App\Models\TenantInvitation;
 use App\Models\User;
 use App\Observers\UserObserver;
+use App\Settings\Settings;
 use App\SupportAccess\SupportContext;
 use App\SupportAccess\SupportPermissions;
 use Carbon\CarbonImmutable;
@@ -50,6 +51,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TenantAccess::class);
         // The support session of one request (ADR 0024).
         $this->app->scoped(SupportContext::class);
+        // Settings read once per request or job (ADR 0025).
+        $this->app->scoped(Settings::class);
     }
 
     /**
