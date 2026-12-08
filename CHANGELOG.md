@@ -13,7 +13,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
-- ADRs 0022, 0023, 0024 and 0025 (with its numbering amendment) are Accepted.
+- ADRs 0019, 0021, 0022, 0023, 0024 and 0025 (with its numbering amendment) are Accepted. ADR 0020 stays Proposed: its invitation link lifetime was to move into the settings framework, which hasn't happened.
+- CLAUDE.md and the deploy runbook say the privilege repair runs every 5 minutes, as ADR 0021 decided, not hourly.
 
 ### Security (dependencies)
 

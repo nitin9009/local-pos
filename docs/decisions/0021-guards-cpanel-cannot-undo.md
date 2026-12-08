@@ -1,7 +1,7 @@
 # 0021. Database guards that cPanel can't undo
 
-- Status: Proposed
-- Date: 2026-12-02
+- Status: Accepted
+- Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: ADRs 0006, 0014, 0015, 0016, 0018, 0020
 

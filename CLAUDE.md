@@ -47,7 +47,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Set the tenant context with `set_config` at the start of every request, job and command, and clear it at the end. No tenant set means no rows.
 - Two database users (ADR 0006): the owner (`posown`) runs migrations only, and the runtime user (`posapp`) does everything else. The runtime user has INSERT and SELECT only on `audit_log`.
   - cPanel re-grants ALL on every table to its per-database group role (`adaptiv1_pos`), which the runtime user inherits (ADR 0016).
-  - `db:privileges:enforce` revokes those grants, and `db:privileges:check` compares the runtime user's effective rights with the matrix in `App\Database\Privileges\PrivilegeGuard`. Every deploy runs both, and the scheduler runs the check hourly with `--repair`.
+  - `db:privileges:enforce` revokes those grants, and `db:privileges:check` compares the runtime user's effective rights with the matrix in `App\Database\Privileges\PrivilegeGuard`. Every deploy runs both, and the scheduler runs the check every 5 minutes with `--repair` (ADR 0021).
   - A table or sequence with non-default rights goes into that matrix, deliberately.
   - Never `SET ROLE adaptiv1_pos`; every object must belong to `posown`.
   - Pin the connection's `search_path` to `public`.
