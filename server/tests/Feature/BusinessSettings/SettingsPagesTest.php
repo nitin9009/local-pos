@@ -108,6 +108,8 @@ it('lets only a Super Admin change platform defaults, recorded in the platform c
     $this->flushSession();
     $this->actingAs($superAdmin)->get(route('platform.settings.index'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('settings.0.key', 'einvoice.threshold_paise')->where('settings.0.value', 5_000_000_000));
+    // Whole rupees only: the page takes rupees.
+    $this->actingAs($superAdmin)->put(route('platform.settings.update'), ['key' => 'einvoice.threshold_paise', 'value' => 2_000_000_050])->assertSessionHasErrors('settings');
     $this->actingAs($superAdmin)->put(route('platform.settings.update'), ['key' => 'einvoice.threshold_paise', 'value' => 2_000_000_000])->assertSessionHasNoErrors();
 
     expect(app(Settings::class)->get('einvoice.threshold_paise'))->toBe(2_000_000_000)

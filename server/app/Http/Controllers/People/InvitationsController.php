@@ -66,6 +66,8 @@ final class InvitationsController extends Controller
                 'status' => $invitation->status(),
                 'open' => $invitation->isOpen(),
                 'expires_at' => $invitation->expires_at?->toIso8601String(),
+                'accepted_at' => $invitation->accepted_at?->toIso8601String(),
+                'revoked_at' => $invitation->revoked_at?->toIso8601String(),
             ])->values()->all(),
             'validHours' => OwnerInvitations::ttlHours(),
         ]);

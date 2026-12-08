@@ -125,6 +125,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - `TranslationsTest` enforces this. The Hindi should be reviewed by a native speaker before customers see it.
 - Colours come from the tokens in `packages/ui/src/tokens.css`. `DesignTokensContrastTest` checks AA in light and dark: 4.5:1 for text, 3:1 for focus rings and field borders.
 - Everything works from the keyboard: labelled controls, visible focus, `role="status"` for messages, and no `tabIndex={-1}` on controls.
+- Dates go only through `@/lib/dates` ("4 Dec 2026, 7:07 pm", never 4/12/2026; `DateFormatsTest`). Whole-rupee amounts are typed and shown with Indian grouping through `@/lib/money` and stored as paise.
 - Shared components and tokens go in `packages/ui`.
 
 ## Quality gates

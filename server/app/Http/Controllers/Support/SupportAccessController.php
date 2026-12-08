@@ -46,7 +46,7 @@ final class SupportAccessController extends Controller
     public function index(#[CurrentUser] User $user): Response
     {
         $sessions = SupportSession::query()
-            ->with(['requester:id,name', 'approver:id,name', 'elevations'])
+            ->with(['requester:id,name', 'approver:id,name', 'ender:id,name', 'elevations'])
             ->orderByDesc('requested_at')
             ->limit(30)
             ->get();
@@ -68,6 +68,7 @@ final class SupportAccessController extends Controller
                 'access_until' => $session->access_until?->toIso8601String(),
                 'ended_at' => $session->ended_at?->toIso8601String(),
                 'denial_reason' => $session->denial_reason,
+                'end_note' => $this->support->endNote($session, $user),
                 'summary' => $summaries[$session->id] ?? ['pages' => 0, 'changes' => 0, 'denied' => 0],
                 'elevations' => $session->elevations->sortByDesc('requested_at')->map(fn (SupportElevation $elevation): array => [
                     'id' => $elevation->id,

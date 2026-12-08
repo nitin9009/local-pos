@@ -505,3 +505,42 @@ it('records each refused action as support.denied, without the request body, and
         ->where('sessions.0.summary.denied', 2)
         ->where('sessions.0.summary.changes', 0));
 });
+
+it('says on both history lists who ended each session, or why it ran out, in the end-of-session words', function () {
+    $latest = function (User $user, string $route): ?string {
+        $this->flushSession();
+        $url = $route === 'platform' ? route('platform.support.show', $this->tenant->id) : route('support-access.index');
+
+        return $this->actingAs($user)->get($url)->assertOk()->viewData('page')['props']['sessions'][0]['end_note'];
+    };
+    $endAs = fn (User $user, SupportSession $session) => $this->context->run($this->tenant, fn () => app(SupportAccess::class)->end($user, SupportSession::query()->with('requester')->findOrFail($session->id)));
+
+    // Ended by the owner.
+    $endAs($this->owner, approveSupport(requestSupport()));
+    expect($latest($this->superAdmin, 'platform'))->toBe('Asha Owner at the business ended this support session.')
+        ->and($latest($this->owner, 'business'))->toBe('You ended this support session.')
+        ->and($latest($this->admin, 'business'))->toBe('Asha Owner at the business ended this support session.');
+
+    // Never answered. (A minute later, so the lists order it first.)
+    $this->travel(1)->minutes();
+    requestSupport();
+    $this->travel(2)->days();
+    expect($latest($this->owner, 'business'))->toBe('No one answered the request in time.');
+
+    // Approved, and its time ran out (before or after support:expire marks it).
+    approveSupport(requestSupport(60));
+    $this->travel(61)->minutes();
+    expect($latest($this->owner, 'business'))->toBe('This support session’s time ran out.');
+    $this->artisan('support:expire')->assertSuccessful();
+    expect($latest($this->superAdmin, 'platform'))->toBe('This support session’s time ran out.');
+
+    // Ended by the Super Admin.
+    $endAs($this->superAdmin, approveSupport(requestSupport()));
+    expect($latest($this->owner, 'business'))->toBe('Sam Support ended this support session.')
+        ->and($latest($this->superAdmin, 'platform'))->toBe('You ended this support session.');
+
+    // Open: nothing to say yet.
+    $this->travel(1)->minutes();
+    approveSupport(requestSupport());
+    expect($latest($this->owner, 'business'))->toBeNull();
+});

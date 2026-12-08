@@ -251,30 +251,48 @@ final readonly class SupportAccess
             return (string) __('That business is no longer active, so support access has ended.');
         }
 
-        $session = SupportSession::query()->find($sessionId);
+        $session = SupportSession::query()->with(['requester:id,name', 'ender:id,name'])->find($sessionId);
 
         if ($session === null || $session->requested_by !== $superAdmin->id) {
             return (string) __('Support access to that business has ended.');
         }
 
+        return $this->endNote($session, $superAdmin) ?? (string) __('Support access to that business has ended.');
+    }
+
+    /**
+     * Who ended a session, or why it ran out, as $viewer reads it; null
+     * while it is still pending or open. The same words as the message the
+     * Super Admin sees when support mode ends. Expects requester and ender
+     * loaded (no query here).
+     */
+    public function endNote(SupportSession $session, User $viewer): ?string
+    {
         if ($session->status === SupportSession::STATUS_ENDED) {
-            if ($session->ended_by === $session->requested_by) {
+            if ($session->ended_by !== null && $session->ended_by === $viewer->id) {
                 return (string) __('You ended this support session.');
             }
 
-            $name = $session->ended_by === null ? null : User::query()->whereKey($session->ended_by)->value('name');
+            if ($session->ended_by === $session->requested_by) {
+                return (string) __(':name ended this support session.', ['name' => $session->requester->name ?? '']);
+            }
 
-            return is_string($name)
+            $name = $session->ender?->name;
+
+            return $name !== null
                 ? (string) __(':name at the business ended this support session.', ['name' => $name])
                 : (string) __('The business ended this support session.');
         }
 
-        if ($session->status === SupportSession::STATUS_EXPIRED
-            || ($session->access_until !== null && ! $session->access_until->isFuture())) {
-            return (string) __('This support session’s time ran out.');
+        if ($session->isPending() || $session->isOpen()
+            || in_array($session->status, [SupportSession::STATUS_DENIED], true)) {
+            return null;
         }
 
-        return (string) __('Support access to that business has ended.');
+        // Expired, whether or not support:expire has marked it yet.
+        return $session->approved_at === null
+            ? (string) __('No one answered the request in time.')
+            : (string) __('This support session’s time ran out.');
     }
 
     /**

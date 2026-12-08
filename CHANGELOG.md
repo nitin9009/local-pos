@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (interface polish, ADR 0019 amendment)
+
+- The platform dashboard links to Tenants. It no longer says tenant management is still to come; only system health is.
+- Platform defaults:
+  - the e-invoicing threshold is typed and shown in whole rupees with Indian grouping (5,00,00,000) and still stored as integer paise. The server refuses part-rupees;
+  - the button says "Save", and is linked to its setting for screen readers.
+- Owner and member invitations say what happened to the link and when: "Accepted on …", "Revoked on …", "Expired on …" or "Expires on …".
+- Every date is unambiguous, for example "4 Dec 2026, 7:07 pm", never 4/12/2026. It's formatted only by `lib/dates.ts`, and `DateFormatsTest` enforces this.
+- Support access history, on both the owner's page and the platform page, says who ended each session or why it ran out, using the same words as the end-of-session message. An unanswered request says so.
+
 ### Fixed (support access, ADR 0024 amendment)
 
 - When a support session ends or expires, the Super Admin goes to the business's platform support page, which shows why: ended by someone at the business (named), ended by the Super Admin, its time ran out, or the business is no longer active. Before, they went to the business picker.

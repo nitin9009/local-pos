@@ -36,6 +36,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string|null $end_reason
  * @property-read User $requester
  * @property-read User|null $approver
+ * @property-read User|null $ender
  */
 class SupportSession extends Model
 {
@@ -65,6 +66,12 @@ class SupportSession extends Model
     public function approver(): BelongsTo
     {
         return $this->belongsTo(User::class, 'approved_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function ender(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'ended_by');
     }
 
     /** @return HasMany<SupportElevation, $this> */

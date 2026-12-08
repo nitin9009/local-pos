@@ -8,6 +8,7 @@ import { tk, useTrans } from '@/lib/i18n';
 import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
 import { index as supportAccessIndex } from '@/routes/support-access';
+import { formatDateTime } from '@/lib/dates';
 
 type Notice = {
     id: string;
@@ -83,10 +84,7 @@ function NoticeItem({ notice }: { notice: Notice }) {
                     dateTime={notice.created_at}
                     className="text-sm text-muted-foreground"
                 >
-                    {new Intl.DateTimeFormat(`${locale}-IN`, {
-                        dateStyle: 'medium',
-                        timeStyle: 'short',
-                    }).format(new Date(notice.created_at))}
+                    {formatDateTime(notice.created_at, locale)}
                 </time>
             </div>
             <NoticeText notice={notice} />

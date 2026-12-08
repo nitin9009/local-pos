@@ -5,7 +5,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
-import { paiseToRupees, rupeesToPaise } from '@/lib/limits';
+import {
+    groupWholeRupees,
+    regroupRupees,
+    wholeRupeesToPaise,
+} from '@/lib/money';
 import { index as platformSettings, update } from '@/routes/platform/settings';
 
 type Setting = {
@@ -60,39 +64,54 @@ function PlatformRow({ setting }: { setting: Setting }) {
     const { t } = useTrans();
     const paise = setting.type === 'paise';
     const [value, setValue] = useState(
-        paise ? paiseToRupees(Number(setting.value)) : String(setting.value),
+        paise
+            ? (groupWholeRupees(Number(setting.value)) ?? String(setting.value))
+            : String(setting.value),
     );
     const id = `platform-${setting.key.replace(/\./g, '-')}`;
+    const amount = paise ? wholeRupeesToPaise(value) : null;
+    const invalid = paise && amount === null;
 
     return (
         <li className="grid gap-2 rounded-xl border p-4">
-            <Label htmlFor={id}>
+            <Label htmlFor={id} id={`${id}-label`}>
                 {setting.label}
                 {paise ? ` (₹)` : ''}
             </Label>
             <Input
                 id={id}
                 value={value}
-                inputMode={paise ? 'decimal' : undefined}
+                inputMode={paise ? 'numeric' : undefined}
+                aria-invalid={invalid || undefined}
+                aria-describedby={invalid ? `${id}-error` : undefined}
                 onChange={(event) => setValue(event.target.value)}
-                className="max-w-xs"
+                onBlur={() => paise && setValue(regroupRupees(value))}
+                className="max-w-xs font-mono"
             />
+            {invalid && (
+                <p
+                    id={`${id}-error`}
+                    role="alert"
+                    className="text-sm text-destructive-foreground"
+                >
+                    {t('Enter whole rupees, for example 5,00,00,000.')}
+                </p>
+            )}
             <div>
                 <Button
                     type="button"
                     size="sm"
+                    disabled={invalid}
+                    aria-describedby={`${id}-label`}
                     onClick={() =>
                         router.put(
                             update().url,
-                            {
-                                key: setting.key,
-                                value: paise ? rupeesToPaise(value) : value,
-                            },
+                            { key: setting.key, value: paise ? amount : value },
                             { preserveScroll: true },
                         )
                     }
                 >
-                    {t('Save :setting', { setting: setting.label })}
+                    {t('Save')}
                 </Button>
             </div>
         </li>

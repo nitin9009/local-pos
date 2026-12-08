@@ -2,6 +2,7 @@ import { Head } from '@inertiajs/react';
 import Heading from '@/components/heading';
 import { tk, useTrans } from '@/lib/i18n';
 import { index as supportIndex } from '@/routes/support-access';
+import { formatDateTimeSeconds } from '@/lib/dates';
 
 type Entry = {
     seq: number;
@@ -29,11 +30,7 @@ export default function SupportAccessShow({
     entries: Entry[];
 }) {
     const { t, locale } = useTrans();
-    const format = (iso: string) =>
-        new Intl.DateTimeFormat(`${locale}-IN`, {
-            dateStyle: 'medium',
-            timeStyle: 'medium',
-        }).format(new Date(iso));
+    const format = (iso: string) => formatDateTimeSeconds(iso, locale);
 
     return (
         <>

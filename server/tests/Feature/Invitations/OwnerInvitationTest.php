@@ -94,6 +94,13 @@ it('lets someone new accept: their account, the business and its owner in one go
 
     // An Admin must set up two-factor sign-in before anything else.
     $this->get(route('dashboard'))->assertRedirect(route('security.edit'));
+
+    // The Tenants page says when it was accepted, not when the link expires.
+    signOut();
+    $this->actingAs($this->superAdmin)->get(route('platform.tenants.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('invitations.0.status', 'accepted')
+        ->where('invitations.0.accepted_at', $invitation->accepted_at?->toIso8601String())
+        ->where('invitations.0.revoked_at', null));
 });
 
 it('works once only', function () {

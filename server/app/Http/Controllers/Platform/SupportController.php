@@ -42,12 +42,12 @@ final class SupportController extends Controller
     /**
      * One business's support sessions, newest first.
      */
-    public function show(Request $request, string $tenant): Response
+    public function show(Request $request, #[CurrentUser] User $user, string $tenant): Response
     {
         $found = $this->tenant($tenant);
 
         $sessions = $this->tenants->run($found, fn () => SupportSession::query()
-            ->with(['approver:id,name'])
+            ->with(['approver:id,name', 'requester:id,name', 'ender:id,name'])
             ->orderByDesc('requested_at')
             ->limit(20)
             ->get());
@@ -67,6 +67,7 @@ final class SupportController extends Controller
                 'access_until' => $session->access_until?->toIso8601String(),
                 'approved_by' => $session->approver?->name,
                 'denial_reason' => $session->denial_reason,
+                'end_note' => $this->support->endNote($session, $user),
             ])->values()->all(),
             'minutes' => config('support.read_minutes'),
             'steppedUp' => StepUp::isFresh($request),

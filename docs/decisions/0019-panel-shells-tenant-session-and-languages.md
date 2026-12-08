@@ -81,3 +81,11 @@ lucide-react 1.x renders icons `aria-hidden` unless they're given an accessible 
 - `local/no-icon-only-control` is a small ESLint rule in `server/eslint.config.js`, with no new package. It fails on a `button`, `a`, `Button`, `Link`, `SidebarMenuButton` or `TextLink` whose children are only lucide icons, unless it has `aria-label`, `aria-labelledby`, `title` or spread props.
 - jsx-a11y's `control-has-associated-label` doesn't catch this, because it assumes any component child might render text.
 - Controls named only by an icon get `aria-label={t(...)}` or `sr-only` text. "Switch business" is named on its link.
+
+## Amendment (2026-12-08): dates and rupee amounts
+
+- **Dates** are formatted only by `resources/js/lib/dates.ts`, as "4 Dec 2026, 7:07 pm" in English and "4 दिस॰ 2026, 7:07 pm" in Hindi (`en-IN` / `hi-IN`). The month is a word, so a date is never 4/12/2026, which reads as April in some places and December in others.
+  - The options are spelled out (day, short month, year, 12-hour time) rather than `dateStyle`, whose output depends on the browser's ICU data.
+  - Audit trails add seconds; a time alone is used only where the day is plain from the context.
+  - `DateFormatsTest` names any other file that calls `Intl.DateTimeFormat`, `toLocaleString()` or `dateStyle`.
+- **Whole-rupee amounts** a person types, such as the e-invoicing threshold, are shown and typed with Indian grouping (₹5,00,00,000) through `resources/js/lib/money.ts`, and stored as integer paise. The server refuses part-rupees where a setting takes whole rupees (`multiple_of:100`).
