@@ -153,6 +153,59 @@ it('flags a missing guard', function () {
     }
 });
 
+it('reinstalls missing guards as the owner, and only those', function () {
+    $owner = DB::connection('pgsql_owner');
+    $owner->beginTransaction();
+
+    try {
+        // What the host had: the previous release's repair dropped the guard.
+        $owner->statement('DROP TRIGGER guard_delete ON public.einvoice_coverage_withdrawals');
+        $owner->statement('DROP TRIGGER guard_truncate ON public.password_reset_tokens');
+
+        expect(PrivilegeGuard::triggerProblems($owner))
+            ->toContain('table einvoice_coverage_withdrawals has no guard_delete trigger')
+            ->toContain('table password_reset_tokens has no guard_truncate trigger');
+
+        expect(TableGuards::installMissing($owner))->toBe([
+            'guard_delete on einvoice_coverage_withdrawals',
+            'guard_truncate on password_reset_tokens',
+        ])
+            ->and(PrivilegeGuard::triggerProblems($owner))->toBe([])
+            // Idempotent.
+            ->and(TableGuards::installMissing($owner))->toBe([]);
+    } finally {
+        $owner->rollBack();
+    }
+});
+
+it('installs no guard on a database that has them all', function () {
+    $owner = DB::connection('pgsql_owner');
+    $owner->beginTransaction();
+
+    try {
+        expect(TableGuards::installMissing($owner))->toBe([]);
+    } finally {
+        $owner->rollBack();
+    }
+});
+
+it('knows when the database has migrations this release does not', function () {
+    $owner = DB::connection('pgsql_owner');
+    $directory = database_path('migrations');
+
+    expect(PrivilegeGuard::unknownMigrations($owner, $directory))->toBe([]);
+
+    $owner->beginTransaction();
+
+    try {
+        $owner->table('migrations')->insert(['migration' => '2099_01_01_000000_from_the_next_release', 'batch' => 999]);
+
+        expect(PrivilegeGuard::unknownMigrations($owner, $directory))->toBe(['2099_01_01_000000_from_the_next_release']);
+    } finally {
+        $owner->rollBack();
+    }
+});
+
 it('flags an object the runtime role created in public', function () {
     // PostgreSQL 10 lets PUBLIC create in the public schema.
     DB::transaction(function () {

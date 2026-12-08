@@ -156,11 +156,46 @@ class PrivilegeGuard
     }
 
     /**
-     * Drops triggers outside the allowlist, as the owner (ADR 0021).
+     * Drops triggers outside the allowlist, as the owner (ADR 0021). Call
+     * only when migrationsUnknownToThisRelease() is empty: an older release
+     * would drop the triggers a newer one's migrations added.
      */
     public function dropUnknownTriggersAsOwner(): int
     {
         return self::dropUnknownTriggers($this->db->connection('pgsql_owner'));
+    }
+
+    /**
+     * Installs missing guard triggers, as the owner (ADR 0021 amendment).
+     *
+     * @return list<string> what was installed
+     */
+    public function installMissingGuardsAsOwner(): array
+    {
+        return TableGuards::installMissing($this->db->connection('pgsql_owner'));
+    }
+
+    /**
+     * Migrations the database has run that this release doesn't have: the
+     * schema is newer than this code. That happens while a deploy runs (the
+     * scheduler still runs the previous release) and after a rollback.
+     *
+     * @return list<string>
+     */
+    public function migrationsUnknownToThisRelease(): array
+    {
+        return self::unknownMigrations($this->db->connection('pgsql_owner'), database_path('migrations'));
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function unknownMigrations(ConnectionInterface $db, string $directory): array
+    {
+        $known = array_map(fn (string $file): string => basename($file, '.php'), glob($directory.'/*.php') ?: []);
+        $ran = array_map(fn (mixed $name): string => (string) $name, $db->table('migrations')->orderBy('id')->pluck('migration')->all());
+
+        return array_values(array_diff($ran, $known));
     }
 
     /**
