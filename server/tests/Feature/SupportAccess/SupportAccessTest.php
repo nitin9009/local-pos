@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Audit\Actor;
 use App\Http\Middleware\InitializeTenantFromSession;
 use App\Http\Middleware\SupportModeGuard;
 use App\Models\Membership;
@@ -9,6 +10,7 @@ use App\Models\Notice;
 use App\Models\SupportElevation;
 use App\Models\SupportSession;
 use App\Models\User;
+use App\Platform\Tenants\TenantService;
 use App\SupportAccess\StepUp;
 use App\SupportAccess\SupportAccess;
 use App\SupportAccess\SupportContext;
@@ -284,7 +286,9 @@ it('ends at once when the business ends it', function () {
 
     $this->context->run($this->tenant, fn () => app(SupportAccess::class)->end($this->admin, SupportSession::query()->with('requester')->findOrFail($session->id)));
 
-    $this->get(route('people.index'))->assertRedirect(route('tenant.select'));
+    $this->get(route('people.index'))
+        ->assertRedirect(route('platform.support.show', $this->tenant->id))
+        ->assertSessionHas(InitializeTenantFromSession::ENDED_KEY, 'Bina Admin at the business ended this support session.');
     expect(session(InitializeTenantFromSession::SUPPORT_KEY))->toBeNull()
         ->and(ownerNoticeKinds())->toContain('support.ended');
 });
@@ -294,7 +298,9 @@ it('expires on time, and the scheduler records it and tells the owner', function
 
     $this->travel(61)->minutes();
 
-    $this->get(route('people.index'))->assertRedirect(route('tenant.select'));
+    $this->get(route('people.index'))
+        ->assertRedirect(route('platform.support.show', $this->tenant->id))
+        ->assertSessionHas(InitializeTenantFromSession::ENDED_KEY, 'This support session’s time ran out.');
     expect(session(InitializeTenantFromSession::SUPPORT_KEY))->toBeNull();
 
     $this->artisan('support:expire')->assertSuccessful();
@@ -326,7 +332,9 @@ it('can\'t use a session for another business', function () {
     enterSupport();
     $other = tenantWithRoles('Other shop');
 
-    $this->withSession([InitializeTenantFromSession::SESSION_KEY => $other->id])->get(route('people.index'))->assertRedirect(route('tenant.select'));
+    $this->withSession([InitializeTenantFromSession::SESSION_KEY => $other->id])->get(route('people.index'))
+        ->assertRedirect(route('platform.support.show', $other->id))
+        ->assertSessionHas(InitializeTenantFromSession::ENDED_KEY, 'Support access to that business has ended.');
     expect(session(InitializeTenantFromSession::SUPPORT_KEY))->toBeNull();
 });
 
@@ -344,7 +352,7 @@ it('shows the business every session, with what was done in it', function () {
         ->where('sessions.0.id', $session->id)
         ->where('sessions.0.status', 'open')
         ->where('sessions.0.requested_by', 'Sam Support')
-        ->where('sessions.0.summary', ['pages' => 2, 'changes' => 0]));
+        ->where('sessions.0.summary', ['pages' => 2, 'changes' => 0, 'denied' => 0]));
 
     $this->actingAs($this->owner)->get(route('support-access.show', $session->id))->assertInertia(fn (Assert $page) => $page
         ->component('support-access/show')
@@ -414,4 +422,86 @@ it('shows each business\'s support status on the Tenants list from the platform 
 
     $this->context->run($this->tenant, fn () => app(SupportAccess::class)->end($this->owner, SupportSession::query()->with('requester')->findOrFail($session->id)));
     expect($status())->toBeNull();
+});
+
+it('sends an Inertia visit to the support page as a full page load once the business ends the session', function () {
+    $session = enterSupport();
+    $this->context->run($this->tenant, fn () => app(SupportAccess::class)->end($this->owner, SupportSession::query()->with('requester')->findOrFail($session->id)));
+
+    // 409 + X-Inertia-Location: the client loads the page in full, so the
+    // old page and its support banner don't survive.
+    $this->get(route('roles.index'), ['X-Inertia' => 'true', 'X-Requested-With' => 'XMLHttpRequest'])
+        ->assertStatus(409)
+        ->assertHeader('X-Inertia-Location', route('platform.support.show', $this->tenant->id));
+
+    $this->get(route('platform.support.show', $this->tenant->id))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('platform/support')
+        ->where('ended', 'Asha Owner at the business ended this support session.')
+        ->where('business.name', 'Help shop')
+        ->where('tenant', null)
+        ->where('support', null));
+    expect(session(InitializeTenantFromSession::SUPPORT_KEY))->toBeNull();
+});
+
+it('says when the Super Admin ended the session elsewhere, and answers a form post with 303', function () {
+    $session = enterSupport();
+    $this->context->run($this->tenant, fn () => app(SupportAccess::class)->end($this->superAdmin, SupportSession::query()->with('requester')->findOrFail($session->id)));
+
+    $this->post(route('people.deactivate', $this->adminMembership->id), ['reason' => 'Left the shop in November'])
+        ->assertStatus(303)
+        ->assertRedirect(route('platform.support.show', $this->tenant->id))
+        ->assertSessionHas(InitializeTenantFromSession::ENDED_KEY, 'You ended this support session.');
+
+    expect($this->context->run($this->tenant, fn () => Membership::query()->findOrFail($this->adminMembership->id)->status))->toBe('active');
+});
+
+it('says when the business is no longer active', function () {
+    enterSupport();
+    app(TenantService::class)->suspend($this->tenant, Actor::system(), 'Suspended for this test');
+
+    $this->get(route('dashboard'))
+        ->assertRedirect(route('platform.support.show', $this->tenant->id))
+        ->assertSessionHas(InitializeTenantFromSession::ENDED_KEY, 'That business is no longer active, so support access has ended.');
+});
+
+it('still signs out once the session has ended', function () {
+    $session = enterSupport();
+    $this->context->run($this->tenant, fn () => app(SupportAccess::class)->end($this->owner, SupportSession::query()->with('requester')->findOrFail($session->id)));
+
+    $this->post(route('logout'))->assertRedirect();
+    $this->assertGuest();
+});
+
+it('shows the platform sidebar, not a business, on a business\'s support page', function () {
+    $this->actingAs($this->superAdmin)->get(route('platform.support.show', $this->tenant->id))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('platform/support')
+        ->where('business.name', 'Help shop')
+        ->where('ended', null)
+        // The shared prop that shows "Switch business (current: …)".
+        ->where('tenant', null)
+        ->where('navigation', fn ($items) => collect($items)->pluck('href')->contains(route('platform.tenants.index', absolute: false))
+            && ! collect($items)->pluck('href')->contains(route('people.index', absolute: false))));
+});
+
+it('records each refused action as support.denied, without the request body, and counts them for the owner', function () {
+    enterSupport();
+
+    // Checks that only hide a button or a menu entry are not refused actions.
+    $this->get(route('dashboard'))->assertOk();
+    $this->put(route('business-settings.update'), ['key' => 'billing.rounding', 'level' => 'tenant', 'value' => 'none'])->assertForbidden();
+    $this->get(route('support-access.index'))->assertForbidden();
+
+    $denied = $this->context->run($this->tenant, fn () => DB::table('audit_log')->where('action', 'support.denied')->orderBy('seq')->get(['actor_type', 'actor_id', 'context']));
+
+    expect($denied->map(fn (object $entry): array => json_decode((string) $entry->context, true))->all())->toEqual([
+        ['method' => 'PUT', 'route' => 'business-settings.update', 'permission' => 'settings.manage'],
+        ['method' => 'GET', 'route' => 'support-access.index', 'permission' => 'support.view'],
+    ])
+        ->and($denied->pluck('actor_type')->unique()->all())->toBe(['support'])
+        ->and($denied->pluck('actor_id')->unique()->all())->toBe([$this->superAdmin->id]);
+
+    $this->flushSession();
+    $this->actingAs($this->owner)->get(route('support-access.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sessions.0.summary.denied', 2)
+        ->where('sessions.0.summary.changes', 0));
 });

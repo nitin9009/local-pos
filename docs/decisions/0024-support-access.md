@@ -168,3 +168,21 @@ Not applicable:
 - The PR template prompts for it.
 - A CI job (`support-allowlist`) fails any pull request that changes `server/config/support.php` without that line.
 - `CODEOWNERS` names Nitin for `server/config/support.php`, the permission catalogue, `docs/decisions/` and `docs/security/`. It only requests his review: GitHub enforces code-owner review only if branch protection is set to require it, and a pull request opened from his own account can't satisfy that.
+
+## Amendment (2026-12-08): after a session ends, and refused actions
+
+From the support-access end-to-end test on the host.
+
+- **After a session ends or expires**, the Super Admin's next request goes to that business's platform support page, with the reason shown there (`role="status"`), instead of the business picker. `SupportAccess::whyClosed()` gives the reason, read in the business's chain:
+  - someone at the business ended it (named);
+  - the Super Admin ended it, for example in another tab;
+  - its time ran out;
+  - the business is no longer active.
+
+  Signing out still signs out.
+- **Inertia requests get a full page load.** A client-side visit after the end used to leave the old page and its banner in place. `InitializeTenantFromSession` now answers an Inertia request with `409` and `X-Inertia-Location` (`Inertia::location`), so the browser loads the page in full. Other requests get a redirect: 302 for GET, 303 otherwise.
+- **The platform support page passes its business as `business`, not `tenant`.** The shared `tenant` prop means "inside a business" (ADR 0019). The page's own prop of that name had put **Switch business (current: …)** in the sidebar for a Super Admin who was in no business.
+- **Refused actions are recorded.** A request in support mode answered with 403 writes `support.denied` to the business's chain after the response, once READ WRITE is restored.
+  - It records the method, the route name and the first permission the Gate refused in that request. Never the request's body.
+  - The Gate notes every support-mode refusal in `SupportContext`. Only a 403 response makes them an entry, so checks that merely hide a button or a sidebar entry aren't recorded as refused actions.
+  - The owner's summary on the Support access page counts them: pages viewed, changes made, actions refused.

@@ -1,7 +1,7 @@
 # 0020. Invitations: owners of new businesses and members of existing ones
 
-- Status: Proposed
-- Date: 2026-12-01
+- Status: Accepted, with the link-lifetime amendment
+- Date: 2026-12-08 (proposed 2026-12-01)
 - Deciders: Nitin (product owner)
 - Relates to: ADRs 0004, 0007, 0012, 0014, 0015, 0017, 0018, 0019
 
@@ -22,7 +22,7 @@ On 1 December 2026 Nitin chose two things:
 2. **Tokens are never stored in plaintext.**
    - The `SendInvitation` job carries only the invitation's ID. It issues a fresh 48-character token, stores its SHA-256 hash and the expiry, and builds a `URL::temporarySignedRoute` link that goes straight into the email. The token never reaches the `jobs` table or the audit log.
    - Resending rotates the token, so the earlier link stops working at once.
-   - The link expires after `INVITATION_TTL_HOURS` (72 by default; the settings framework takes this over in PR-10).
+   - The link expires after `INVITATION_TTL_HOURS` (72 by default). This stays a platform security limit in `.env`; see the amendment.
 3. **Acceptance** (`AcceptInvitationController`, routes behind `signed`):
    - the token must be the invitation's current one, and the invitation pending: not accepted, revoked or expired;
    - the signed-in user, or the new account, must have the invited email address;
@@ -58,3 +58,11 @@ On 1 December 2026 Nitin chose two things:
 - Hierarchy's refusals aren't translated yet. The Invitations page shows one translated message instead; PR-07c translates the reasons.
 - Invitations take up to a minute to arrive on the host, because the worker runs from cron (ADR 0003).
 - A Super Admin sees a business's name and status on the Tenants page, never its data (ADR 0018).
+
+## Amendment (2026-12-08): the link lifetime stays a platform security limit
+
+§2 said the settings framework would take over `INVITATION_TTL_HOURS` in PR-10. On 8 December 2026 Nitin decided it won't.
+
+- **Deliberately not a business setting.** How long an access-granting link works is a security limit for the whole platform, like the session timeouts (ADR 0017). A business must not be able to lengthen it. ADR 0025 settings are for what a business may reasonably change, so this stays in `.env`, read through `config/invitations.php`.
+- **Allowed range: 1 to 168 hours** (1 hour to 7 days), 72 by default. `OwnerInvitations::assertSafeConfiguration()` runs at boot, beside `SupportPermissions::assertSafeConfiguration()`. It refuses to start with a value outside the range, or with one that isn't a whole number (which reads as 0). A typo can't leave links working for months, or expiring before anyone opens them. A deploy with a bad value fails its health check and rolls back.
+- Owner and member invitations use the same limit.

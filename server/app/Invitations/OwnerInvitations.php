@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * Invitations to own a new business (ADR 0012, ADR 0020). Only an active
@@ -30,6 +31,11 @@ use InvalidArgumentException;
  */
 final class OwnerInvitations
 {
+    /** The allowed range of INVITATION_TTL_HOURS (ADR 0020 amendment). */
+    public const MIN_TTL_HOURS = 1;
+
+    public const MAX_TTL_HOURS = 168;
+
     public function __construct(
         private readonly DatabaseManager $db,
         private readonly PlatformAuditLogger $audit,
@@ -199,9 +205,28 @@ final class OwnerInvitations
         });
     }
 
+    /**
+     * How long an invitation link works: INVITATION_TTL_HOURS, a platform
+     * security limit, deliberately not a business setting (ADR 0020
+     * amendment). Checked at boot by assertSafeConfiguration().
+     */
     public static function ttlHours(): int
     {
-        return max(1, config()->integer('invitations.ttl_hours'));
+        return config()->integer('invitations.ttl_hours');
+    }
+
+    /**
+     * Refuses to boot with a link lifetime outside MIN_TTL_HOURS to
+     * MAX_TTL_HOURS (ADR 0020 amendment): a typo must not leave links
+     * working for months, or expiring before anyone can open them.
+     */
+    public static function assertSafeConfiguration(): void
+    {
+        $hours = config('invitations.ttl_hours');
+
+        if (! is_int($hours) || $hours < self::MIN_TTL_HOURS || $hours > self::MAX_TTL_HOURS) {
+            throw new LogicException('INVITATION_TTL_HOURS must be a whole number of hours from '.self::MIN_TTL_HOURS.' to '.self::MAX_TTL_HOURS.' (ADR 0020).');
+        }
     }
 
     private function assertSuperAdmin(User $user): void

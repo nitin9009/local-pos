@@ -3,8 +3,9 @@
 declare(strict_types=1);
 
 /*
- * Invitations (ADR 0012, ADR 0020). A platform setting until the typed
- * settings framework (PR-10) takes it over.
+ * Invitations (ADR 0012, ADR 0020). The link lifetime is a platform
+ * security limit, set in .env, deliberately not a business setting
+ * (ADR 0020 amendment). 1 to 168 hours, checked at boot.
  */
 
 return [

@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Audit\AuthenticationAuditor;
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
+use App\Invitations\OwnerInvitations;
 use App\Models\Branch;
 use App\Models\CashierPin;
 use App\Models\Company;
@@ -117,6 +118,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Support may never be handed people, roles, devices or exports (ADR 0024).
         SupportPermissions::assertSafeConfiguration();
+
+        // Invitation links last 1 to 168 hours (ADR 0020 amendment).
+        OwnerInvitations::assertSafeConfiguration();
     }
 
     /**

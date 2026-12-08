@@ -229,6 +229,55 @@ final readonly class SupportAccess
     }
 
     /**
+     * A request refused in support mode (403): the route, the method and
+     * the first permission the Gate refused. Never the request's body.
+     */
+    public function recordDenied(SupportSession $session, Request $request, ?string $permission): void
+    {
+        $this->audit->record('support.denied', $session, null, null, [
+            'method' => $request->method(),
+            'route' => $request->route()?->getName(),
+            'permission' => $permission,
+        ], Actor::support($session->requested_by));
+    }
+
+    /**
+     * Why $superAdmin can no longer be in this session, in a sentence they
+     * can read. Run inside the session's business.
+     */
+    public function whyClosed(User $superAdmin, string $sessionId, ?Tenant $tenant): string
+    {
+        if ($tenant === null || $tenant->status !== Tenant::STATUS_ACTIVE) {
+            return (string) __('That business is no longer active, so support access has ended.');
+        }
+
+        $session = SupportSession::query()->find($sessionId);
+
+        if ($session === null || $session->requested_by !== $superAdmin->id) {
+            return (string) __('Support access to that business has ended.');
+        }
+
+        if ($session->status === SupportSession::STATUS_ENDED) {
+            if ($session->ended_by === $session->requested_by) {
+                return (string) __('You ended this support session.');
+            }
+
+            $name = $session->ended_by === null ? null : User::query()->whereKey($session->ended_by)->value('name');
+
+            return is_string($name)
+                ? (string) __(':name at the business ended this support session.', ['name' => $name])
+                : (string) __('The business ended this support session.');
+        }
+
+        if ($session->status === SupportSession::STATUS_EXPIRED
+            || ($session->access_until !== null && ! $session->access_until->isFuture())) {
+            return (string) __('This support session’s time ran out.');
+        }
+
+        return (string) __('Support access to that business has ended.');
+    }
+
+    /**
      * The first write under each current elevation: recorded, told to the owner.
      *
      * @param  list<SupportElevation>  $elevations
@@ -435,9 +484,10 @@ final readonly class SupportAccess
     }
 
     /**
-     * Pages viewed and changes made in a session, from its audit trail.
+     * Pages viewed, changes made and requests refused in a session, from its
+     * audit trail.
      *
-     * @return array{pages: int, changes: int}
+     * @return array{pages: int, changes: int, denied: int}
      */
     public function summary(SupportSession $session): array
     {
@@ -447,8 +497,9 @@ final readonly class SupportAccess
             ->whereRaw("coalesce((context->>'partial')::boolean, false) = false")
             ->count();
         $changes = (clone $trail)->where('action', 'not like', 'support.%')->count();
+        $denied = (clone $trail)->where('action', 'support.denied')->count();
 
-        return ['pages' => $pages, 'changes' => $changes];
+        return ['pages' => $pages, 'changes' => $changes, 'denied' => $denied];
     }
 
     /**

@@ -28,7 +28,10 @@ use Symfony\Component\HttpFoundation\Response;
  * A Super Admin in support mode (ADR 0024) takes a second path: the
  * support session named in the session must be approved, not ended,
  * inside its window, theirs, and its business active, checked on every
- * request. Otherwise support mode ends and the business is cleared.
+ * request. Otherwise support mode ends, the business is cleared, and the
+ * Super Admin goes to that business's support page with the reason. An
+ * Inertia request gets a 409 with X-Inertia-Location, so the browser loads
+ * the page in full rather than patching the old one.
  *
  * EndTenancy ends the tenant after every response.
  */
@@ -38,6 +41,9 @@ final class InitializeTenantFromSession
 
     /** The support session a Super Admin entered (ADR 0024). */
     public const SUPPORT_KEY = 'support.session_id';
+
+    /** Flashed for the platform support page: why support mode ended. */
+    public const ENDED_KEY = 'support.ended';
 
     /** Set once the single-tenant shortcut has been tried for this session. */
     private const CHECKED_KEY = 'tenant.checked';
@@ -114,33 +120,54 @@ final class InitializeTenantFromSession
 
     /**
      * Support mode: start the business and the support context, or end
-     * support mode with a message.
+     * support mode and send the Super Admin to the business's support page
+     * with the reason.
      */
     private function support(Request $request, User $user, Closure $next): Response
     {
         $session = $request->session();
         $tenantId = $session->get(self::SESSION_KEY);
+        $supportId = (string) $session->get(self::SUPPORT_KEY);
         $tenant = is_string($tenantId) ? Tenant::query()->find($tenantId) : null;
         $current = null;
 
         if ($tenant instanceof Tenant && $tenant->status === Tenant::STATUS_ACTIVE) {
             $this->tenants->initialize($tenant);
-            $current = $this->support->current($user, (string) $session->get(self::SUPPORT_KEY));
+            $current = $this->support->current($user, $supportId);
         }
 
-        if ($current === null) {
-            if ($this->tenants->isInitialized()) {
-                $this->tenants->end();
-            }
-
-            self::forget($request);
-            Inertia::flash('toast', ['type' => 'info', 'message' => __('Support access to that business has ended.')]);
+        if ($current !== null) {
+            $this->supportContext->start(...$current);
 
             return $next($request);
         }
 
-        $this->supportContext->start(...$current);
+        // Why, read inside the business (support_sessions is a tenant table).
+        $reason = $tenant instanceof Tenant
+            ? $this->tenants->run($tenant, fn (): string => $this->support->whyClosed($user, $supportId, $tenant))
+            : $this->support->whyClosed($user, $supportId, null);
 
-        return $next($request);
+        if ($this->tenants->isInitialized()) {
+            $this->tenants->end();
+        }
+
+        self::forget($request);
+
+        // Signing out still signs out.
+        if ($request->route()?->getName() === 'logout') {
+            return $next($request);
+        }
+
+        $session->flash(self::ENDED_KEY, $reason);
+
+        $to = $tenant instanceof Tenant && $user->is_super_admin
+            ? route('platform.support.show', $tenant->id)
+            : route('dashboard');
+
+        // A full page load for Inertia (409 + X-Inertia-Location): the old
+        // page, its banner and its deferred props must not survive.
+        return $request->header('X-Inertia') !== null
+            ? Inertia::location($to)
+            : redirect()->to($to, $request->isMethod('GET') ? 302 : 303);
     }
 }

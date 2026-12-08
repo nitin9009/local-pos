@@ -68,7 +68,7 @@ final class SupportAccessController extends Controller
                 'access_until' => $session->access_until?->toIso8601String(),
                 'ended_at' => $session->ended_at?->toIso8601String(),
                 'denial_reason' => $session->denial_reason,
-                'summary' => $summaries[$session->id] ?? ['pages' => 0, 'changes' => 0],
+                'summary' => $summaries[$session->id] ?? ['pages' => 0, 'changes' => 0, 'denied' => 0],
                 'elevations' => $session->elevations->sortByDesc('requested_at')->map(fn (SupportElevation $elevation): array => [
                     'id' => $elevation->id,
                     'status' => self::status($elevation),
@@ -161,7 +161,7 @@ final class SupportAccessController extends Controller
      * span of all listed sessions, bucketed here.
      *
      * @param  list<SupportSession>  $sessions
-     * @return array<string, array{pages: int, changes: int}>
+     * @return array<string, array{pages: int, changes: int, denied: int}>
      */
     private function summaries(array $sessions): array
     {
@@ -194,6 +194,7 @@ final class SupportAccessController extends Controller
 
         $pages = array_fill_keys(array_keys($windows), 0);
         $changes = $pages;
+        $denied = $pages;
 
         foreach ($entries as $entry) {
             $at = CarbonImmutable::parse((string) $entry->occurred_at);
@@ -208,6 +209,8 @@ final class SupportAccessController extends Controller
                     if (! (is_array($context) && ($context['partial'] ?? false) === true)) {
                         $pages[$id]++;
                     }
+                } elseif ($entry->action === 'support.denied') {
+                    $denied[$id]++;
                 } elseif (! str_starts_with((string) $entry->action, 'support.')) {
                     $changes[$id]++;
                 }
@@ -216,7 +219,7 @@ final class SupportAccessController extends Controller
 
         $summaries = [];
         foreach ($pages as $id => $count) {
-            $summaries[(string) $id] = ['pages' => $count, 'changes' => $changes[$id]];
+            $summaries[(string) $id] = ['pages' => $count, 'changes' => $changes[$id], 'denied' => $denied[$id]];
         }
 
         return $summaries;

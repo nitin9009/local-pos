@@ -45,7 +45,7 @@ type Session = {
     access_until: string | null;
     ended_at: string | null;
     denial_reason: string | null;
-    summary: { pages: number; changes: number };
+    summary: { pages: number; changes: number; denied: number };
     elevations: Elevation[];
 };
 
@@ -178,10 +178,14 @@ function SessionCard({
             )}
             {session.approved_by !== null && (
                 <p className="text-sm">
-                    {t(':pages pages viewed, :changes changes made.', {
-                        pages: session.summary.pages,
-                        changes: session.summary.changes,
-                    })}{' '}
+                    {t(
+                        ':pages pages viewed, :changes changes made, :denied actions refused.',
+                        {
+                            pages: session.summary.pages,
+                            changes: session.summary.changes,
+                            denied: session.summary.denied,
+                        },
+                    )}{' '}
                     <Link
                         href={show(session.id)}
                         className="underline underline-offset-4"

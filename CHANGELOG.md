@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (support access, ADR 0024 amendment)
+
+- When a support session ends or expires, the Super Admin goes to the business's platform support page, which shows why: ended by someone at the business (named), ended by the Super Admin, its time ran out, or the business is no longer active. Before, they went to the business picker.
+- Client-side (Inertia) navigation after the end now does a full page load (409 with `X-Inertia-Location`). Before, it left the old page and its banner in place.
+- The platform support page no longer shows **Switch business (current: …)** in the sidebar. Its prop is now `business`, so it no longer replaces the shared `tenant` prop.
+
+### Added
+
+- Refused actions in support mode are recorded as `support.denied`, with the method, route and permission but never the body. The owner's session summary counts them.
+- `INVITATION_TTL_HOURS` is checked at boot: a whole number of hours from 1 to 168 (ADR 0020 amendment).
+
+### Changed
+
+- ADR 0020 is Accepted, amended: the invitation link lifetime stays a platform security limit in `.env`, deliberately not a business setting.
+
 ### Security (issued document numbers, ADR 0025 amendment)
 
 - Issued document numbers can't be changed:
