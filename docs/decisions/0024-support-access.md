@@ -1,7 +1,7 @@
 # 0024. Super Admin support access
 
-- Status: Proposed
-- Date: 2026-12-03
+- Status: Accepted
+- Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §5 (support access for Super Admin); ADRs 0004 §8, 0014, 0015, 0017, 0018, 0019, 0023 (amendment: in-app notices)
 

@@ -1,7 +1,7 @@
 # 0022. Counters and devices: sign-up, approval, keys and tokens
 
-- Status: Proposed
-- Date: 2026-12-02
+- Status: Accepted
+- Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md TDR-5, TDR-9, ADM-04, §8 (offline sync), security table; build-brief.md §5 (Cashier PIN only on a registered device); ADRs 0004, 0005, 0014, 0015, 0016, 0018, 0021
 

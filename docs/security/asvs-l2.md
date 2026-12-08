@@ -71,7 +71,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | --- | --- | --- | --- |
 | 7.1.1 | No credentials or session tokens in logs | Met | `AuthenticationAuditTest` (no password in entries) |
 | 7.1.3 | Security events logged (sign-in success and failure, lockouts) | Met | `AuthenticationAuditor`; `AuthenticationAuditTest`, `LoginThrottleTest` |
-| 7.3.1–7.3.3 | Logs protected from change | Met | Append-only, hash-chained audit log (ADR 0015) |
+| 7.3.1–7.3.3 | Logs protected from change | Met | Append-only, hash-chained audit log (ADR 0015). Issued GST document numbers are also immutable: no UPDATE or DELETE for the runtime user, plus table-owner triggers that hold while cPanel re-grants (ADR 0025 amendment) |
 | 7.4.1 | Generic error message for unexpected errors | Met | `APP_DEBUG=false` in staging and production |
 
 ## V8 Data protection, V9 Communications
