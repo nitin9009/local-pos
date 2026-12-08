@@ -126,7 +126,9 @@ it('is set only for the whole business, by someone with settings.manage there, a
     $this->context->run($this->tenant, function () {
         $changes = DB::table('audit_log')->where('action', 'setting.changed')->pluck('new_values')
             ->map(fn (mixed $values): mixed => json_decode((string) $values, true));
-        expect($changes->all())->toContain(['key' => 'security.require_two_factor', 'scope_type' => 'tenant', 'scope_id' => null, 'value' => true]);
+        // jsonb reorders keys: compare by key, not position.
+        $entry = $changes->first(fn (mixed $values): bool => is_array($values) && ($values['key'] ?? null) === 'security.require_two_factor');
+        expect($entry)->toBeArray()->toMatchArray(['key' => 'security.require_two_factor', 'scope_type' => 'tenant', 'scope_id' => null, 'value' => true]);
     });
 });
 
@@ -171,7 +173,9 @@ it('shows the Super Admin whether each owner uses two-factor sign-in, without re
     $ownerTwoFactor = function (Tenant $tenant) use ($superAdmin): mixed {
         $tenants = $this->actingAs($superAdmin)->get(route('platform.tenants.index'))->viewData('page')['props']['tenants'];
 
-        return collect($tenants)->firstWhere('id', $tenant->id)['owner_two_factor'] ?? 'missing';
+        $row = collect($tenants)->firstWhere('id', $tenant->id);
+
+        return is_array($row) && array_key_exists('owner_two_factor', $row) ? $row['owner_two_factor'] : 'missing';
     };
 
     expect($ownerTwoFactor($this->tenant))->toBeFalse()
