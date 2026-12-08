@@ -99,7 +99,8 @@ return [
             'default' => 5_000_000_000,
             'scopes' => ['platform'],
             'permission' => 'platform.settings.manage',
-            'rules' => ['min:0'],
+            // Whole rupees: the Platform defaults page takes rupees, not paise.
+            'rules' => ['min:0', 'multiple_of:100'],
         ],
 
         'setup.completed_steps' => [

@@ -4,6 +4,7 @@ import { Building2, Inbox, LayoutGrid, ServerCog } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { tk, useTrans } from '@/lib/i18n';
 import { dashboard } from '@/routes';
+import { index as tenantsIndex } from '@/routes/platform/tenants';
 import { show as setupShow } from '@/routes/setup';
 import { select as selectTenant } from '@/routes/tenant';
 
@@ -64,10 +65,17 @@ export default function Dashboard({ view, setup }: Props) {
                         </h1>
                         <EmptyState
                             icon={<ServerCog />}
-                            title={t('Platform tools are on their way')}
+                            title={t('Businesses')}
                             description={t(
-                                'Tenant management and system health arrive in a later release. Super Admins see tenant data only through support access.',
+                                'Invite the owner of a new business, see each business’s status, and ask for support access on the Tenants page. Super Admins see a business’s data only through support access. System health arrives in a later release.',
                             )}
+                            action={
+                                <Button asChild>
+                                    <Link href={tenantsIndex()}>
+                                        {t('Go to Tenants')}
+                                    </Link>
+                                </Button>
+                            }
                         />
                     </>
                 )}

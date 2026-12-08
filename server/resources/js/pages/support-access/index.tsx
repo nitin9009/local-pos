@@ -20,6 +20,7 @@ import {
     deny as denyWrite,
     end as endWrite,
 } from '@/routes/support-access/elevations';
+import { formatDateTime } from '@/lib/dates';
 
 type Status = 'requested' | 'open' | 'denied' | 'expired' | 'ended';
 
@@ -45,6 +46,7 @@ type Session = {
     access_until: string | null;
     ended_at: string | null;
     denial_reason: string | null;
+    end_note: string | null;
     summary: { pages: number; changes: number; denied: number };
     elevations: Elevation[];
 };
@@ -52,13 +54,7 @@ type Session = {
 function useFormat() {
     const { locale } = useTrans();
 
-    return (iso: string | null) =>
-        iso === null
-            ? ''
-            : new Intl.DateTimeFormat(`${locale}-IN`, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-              }).format(new Date(iso));
+    return (iso: string | null) => formatDateTime(iso, locale);
 }
 
 /**
@@ -174,6 +170,11 @@ function SessionCard({
             {session.denial_reason && (
                 <p className="text-sm text-muted-foreground">
                     {t('Denied: :reason', { reason: session.denial_reason })}
+                </p>
+            )}
+            {session.end_note && (
+                <p className="text-sm text-muted-foreground">
+                    {session.end_note}
                 </p>
             )}
             {session.approved_by !== null && (

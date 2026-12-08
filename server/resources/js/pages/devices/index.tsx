@@ -20,6 +20,7 @@ import {
     rename as renameCounter,
     store as storeCounter,
 } from '@/routes/devices/counters';
+import { formatDateTime, formatTime } from '@/lib/dates';
 
 type Branch = { id: string; name: string };
 
@@ -653,20 +654,6 @@ function keyStorage(
 
 function intlLocale(locale: string): string {
     return `${locale}-IN`;
-}
-
-function formatTime(iso: string, locale: string): string {
-    return new Intl.DateTimeFormat(intlLocale(locale), {
-        hour: 'numeric',
-        minute: '2-digit',
-    }).format(new Date(iso));
-}
-
-function formatDateTime(iso: string, locale: string): string {
-    return new Intl.DateTimeFormat(intlLocale(locale), {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    }).format(new Date(iso));
 }
 
 /** "5 minutes ago", in the interface language. */

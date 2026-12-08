@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import { enter, store } from '@/routes/platform/support';
 import { index as tenantsIndex } from '@/routes/platform/tenants';
+import { formatDateTime } from '@/lib/dates';
 
 type Session = {
     id: string;
@@ -19,6 +20,7 @@ type Session = {
     access_until: string | null;
     approved_by: string | null;
     denial_reason: string | null;
+    end_note: string | null;
 };
 
 /**
@@ -43,13 +45,7 @@ export default function PlatformSupport({
 }) {
     const { t, locale } = useTrans();
     const { errors } = usePage().props as { errors?: Record<string, string> };
-    const format = (iso: string | null) =>
-        iso === null
-            ? ''
-            : new Intl.DateTimeFormat(`${locale}-IN`, {
-                  dateStyle: 'medium',
-                  timeStyle: 'short',
-              }).format(new Date(iso));
+    const format = (iso: string | null) => formatDateTime(iso, locale);
     const open = sessions.find((session) => session.status === 'open');
     const waiting = sessions.some((session) => session.status === 'requested');
 
@@ -198,6 +194,11 @@ export default function PlatformSupport({
                                     {t('Denied: :reason', {
                                         reason: session.denial_reason,
                                     })}
+                                </p>
+                            )}
+                            {session.end_note && (
+                                <p className="text-muted-foreground">
+                                    {session.end_note}
                                 </p>
                             )}
                         </li>

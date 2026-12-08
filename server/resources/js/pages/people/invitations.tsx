@@ -4,7 +4,10 @@ import { Mail } from 'lucide-react';
 import { useState } from 'react';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import { InvitationStatus } from '@/components/invitation-status';
+import {
+    InvitationStatus,
+    InvitationWhen,
+} from '@/components/invitation-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -34,6 +37,8 @@ type Props = {
         status: string;
         open: boolean;
         expires_at: string | null;
+        accepted_at: string | null;
+        revoked_at: string | null;
     }[];
     validHours: number;
 };
@@ -53,14 +58,10 @@ export default function PeopleInvitations({
     invitations,
     validHours,
 }: Props) {
-    const { t, locale } = useTrans();
+    const { t } = useTrans();
     const { tenant } = usePage().props;
     const [roleId, setRoleId] = useState(roles[0]?.id ?? '');
     const scopeType = roles.find((role) => role.id === roleId)?.scope_type;
-    const date = (iso: string | null) =>
-        iso
-            ? new Date(iso).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN')
-            : '—';
 
     return (
         <>
@@ -249,7 +250,7 @@ export default function PeopleInvitations({
                                             scope="col"
                                             className="px-3 py-2 font-medium"
                                         >
-                                            {t('Link expires')}
+                                            {t('Link')}
                                         </th>
                                         <th
                                             scope="col"
@@ -283,7 +284,9 @@ export default function PeopleInvitations({
                                                 />
                                             </td>
                                             <td className="px-3 py-2">
-                                                {date(invitation.expires_at)}
+                                                <InvitationWhen
+                                                    invitation={invitation}
+                                                />
                                             </td>
                                             <td className="px-3 py-2">
                                                 {invitation.open && (

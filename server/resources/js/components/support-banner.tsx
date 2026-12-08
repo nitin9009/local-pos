@@ -8,6 +8,7 @@ import { useTrans } from '@/lib/i18n';
 import { end, leave, stepUp } from '@/routes/platform/support';
 import { store as requestWrite } from '@/routes/platform/support/elevations';
 import { index as supportAccessIndex } from '@/routes/support-access';
+import { formatTime } from '@/lib/dates';
 
 export type SupportBannerProps = {
     session_id: string;
@@ -24,17 +25,6 @@ export type SupportActivity = {
     open: { name: string; until: string | null } | null;
     pending: number;
 };
-
-function formatTime(iso: string | null, locale: string): string {
-    if (iso === null) {
-        return '';
-    }
-
-    return new Intl.DateTimeFormat(`${locale}-IN`, {
-        hour: 'numeric',
-        minute: '2-digit',
-    }).format(new Date(iso));
-}
 
 /**
  * The Super Admin's banner in support mode (ADR 0024 §6): on every page of

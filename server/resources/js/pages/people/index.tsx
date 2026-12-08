@@ -13,6 +13,7 @@ import { deactivate, index as peopleIndex, reactivate } from '@/routes/people';
 import { issue as issuePin, unlock as unlockPin } from '@/routes/people/pin';
 import { resetAll as resetAllPins } from '@/routes/people/pins';
 import { assign, remove } from '@/routes/people/roles';
+import { formatDateTime } from '@/lib/dates';
 
 type Member = {
     id: string;
@@ -591,17 +592,6 @@ function ResetAllPins() {
             )}
         </Form>
     );
-}
-
-function formatDateTime(iso: string | null, locale: string): string {
-    if (iso === null) {
-        return '';
-    }
-
-    return new Intl.DateTimeFormat(`${locale}-IN`, {
-        dateStyle: 'medium',
-        timeStyle: 'short',
-    }).format(new Date(iso));
 }
 
 PeopleIndex.layout = {

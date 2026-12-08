@@ -3,7 +3,10 @@ import { Form, Head, Link } from '@inertiajs/react';
 import { Building2 } from 'lucide-react';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
-import { InvitationStatus } from '@/components/invitation-status';
+import {
+    InvitationStatus,
+    InvitationWhen,
+} from '@/components/invitation-status';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -11,6 +14,7 @@ import { tk, useTrans } from '@/lib/i18n';
 import { resend, revoke, store } from '@/routes/platform/invitations';
 import { show as supportShow } from '@/routes/platform/support';
 import { index as tenantsIndex } from '@/routes/platform/tenants';
+import { formatTime } from '@/lib/dates';
 
 type Props = {
     tenants: {
@@ -28,6 +32,8 @@ type Props = {
         status: string;
         open: boolean;
         expires_at: string | null;
+        accepted_at: string | null;
+        revoked_at: string | null;
         send_count: number;
     }[];
     validHours: number;
@@ -48,15 +54,7 @@ export default function PlatformTenants({
     validHours,
 }: Props) {
     const { t, locale } = useTrans();
-    const date = (iso: string | null) =>
-        iso
-            ? new Date(iso).toLocaleString(locale === 'hi' ? 'hi-IN' : 'en-IN')
-            : '—';
-    const formatTime = (iso: string) =>
-        new Intl.DateTimeFormat(`${locale}-IN`, {
-            hour: 'numeric',
-            minute: '2-digit',
-        }).format(new Date(iso));
+    const time = (iso: string) => formatTime(iso, locale);
 
     return (
         <>
@@ -167,7 +165,7 @@ export default function PlatformTenants({
                                             scope="col"
                                             className="px-3 py-2 font-medium"
                                         >
-                                            {t('Link expires')}
+                                            {t('Link')}
                                         </th>
                                         <th
                                             scope="col"
@@ -197,7 +195,9 @@ export default function PlatformTenants({
                                                 />
                                             </td>
                                             <td className="px-3 py-2">
-                                                {date(invitation.expires_at)}
+                                                <InvitationWhen
+                                                    invitation={invitation}
+                                                />
                                             </td>
                                             <td className="px-3 py-2">
                                                 {invitation.open && (
@@ -317,7 +317,7 @@ export default function PlatformTenants({
                                                     ? t(
                                                           'Support active until :time',
                                                           {
-                                                              time: formatTime(
+                                                              time: time(
                                                                   tenant.support
                                                                       .until,
                                                               ),
