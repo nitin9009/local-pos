@@ -521,7 +521,8 @@ it('says on both history lists who ended each session, or why it ran out, in the
         ->and($latest($this->owner, 'business'))->toBe('You ended this support session.')
         ->and($latest($this->admin, 'business'))->toBe('Asha Owner at the business ended this support session.');
 
-    // Never answered.
+    // Never answered. (A minute later, so the lists order it first.)
+    $this->travel(1)->minutes();
     requestSupport();
     $this->travel(2)->days();
     expect($latest($this->owner, 'business'))->toBe('No one answered the request in time.');
