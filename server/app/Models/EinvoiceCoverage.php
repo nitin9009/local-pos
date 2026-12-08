@@ -24,7 +24,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $pan
  * @property CarbonImmutable $covered_from always 1 April
  * @property string $turnover_declaration_id
- * @property int|null $threshold_paise the threshold it was recorded under (null before it was kept)
+ * @property int $threshold_paise the threshold it was recorded under
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read TurnoverDeclaration $declaration

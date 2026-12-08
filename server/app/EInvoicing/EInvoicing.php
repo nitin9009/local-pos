@@ -266,7 +266,8 @@ final readonly class EInvoicing
      *  1. coverage recorded from $declaration's year that the year's
      *     declaration in force no longer supports (it no longer exceeds the
      *     threshold the coverage was recorded under) is withdrawn, with the
-     *     correction's reason; it is never changed or deleted;
+     *     correction's reason; it is never changed or deleted. Coverage that
+     *     is final stays, and the correction is audited against it;
      *  2. if the declarations in force show coverage earlier than any still
      *     recorded, that coverage is recorded.
      *
@@ -289,8 +290,7 @@ final readonly class EInvoicing
 
         foreach ($active as $coverage) {
             $inForce = $latest[$coverage->declaration->financial_year] ?? null;
-            // Rows recorded before the threshold was kept with them use today's.
-            $limit = $coverage->threshold_paise ?? $threshold;
+            $limit = $coverage->threshold_paise;
             $supported = $inForce !== null && $inForce->turnover_paise > $limit;
 
             if ($supported || $coverage->declaration->financial_year !== $year) {
@@ -300,9 +300,27 @@ final readonly class EInvoicing
             }
 
             if ($this->isFinal($coverage)) {
-                throw new InvalidArgumentException((string) __('E-invoicing has applied to this PAN since :date and documents have been issued under it, so a correction can’t withdraw it.', [
-                    'date' => $coverage->covered_from->toDateString(),
-                ]));
+                // Final: the correction stands (declared turnover must stay
+                // accurate for audits and the annual return), and so does the coverage.
+                $recorded = self::earlier($recorded, $coverage->covered_from->toDateString());
+
+                $this->audit->record('einvoice.correction_after_final', $coverage,
+                    [
+                        'covered_from' => $coverage->covered_from->toDateString(),
+                        'declaration_id' => $coverage->turnover_declaration_id,
+                        'turnover_paise' => $coverage->declaration->turnover_paise,
+                        'threshold_paise' => $limit,
+                    ],
+                    [
+                        'pan' => $pan,
+                        'financial_year' => $year,
+                        'declaration_id' => $declaration->id,
+                        'turnover_paise' => $declaration->turnover_paise,
+                        'reason' => $declaration->reason,
+                    ],
+                    $context, Actor::user($actor->id));
+
+                continue;
             }
 
             $withdrawal = new EinvoiceCoverageWithdrawal([
@@ -368,8 +386,44 @@ final readonly class EInvoicing
     }
 
     /**
+     * The years whose declaration in force no longer supports the coverage
+     * they recorded, where that coverage stays because it is final:
+     * [pan => [year => covered_from]]. Two queries.
+     *
+     * @param  list<string>  $pans
+     * @param  array<string, array<int, TurnoverDeclaration>>  $latest  from latestDeclarations()
+     * @return array<string, array<int, string>>
+     */
+    public function coverageHeld(array $pans, array $latest): array
+    {
+        $held = [];
+
+        if ($pans === []) {
+            return $held;
+        }
+
+        $rows = EinvoiceCoverage::query()
+            ->whereIn('pan', $pans)
+            ->whereDoesntHave('withdrawal')
+            ->with('declaration:id,financial_year')
+            ->get();
+
+        foreach ($rows as $coverage) {
+            $year = $coverage->declaration->financial_year;
+            $inForce = $latest[$coverage->pan][$year] ?? null;
+
+            if ($inForce !== null && $inForce->turnover_paise <= $coverage->threshold_paise && $this->isFinal($coverage)) {
+                $held[$coverage->pan][$year] = $coverage->covered_from->toDateString();
+            }
+        }
+
+        return $held;
+    }
+
+    /**
      * Whether coverage is final: once the business has issued a document
-     * dated on or after it starts, it can never be withdrawn.
+     * dated on or after it starts, it can never be withdrawn. A correction
+     * after that is still saved, and audited as einvoice.correction_after_final.
      */
     private function isFinal(EinvoiceCoverage $coverage): bool
     {

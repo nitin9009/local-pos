@@ -22,7 +22,11 @@ type DeclarationRow = {
 };
 
 /** The declaration in force for a year, and the corrections it replaced (newest first). */
-type Declaration = DeclarationRow & { replaced: DeclarationRow[] };
+type Declaration = DeclarationRow & {
+    replaced: DeclarationRow[];
+    /** Coverage that stays although this year no longer supports it: documents were issued under it. */
+    coverage_held_from: string | null;
+};
 
 type Pan = {
     pan: string;
@@ -175,6 +179,13 @@ export default function EInvoicingIndex({
                                                     key={`${row.financial_year}-in-force`}
                                                     row={row}
                                                     status={t('In force')}
+                                                    note={
+                                                        row.coverage_held_from
+                                                            ? t(
+                                                                  'Coverage stays because documents were issued under it',
+                                                              )
+                                                            : undefined
+                                                    }
                                                 />,
                                                 ...row.replaced.map(
                                                     (earlier, index) => (
@@ -208,10 +219,12 @@ export default function EInvoicingIndex({
 function DeclarationTableRow({
     row,
     status,
+    note,
     replaced = false,
 }: {
     row: DeclarationRow;
     status: string;
+    note?: string;
     replaced?: boolean;
 }) {
     const { locale } = useTrans();
@@ -229,7 +242,14 @@ function DeclarationTableRow({
                 {formatDateTime(row.declared_at, locale)}
             </td>
             <td className="py-2 pr-4">{row.reason ?? ''}</td>
-            <td className="py-2">{status}</td>
+            <td className="py-2">
+                {status}
+                {note && (
+                    <span className="block text-xs text-muted-foreground">
+                        {note}
+                    </span>
+                )}
+            </td>
         </tr>
     );
 }

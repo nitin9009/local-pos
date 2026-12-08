@@ -208,7 +208,8 @@ Nitin decided this after #58, to deal with mistyped declarations (₹50 crore ty
 
 1. **Provisional until the first document.**
    - Until the business issues its first document dated on or after a coverage's start date, the coverage follows the declarations in force and isn't final.
-   - From that document on, it is permanent. `EInvoicing::isFinal()` answers this. **The first invoice PR must make it return true once such a document exists** (a `TODO` marks it); until then no documents exist, so it returns false. A skipped test, "refuses to withdraw coverage once a document dated on or after its start has been issued", names that PR.
+   - From that document on, it is permanent. `EInvoicing::isFinal()` answers this. **The first invoice PR must make it return true once such a document exists** (a `TODO` marks it); until then no documents exist, so it returns false.
+   - **A correction after coverage is final is still saved,** because declared turnover must stay accurate for audits and the annual return. The coverage stays, the audit log records `einvoice.correction_after_final` with both declarations, and Masters → E-invoicing shows "Coverage stays because documents were issued under it" against that year (`EInvoicing::coverageHeld()`). A skipped test names the first invoice PR.
 2. **A correction needs a reason.** A declaration for a PAN and year that already has one is a correction. Its reason (up to 500 characters) is stored on the declaration (`turnover_declarations.reason`) and audited with `turnover.declared`.
 3. **Withdrawal, never by changing a row.**
    - When a correction leaves a recorded coverage unsupported, `EInvoicing::declare` withdraws it in the same transaction. "Unsupported" means the year's declaration in force no longer exceeds the threshold the coverage was recorded under.
@@ -216,7 +217,8 @@ Nitin decided this after #58, to deal with mistyped declarations (₹50 crore ty
    - `einvoice_coverage` stays insert-only. The new table is INSERT and SELECT only for the runtime user, and never deleted.
 4. **Coverage is reconciled on every declaration.** After each declaration, if the declarations in force show coverage earlier than any still recorded (and not withdrawn), that coverage is recorded. For example, when an earlier year is corrected below the threshold and a later year still exceeds it, coverage from the later year is recorded afresh.
 5. **A rise in the threshold never withdraws coverage.**
-   - Each coverage row now keeps the threshold it was recorded under (`einvoice_coverage.threshold_paise`), and support is checked against that.
-   - Rows recorded before this change have none and use today's threshold. The host holds only test data.
+   - Each coverage row now keeps the threshold it was recorded under (`einvoice_coverage.threshold_paise`, NOT NULL), and support is checked against that. Today's threshold is never used as a stand-in.
+   - The migration fills existing rows from each row's `einvoice.covered` audit entry, which recorded the threshold in force at the time (₹5 crore, the only one so far; ₹5 crore if an entry were missing). It runs per business inside `TenantContext::run`, then sets NOT NULL.
+   - **The column's default is the threshold in force at migration time,** only so that the previous release, which doesn't set the column, can still record coverage after a rollback. This release always sets it. A later release drops the default (contract).
 6. **Declarations are serialised per PAN,** not per PAN and year, because reconciling reads all of a PAN's years.
 7. **The page.** Masters → E-invoicing shows each declaration's reason, and the form has a "Reason for a correction" field. A missing reason is reported on that field.

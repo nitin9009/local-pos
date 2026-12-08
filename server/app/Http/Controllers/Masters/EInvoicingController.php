@@ -51,6 +51,7 @@ final class EInvoicingController extends Controller
         $history = $this->einvoicing->declarationHistory($pans);
         $latest = $this->einvoicing->latestDeclarations($pans, $history);
         $coverage = $this->einvoicing->coverage($pans, $latest);
+        $held = $this->einvoicing->coverageHeld($pans, $latest);
 
         $current = EInvoicing::currentFinancialYear();
 
@@ -72,6 +73,8 @@ final class EInvoicingController extends Controller
                 // Newest year first: the declaration in force, then the corrections it replaced, newest first.
                 'declarations' => array_values(array_map(fn (array $declarations): array => [
                     ...self::declaration($declarations[array_key_last($declarations)]),
+                    // Coverage that stays although this year no longer supports it: documents were issued under it.
+                    'coverage_held_from' => $held[$pan][$declarations[array_key_last($declarations)]->financial_year] ?? null,
                     'replaced' => array_map(self::declaration(...), array_reverse(array_slice($declarations, 0, -1))),
                 ], array_reverse($history[$pan] ?? [], true))),
             ], $pans),

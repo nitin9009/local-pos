@@ -261,10 +261,25 @@ it('keeps coverage recorded under a lower threshold when the threshold rises', f
     });
 });
 
-it('refuses to withdraw coverage once a document dated on or after its start has been issued', function () {
-    // Coverage becomes permanent with the first document issued under it:
-    // EInvoicing::isFinal() answers that once documents exist.
-})->skip('Enforced in the first invoice PR, when documents are first issued (ADR 0026 amendment).');
+it('saves a correction after coverage is final, keeps the coverage, and audits einvoice.correction_after_final', function () {
+    // Once a document dated on or after the coverage start exists
+    // (EInvoicing::isFinal()), a correction below the threshold is saved,
+    // the coverage stays, the audit log has einvoice.correction_after_final
+    // with both declarations, and the page shows "Coverage stays because
+    // documents were issued under it" against that year.
+})->skip('Needs issued documents: written in the first invoice PR, with EInvoicing::isFinal() (ADR 0026 amendment).');
+
+it('keeps the threshold on every coverage row, with the threshold in force as the default for the previous release', function () {
+    $column = DB::selectOne(<<<'SQL'
+        SELECT a.attnotnull AS not_null, pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS default_value
+        FROM pg_catalog.pg_attribute a
+        LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attrelid = 'public.einvoice_coverage'::regclass AND a.attname = 'threshold_paise'
+        SQL);
+
+    expect($column?->not_null)->toBeTrue()
+        ->and((string) $column?->default_value)->toContain((string) FIVE_CRORE_PAISE);
+});
 
 it('lists each year\'s declaration in force, with the corrections it replaced, who made them and when', function () {
     $accountant = User::factory()->withTwoFactor()->create(['name' => 'Meera Accountant']);
@@ -303,6 +318,7 @@ it('lists each year\'s declaration in force, with the corrections it replaced, w
         ->where('pans.0.declarations.0.replaced.1.reason', null)
         ->where('pans.0.declarations.1.label', '2023-24')
         ->where('pans.0.declarations.1.replaced', [])
+        ->where('pans.0.declarations.0.coverage_held_from', null)
         // The first ₹6 crore recorded coverage; the correction below ₹5 crore withdrew it.
         ->where('pans.0.covered_from', null));
 });
