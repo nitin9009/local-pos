@@ -46,7 +46,7 @@ final class TaxRatesController extends Controller
             ->with('versions:id,tax_rate_id,effective_from,rate,slab_threshold_paise,rate_above')
             ->orderByRaw('archived_at IS NOT NULL')
             ->orderBy('name')
-            ->get(['id', 'name', 'kind', 'system_key', 'archived_at']);
+            ->get(['id', 'name', 'kind', 'slab_unit', 'system_key', 'archived_at']);
 
         return Inertia::render('masters/tax-rates', [
             'rates' => $rates->map(function (TaxRate $rate) use ($today): array {
@@ -65,6 +65,7 @@ final class TaxRatesController extends Controller
                     'id' => $rate->id,
                     'name' => $default !== null && $default === $rate->name ? (string) __($default) : $rate->name,
                     'kind' => $rate->kind,
+                    'slab_unit' => $rate->slab_unit,
                     'is_default' => $rate->system_key !== null,
                     'archived' => $rate->isArchived(),
                     'current' => $current,
@@ -83,6 +84,7 @@ final class TaxRatesController extends Controller
             'name' => ['required', 'string', 'max:'.TaxRate::NAME_MAX],
             'kind' => ['required', 'string', Rule::in(TaxRate::KINDS)],
             'rate' => ['nullable', 'string', 'max:10'],
+            'slab_unit' => ['nullable', 'string', Rule::in(TaxRate::SLAB_UNITS)],
             'effective_from' => ['required', 'string', 'max:10'],
             ...self::SLAB_RULES,
         ]);
@@ -96,15 +98,20 @@ final class TaxRatesController extends Controller
             (string) $input['effective_from'],
             $threshold,
             $above,
+            (string) ($input['slab_unit'] ?? 'piece'),
         ), __('Tax rate added.'));
     }
 
     public function rename(Request $request, #[CurrentUser] User $user, string $taxRate): RedirectResponse
     {
-        $input = $request->validate(['name' => ['required', 'string', 'max:'.TaxRate::NAME_MAX]]);
+        $input = $request->validate([
+            'name' => ['required', 'string', 'max:'.TaxRate::NAME_MAX],
+            'slab_unit' => ['nullable', 'string', Rule::in(TaxRate::SLAB_UNITS)],
+        ]);
         $found = TaxRate::query()->findOrFail($taxRate);
+        $unit = isset($input['slab_unit']) ? (string) $input['slab_unit'] : null;
 
-        return $this->attempt(fn () => $this->rates->rename($user, $found, (string) $input['name']), __('Tax rate saved.'));
+        return $this->attempt(fn () => $this->rates->rename($user, $found, (string) $input['name'], $unit), __('Tax rate saved.'));
     }
 
     public function archive(#[CurrentUser] User $user, string $taxRate): RedirectResponse
@@ -182,7 +189,7 @@ final class TaxRatesController extends Controller
             $rupees = (string) preg_replace('/[₹,\s]/u', '', $typed);
 
             if (preg_match('/^\d{1,13}$/', $rupees) !== 1) {
-                throw ValidationException::withMessages(['slab_threshold' => __('Enter the price per piece in whole rupees.')]);
+                throw ValidationException::withMessages(['slab_threshold' => __('Enter the price in whole rupees.')]);
             }
 
             $threshold = (int) $rupees * 100;

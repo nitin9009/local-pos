@@ -314,7 +314,7 @@ it('lists rates with their history in two queries, defaults in the reader\'s lan
             $rates = collect($rates);
             $garments = $rates->firstWhere('name', 'Garments');
 
-            return $rates->count() === 11
+            return $rates->count() === count(DefaultMasters::TAX_RATES) + 1
                 && $rates->contains('name', 'GST 18%')
                 && $rates->contains('name', 'टैक्स-मुक्त')
                 && $garments['current'] === ['id' => $garments['versions'][1]['id'], 'rate' => '5', 'slab_threshold_paise' => null, 'rate_above' => null, 'effective_from' => indiaDay(0), 'in_effect' => true]

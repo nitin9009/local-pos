@@ -18,9 +18,12 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 /*
  * Price slabs on tax rate versions, and extending a rate's history
- * backwards (ADR 0026 amendment of 8 Dec 2026). Apparel and footwear: 5% up
- * to ₹1,000 a piece and 12% above until 21 Sep 2025; 5% up to ₹2,500 and
- * 18% above from 22 Sep 2025.
+ * backwards (ADR 0026 amendment of 8 Dec 2026).
+ *  - Apparel, per piece: 5% up to ₹1,000 and 12% above until 21 Sep 2025;
+ *    5% up to ₹2,500 and 18% above from 22 Sep 2025.
+ *  - Footwear, per pair: only the 22 Sep 2025 version is a default. Its
+ *    earlier, different limits are left to "Add an earlier rate" or the
+ *    Phase 6 import.
  */
 
 beforeEach(function () {
@@ -32,18 +35,31 @@ beforeEach(function () {
 
 function apparelRate(): TaxRate
 {
-    return TaxRate::query()->where('system_key', 'apparel_footwear')->sole();
+    return TaxRate::query()->where('system_key', 'apparel')->sole();
 }
 
-it('installs apparel and footwear with both dated slabs, the latest first', function () {
+function footwearRate(): TaxRate
+{
+    return TaxRate::query()->where('system_key', 'footwear')->sole();
+}
+
+/**
+ * @return list<array{0: string, 1: string, 2: int|null, 3: string|null}>
+ */
+function versionRows(TaxRate $rate): array
+{
+    return $rate->versions()->get()->map(fn (TaxRateVersion $v): array => [
+        $v->effective_from->toDateString(), $v->rate, $v->slab_threshold_paise, $v->rate_above,
+    ])->all();
+}
+
+it('installs apparel with both dated slabs, the latest first, per piece', function () {
     $this->context->run($this->tenant, function () {
         $apparel = apparelRate();
-        $versions = $apparel->versions()->get();
 
-        expect($apparel->name)->toBe('Apparel and footwear (5% up to ₹2,500 per piece or pair, else 18%)')
-            ->and($versions->map(fn (TaxRateVersion $v): array => [
-                $v->effective_from->toDateString(), $v->rate, $v->slab_threshold_paise, $v->rate_above,
-            ])->all())->toBe([
+        expect($apparel->name)->toBe('Apparel (5% up to ₹2,500 a piece, 18% above)')
+            ->and($apparel->slab_unit)->toBe('piece')
+            ->and(versionRows($apparel))->toBe([
                 ['2017-07-01', '5.0000', 100_000, '12.0000'],
                 ['2025-09-22', '5.0000', 250_000, '18.0000'],
             ]);
@@ -61,7 +77,20 @@ it('installs apparel and footwear with both dated slabs, the latest first', func
     });
 });
 
-it('applies the ₹1,000 slab on 21 Sep 2025 and the ₹2,500 slab from 22 Sep 2025, per piece', function () {
+it('installs footwear with the 22 Sep 2025 version only, per pair', function () {
+    $this->context->run($this->tenant, function () {
+        $footwear = footwearRate();
+
+        expect($footwear->name)->toBe('Footwear (5% up to ₹2,500 a pair, 18% above)')
+            ->and($footwear->slab_unit)->toBe('pair')
+            ->and(versionRows($footwear))->toBe([
+                ['2025-09-22', '5.0000', 250_000, '18.0000'],
+            ])
+            ->and(DB::table('audit_log')->where('subject_id', $footwear->id)->pluck('action')->all())->toBe(['tax_rate.created']);
+    });
+});
+
+it('applies apparel\'s ₹1,000 slab on 21 Sep 2025 and its ₹2,500 slab from 22 Sep 2025, per piece', function () {
     $this->context->run($this->tenant, function () {
         $rates = app(TaxRates::class);
         $before = $rates->on(apparelRate(), '2025-09-21');
@@ -81,6 +110,19 @@ it('applies the ₹1,000 slab on 21 Sep 2025 and the ₹2,500 slab from 22 Sep 2
             ->and($after?->rateFor(250_001))->toBe('18')
             ->and($rates->on(apparelRate(), '2017-06-30'))->toBeNull()
             ->and($rates->on(apparelRate(), '2017-07-01')?->rateFor(100_000))->toBe('5');
+    });
+});
+
+it('resolves no footwear rate before 22 Sep 2025, and its slab from then, per pair', function () {
+    $this->context->run($this->tenant, function () {
+        $rates = app(TaxRates::class);
+        $from = $rates->on(footwearRate(), '2025-09-22');
+
+        // No version in force: billing refuses such a line (the invoice PR).
+        expect($rates->on(footwearRate(), '2025-09-21'))->toBeNull()
+            ->and($rates->on(footwearRate(), '2022-01-01'))->toBeNull()
+            ->and($from?->rateFor(250_000))->toBe('5')
+            ->and($from?->rateFor(250_001))->toBe('18');
     });
 });
 
@@ -254,9 +296,9 @@ it('checks a slab: both parts or neither, a positive price, and a different rate
         $service = app(TaxRateService::class);
 
         expect(fn () => $service->create($this->admin, 'Half slab', 'taxable', '5', '2025-09-22', 250_000, null))
-            ->toThrow(InvalidArgumentException::class, 'Enter both the price per piece and the rate above it, or neither.')
+            ->toThrow(InvalidArgumentException::class, 'Enter both the price and the rate above it, or neither.')
             ->and(fn () => $service->create($this->admin, 'Zero slab', 'taxable', '5', '2025-09-22', 0, '18'))
-            ->toThrow(InvalidArgumentException::class, 'Enter a price per piece of at least ₹1.')
+            ->toThrow(InvalidArgumentException::class, 'Enter a price of at least ₹1.')
             ->and(fn () => $service->create($this->admin, 'Same slab', 'taxable', '5', '2025-09-22', 250_000, '5.0'))
             ->toThrow(InvalidArgumentException::class, 'The rate above the price must differ from the rate up to it.');
 
@@ -266,13 +308,27 @@ it('checks a slab: both parts or neither, a positive price, and a different rate
     });
 });
 
-it('takes names of up to 100 characters', function () {
+it('keeps a slab unit per rate: piece by default, pair when chosen, changeable and audited', function () {
     $this->context->run($this->tenant, function () {
         $service = app(TaxRateService::class);
 
-        expect($service->create($this->admin, str_repeat('n', 100), 'taxable', '5', '2017-07-01')->name)->toHaveLength(100)
-            ->and(fn () => $service->create($this->admin, str_repeat('m', 101), 'taxable', '5', '2017-07-01'))
-            ->toThrow(InvalidArgumentException::class, 'Give the tax rate a name of up to 100 characters.');
+        $shirts = $service->create($this->admin, 'Shirts', 'taxable', '5', '2025-09-22', 250_000, '18');
+        $boots = $service->create($this->admin, 'Boots', 'taxable', '5', '2025-09-22', 250_000, '18', 'pair');
+
+        expect($shirts->slab_unit)->toBe('piece')
+            ->and($boots->fresh()?->slab_unit)->toBe('pair')
+            ->and(fn () => $service->create($this->admin, 'Odd unit', 'taxable', '5', '2025-09-22', null, null, 'dozen'))
+            ->toThrow(InvalidArgumentException::class, 'Choose whether the price is per piece or per pair.');
+
+        $service->rename($this->admin, $shirts, 'Shirts', 'pair');
+
+        expect($shirts->fresh()?->slab_unit)->toBe('pair')
+            ->and(DB::table('audit_log')->where('subject_id', $shirts->id)->orderBy('seq')->pluck('action')->all())
+            ->toBe(['tax_rate.created', 'tax_rate.slab_unit_changed']);
+
+        // Names are still up to 60 characters.
+        expect(fn () => $service->create($this->admin, str_repeat('m', 61), 'taxable', '5', '2017-07-01'))
+            ->toThrow(InvalidArgumentException::class, 'Give the tax rate a name of up to 60 characters.');
     });
 });
 
@@ -310,7 +366,8 @@ it('adds an earlier rate with a slab through the page, typed in whole rupees', f
         ->get(route('tax-rates.index'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('nameMax', TaxRate::NAME_MAX)
-            ->where('rates', fn ($rates): bool => collect($rates)->contains(fn (array $row): bool => $row['id'] === $rate->id
+            ->where('rates', fn ($rates): bool => collect($rates)->contains(fn (array $row): bool => $row['name'] === 'Footwear (5% up to ₹2,500 a pair, 18% above)' && $row['slab_unit'] === 'pair')
+                && collect($rates)->contains(fn (array $row): bool => $row['id'] === $rate->id
                 && $row['versions'][0] === [
                     'id' => $row['versions'][0]['id'],
                     'rate' => '5',

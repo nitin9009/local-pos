@@ -23,6 +23,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $name
  * @property string $kind taxable, exempt, nil_rated or non_gst
  * @property string|null $system_key
+ * @property string $slab_unit piece or pair: what a version's price slab is per
  * @property CarbonImmutable|null $archived_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -32,13 +33,19 @@ class TaxRate extends Model
 {
     public const KINDS = ['taxable', 'exempt', 'nil_rated', 'non_gst'];
 
-    /** tax_rates.name is varchar(100) since 2026_12_15 (it was 60). */
-    public const NAME_MAX = 100;
+    /** tax_rates.name is varchar(60). */
+    public const NAME_MAX = 60;
+
+    /** What a price slab is per (ADR 0026 amendment of 8 Dec 2026). */
+    public const SLAB_UNITS = ['piece', 'pair'];
 
     use BelongsToTenant;
     use HasUuids;
 
-    protected $fillable = ['name', 'kind'];
+    protected $fillable = ['name', 'kind', 'slab_unit'];
+
+    /** @var array<string, string> the column default, so a new rate has it before it is reloaded */
+    protected $attributes = ['slab_unit' => 'piece'];
 
     /** @return HasMany<TaxRateVersion, $this> */
     public function versions(): HasMany

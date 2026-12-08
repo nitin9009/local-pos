@@ -48,11 +48,12 @@ final readonly class TaxRateService
 
     /**
      * A rate and its first version. Exempt, nil-rated and non-GST rates are
-     * always 0%, without a slab.
+     * always 0%, without a slab. $slabUnit says what a slab's price is per:
+     * a piece, or a pair (footwear).
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function create(User $actor, string $name, string $kind, string $rate, string $effectiveFrom, ?int $slabThresholdPaise = null, ?string $rateAbove = null): TaxRate
+    public function create(User $actor, string $name, string $kind, string $rate, string $effectiveFrom, ?int $slabThresholdPaise = null, ?string $rateAbove = null, string $slabUnit = 'piece'): TaxRate
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $name = $this->validName($name);
@@ -63,17 +64,19 @@ final readonly class TaxRateService
 
         $rate = $kind === 'taxable' ? $this->validRate($rate) : '0';
         $slab = $kind === 'taxable' ? $this->validSlab($rate, $slabThresholdPaise, $rateAbove) : [null, null];
+        $slabUnit = $this->validSlabUnit($slabUnit);
         $from = $this->validDate($effectiveFrom);
         $this->assertNameFree($name);
 
-        return $this->saving(function () use ($actor, $name, $kind, $rate, $slab, $from): TaxRate {
-            $taxRate = new TaxRate(['name' => $name, 'kind' => $kind]);
+        return $this->saving(function () use ($actor, $name, $kind, $rate, $slab, $slabUnit, $from): TaxRate {
+            $taxRate = new TaxRate(['name' => $name, 'kind' => $kind, 'slab_unit' => $slabUnit]);
             $taxRate->save();
             $version = $this->newVersion($actor, $taxRate, $rate, $from, $slab);
 
             $this->audit->record('tax_rate.created', $taxRate, null, [
                 'name' => $name,
                 'kind' => $kind,
+                'slab_unit' => $slabUnit,
                 ...$this->versionValues($version),
             ], RequestContext::fromRequest(request()), Actor::user($actor->id));
 
@@ -82,25 +85,34 @@ final readonly class TaxRateService
     }
 
     /**
+     * Renames a rate, and sets what its price slab is per (null keeps it).
+     * Audited as tax_rate.renamed, or tax_rate.slab_unit_changed when only
+     * the unit changes.
+     *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function rename(User $actor, TaxRate $taxRate, string $name): TaxRate
+    public function rename(User $actor, TaxRate $taxRate, string $name, ?string $slabUnit = null): TaxRate
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $this->assertInUse($taxRate);
         $name = $this->validName($name);
+        $slabUnit = $slabUnit === null ? $taxRate->slab_unit : $this->validSlabUnit($slabUnit);
 
-        if ($name === $taxRate->name) {
+        if ($name === $taxRate->name && $slabUnit === $taxRate->slab_unit) {
             return $taxRate;
         }
 
-        $this->assertNameFree($name, $taxRate->id);
+        if ($name !== $taxRate->name) {
+            $this->assertNameFree($name, $taxRate->id);
+        }
 
-        return $this->saving(function () use ($actor, $taxRate, $name): TaxRate {
+        return $this->saving(function () use ($actor, $taxRate, $name, $slabUnit): TaxRate {
+            $action = $name !== $taxRate->name ? 'tax_rate.renamed' : 'tax_rate.slab_unit_changed';
             $taxRate->name = $name;
+            $taxRate->slab_unit = $slabUnit;
             $taxRate->save();
 
-            $this->audit->recordChange('tax_rate.renamed', $taxRate, RequestContext::fromRequest(request()), Actor::user($actor->id));
+            $this->audit->recordChange($action, $taxRate, RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             return $taxRate;
         });
@@ -320,6 +332,15 @@ final readonly class TaxRateService
         return $parsed;
     }
 
+    private function validSlabUnit(string $unit): string
+    {
+        if (! in_array($unit, TaxRate::SLAB_UNITS, true)) {
+            throw new InvalidArgumentException((string) __('Choose whether the price is per piece or per pair.'));
+        }
+
+        return $unit;
+    }
+
     /**
      * Both or neither: a value per piece, and the rate above it.
      *
@@ -334,11 +355,11 @@ final readonly class TaxRateService
         }
 
         if ($thresholdPaise === null || $rateAbove === null) {
-            throw new InvalidArgumentException((string) __('Enter both the price per piece and the rate above it, or neither.'));
+            throw new InvalidArgumentException((string) __('Enter both the price and the rate above it, or neither.'));
         }
 
         if ($thresholdPaise <= 0) {
-            throw new InvalidArgumentException((string) __('Enter a price per piece of at least ₹1.'));
+            throw new InvalidArgumentException((string) __('Enter a price of at least ₹1.'));
         }
 
         $above = $this->validRate($rateAbove);

@@ -9,10 +9,12 @@ use Illuminate\Support\Facades\DB;
  * Price-dependent GST and a rate's earlier history (ADR 0026 amendment of
  * 8 Dec 2026).
  *
- *  - A version may carry a slab: up to slab_threshold_paise a piece the
- *    version's rate applies, above it rate_above. Both or neither. The
- *    threshold is dated with the version, because it changes too (₹1,000
- *    until 21 Sep 2025, ₹2,500 since).
+ *  - A version may carry a slab: up to slab_threshold_paise a piece (or a
+ *    pair) the version's rate applies, above it rate_above. Both or
+ *    neither. The threshold is dated with the version, because it changes
+ *    too (apparel: ₹1,000 until 21 Sep 2025, ₹2,500 since).
+ *  - tax_rates.slab_unit says what the price is per: a piece (apparel) or a
+ *    pair (footwear). It is the rate's, not a version's.
  *  - tax_rate_versions_not_backdated now also accepts a past-dated version
  *    that is earlier than every version the rate has: it extends the history
  *    backwards. Before a rate's first version nothing resolves, and billing
@@ -20,8 +22,6 @@ use Illuminate\Support\Facades\DB;
  *    after existing versions is still refused, for the owner too. The rate's
  *    row is locked before the earliest date is read, so two such inserts
  *    are taken one after the other.
- *  - tax_rates.name widens from 60 to 100 characters, for names such as
- *    "Apparel and footwear (5% up to ₹2,500 per piece or pair, else 18%)".
  *
  * Expand-only: the previous release reads the new columns as absent, and
  * never inserts an earlier version.
@@ -39,7 +39,11 @@ return new class extends Migration
                 ADD CONSTRAINT tax_rate_versions_rate_above_check CHECK (rate_above >= 0 AND rate_above <= 100)
             SQL);
 
-        DB::statement('ALTER TABLE public.tax_rates ALTER COLUMN name TYPE varchar(100)');
+        DB::statement(<<<'SQL'
+            ALTER TABLE public.tax_rates
+                ADD COLUMN slab_unit varchar(5) NOT NULL DEFAULT 'piece',
+                ADD CONSTRAINT tax_rates_slab_unit_check CHECK (slab_unit IN ('piece', 'pair'))
+            SQL);
 
         // The message keeps "takes effect today or later": the previous
         // release's TaxRateService recognises the refusal by it.

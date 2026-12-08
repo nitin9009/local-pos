@@ -231,10 +231,14 @@ Nitin decided this after #62. It narrows point 1 of the amendment after #57: pas
    - `tax_rate_versions.slab_threshold_paise` (bigint) and `rate_above` (numeric) are optional, but must be set together (a CHECK).
    - Up to and including the threshold, per piece or pair after discount, the version's `rate` applies; above it, `rate_above`. `TaxRates::on()` returns the version, and `TaxRateVersion::rateFor($piecePaise)` gives the rate for one piece. Billing applies it to each piece's value after discount.
    - The threshold is dated with the version, because it changes too.
-2. **A default rate for apparel and footwear:** "Apparel and footwear (5% up to ₹2,500 per piece or pair, else 18%)".
-   - It has two versions: from 1 Jul 2017, 5% up to ₹1,000 and 12% above; from 22 Sep 2025, 5% up to ₹2,500 and 18% above.
-   - `DefaultMasters` installs the 22 Sep 2025 version first, as the rate's first version, then the older one as a backwards extension (point 3).
-   - `tax_rates.name` widens from 60 to 100 characters for this name.
+2. **Two default rates, because apparel and footwear share only their current slab.**
+   - **"Apparel (5% up to ₹2,500 a piece, 18% above)"** has two versions: from 1 Jul 2017, 5% up to ₹1,000 and 12% above; from 22 Sep 2025, 5% up to ₹2,500 and 18% above. `DefaultMasters` installs the 22 Sep 2025 version first, as the rate's first version, then the older one as a backwards extension (point 3).
+   - **"Footwear (5% up to ₹2,500 a pair, 18% above)"** has only the 22 Sep 2025 version.
+     - Footwear's earlier limits differed from apparel's: ₹500, later ₹1,000, with 18% above; and from 1 Jan 2022, 12% up to ₹1,000 and 18% above.
+     - That history is **not** installed. A business adds it with "Add an earlier rate", or the Phase 6 import does, each checked against the notifications.
+     - Until then, a footwear line dated before 22 Sep 2025 has no rate in force, and billing refuses it (point 4).
+   - **A slab's unit is the rate's,** not a version's: `tax_rates.slab_unit` is `piece` (the default) or `pair`. It is chosen when a rate is created, can be changed with the name (audited as `tax_rate.slab_unit_changed` when only the unit changes), and makes the page say "a piece" or "a pair", in English and Hindi.
+   - Both names fit in 60 characters; `tax_rates.name` is unchanged.
 3. **A past-dated version is allowed if it is earlier than every version the rate has.** This extends the rate's history backwards.
    - **Why it changes no document.** Before a rate's first version, `TaxRates::on()` resolves nothing, and billing must refuse such a line (point 4). So no document can have used the rate on those dates.
    - **Still refused:** a past date between or after existing versions, for the owner too.

@@ -54,10 +54,11 @@ final readonly class DefaultMasters
     ];
 
     /**
-     * system_key => [name, kind, versions]. Each version is [effective
-     * from, rate, slab threshold in paise or null, rate above or null], in
-     * the order they are installed: the latest first, then older ones, which
-     * extend the history backwards (ADR 0026 amendment of 8 Dec 2026).
+     * system_key => [name, kind, versions, slab unit (piece if left out)].
+     * Each version is [effective from, rate, slab threshold in paise or null,
+     * rate above or null], in the order they are installed: the latest
+     * first, then older ones, which extend the history backwards (ADR 0026
+     * amendment of 8 Dec 2026).
      */
     public const TAX_RATES = [
         'gst_0' => ['GST 0%', 'taxable', [['2017-07-01', '0', null, null]]],
@@ -71,12 +72,20 @@ final readonly class DefaultMasters
         'exempt' => ['Exempt', 'exempt', [['2017-07-01', '0', null, null]]],
         'nil_rated' => ['Nil-rated', 'nil_rated', [['2017-07-01', '0', null, null]]],
         'non_gst' => ['Non-GST', 'non_gst', [['2017-07-01', '0', null, null]]],
-        // Priced per piece or pair, after discount: since 22 Sep 2025, 5% up
-        // to ₹2,500 and 18% above; before it, 5% up to ₹1,000 and 12% above.
-        'apparel_footwear' => ['Apparel and footwear (5% up to ₹2,500 per piece or pair, else 18%)', 'taxable', [
+        // Priced per piece after discount: since 22 Sep 2025, 5% up to ₹2,500
+        // and 18% above; before it, 5% up to ₹1,000 and 12% above.
+        'apparel' => ['Apparel (5% up to ₹2,500 a piece, 18% above)', 'taxable', [
             ['2025-09-22', '5', 250_000, '18'],
             ['2017-07-01', '5', 100_000, '12'],
         ]],
+        // Priced per pair after discount, since 22 Sep 2025. Footwear's
+        // earlier limits differed from apparel's (₹500, later ₹1,000, with
+        // 18% above; from 1 Jan 2022, 12% up to ₹1,000): that history is left
+        // to "Add an earlier rate" or the Phase 6 import, checked against the
+        // notifications (ADR 0026 amendment of 8 Dec 2026).
+        'footwear' => ['Footwear (5% up to ₹2,500 a pair, 18% above)', 'taxable', [
+            ['2025-09-22', '5', 250_000, '18'],
+        ], 'pair'],
     ];
 
     public function __construct(
@@ -200,13 +209,16 @@ final readonly class DefaultMasters
         $names = $this->namesInUse(TaxRate::query()->whereNull('archived_at')->pluck('name')->all());
         $created = 0;
 
-        foreach (self::TAX_RATES as $key => [$name, $kind, $versions]) {
+        foreach (self::TAX_RATES as $key => $default) {
+            [$name, $kind, $versions] = $default;
+            $slabUnit = $default[3] ?? 'piece';
+
             if (in_array($key, $existing, true) || isset($names[mb_strtolower($name)])) {
                 continue;
             }
 
-            $this->db->connection()->transaction(function () use ($actor, $key, $name, $kind, $versions): void {
-                $taxRate = new TaxRate(['name' => $name, 'kind' => $kind]);
+            $this->db->connection()->transaction(function () use ($actor, $key, $name, $kind, $versions, $slabUnit): void {
+                $taxRate = new TaxRate(['name' => $name, 'kind' => $kind, 'slab_unit' => $slabUnit]);
                 $taxRate->system_key = $key;
                 $taxRate->save();
 
@@ -224,6 +236,7 @@ final readonly class DefaultMasters
                     'name' => $name,
                     'kind' => $kind,
                     'system_key' => $key,
+                    'slab_unit' => $slabUnit,
                     'version_id' => $version->id,
                     'rate' => $rate,
                     'effective_from' => $from,
