@@ -144,21 +144,6 @@ final class TenantAccess
     }
 
     /**
-     * Whether any of the user's roles in the current tenant requires
-     * two-factor sign-in. False outside a tenant.
-     */
-    public function requiresTwoFactor(User $user): bool
-    {
-        foreach (self::activeAssignmentsOf($this->membership($user)) as $assignment) {
-            if ($assignment->role->requires_two_factor) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Assignments through which $user holds $permission, for hierarchy checks.
      *
      * @return list<MembershipRole>

@@ -10,8 +10,9 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * A user who must use two-factor sign-in can't use the back office until it
- * is set up and confirmed (brief §6, ADR 0017). Until then, only the routes
+ * Two-factor sign-in is each user's choice, except for Super Admins
+ * (ADR 0027). A Super Admin can't use the back office until it is set up
+ * and confirmed, and can't turn it off. Until it is set up, only the routes
  * needed to set it up, verify email and sign out are reachable.
  */
 final class RequireTwoFactor
@@ -32,11 +33,20 @@ final class RequireTwoFactor
     {
         $user = $request->user();
 
-        if (! $user instanceof User || ! $user->mustUseTwoFactor() || $user->hasConfirmedTwoFactor()) {
+        if (! $user instanceof User || ! $user->mustUseTwoFactor()) {
             return $next($request);
         }
 
-        if ($request->routeIs(...self::ALLOWED)) {
+        // Fortify's own route; refused here, so no form or API can do it.
+        if ($request->routeIs('two-factor.disable')) {
+            if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+                abort(403, 'Super Admins keep two-factor sign-in on.');
+            }
+
+            return back()->withErrors(['two_factor' => __('Super Admins keep two-factor sign-in on. It protects every business on the platform.')]);
+        }
+
+        if ($user->hasConfirmedTwoFactor() || $request->routeIs(...self::ALLOWED)) {
             return $next($request);
         }
 

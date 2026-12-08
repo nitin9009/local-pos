@@ -42,7 +42,6 @@ final class RoleService
         string $scopeType,
         array $permissions,
         array $limits,
-        bool $requiresTwoFactor = false,
     ): Role {
         $name = $this->validName($name);
         $permissions = array_values(array_unique($permissions));
@@ -58,12 +57,12 @@ final class RoleService
 
         $this->hierarchy->assertCanShapeRole($actor, $level, $permissions, $limits);
 
-        return $this->db->connection()->transaction(function () use ($actor, $name, $level, $scopeType, $permissions, $limits, $requiresTwoFactor): Role {
+        return $this->db->connection()->transaction(function () use ($actor, $name, $level, $scopeType, $permissions, $limits): Role {
+            // Roles don't require two-factor sign-in (ADR 0027).
             $role = Role::query()->create([
                 'name' => $name,
                 'level' => $level,
                 'scope_type' => $scopeType,
-                'requires_two_factor' => $requiresTwoFactor,
                 'limits' => $limits,
             ]);
             RolePermissions::insert($role, $permissions);
@@ -72,7 +71,6 @@ final class RoleService
                 'name' => $name,
                 'level' => $level,
                 'scope_type' => $scopeType,
-                'requires_two_factor' => $requiresTwoFactor,
                 'limits' => $limits,
                 'permissions' => $permissions,
             ], RequestContext::fromRequest(request()), Actor::user($actor->id));

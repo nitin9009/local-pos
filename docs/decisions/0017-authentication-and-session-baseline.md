@@ -91,3 +91,7 @@ The starter kit (ADR 0008) brings Fortify with confirmed TOTP and a per-email-an
 **Consequences.** A user who loses their codes must regenerate them; they can't look them up. Anyone who saw the codes before this change should regenerate.
 
 **Follow-up.** The controller override still left Fortify's GET route in place: it answered 423 outside the password-confirm window and 404 inside it. `routes/web.php` now removes that route from the collection, and the route cache is built without it. In its place is a GET that answers 404 to everyone, so the URL isn't a 405 next to the remaining POST. Regenerating (POST) is unchanged.
+
+## Amendment (2026-12-08): two-factor sign-in is optional below Super Admin
+
+ADR 0027 replaces decision 5 on who must use two-factor sign-in. `User::mustUseTwoFactor()` is true only for Super Admins, who also can't turn it off. Everyone else may turn it on or off on their Security page. The TOTP, recovery-code and rate-limit controls above are unchanged.

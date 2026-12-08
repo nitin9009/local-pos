@@ -92,8 +92,8 @@ it('lets someone new accept: their account, the business and its owner in one go
         ->and($invitation->token_hash)->toBeNull()
         ->and($invitation->created_tenant_id)->toBe($tenant->id);
 
-    // An Admin must set up two-factor sign-in before anything else.
-    $this->get(route('dashboard'))->assertRedirect(route('security.edit'));
+    // Two-factor sign-in is the owner's choice (ADR 0027): straight in.
+    expect($this->get(route('dashboard'))->isRedirect(route('security.edit')))->toBeFalse();
 
     // The Tenants page says when it was accepted, not when the link expires.
     signOut();

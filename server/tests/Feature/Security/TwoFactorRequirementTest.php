@@ -2,13 +2,60 @@
 
 declare(strict_types=1);
 
+use App\Models\Company;
 use App\Models\User;
+use App\Tenancy\TenantContext;
 
 /*
- * Two-factor sign-in is required for Super Admins (brief §6, ADR 0017),
- * and inside a tenant for roles that need it: Admin and Accountant by
- * default (ADR 0004; tested in TenantAccessTest).
+ * Two-factor sign-in is each user's choice, except for Super Admins, who
+ * must set it up and can't turn it off (ADR 0027, replacing brief §6 and
+ * ADR 0017 on this point).
  */
+
+it('lets an Admin or Accountant without two-factor sign-in use the business', function (string $role) {
+    $user = User::factory()->create();
+    $tenant = tenantWithRoles();
+    app(TenantContext::class)->run($tenant, fn () => giveRole($user, $role, $role === 'accountant' ? Company::factory()->create() : null));
+
+    $this->actingAs($user)->get(route('dashboard'))->assertOk();
+    $this->actingAs($user)->get(route('security.edit'))->assertOk();
+})->with(['admin', 'accountant']);
+
+it('lets anyone but a Super Admin turn two-factor sign-in off', function () {
+    $user = User::factory()->withTwoFactor()->create();
+    $tenant = tenantWithRoles();
+    app(TenantContext::class)->run($tenant, fn () => giveRole($user, 'admin', owner: true));
+
+    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('security.edit'))
+        ->assertInertia(fn ($page) => $page->where('mustKeepTwoFactor', false));
+
+    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])
+        ->delete(route('two-factor.disable'))
+        ->assertSessionHasNoErrors();
+
+    expect($user->fresh()?->hasEnabledTwoFactorAuthentication())->toBeFalse();
+});
+
+it('refuses to let a Super Admin turn two-factor sign-in off', function () {
+    $admin = User::factory()->superAdmin()->withTwoFactor()->create();
+
+    $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('security.edit'))
+        ->assertInertia(fn ($page) => $page->where('mustKeepTwoFactor', true));
+
+    $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])
+        ->from(route('security.edit'))
+        ->delete(route('two-factor.disable'))
+        ->assertRedirect(route('security.edit'))
+        ->assertSessionHasErrors('two_factor');
+
+    $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()])
+        ->deleteJson(route('two-factor.disable'))
+        ->assertForbidden();
+
+    expect($admin->fresh()?->hasConfirmedTwoFactor())->toBeTrue();
+});
 
 it('sends a Super Admin without two-factor sign-in to set it up', function () {
     $admin = User::factory()->superAdmin()->create();

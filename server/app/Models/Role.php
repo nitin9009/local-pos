@@ -22,7 +22,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string|null $system_key
  * @property int $level
  * @property string $scope_type tenant, company, branch or counter
- * @property bool $requires_two_factor
+ * @property bool $requires_two_factor no longer read: two-factor is each user's choice (ADR 0027); dropped later (contract)
  * @property array<string, int|bool> $limits
  * @property CarbonImmutable|null $archived_at
  * @property CarbonImmutable|null $created_at
@@ -45,7 +45,7 @@ class Role extends Model
 
     public const ADMIN = 'admin';
 
-    protected $fillable = ['name', 'level', 'scope_type', 'requires_two_factor', 'limits'];
+    protected $fillable = ['name', 'level', 'scope_type', 'limits'];
 
     /** @return HasMany<RolePermission, $this> */
     public function permissions(): HasMany

@@ -107,11 +107,11 @@ it('drops a business that is suspended', function () {
     $this->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page->where('tenant', null));
 });
 
-it('requires two-factor sign-in when a role in the chosen business needs it', function () {
+it('leaves two-factor sign-in to an Admin\'s own choice (ADR 0027)', function () {
     $user = User::factory()->create();
     memberOf(tenantWithRoles(), $user, 'admin');
 
-    $this->actingAs($user)->get(route('dashboard'))->assertRedirect(route('security.edit'));
+    $this->actingAs($user)->get(route('dashboard'))->assertOk();
 });
 
 it('shows a Super Admin the platform shell, without tenant pages', function () {

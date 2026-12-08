@@ -51,7 +51,6 @@ final class SystemRoles
                     'name' => $definition['name'],
                     'level' => $definition['level'],
                     'scope_type' => $definition['scope_type'],
-                    'requires_two_factor' => $definition['requires_two_factor'],
                     'limits' => $this->catalogue->validLimits($definition['limits']),
                 ]);
                 $role->system_key = $systemKey;
@@ -65,7 +64,6 @@ final class SystemRoles
                     'system_key' => $systemKey,
                     'level' => $role->level,
                     'scope_type' => $role->scope_type,
-                    'requires_two_factor' => $role->requires_two_factor,
                     'limits' => $role->limits,
                     'permissions' => $permissions,
                 ], null, $actor);

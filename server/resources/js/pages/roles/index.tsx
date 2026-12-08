@@ -21,7 +21,6 @@ type Role = {
     name: string;
     level: number;
     scope_type: 'tenant' | 'company' | 'branch' | 'counter';
-    requires_two_factor: boolean;
     /** locked: the Admin role; system: other built-in roles; custom: made by an Admin. */
     kind: 'locked' | 'system' | 'custom';
     members_count: number;
@@ -123,12 +122,6 @@ export default function RolesIndex({
                                     {role.kind === 'system' && (
                                         <Badge variant="secondary">
                                             {t('System')}
-                                        </Badge>
-                                    )}
-                                    {role.requires_two_factor && (
-                                        <Badge variant="outline">
-                                            <ShieldCheck aria-hidden />
-                                            {t('Two-factor sign-in')}
                                         </Badge>
                                     )}
                                 </div>

@@ -72,7 +72,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Sign-in and sessions (ADR 0017):
   - passwords via `Password::defaults()` (12–128 characters, breach-checked, no composition rules);
   - no "remember me"; 30-minute idle timeout and 12-hour absolute limit;
-  - two-factor sign-in where `User::mustUseTwoFactor()` says so;
+  - two-factor sign-in is each user's choice, except Super Admins, who must keep it on (`User::mustUseTwoFactor()`, ADR 0027);
   - `is_super_admin` is never mass-assignable.
 - Every inline `<script>` in Blade needs `nonce="{{ Vite::cspNonce() }}"`. Never add `'unsafe-inline'` or `'unsafe-eval'` to `script-src`.
 - Tests never reach external hosts (`Http::preventStrayRequests()` in `TestCase`). Use `markPasswordAsBreached()` for breach cases.

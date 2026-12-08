@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (two-factor sign-in, ADR 0027)
+
+- **Two-factor sign-in is each user's choice,** except for Super Admins. Admins, Accountants and everyone else in a business may turn it on or off on their Security page. This replaces brief §6 and ADRs 0004, 0017 and 0018 on this point.
+- **Super Admins must keep it on.** The Security page no longer offers to turn it off, and the server refuses the request. Before, it was offered and then locked the account to the Security page.
+- **Roles no longer require two-factor sign-in.** The role editor's option and the roles list's badge are gone. The `roles.requires_two_factor` column is no longer read; a later release drops it.
+
 ### Added (tax and unit masters, ADR 0026, PR-11a)
 
 - **GST states.** The platform table `gst_states` replaces `config/gst.php`, and `companies.state_code` references it. The foreign key was added `NOT VALID`, then validated.

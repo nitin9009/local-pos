@@ -3,7 +3,6 @@
 namespace App\Models;
 
 use App\Audit\Actor;
-use App\Authorization\TenantAccess;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -67,23 +66,18 @@ class User extends Authenticatable implements MustVerifyEmail
 
     /**
      * Whether this user may only use the back office with two-factor sign-in
-     * set up and confirmed (brief §6, ADR 0004, ADR 0017).
+     * set up and confirmed, and may not turn it off (ADR 0027).
      *
-     * Always for a Super Admin. Inside a tenant, also when any of the user's
-     * roles there requires it (Admin and Accountant by default). It's checked
-     * per tenant, because one person can be an Admin in one business and a
-     * Cashier in another (ADR 0007).
+     * Only Super Admins: they reach every business, and support access
+     * needs a current code (ADR 0024). Everyone else chooses for themselves;
+     * roles no longer require it (ADR 0027 replaces brief §6 on this point).
      *
      * is_super_admin is never mass-assignable. Only
      * `platform:create-super-admin` and UserAdministration set it.
      */
     public function mustUseTwoFactor(): bool
     {
-        if ($this->is_super_admin === true) {
-            return true;
-        }
-
-        return app(TenantAccess::class)->requiresTwoFactor($this);
+        return $this->is_super_admin === true;
     }
 
     public function isActive(): bool

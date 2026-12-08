@@ -87,11 +87,11 @@ final class PermissionCatalogue
     }
 
     /**
-     * @return array<string, array{name: string, level: int, scope_type: string, requires_two_factor: bool, permissions: list<string>|string, limits: array<string, int|bool>}>
+     * @return array<string, array{name: string, level: int, scope_type: string, permissions: list<string>|string, limits: array<string, int|bool>}>
      */
     public function systemRoles(): array
     {
-        /** @var array<string, array{name: string, level: int, scope_type: string, requires_two_factor: bool, permissions: list<string>|string, limits: array<string, int|bool>}> $roles */
+        /** @var array<string, array{name: string, level: int, scope_type: string, permissions: list<string>|string, limits: array<string, int|bool>}> $roles */
         $roles = $this->config->get('permissions.system_roles', []);
 
         return $roles;

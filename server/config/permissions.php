@@ -141,7 +141,6 @@ return [
             'name' => 'Admin',
             'level' => 2,
             'scope_type' => 'tenant',
-            'requires_two_factor' => true,
             'permissions' => '*',
             'limits' => [
                 'max_discount_basis_points' => 10000,
@@ -154,7 +153,6 @@ return [
             'name' => 'Manager',
             'level' => 3,
             'scope_type' => 'branch',
-            'requires_two_factor' => false,
             'permissions' => [
                 'users.view', 'roles.view', 'companies.view', 'settings.view',
                 'items.view', 'parties.view', 'parties.manage', 'taxes.view', 'units.view',
@@ -173,7 +171,6 @@ return [
             'name' => 'Accountant',
             'level' => 3,
             'scope_type' => 'company',
-            'requires_two_factor' => true,
             'permissions' => [
                 'companies.view', 'settings.view', 'items.view', 'parties.view', 'parties.manage', 'taxes.view', 'taxes.manage', 'units.view',
                 'stock.view', 'accounts.view', 'accounts.manage', 'vouchers.post', 'vouchers.reverse',
@@ -190,7 +187,6 @@ return [
             'name' => 'Inventory staff',
             'level' => 3,
             'scope_type' => 'branch',
-            'requires_two_factor' => false,
             'permissions' => [
                 'items.view', 'items.manage', 'taxes.view', 'units.view', 'units.manage', 'purchases.manage', 'stock.view', 'stock.adjust', 'reports.stock',
             ],
@@ -205,7 +201,6 @@ return [
             'name' => 'Cashier',
             'level' => 4,
             'scope_type' => 'counter',
-            'requires_two_factor' => false,
             'permissions' => ['sales.bill', 'sales.return', 'shifts.own'],
             'limits' => [
                 'max_discount_basis_points' => 500,
