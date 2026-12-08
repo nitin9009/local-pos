@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Audit\Actor;
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\SystemRoles;
 use App\Masters\DefaultMasters;
+use App\Models\Membership;
 use App\Models\Permission;
 use App\Models\Tenant;
+use App\Platform\Tenants\TenantService;
 use App\Tenancy\TenantContext;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -17,7 +20,8 @@ use Illuminate\Support\Facades\DB;
  * Copies the permission catalogue from config/permissions.php into the
  * permissions table, then installs any missing system role, and any missing
  * default unit, conversion and tax rate (ADR 0026), in every tenant
- * (ADR 0018). Idempotent upserts, never deletes: a key that left the
+ * (ADR 0018), and notes each tenant's owner for the Tenants page where it
+ * is missing (ADR 0027 amendment). Idempotent upserts, never deletes: a key that left the
  * catalogue is retired. Runs on every deploy, after migrations, and in CI.
  */
 final class PermissionsSyncCommand extends Command
@@ -26,7 +30,7 @@ final class PermissionsSyncCommand extends Command
 
     protected $description = 'Sync the permission catalogue; install missing system roles and default masters in every tenant';
 
-    public function handle(PermissionCatalogue $catalogue, SystemRoles $systemRoles, DefaultMasters $masters, TenantContext $tenants): int
+    public function handle(PermissionCatalogue $catalogue, SystemRoles $systemRoles, DefaultMasters $masters, TenantContext $tenants, TenantService $tenantService): int
     {
         $problems = $catalogue->problems();
 
@@ -50,9 +54,20 @@ final class PermissionsSyncCommand extends Command
         $granted = 0;
         $defaults = 0;
         $tenantCount = 0;
+        $owners = 0;
 
-        Tenant::query()->orderBy('id')->each(function (Tenant $tenant) use ($tenants, $systemRoles, $masters, &$created, &$granted, &$defaults, &$tenantCount): void {
+        Tenant::query()->orderBy('id')->each(function (Tenant $tenant) use ($tenants, $systemRoles, $masters, $tenantService, &$created, &$granted, &$defaults, &$tenantCount, &$owners): void {
             [$roles, $installed] = DB::transaction(fn (): array => $tenants->run($tenant, fn (): array => [$systemRoles->install(), $masters->install()]));
+
+            if ($tenant->getAttribute('owner_user_id') === null) {
+                $owner = $tenants->run($tenant, fn (): ?Membership => Membership::query()->where('is_owner', true)->first());
+
+                if ($owner !== null) {
+                    $tenantService->recordOwner($tenant, $owner->user_id, Actor::system());
+                    $owners++;
+                }
+            }
+
             $created += $roles['created'];
             $granted += $roles['granted'];
             $defaults += array_sum($installed);
@@ -61,6 +76,7 @@ final class PermissionsSyncCommand extends Command
 
         $this->info("System roles: {$created} created and {$granted} Admin permissions added, across {$tenantCount} tenants.");
         $this->info("Default masters: {$defaults} units, conversions and tax rates added.");
+        $this->info("Owners noted for the Tenants page: {$owners}.");
 
         return self::SUCCESS;
     }

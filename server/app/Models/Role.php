@@ -45,6 +45,8 @@ class Role extends Model
 
     public const ADMIN = 'admin';
 
+    public const ACCOUNTANT = 'accountant';
+
     protected $fillable = ['name', 'level', 'scope_type', 'limits'];
 
     /** @return HasMany<RolePermission, $this> */

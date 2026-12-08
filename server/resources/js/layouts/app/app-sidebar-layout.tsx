@@ -7,6 +7,7 @@ import {
     SupportActivityBanner,
     SupportBanner,
 } from '@/components/support-banner';
+import { TwoFactorPrompt } from '@/components/two-factor-prompt';
 import { Toaster } from '@/components/ui/sonner';
 import type { AppLayoutProps } from '@/types';
 
@@ -21,6 +22,7 @@ export default function AppSidebarLayout({
             <AppContent variant="sidebar" className="min-w-0 overflow-x-clip">
                 <SupportBanner />
                 <SupportActivityBanner />
+                <TwoFactorPrompt />
                 <AppSidebarHeader breadcrumbs={breadcrumbs} />
                 <div
                     id="main-content"

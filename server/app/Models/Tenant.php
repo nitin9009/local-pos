@@ -21,6 +21,7 @@ use Stancl\Tenancy\Database\Models\Tenant as BaseTenant;
  * @property string $id
  * @property string $name
  * @property string $status
+ * @property string|null $owner_user_id in `data`: a copy for the Tenants page, kept by TenantService::recordOwner (ADR 0027)
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */

@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (two-factor sign-in by business, ADR 0027 amendment)
+
+- **A business can require two-factor sign-in of its Admins and Accountants:** Settings → Security, for the whole business. It is off by default, needs `settings.manage` for the whole business, and changes are audited.
+  - When it is on, those users are sent to set it up and can't turn it off.
+  - An owner without two-factor is never sent to set it up, so turning the setting on can't lock the owner out. Once theirs is confirmed, it stays on.
+- **A suggestion to set up two-factor sign-in** for owners and Admins without it. "Not now" hides it for 30 days.
+- **Platform → Tenants shows whether each business's owner uses two-factor sign-in.**
+  - The owner is noted on the tenant whenever ownership is set up or transferred, and audited as `tenant.owner_recorded`.
+  - Existing businesses get theirs from `permissions:sync` on the next deploy. Until then, the card says "not known".
+- **Migration:** `users.two_factor_prompt_dismissed_at` (nullable, expand-only).
+
 ### Changed (two-factor sign-in, ADR 0027)
 
 - **Two-factor sign-in is each user's choice,** except for Super Admins. Admins, Accountants and everyone else in a business may turn it on or off on their Security page. This replaces brief §6 and ADRs 0004, 0017 and 0018 on this point.

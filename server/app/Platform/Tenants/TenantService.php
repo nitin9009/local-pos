@@ -7,6 +7,7 @@ namespace App\Platform\Tenants;
 use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\PlatformAuditLogger;
+use App\Audit\RequestContext;
 use App\Authorization\SystemRoles;
 use App\Masters\DefaultMasters;
 use App\Models\Tenant;
@@ -71,6 +72,32 @@ final class TenantService
     public function reactivate(Tenant $tenant, Actor $actor, string $reason): Tenant
     {
         return $this->change($tenant, ['status' => Tenant::STATUS_ACTIVE], 'tenant.reactivated', $actor, ['reason' => $this->validReason($reason)]);
+    }
+
+    /**
+     * Notes who owns the tenant, in the tenant's `data`, so the Super Admin's
+     * Tenants page can show whether the owner uses two-factor sign-in without
+     * reading the business's own tables (ADR 0027 amendment). A copy of the
+     * owner membership: MembershipService keeps it when ownership is set up
+     * or transferred, and permissions:sync fills it for older tenants. Never
+     * used for authorisation. Audited in the platform chain; the tenant's
+     * chain already has the membership change.
+     */
+    public function recordOwner(Tenant $tenant, string $userId, Actor $actor): void
+    {
+        $old = $tenant->getAttribute('owner_user_id');
+
+        if ($old === $userId) {
+            return;
+        }
+
+        $this->db->connection()->transaction(function () use ($tenant, $userId, $old, $actor): void {
+            $tenant->setAttribute('owner_user_id', $userId);
+            $tenant->save();
+
+            $this->platformAudit->record('tenant.owner_recorded', $actor, 'tenant', $tenant->id,
+                ['owner_user_id' => $old], ['owner_user_id' => $userId], RequestContext::fromRequest(request()));
+        });
     }
 
     /**

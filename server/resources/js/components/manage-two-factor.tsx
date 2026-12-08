@@ -13,8 +13,10 @@ export type Props = {
     canManageTwoFactor?: boolean;
     requiresConfirmation?: boolean;
     twoFactorEnabled?: boolean;
-    /** Super Admins can't turn it off (ADR 0027); the server refuses too. */
+    /** Super Admins, and where the business requires it (ADR 0027); the server refuses too. */
     mustKeepTwoFactor?: boolean;
+    /** Why it stays on, translated by the server. */
+    keepTwoFactorReason?: string | null;
 };
 
 export default function ManageTwoFactor(props: Props) {
@@ -65,9 +67,7 @@ export default function ManageTwoFactor(props: Props) {
 
                     {props.mustKeepTwoFactor ? (
                         <p className="text-sm text-muted-foreground">
-                            {t(
-                                'Super Admins keep two-factor sign-in on. It protects every business on the platform.',
-                            )}
+                            {props.keepTwoFactorReason}
                         </p>
                     ) : (
                         <div className="relative inline">

@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
+use App\Authorization\TwoFactorRule;
 use App\Http\Controllers\Platform\SupportController;
 use App\Http\Navigation;
 use App\Models\SupportSession;
@@ -85,6 +86,9 @@ class HandleInertiaRequests extends Middleware
             // For the business's Admins: support working here now, or waiting
             // for approval. Deferred, off the page's critical path.
             'supportActivity' => Inertia::defer(fn (): ?array => self::supportActivity($user), 'bell'),
+            // Owners and Admins without two-factor sign-in: a dismissible suggestion
+            // (ADR 0027 amendment). From memory: the membership is already loaded.
+            'twoFactorPrompt' => fn (): bool => self::twoFactorPrompt($request, $user),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }
@@ -99,6 +103,25 @@ class HandleInertiaRequests extends Middleware
         $membership = $user === null ? null : app(TenantAccess::class)->membership($user);
 
         return $membership === null ? null : ['unread' => app(Notices::class)->unreadCount($membership)];
+    }
+
+    /**
+     * Whether to suggest setting up two-factor sign-in: not on the Security
+     * page itself, not in support mode, and not within 30 days of dismissal.
+     */
+    private static function twoFactorPrompt(Request $request, ?User $user): bool
+    {
+        if ($user === null || $request->routeIs('security.edit') || app(SupportContext::class)->active()) {
+            return false;
+        }
+
+        $dismissed = $user->two_factor_prompt_dismissed_at;
+
+        if ($dismissed !== null && $dismissed->greaterThan(now()->subDays(TwoFactorRule::PROMPT_AGAIN_AFTER_DAYS))) {
+            return false;
+        }
+
+        return app(TwoFactorRule::class)->shouldSuggest($user);
     }
 
     /**
