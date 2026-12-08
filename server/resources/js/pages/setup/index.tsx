@@ -21,7 +21,7 @@ type Props = {
         state_code: string;
     } | null;
     hasBranch: boolean;
-    states: Record<string, string>;
+    states: { code: string; name: string }[];
     format: string | null;
     preview: { year: number; branch: string; counter: string };
 };
@@ -174,7 +174,7 @@ function BusinessStep({
                         <option value="" disabled>
                             {t('Choose the state')}
                         </option>
-                        {Object.entries(states).map(([code, name]) => (
+                        {states.map(({ code, name }) => (
                             <option key={code} value={code}>
                                 {code} · {name}
                             </option>

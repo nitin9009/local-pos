@@ -58,8 +58,8 @@ it('leaves Roles out of the navigation for someone who can\'t view them', functi
     app(TenantContext::class)->run($tenant, fn () => giveRole($user, Role::query()->where('system_key', 'inventory')->firstOrFail()));
 
     $this->actingAs($user)->get(route('dashboard'))->assertInertia(fn (Assert $page) => $page
-        ->has('navigation', 1)
-        ->where('navigation.0.title', 'Dashboard'));
+        ->where('navigation.0.title', 'Dashboard')
+        ->where('navigation', fn ($items) => collect($items)->pluck('href')->doesntContain(route('roles.index', absolute: false))));
 });
 
 it('translates role names, scopes and permission descriptions into Hindi', function () {

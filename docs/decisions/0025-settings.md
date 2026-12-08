@@ -1,6 +1,6 @@
 # 0025. Settings: typed definitions, scoped values, one resolver
 
-- Status: Accepted, with the document numbering amendment (2026-12-06) and immutable issued numbers (2026-12-08)
+- Status: Accepted, with the document numbering amendment (2026-12-06), immutable issued numbers (2026-12-08), and the invoice and state-list amendment (2026-12-08)
 - Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §4 ("Nothing a business would reasonably want to change is hard-coded"), §5 (setup wizard), §6, PR-10 in the milestone plan; architecture.md ADM-06, the caching row ("per-tenant masters … cached … invalidated on change"), §8 (offline sync); ADRs 0001, 0003, 0014, 0015, 0018, 0019, 0022, 0024
@@ -194,6 +194,17 @@ The #41 review asked for Rule 46 (1)(b) to be enforced by the database, not by t
   - a prefix plus width over 16, for example from a format stored before these rules;
   - a running number that would outgrow `{SEQ:n}`. It stops rather than lengthen the number.
 - **The forms check too.** The Settings page and the setup wizard show length and character problems as you type, and disable Save. The server is still the authority.
+
+## Amendment (2026-12-08): what waits for invoices, and the state list
+
+Agreed in the PR-11 plan review (ADR 0026):
+
+- **Waits for the first invoice PR,** not PR-11:
+  - the column linking an issued number to its document, with UPDATE granted to the runtime user on that column only;
+  - calling `DocumentNumbering::issue()` inside the transaction that saves an invoice.
+
+  Until then, `document_numbers` has no link column, and nothing in the application issues numbers.
+- **The GST state list moved.** It was `config/gst.php`, which §5 used for the GSTIN's state code. It is now the platform table `gst_states` (ADR 0026 §1), and `companies.state_code` references it. Codes 25 and 28 are marked legacy: companies that have them keep them, and new or changed companies can't choose them. 96 Foreign Country is a place of supply only.
 
 ## Questions for Nitin (my default in brackets)
 

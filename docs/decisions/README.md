@@ -33,6 +33,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0023](0023-cashier-pin.md) | Cashier PIN sign-in at a registered counter | Accepted |
 | [0024](0024-support-access.md) | Super Admin support access | Accepted |
 | [0025](0025-settings.md) | Settings: typed definitions, scoped values, one resolver | Accepted |
+| [0026](0026-tax-and-unit-masters.md) | Tax and unit masters: GST states, units, dated tax rates, HSN/SAC and e-invoicing | Proposed |
 
 ## Template
 

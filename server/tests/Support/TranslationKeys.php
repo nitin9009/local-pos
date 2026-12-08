@@ -6,7 +6,9 @@ namespace Tests\Support;
 
 use App\Authorization\PermissionCatalogue;
 use App\Http\Navigation;
+use App\Masters\DefaultMasters;
 use FilesystemIterator;
+use Illuminate\Support\Facades\DB;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use ReflectionClass;
@@ -17,7 +19,8 @@ use ReflectionClass;
  *  - __('…') with a sentence key in app/ and resources/views (emails);
  *  - the permission descriptions and system role names in config;
  *  - the settings labels, groups and options (config/settings.php);
- *  - the navigation groups and titles.
+ *  - the navigation groups and titles;
+ *  - the GST unit codes' names and the default units and tax rates (ADR 0026).
  * Framework keys such as auth.failed live in lang/hi/*.php instead.
  */
 final class TranslationKeys
@@ -76,6 +79,16 @@ final class TranslationKeys
         }
         foreach ((array) config('settings.groups', []) as $label) {
             $keys[(string) $label] = true;
+        }
+
+        // Masters shown in the reader's language (ADR 0026): the GST unit
+        // codes' names, and the default units and tax rates while a
+        // business hasn't renamed them.
+        foreach (DB::table('uqc_codes')->pluck('name') as $name) {
+            $keys[(string) $name] = true;
+        }
+        foreach ([...DefaultMasters::UNITS, ...DefaultMasters::TAX_RATES] as [$name]) {
+            $keys[$name] = true;
         }
 
         $navigation = new ReflectionClass(Navigation::class);

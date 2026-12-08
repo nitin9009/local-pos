@@ -47,6 +47,12 @@ final class TableGuards
         'platform_settings',
         'document_series',
         'document_numbers',
+        'gst_states',
+        'uqc_codes',
+        'units',
+        'unit_conversions',
+        'tax_rates',
+        'tax_rate_versions',
     ];
 
     /**

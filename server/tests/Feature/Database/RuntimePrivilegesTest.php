@@ -42,6 +42,12 @@ it('pins the privilege matrix', function () {
             'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
             'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
             'document_numbers' => ['SELECT', 'INSERT'],
+            'gst_states' => ['SELECT'],
+            'uqc_codes' => ['SELECT'],
+            'units' => ['SELECT', 'INSERT', 'UPDATE'],
+            'unit_conversions' => ['SELECT', 'INSERT', 'UPDATE'],
+            'tax_rates' => ['SELECT', 'INSERT', 'UPDATE'],
+            'tax_rate_versions' => ['SELECT', 'INSERT', 'UPDATE'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])

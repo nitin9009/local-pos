@@ -11,6 +11,7 @@ use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\GstState;
 use App\Models\MembershipRole;
 use App\Models\User;
 use App\Settings\Gstin;
@@ -64,7 +65,7 @@ final readonly class CompanyService
     public function update(User $actor, Company $company, array $data): Company
     {
         $this->assertAt($actor, 'companies.manage', $company);
-        $data = $this->valid($data);
+        $data = $this->valid($data, $company->state_code);
 
         return $this->saving(function () use ($actor, $company, $data): Company {
             $company->fill($data)->save();
@@ -135,9 +136,10 @@ final readonly class CompanyService
 
     /**
      * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
+     * @param  string|null  $currentState  the company's state now: a legacy state (25, 28) is kept if unchanged (ADR 0026 §1)
      * @return array{name: string, legal_name: string|null, gstin: string|null, state_code: string}
      */
-    private function valid(array $data): array
+    private function valid(array $data, ?string $currentState = null): array
     {
         $name = trim($data['name']);
         $legal = trim((string) ($data['legal_name'] ?? ''));
@@ -148,7 +150,7 @@ final readonly class CompanyService
             throw new InvalidArgumentException((string) __('Give the company a name of up to 150 characters.'));
         }
 
-        if (! array_key_exists($state, (array) config('gst.states'))) {
+        if (! GstState::allowedForCompany($state, $currentState)) {
             throw new InvalidArgumentException((string) __('Choose the company’s state.'));
         }
 

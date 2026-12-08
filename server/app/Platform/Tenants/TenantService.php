@@ -8,6 +8,7 @@ use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\PlatformAuditLogger;
 use App\Authorization\SystemRoles;
+use App\Masters\DefaultMasters;
 use App\Models\Tenant;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
@@ -27,6 +28,7 @@ final class TenantService
         private readonly PlatformAuditLogger $platformAudit,
         private readonly AuditLogger $audit,
         private readonly SystemRoles $systemRoles,
+        private readonly DefaultMasters $defaultMasters,
     ) {}
 
     /**
@@ -45,6 +47,8 @@ final class TenantService
                 $this->audit->record('tenant.created', $tenant, null, $values, $context, $actor);
                 // Admin, Manager, Accountant, Inventory staff and Cashier (ADR 0004).
                 $this->systemRoles->install($actor);
+                // Units, conversions and tax rates to start with (ADR 0026).
+                $this->defaultMasters->install($actor);
             });
 
             return $tenant;

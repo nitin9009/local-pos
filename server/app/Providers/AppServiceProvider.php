@@ -20,8 +20,11 @@ use App\Models\Membership;
 use App\Models\Role;
 use App\Models\SupportElevation;
 use App\Models\SupportSession;
+use App\Models\TaxRate;
 use App\Models\Tenant;
 use App\Models\TenantInvitation;
+use App\Models\Unit;
+use App\Models\UnitConversion;
 use App\Models\User;
 use App\Observers\UserObserver;
 use App\Settings\Settings;
@@ -91,6 +94,9 @@ class AppServiceProvider extends ServiceProvider
             'counter_session' => CounterSession::class,
             'support_session' => SupportSession::class,
             'support_elevation' => SupportElevation::class,
+            'unit' => Unit::class,
+            'unit_conversion' => UnitConversion::class,
+            'tax_rate' => TaxRate::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).
