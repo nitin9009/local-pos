@@ -79,6 +79,8 @@ final class RouteAccess
         'two-factor.qr-code',
         'two-factor.secret-key',
         'two-factor.regenerate-recovery-codes',
+        // Hides the two-factor suggestion on the user's own account (ADR 0027).
+        'two-factor-prompt.dismiss',
         // The member's own notices in the chosen business: listed and marked
         // read only for their own membership (ADR 0023 amendment).
         'notices.index',

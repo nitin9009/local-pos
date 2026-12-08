@@ -13,7 +13,10 @@ use App\Models\Counter;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
+use App\Models\Tenant;
 use App\Models\User;
+use App\Platform\Tenants\TenantService;
+use App\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
@@ -36,6 +39,8 @@ final class MembershipService
         private readonly Hierarchy $hierarchy,
         private readonly TenantAccess $access,
         private readonly AuditLogger $audit,
+        private readonly TenantContext $tenants,
+        private readonly TenantService $tenantService,
     ) {}
 
     /**
@@ -70,6 +75,7 @@ final class MembershipService
                 'user_id' => $user->id,
                 'role' => $admin->system_key,
             ], RequestContext::fromRequest(request()), $actor);
+            $this->recordOwner($user->id, $actor);
 
             $this->access->forget();
 
@@ -264,11 +270,21 @@ final class MembershipService
                 ...(RequestContext::fromRequest(request()) ?? []),
                 'reason' => $reason,
             ], Actor::support($superAdmin->id));
+            $this->recordOwner($to->user_id, Actor::support($superAdmin->id));
 
             $this->access->forget();
 
             return $to;
         });
+    }
+
+    /** The Tenants page's copy of who owns the business (ADR 0027 amendment). */
+    private function recordOwner(string $userId, Actor $actor): void
+    {
+        $tenant = Tenant::query()->find($this->tenants->id())
+            ?? throw new LogicException('Ownership changes only inside a tenant.');
+
+        $this->tenantService->recordOwner($tenant, $userId, $actor);
     }
 
     private function setStatus(User $actor, Membership $target, string $status, string $action, string $reason): Membership

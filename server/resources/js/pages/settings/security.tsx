@@ -141,6 +141,7 @@ export default function Security(props: Props) {
                 requiresConfirmation={props.requiresConfirmation}
                 twoFactorEnabled={props.twoFactorEnabled}
                 mustKeepTwoFactor={props.mustKeepTwoFactor}
+                keepTwoFactorReason={props.keepTwoFactorReason}
             />
         </>
     );

@@ -21,6 +21,8 @@ declare module '@inertiajs/core' {
             navigation: ServerNavItem[];
             // Deferred (loaded after the page): undefined until then.
             noticeBell?: { unread: number } | null;
+            // Suggest two-factor sign-in (ADR 0027 amendment).
+            twoFactorPrompt?: boolean;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

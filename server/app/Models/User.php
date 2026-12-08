@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Audit\Actor;
+use App\Authorization\TwoFactorRule;
 use Carbon\CarbonImmutable;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
@@ -27,6 +28,7 @@ use LogicException;
  * @property string|null $two_factor_secret
  * @property string|null $two_factor_recovery_codes
  * @property Carbon|null $two_factor_confirmed_at
+ * @property CarbonImmutable|null $two_factor_prompt_dismissed_at when the suggestion to set it up was last dismissed
  * @property bool $is_super_admin
  * @property CarbonImmutable|null $deactivated_at
  * @property string $locale en or hi (ADR 0019)
@@ -68,16 +70,16 @@ class User extends Authenticatable implements MustVerifyEmail
      * Whether this user may only use the back office with two-factor sign-in
      * set up and confirmed, and may not turn it off (ADR 0027).
      *
-     * Only Super Admins: they reach every business, and support access
-     * needs a current code (ADR 0024). Everyone else chooses for themselves;
-     * roles no longer require it (ADR 0027 replaces brief §6 on this point).
+     * Super Admins always: they reach every business, and support access
+     * needs a current code (ADR 0024). Admins and Accountants of a business
+     * that requires it (see TwoFactorRule). Everyone else chooses.
      *
      * is_super_admin is never mass-assignable. Only
      * `platform:create-super-admin` and UserAdministration set it.
      */
     public function mustUseTwoFactor(): bool
     {
-        return $this->is_super_admin === true;
+        return app(TwoFactorRule::class)->requiredBy($this) !== null;
     }
 
     public function isActive(): bool
@@ -116,6 +118,7 @@ class User extends Authenticatable implements MustVerifyEmail
             'two_factor_confirmed_at' => 'datetime',
             'is_super_admin' => 'boolean',
             'deactivated_at' => 'immutable_datetime',
+            'two_factor_prompt_dismissed_at' => 'immutable_datetime',
         ];
     }
 }

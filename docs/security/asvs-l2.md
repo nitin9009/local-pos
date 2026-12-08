@@ -28,7 +28,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 2.8.3 | Brute-force protection on the second factor | Met | Fortify `two-factor` limiter (5 a minute) |
 | 2.5.x / 3.7.1 | Recovery codes protected like credentials | Met | Shown once, right after setup or regeneration, never fetched or rendered on load; regenerating needs a password confirmation from the last 5 minutes; "regenerated" and "shown" audited (`RecoveryCodesTest`, ADR 0017 amendment) |
 | — | Two-factor required for Super Admin | Met | `RequireTwoFactor`, which also refuses turning it off; `TwoFactorRequirementTest` |
-| — | Two-factor required for Admin and Accountant | Deviation | Each user's choice (ADR 0027, replacing brief §6). Super Admins must keep it on |
+| — | Two-factor required for Admin and Accountant | Deviation (configurable) | Each user's choice by default (ADR 0027, replacing brief §6). A business can require it with `security.require_two_factor`; the owner is bound once theirs is confirmed (`BusinessTwoFactorTest`) |
 
 ## V3 Session management
 
@@ -63,7 +63,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; the session's business is re-checked on every request and only the user's own can be chosen (`TenantSelectionTest`, `TenantDirectoryTest`); permission checks against a company or branch (`TenantAccessTest`); per-record policies arrive with the first editable tenant pages (PR-07b onwards) |
 | — | Sensitive data not exposed to the client beyond need | Met | Pages receive a minimal user object, never the model (`TenantSelectionTest`); the tenant directory is unreadable by the runtime user (ADR 0019) |
 | — | Every control has an accessible name | Met | ESLint `local/no-icon-only-control` fails CI on icon-only buttons and links; `AccessibleNamesTest`; labels translated (`TranslationsTest`) |
-| 4.3.1 | Administrative interfaces use multi-factor authentication | Partly met | Platform administration: met, since Super Admins must use two-factor sign-in and can't turn it off (`TwoFactorRequirementTest`). A business's own Admins choose for themselves: an accepted deviation (ADR 0027), to revisit before customer data arrives |
+| 4.3.1 | Administrative interfaces use multi-factor authentication | Partly met | Platform administration: met, since Super Admins must use two-factor sign-in and can't turn it off (`TwoFactorRequirementTest`). A business's own Admins choose for themselves unless the business turns on `security.require_two_factor` (ADR 0027 amendment). Owners and Admins without it see a suggestion, and the Tenants page shows each owner's status. The default is an accepted deviation, to revisit before customer data arrives |
 
 ## V7 Error handling and logging
 

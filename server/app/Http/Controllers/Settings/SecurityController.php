@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Authorization\TwoFactorRule;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RequireTwoFactor;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
 use App\Models\User;
@@ -15,6 +17,8 @@ use Laravel\Fortify\Features;
 
 class SecurityController extends Controller
 {
+    public function __construct(private readonly TwoFactorRule $rule) {}
+
     /**
      * Show the user's security settings page.
      */
@@ -32,8 +36,11 @@ class SecurityController extends Controller
 
             $props['twoFactorEnabled'] = $user->hasEnabledTwoFactorAuthentication();
             $props['requiresConfirmation'] = Features::optionEnabled(Features::twoFactorAuthentication(), 'confirm');
-            // Only Super Admins (ADR 0027); RequireTwoFactor refuses the request too.
-            $props['mustKeepTwoFactor'] = $user->mustUseTwoFactor();
+            // Super Admins, and where the business requires it (ADR 0027);
+            // RequireTwoFactor refuses the request too.
+            $requiredBy = $this->rule->requiredBy($user);
+            $props['mustKeepTwoFactor'] = $requiredBy !== null;
+            $props['keepTwoFactorReason'] = $requiredBy === null ? null : RequireTwoFactor::keepReason($requiredBy);
         }
 
         return Inertia::render('settings/security', $props);

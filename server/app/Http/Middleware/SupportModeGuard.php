@@ -46,6 +46,7 @@ final class SupportModeGuard
         'user-password.update',
         'appearance.edit',
         'security.edit',
+        'two-factor-prompt.dismiss',
         'password.confirm',
         'password.confirm.store',
         'password.confirmation',

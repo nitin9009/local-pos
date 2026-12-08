@@ -20,7 +20,8 @@ use InvalidArgumentException;
 /**
  * The Super Admin's Tenants page (ADR 0012, ADR 0020): the businesses, and
  * invitations to own a new one. Behind can:platform.tenants.manage. Super
- * Admins see a business's name and status here, never its data.
+ * Admins see a business's name and status here, and whether its owner uses
+ * two-factor sign-in (ADR 0027), never its data.
  */
 final class TenantsController extends Controller
 {
@@ -34,17 +35,29 @@ final class TenantsController extends Controller
         // Support status from the platform audit chain only (ADR 0024).
         $support = $this->support->all();
 
+        $rows = Tenant::query()->orderBy('name')->limit(500)->get(['id', 'name', 'status', 'created_at', 'data']);
+
+        // Whether each owner uses two-factor sign-in (ADR 0027 amendment): the
+        // owner noted on the tenant, read from users in one query. Never the
+        // secret, only whether it was confirmed.
+        $ownerIds = $rows->map(fn (mixed $tenant): mixed => $tenant instanceof Tenant ? $tenant->getAttribute('owner_user_id') : null)->filter()->unique()->values()->all();
+        $confirmed = User::query()->whereIn('id', $ownerIds)->pluck('two_factor_confirmed_at', 'id');
+
         $tenants = [];
-        foreach (Tenant::query()->orderBy('name')->limit(500)->get(['id', 'name', 'status', 'created_at']) as $tenant) {
-            if ($tenant instanceof Tenant) {
-                $tenants[] = [
-                    'id' => $tenant->id,
-                    'name' => $tenant->name,
-                    'status' => $tenant->status,
-                    'created_at' => $tenant->created_at?->toIso8601String(),
-                    'support' => $support[$tenant->id] ?? null,
-                ];
+        foreach ($rows as $tenant) {
+            if (! $tenant instanceof Tenant) {
+                continue;
             }
+
+            $ownerId = $tenant->getAttribute('owner_user_id');
+            $tenants[] = [
+                'id' => $tenant->id,
+                'name' => $tenant->name,
+                'status' => $tenant->status,
+                'created_at' => $tenant->created_at?->toIso8601String(),
+                'support' => $support[$tenant->id] ?? null,
+                'owner_two_factor' => is_string($ownerId) && $confirmed->has($ownerId) ? $confirmed->get($ownerId) !== null : null,
+            ];
         }
         $invitations = TenantInvitation::query()->latest()->limit(100)->get();
 

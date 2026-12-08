@@ -29,6 +29,7 @@ return [
         'billing' => 'Billing',
         'printing' => 'Printing',
         'einvoice' => 'E-invoicing',
+        'security' => 'Security',
         'setup' => 'Setup',
     ],
 
@@ -101,6 +102,18 @@ return [
             'permission' => 'platform.settings.manage',
             // Whole rupees: the Platform defaults page takes rupees, not paise.
             'rules' => ['min:0', 'multiple_of:100'],
+        ],
+
+        'security.require_two_factor' => [
+            'label' => 'Require two-factor sign-in for Admins and Accountants',
+            'group' => 'security',
+            'type' => 'bool',
+            // Off: each user chooses (ADR 0027). On: TwoFactorRule sends them to set
+            // it up and keeps it on; an owner only once theirs is confirmed.
+            'default' => false,
+            'scopes' => ['tenant'],
+            'permission' => 'settings.manage',
+            'rules' => [],
         ],
 
         'setup.completed_steps' => [

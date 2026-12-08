@@ -24,6 +24,8 @@ type Props = {
         created_at: string | null;
         // From the platform audit chain (ADR 0024).
         support: { status: 'pending' | 'active'; until: string } | null;
+        // Whether the owner uses two-factor sign-in; null when no owner is noted (ADR 0027).
+        owner_two_factor: boolean | null;
     }[];
     invitations: {
         id: string;
@@ -298,17 +300,26 @@ export default function PlatformTenants({
                             {tenants.map((tenant) => (
                                 <li
                                     key={tenant.id}
-                                    className="flex items-center justify-between rounded-lg border p-3 text-sm"
+                                    className="flex items-center justify-between gap-3 rounded-lg border p-3 text-sm"
                                 >
                                     <span className="font-medium">
                                         {tenant.name}
                                     </span>
-                                    <span className="flex items-center gap-3">
+                                    <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
                                         <span className="text-muted-foreground">
                                             {t(
                                                 tenantStatus[tenant.status] ??
                                                     tenant.status,
                                             )}
+                                        </span>
+                                        <span className="text-muted-foreground">
+                                            {tenant.owner_two_factor === null
+                                                ? t(
+                                                      'Owner two-factor: not known',
+                                                  )
+                                                : tenant.owner_two_factor
+                                                  ? t('Owner two-factor: Yes')
+                                                  : t('Owner two-factor: No')}
                                         </span>
                                         {tenant.support && (
                                             <span className="text-muted-foreground">
