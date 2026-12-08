@@ -187,3 +187,17 @@ Nitin asked for points 1 and 2 after #54 was merged.
 **Consequences.**
 - **Rights.** `PrivilegeGuard` gains SELECT on `hsn_codes`, and SELECT and INSERT on `turnover_declarations` and `einvoice_coverage`. `TableGuards::NEVER_DELETE` gains all three, and there is one more trigger.
 - **Audit entries on deploy.** The migration in point 1 writes one entry per role it changes. On an existing business that is typically 3: Manager, Accountant and Inventory staff, unless the business edited them.
+
+## Amendment (2026-12-08, after #57): past rate versions, and corrections to turnover
+
+Nitin decided point 1 after #57 was merged, and asked for point 2 to be confirmed.
+
+1. **Past tax-rate versions come with the Tally import (Phase 6).**
+   - A rate's past changes will be entered only by a separate command run as the owner role. Each version it writes is audited.
+   - The command refuses to run once the business has issued its first document, because from then on a past version could change what an issued document resolves to.
+   - Until then, the `tax_rate_versions_not_backdated` trigger and `TaxRateService` stay as they are. The command will need its own reviewed path past the trigger. That path is designed in the Phase 6 PR, not here.
+2. **Corrections to turnover.** `turnover_declarations` is insert-only, so a correction is a new declaration for the same PAN and year.
+   - **The latest declaration for a PAN and year is the one in force.** "Latest" is by `created_at`, then by the UUIDv7 `id`. `EInvoicing::declare` holds a transaction advisory lock for the business, PAN and year (class 7214), so declarations for one year are made one at a time and each one's audit entry names the one it replaced.
+   - **`coverage()` and `applies()` read only the declaration in force** for each year, plus any coverage already recorded in `einvoice_coverage`.
+   - **A correction below the threshold uncovers the PAN only if no coverage was recorded,** which happens when the coverage came from a lowered platform threshold rather than a declaration. A declaration over the threshold records coverage in the same transaction, and a recorded date stays (§6).
+   - **Masters → E-invoicing** shows each year's declaration in force, with the corrections it replaced beneath it ("Replaced by a correction"), each with who declared it and when. There is still one query for all of them.

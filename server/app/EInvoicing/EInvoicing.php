@@ -45,6 +45,9 @@ final readonly class EInvoicing
     /** ₹90 lakh crore: far above any real turnover, inside bigint. */
     public const MAX_PAISE = 9_000_000_000_000_000;
 
+    /** Advisory lock class for declarations (the audit chain uses 7213). */
+    private const LOCK_CLASS = 7214;
+
     public function __construct(
         private Settings $settings,
         private Gate $gate,
@@ -119,14 +122,21 @@ final readonly class EInvoicing
     }
 
     /**
-     * The latest declaration for each PAN and year: one query.
+     * Every declaration for each PAN and year, oldest first: one query. The
+     * last one for a year is in force; the earlier ones are corrections it
+     * replaced. Order is by created_at, then by the UUIDv7 id (millisecond
+     * time), and declare() serialises declarations for a PAN and year.
      *
      * @param  list<string>  $pans
-     * @return array<string, array<int, TurnoverDeclaration>>
+     * @return array<string, array<int, non-empty-list<TurnoverDeclaration>>>
      */
-    public function latestDeclarations(array $pans): array
+    public function declarationHistory(array $pans): array
     {
-        $latest = [];
+        $history = [];
+
+        if ($pans === []) {
+            return $history;
+        }
 
         $rows = TurnoverDeclaration::query()
             ->whereIn('pan', $pans)
@@ -136,14 +146,29 @@ final readonly class EInvoicing
             ->get();
 
         foreach ($rows as $declaration) {
-            $latest[$declaration->pan][$declaration->financial_year] = $declaration;
+            $history[$declaration->pan][$declaration->financial_year][] = $declaration;
         }
 
-        foreach ($latest as &$years) {
+        foreach ($history as &$years) {
             ksort($years);
         }
 
-        return $latest;
+        return $history;
+    }
+
+    /**
+     * The declaration in force for each PAN and year: the latest.
+     *
+     * @param  list<string>  $pans
+     * @param  array<string, array<int, non-empty-list<TurnoverDeclaration>>>|null  $history  from declarationHistory(), if already loaded
+     * @return array<string, array<int, TurnoverDeclaration>>
+     */
+    public function latestDeclarations(array $pans, ?array $history = null): array
+    {
+        return array_map(
+            fn (array $years): array => array_map(fn (array $declarations): TurnoverDeclaration => $declarations[array_key_last($declarations)], $years),
+            $history ?? $this->declarationHistory($pans),
+        );
     }
 
     public function applies(Company $company, CarbonInterface|string $date): bool
@@ -184,7 +209,13 @@ final readonly class EInvoicing
             throw new InvalidArgumentException((string) __('Enter the turnover in whole rupees.'));
         }
 
-        return $this->db->connection()->transaction(function () use ($actor, $pan, $year, $turnoverPaise): TurnoverDeclaration {
+        return $this->db->connection()->transaction(function () use ($actor, $company, $pan, $year, $turnoverPaise): TurnoverDeclaration {
+            // One declaration at a time for a PAN and year, so each replaces the one before it.
+            $this->db->connection()->select(
+                'SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(?))',
+                [self::LOCK_CLASS, "{$company->tenant_id}:{$pan}:{$year}"],
+            );
+
             $previous = $this->latestDeclarations([$pan])[$pan][$year] ?? null;
 
             $declaration = new TurnoverDeclaration(['pan' => $pan, 'financial_year' => $year, 'turnover_paise' => $turnoverPaise]);
