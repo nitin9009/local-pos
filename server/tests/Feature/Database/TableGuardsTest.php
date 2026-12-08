@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Database\Privileges\PrivilegeGuard;
 use App\Database\TableGuards;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 
@@ -205,6 +206,69 @@ it('knows when the database has migrations this release does not', function () {
         $owner->rollBack();
     }
 });
+
+it('repairs with the owner\'s credentials, but only ever revokes rights, adds guards and drops unknown triggers', function () {
+    // The 5-minute repair connects as the owner (shared .env). Whatever it
+    // finds, it may only take rights away or add refusals: never grant.
+    $owner = DB::connection('pgsql_owner');
+    $group = groupRole();
+    $statements = [];
+
+    $owner->beginTransaction();
+
+    try {
+        // Every kind of drift the repair acts on, at once.
+        $owner->statement("GRANT ALL ON public.password_reset_tokens TO \"{$group}\"");
+        $owner->statement('DROP TRIGGER guard_delete ON public.einvoice_coverage_withdrawals');
+        $owner->statement('CREATE TRIGGER sneaky AFTER INSERT ON public.users FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_truncate()');
+
+        DB::listen(function (QueryExecuted $query) use (&$statements): void {
+            if ($query->connectionName === 'pgsql_owner') {
+                $statements[] = trim((string) preg_replace('/\s+/', ' ', $query->sql));
+            }
+        });
+
+        $guard = app(PrivilegeGuard::class);
+        $runtimeGrantsBefore = PrivilegeGuard::grantsHeldBy($owner, config()->string('database.connections.pgsql.username'));
+
+        // The command's repair steps, in its order.
+        expect($guard->revokeGroupRole())->toBeGreaterThan(0)
+            ->and($guard->installMissingGuardsAsOwner())->toBe(['guard_delete on einvoice_coverage_withdrawals'])
+            ->and($guard->migrationsUnknownToThisRelease())->toBe([])
+            ->and($guard->dropUnknownTriggersAsOwner())->toBe(1);
+
+        $allowed = [
+            '/^select /i',
+            '/^REVOKE ALL ON ALL (TABLES|SEQUENCES|FUNCTIONS) IN SCHEMA public FROM "[A-Za-z0-9_]+"$/',
+            '/^CREATE TRIGGER guard_truncate BEFORE TRUNCATE ON public\.[a-z_][a-z0-9_]* FOR EACH STATEMENT EXECUTE PROCEDURE public\.guard_truncate\(\)$/',
+            '/^CREATE TRIGGER guard_delete BEFORE DELETE ON public\.[a-z_][a-z0-9_]* FOR EACH STATEMENT EXECUTE PROCEDURE public\.guard_delete\(\)$/',
+            '/^DROP TRIGGER [a-z_][a-z0-9_]* ON public\.[a-z_][a-z0-9_]*$/',
+        ];
+
+        $writes = array_values(array_filter($statements, fn (string $sql): bool => preg_match('/^select /i', $sql) !== 1));
+        $outside = array_values(array_filter($statements, function (string $sql) use ($allowed): bool {
+            foreach ($allowed as $pattern) {
+                if (preg_match($pattern, $sql) === 1) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
+
+        expect($outside)->toBe([])
+            ->and($writes)->not->toBeEmpty()
+            ->and(implode("\n", $writes))->not->toMatch('/\bGRANT\b|\bALTER\b|SET ROLE|CREATE (FUNCTION|ROLE)|set_config/i')
+            // Reads are reads: no data-changing or session-changing functions.
+            ->and(implode("\n", array_diff($statements, $writes)))->not->toMatch('/set_config|pg_catalog\.(lo_|pg_terminate|pg_cancel)|\b(insert|update|delete)\b/i')
+            // And the runtime user holds no more than before.
+            ->and(PrivilegeGuard::grantsHeldBy($owner, config()->string('database.connections.pgsql.username')))->toBeLessThanOrEqual($runtimeGrantsBefore)
+            ->and(PrivilegeGuard::grantsHeldBy($owner, $group))->toBe(0)
+            ->and(PrivilegeGuard::triggerProblems($owner))->toBe([]);
+    } finally {
+        $owner->rollBack();
+    }
+})->skip(fn () => ! groupRoleExists(), 'no cPanel group role in this database');
 
 it('flags an object the runtime role created in public', function () {
     // PostgreSQL 10 lets PUBLIC create in the public schema.

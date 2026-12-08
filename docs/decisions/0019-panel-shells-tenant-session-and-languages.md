@@ -105,5 +105,10 @@ Context: on #58, CI's Vite build failed once with "fetch failed / ETIMEDOUT". `l
    - `scripts/offline.sh` runs a command in a new network namespace that holds only loopback. It first checks that the internet really can't be reached, and refuses to run if it can.
    - CI's frontend build and the `build-release` action, which builds every deploy package, run `npm run build` through it. A plugin that fetches at build time now fails CI instead of an occasional deploy.
    - Dependencies (`composer install`, `npm ci`) are still downloaded before the offline step.
+4. **The regular weight is preloaded** (follow-up of 8 Dec 2026). Without a preload, the first paint fell back to another font until the stylesheet had loaded and requested the font.
+   - `App\Support\FontPreload` resolves 400's built URL through `Vite::asset()`, and the layout emits `<link rel="preload" as="font" type="font/woff2" crossorigin>` before the stylesheet.
+   - 500 and 600 aren't preloaded. Preloading every weight would compete with the stylesheet.
+   - Without a manifest, as in the backend tests, there is no preload. A font missing from the manifest is reported, and the page still renders.
+   - The release smoke test checks that the URL resolves and that the file ships.
 
-**To update a font:** replace the woff2 files and `OFL.txt` in the same PR, and keep the file names in `app.css` in step.
+**To update a font:** replace the woff2 files and `OFL.txt` in the same PR, and keep the file names in `app.css` and `FontPreload::FONTS` in step.

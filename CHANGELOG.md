@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (font preload, ADR 0019 amendment)
+
+- **The regular weight of Instrument Sans is preloaded** from its built URL (`<link rel="preload" as="font" … crossorigin>`), so the first paint no longer uses a fallback font. The release smoke test checks that the preloaded file ships.
+
+### Documentation (the privilege repair's owner credentials, ADR 0021)
+
+- **The deploy runbook now says the 5-minute repair uses the owner's credentials from the shared `.env`.** It also lists the only statements the repair runs: REVOKE from the group role, CREATE TRIGGER for a guard, and DROP TRIGGER for an unknown trigger.
+- **`TableGuardsTest` pins this:** it records every statement the repair sends as the owner, and fails on a GRANT or anything else.
+
 ### Fixed (guard triggers survive a deploy, ADR 0021 amendment)
 
 - **On the host, `einvoice_coverage_withdrawals` lost its `guard_delete` trigger during Deploy #45.** The previous release's 5-minute repair ran between the new release's migrations and its activation, and dropped the trigger as "not in the allowlist". The runtime user has no DELETE on that table, so nothing was exposed.
