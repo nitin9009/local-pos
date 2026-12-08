@@ -35,6 +35,11 @@
         <link rel="icon" href="/favicon.svg" type="image/svg+xml">
         <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 
+        {{-- The regular weight, so the first paint doesn't use a fallback font (ADR 0019). --}}
+        @foreach (app(\App\Support\FontPreload::class)->urls() as $font)
+            <link rel="preload" as="font" type="font/woff2" href="{{ $font }}" crossorigin>
+        @endforeach
+
         @viteReactRefresh
         @vite(['resources/css/app.css', 'resources/js/app.tsx', "resources/js/pages/{$page['component']}.tsx"])
         <x-inertia::head>

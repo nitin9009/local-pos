@@ -4,7 +4,7 @@
  * Boots an unpacked release archive and checks what only a packaged release
  * can get wrong (CI job "Release package", ADR 0013, ADR 0019):
  *  - Hindi resolves, from lang/hi.json and from lang/hi/*.php;
- *  - the Vite manifest has the application entry;
+ *  - the Vite manifest has the application entry, and the preloaded font ships;
  *  - routes and the permission catalogue load.
  *
  * Usage: php deploy/tests/release-smoke.php <unpacked-release-dir>
@@ -54,6 +54,11 @@ $check('English stays English', __('Log in') === 'Log in');
 
 $manifest = json_decode((string) @file_get_contents($dir.'/public/build/manifest.json'), true);
 $check('the Vite manifest has the app entry', is_array($manifest) && isset($manifest['resources/js/app.tsx']));
+
+// ADR 0019: the regular weight is preloaded from its built URL, and that file ships.
+$fonts = app(App\Support\FontPreload::class)->urls();
+$fontPath = $fonts === [] ? '' : (string) parse_url($fonts[0], PHP_URL_PATH);
+$check('the preloaded font resolves and ships', count($fonts) === 1 && str_ends_with($fontPath, '.woff2') && is_file($dir.'/public'.$fontPath), $fontPath);
 
 $check('routes load', app('router')->has(['login', 'dashboard', 'locale.update', 'api.v1.devices.token']));
 
