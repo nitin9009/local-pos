@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\SystemRoles;
+use App\Masters\DefaultMasters;
 use App\Models\Permission;
 use App\Models\Tenant;
 use App\Tenancy\TenantContext;
@@ -14,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Copies the permission catalogue from config/permissions.php into the
- * permissions table, then installs any missing system role in every tenant
+ * permissions table, then installs any missing system role, and any missing
+ * default unit, conversion and tax rate (ADR 0026), in every tenant
  * (ADR 0018). Idempotent upserts, never deletes: a key that left the
  * catalogue is retired. Runs on every deploy, after migrations, and in CI.
  */
@@ -22,9 +24,9 @@ final class PermissionsSyncCommand extends Command
 {
     protected $signature = 'permissions:sync';
 
-    protected $description = 'Sync the permission catalogue and install missing system roles in every tenant';
+    protected $description = 'Sync the permission catalogue; install missing system roles and default masters in every tenant';
 
-    public function handle(PermissionCatalogue $catalogue, SystemRoles $systemRoles, TenantContext $tenants): int
+    public function handle(PermissionCatalogue $catalogue, SystemRoles $systemRoles, DefaultMasters $masters, TenantContext $tenants): int
     {
         $problems = $catalogue->problems();
 
@@ -46,16 +48,19 @@ final class PermissionsSyncCommand extends Command
 
         $created = 0;
         $granted = 0;
+        $defaults = 0;
         $tenantCount = 0;
 
-        Tenant::query()->orderBy('id')->each(function (Tenant $tenant) use ($tenants, $systemRoles, &$created, &$granted, &$tenantCount): void {
-            $result = DB::transaction(fn (): array => $tenants->run($tenant, fn (): array => $systemRoles->install()));
-            $created += $result['created'];
-            $granted += $result['granted'];
+        Tenant::query()->orderBy('id')->each(function (Tenant $tenant) use ($tenants, $systemRoles, $masters, &$created, &$granted, &$defaults, &$tenantCount): void {
+            [$roles, $installed] = DB::transaction(fn (): array => $tenants->run($tenant, fn (): array => [$systemRoles->install(), $masters->install()]));
+            $created += $roles['created'];
+            $granted += $roles['granted'];
+            $defaults += array_sum($installed);
             $tenantCount++;
         });
 
         $this->info("System roles: {$created} created and {$granted} Admin permissions added, across {$tenantCount} tenants.");
+        $this->info("Default masters: {$defaults} units, conversions and tax rates added.");
 
         return self::SUCCESS;
     }

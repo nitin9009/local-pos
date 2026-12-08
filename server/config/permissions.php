@@ -49,7 +49,9 @@ return [
         'parties.view' => 'See customers and suppliers',
         'parties.manage' => 'Add and change customers and suppliers',
         'price_lists.manage' => 'Add and change price lists',
+        'taxes.view' => 'See tax rates and their history',
         'taxes.manage' => 'Change tax rates and HSN/SAC codes',
+        'units.view' => 'See units and conversions',
         'units.manage' => 'Add and change units and conversions',
 
         // Selling (counter)
@@ -155,7 +157,7 @@ return [
             'requires_two_factor' => false,
             'permissions' => [
                 'users.view', 'roles.view', 'companies.view', 'settings.view',
-                'items.view', 'parties.view', 'parties.manage',
+                'items.view', 'parties.view', 'parties.manage', 'taxes.view', 'units.view',
                 'sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve',
                 'purchases.manage', 'stock.view', 'stock.adjust',
                 'reports.sales', 'reports.stock',
@@ -173,7 +175,7 @@ return [
             'scope_type' => 'company',
             'requires_two_factor' => true,
             'permissions' => [
-                'companies.view', 'settings.view', 'items.view', 'parties.view', 'parties.manage', 'taxes.manage',
+                'companies.view', 'settings.view', 'items.view', 'parties.view', 'parties.manage', 'taxes.view', 'taxes.manage', 'units.view',
                 'stock.view', 'accounts.view', 'accounts.manage', 'vouchers.post', 'vouchers.reverse',
                 'reports.sales', 'reports.stock', 'reports.accounts', 'reports.gst',
             ],
@@ -190,7 +192,7 @@ return [
             'scope_type' => 'branch',
             'requires_two_factor' => false,
             'permissions' => [
-                'items.view', 'items.manage', 'units.manage', 'purchases.manage', 'stock.view', 'stock.adjust', 'reports.stock',
+                'items.view', 'items.manage', 'taxes.view', 'units.view', 'units.manage', 'purchases.manage', 'stock.view', 'stock.adjust', 'reports.stock',
             ],
             'limits' => [
                 'max_discount_basis_points' => 0,

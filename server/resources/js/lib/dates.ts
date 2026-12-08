@@ -61,6 +61,18 @@ export function formatDate(iso: Iso, locale: string, empty = ''): string {
     return format(iso, locale, DATE, empty);
 }
 
+/**
+ * "22 Sep 2025" for a calendar date with no time ("2025-09-22"), such as
+ * the date a tax rate takes effect: the same day in every time zone.
+ */
+export function formatCalendarDate(
+    ymd: Iso,
+    locale: string,
+    empty = '',
+): string {
+    return format(ymd, locale, { ...DATE, timeZone: 'UTC' }, empty);
+}
+
 /** "7:07 pm": only where the day is plain from the context (today, a live window). */
 export function formatTime(iso: Iso, locale: string, empty = ''): string {
     return format(iso, locale, TIME, empty);

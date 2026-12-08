@@ -6,6 +6,8 @@ import {
     LifeBuoy,
     Mail,
     Monitor,
+    Percent,
+    Ruler,
     Settings,
     Shield,
     Users,
@@ -28,6 +30,8 @@ export const navIcons: Record<string, LucideIcon> = {
     building: Building2,
     users: Users,
     monitor: Monitor,
+    ruler: Ruler,
+    percent: Percent,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };

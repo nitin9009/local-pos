@@ -62,3 +62,9 @@ Rules:
 | setting, default | सेटिंग, डिफ़ॉल्ट | विन्यास, पूर्वनिर्धारित |
 | invoice, invoice number | इनवॉइस, इनवॉइस नंबर | बीजक, बीजक संख्या |
 | running number (series) | चलता नंबर | क्रमांक |
+| masters (units, tax rates, items) | मास्टर्स | मूल डेटा |
+| tax rate | टैक्स रेट | कर दर |
+| exempt, nil-rated, non-GST | टैक्स-मुक्त, निल-रेटेड, नॉन-GST | छूट (that is a discount), शून्य-दर |
+| takes effect from, scheduled (a rate change) | से लागू, आगे से लागू | प्रभावी, अनुसूचित |
+| archive | आर्काइव करना | संग्रहित करना |
+| unit symbol (kg, pcs) | छोटा नाम | प्रतीक |

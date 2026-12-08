@@ -113,6 +113,12 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Read through `App\Settings\Settings` (scoped, one load per request) and change only through `SettingsService`. Retire a key with `retired: true`; never delete it.
   - Invoice number formats go through `SeriesFormat` and `SeriesCheck` (CGST Rule 46: ≤ 16 characters, unique per year across the company's counters).
   - Issue document numbers only through `DocumentNumbering::issue()`, inside the transaction that saves the document. `document_numbers` enforces Rule 46 in the database. Never delete a number or a series, and never change an issued number: the runtime user has no UPDATE on `document_numbers`, and the `document_numbers_immutable` trigger refuses it anyway.
+- Tax and unit masters (ADR 0026):
+  - GST states (`gst_states`) and UQC codes (`uqc_codes`) are platform tables, changed only by migration; the runtime user may only read them.
+  - Read what a tax rate is on a date only through `App\Tax\TaxRates` (a calendar date in India). Change rates only through `TaxRateService` and units only through `UnitService`; changes need the manage key for the whole business (`MasterAccess`).
+  - Never change a tax rate version in effect, or add one dated before today to a rate that has versions: that would change what older documents resolve to. The `tax_rate_versions_frozen` trigger refuses the first.
+  - Rates, factors and quantities are `numeric`, handled as strings (`App\Support\Decimal`), never floats.
+  - Defaults for every business live in `DefaultMasters`, installed by `TenantService::create` and `permissions:sync`; keyed on `system_key`, never overwriting the business's own changes.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 ## Interface (ADR 0019)
 

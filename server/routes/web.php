@@ -6,6 +6,8 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\Masters\TaxRatesController;
+use App\Http\Controllers\Masters\UnitsController;
 use App\Http\Controllers\NoticesController;
 use App\Http\Controllers\People\InvitationsController as PeopleInvitations;
 use App\Http\Controllers\People\PeopleController;
@@ -100,6 +102,25 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::middleware(['can:settings.manage', 'throttle:60,1'])->group(function () {
             Route::put('business-settings', [BusinessSettingsController::class, 'update'])->name('business-settings.update');
             Route::post('business-settings/reset', [BusinessSettingsController::class, 'reset'])->name('business-settings.reset');
+        });
+
+        // Units and tax rates (ADR 0026): see with the view key; change with
+        // the manage key, then a role for the whole business (MasterAccess).
+        Route::get('units', [UnitsController::class, 'index'])->middleware('can:units.view')->name('units.index');
+        Route::middleware(['can:units.manage', 'throttle:30,1'])->name('units.')->group(function () {
+            Route::post('units', [UnitsController::class, 'store'])->name('store');
+            Route::put('units/{unit}', [UnitsController::class, 'update'])->whereUuid('unit')->name('update');
+            Route::post('units/{unit}/archive', [UnitsController::class, 'archive'])->whereUuid('unit')->name('archive');
+            Route::post('unit-conversions', [UnitsController::class, 'storeConversion'])->name('conversions.store');
+            Route::post('unit-conversions/{conversion}/archive', [UnitsController::class, 'archiveConversion'])->whereUuid('conversion')->name('conversions.archive');
+        });
+        Route::get('tax-rates', [TaxRatesController::class, 'index'])->middleware('can:taxes.view')->name('tax-rates.index');
+        Route::middleware(['can:taxes.manage', 'throttle:30,1'])->prefix('tax-rates')->name('tax-rates.')->group(function () {
+            Route::post('/', [TaxRatesController::class, 'store'])->name('store');
+            Route::put('{taxRate}', [TaxRatesController::class, 'rename'])->whereUuid('taxRate')->name('rename');
+            Route::post('{taxRate}/archive', [TaxRatesController::class, 'archive'])->whereUuid('taxRate')->name('archive');
+            Route::post('{taxRate}/versions', [TaxRatesController::class, 'storeVersion'])->whereUuid('taxRate')->name('versions.store');
+            Route::put('versions/{version}', [TaxRatesController::class, 'updateVersion'])->whereUuid('version')->name('versions.update');
         });
 
         // The setup wizard skeleton (ADR 0025 §7).

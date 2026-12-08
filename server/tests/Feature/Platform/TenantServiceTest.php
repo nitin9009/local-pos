@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Audit\Actor;
 use App\Audit\AuditChain;
+use App\Masters\DefaultMasters;
 use App\Models\Tenant;
 use App\Platform\Tenants\TenantService;
 use Illuminate\Support\Facades\DB;
@@ -62,8 +63,10 @@ it('suspends, reactivates and renames with the old and new values and a reason',
         ->and(json_decode($suspended->context, true))->toEqual(['reason' => 'Unpaid invoice']);
 
     $tenant->run(function () {
-        // tenant.created, five system roles (role.created), then the three changes.
-        expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(9);
+        // tenant.created, five system roles (role.created), the default
+        // units, conversions and tax rates (ADR 0026), then the three changes.
+        $defaults = count(DefaultMasters::UNITS) + count(DefaultMasters::CONVERSIONS) + count(DefaultMasters::TAX_RATES);
+        expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(9 + $defaults);
     });
 });
 

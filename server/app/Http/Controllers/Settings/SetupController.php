@@ -8,6 +8,7 @@ use App\Business\CompanyService;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\GstState;
 use App\Models\User;
 use App\Settings\SeriesFormat;
 use App\Settings\Settings;
@@ -45,6 +46,7 @@ final class SetupController extends Controller
         $company = Company::query()->whereNull('archived_at')->orderBy('created_at')->first();
         $branch = $company === null ? null : Branch::query()->where('company_id', $company->id)->whereNull('archived_at')->orderBy('created_at')->first();
         $format = $company === null ? null : $this->settings->get('billing.series_format', $company);
+        $currentState = $company?->state_code;
 
         return Inertia::render('setup/index', [
             'steps' => self::STEPS,
@@ -56,7 +58,16 @@ final class SetupController extends Controller
                 'state_code' => $company->state_code,
             ],
             'hasBranch' => $branch !== null,
-            'states' => config('gst.states'),
+            // In code order, as a list: an object keyed "01" … "97" would
+            // be reordered by the browser. A legacy state stays on offer to
+            // the company that already has it (ADR 0026 §1).
+            'states' => GstState::query()
+                ->where('place_of_supply_only', false)
+                ->where(fn ($query) => $query->where('legacy', false)->when($currentState !== null, fn ($legacy) => $legacy->orWhere('code', $currentState)))
+                ->orderBy('code')
+                ->get(['code', 'name'])
+                ->map(fn (GstState $state): array => ['code' => $state->code, 'name' => $state->name])
+                ->all(),
             'format' => $format,
             'preview' => [
                 'year' => SeriesFormat::yearOf(CarbonImmutable::now()),

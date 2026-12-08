@@ -60,7 +60,7 @@ it('guards every table in public against TRUNCATE', function () {
 it('guards the never-delete tables against DELETE', function () {
     $triggers = triggersByTable();
 
-    expect(TableGuards::NEVER_DELETE)->toBe(['users', 'tenants', 'memberships', 'roles', 'permissions', 'tenant_invitations', 'member_invitations', 'counters', 'devices', 'device_enrolments', 'cashier_pins', 'pin_peppers', 'support_sessions', 'support_elevations', 'platform_settings', 'document_series', 'document_numbers']);
+    expect(TableGuards::NEVER_DELETE)->toBe(['users', 'tenants', 'memberships', 'roles', 'permissions', 'tenant_invitations', 'member_invitations', 'counters', 'devices', 'device_enrolments', 'cashier_pins', 'pin_peppers', 'support_sessions', 'support_elevations', 'platform_settings', 'document_series', 'document_numbers', 'gst_states', 'uqc_codes', 'units', 'unit_conversions', 'tax_rates', 'tax_rate_versions']);
 
     foreach (TableGuards::NEVER_DELETE as $table) {
         expect($triggers[$table] ?? [])->toContain('guard_delete');
@@ -78,6 +78,7 @@ it('pins the trigger allowlist', function () {
         'financial_years_default_books_begin_on',
         'memberships_sync_directory',
         'document_numbers_immutable',
+        'tax_rate_versions_frozen',
     ]);
 });
 

@@ -57,6 +57,14 @@ class PrivilegeGuard
         // series moves on; an issued number is never changed or deleted.
         'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
         'document_numbers' => ['SELECT', 'INSERT'],
+        // Platform masters, changed only by migration (ADR 0026).
+        'gst_states' => ['SELECT'],
+        'uqc_codes' => ['SELECT'],
+        // Tenant masters: archived or superseded, never deleted (ADR 0026).
+        'units' => ['SELECT', 'INSERT', 'UPDATE'],
+        'unit_conversions' => ['SELECT', 'INSERT', 'UPDATE'],
+        'tax_rates' => ['SELECT', 'INSERT', 'UPDATE'],
+        'tax_rate_versions' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];
@@ -83,6 +91,7 @@ class PrivilegeGuard
         'financial_years_default_books_begin_on' => ['function' => 'financial_years_default_books_begin_on', 'tables' => ['financial_years']],
         'memberships_sync_directory' => ['function' => 'sync_user_tenant_directory', 'tables' => ['memberships']],
         'document_numbers_immutable' => ['function' => 'reject_document_number_change', 'tables' => ['document_numbers']],
+        'tax_rate_versions_frozen' => ['function' => 'reject_tax_rate_version_change', 'tables' => ['tax_rate_versions']],
     ];
 
     public const REQUIRED_FUNCTIONS = [

@@ -28,6 +28,8 @@ final class Navigation
         ['People and access', 'People', 'people.index', 'users', 'users.view'],
         ['People and access', 'Roles', 'roles.index', 'shield', 'roles.view'],
         ['People and access', 'Invitations', 'people.invitations.index', 'mail', 'users.manage'],
+        ['Masters', 'Units', 'units.index', 'ruler', 'units.view'],
+        ['Masters', 'Tax rates', 'tax-rates.index', 'percent', 'taxes.view'],
         ['Counters and devices', 'Devices', 'devices.index', 'monitor', 'devices.manage'],
         ['People and access', 'Support access', 'support-access.index', 'life-buoy', 'support.view'],
     ];

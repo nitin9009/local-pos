@@ -4,6 +4,33 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (tax and unit masters, ADR 0026, PR-11a)
+
+- **GST states.** The platform table `gst_states` replaces `config/gst.php`, and `companies.state_code` references it. The foreign key was added `NOT VALID`, then validated.
+  - 25 and 28 are legacy: existing companies keep them, and new or changed companies can't choose them.
+  - 96 Foreign Country is a place of supply only.
+  - 97 Other Territory is included.
+  - Each state records whether a sale within it carries SGST or UTGST.
+  - The setup wizard lists states in code order. Before, the browser put 10–97 ahead of 01–09.
+- **Units.** Units map to the GST unit codes (UQC, the platform table `uqc_codes`) and set the decimal places a quantity may have. Fixed conversions are kept as `numeric`, at most one in use between two units. Both are archived, never deleted.
+- **Tax rates with dated versions,** and the resolver `TaxRates::on()` / `onMany()`, which resolves by document date in India.
+  - A rate's first version may be dated any day from 1 Jul 2017. A later change takes effect today or later.
+  - A version in effect can't be changed. The `tax_rate_versions_frozen` trigger refuses that for the owner too, and while cPanel's re-grant is in place.
+  - `cess_rate` is kept for older documents only. Cess ended on 1 Feb 2026.
+- **Defaults for every business:**
+  - tax rates: GST 0%, 5%, 18%, 40% (from 22 Sep 2025), 3% and 0.25%, plus Exempt, Nil-rated and Non-GST;
+  - 14 units, with the conversions kg→g, l→ml, m→cm and dozen→pieces.
+
+  New businesses get them on creation. Existing businesses get them from `permissions:sync` on the next deploy. Defaults the business has renamed, changed or archived are left alone.
+- **Pages and permissions.** The Units and Tax rates pages are under a new Masters menu group, in English and Hindi.
+  - New permissions `units.view` and `taxes.view`, held by Manager, Accountant and Inventory staff in new businesses.
+  - Changes need `units.manage` or `taxes.manage` held for the whole business.
+
+### Changed (PR-11a)
+
+- Tenants → Owner invitations and People → Invitations: the column header "Link" is now "Status date".
+- ADR 0025 amended: the invoice link column and issuing numbers on save move to the first invoice PR, and the GST state list is now a table.
+
 ### Changed (interface polish, ADR 0019 amendment)
 
 - The platform dashboard links to Tenants. It no longer says tenant management is still to come; only system health is.

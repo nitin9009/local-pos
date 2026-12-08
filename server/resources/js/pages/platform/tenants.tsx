@@ -165,7 +165,7 @@ export default function PlatformTenants({
                                             scope="col"
                                             className="px-3 py-2 font-medium"
                                         >
-                                            {t('Link')}
+                                            {t('Status date')}
                                         </th>
                                         <th
                                             scope="col"
