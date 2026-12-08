@@ -102,7 +102,7 @@ final class TenantAccess
         }
 
         foreach (self::activeAssignmentsOf($this->membership($user)) as $assignment) {
-            if (in_array($permission, $assignment->role->permissionKeys(), true) && $this->covers($assignment, $target)) {
+            if ($this->grants($assignment, $permission) && $this->covers($assignment, $target)) {
                 return true;
             }
         }
@@ -152,8 +152,25 @@ final class TenantAccess
     {
         return array_values(array_filter(
             self::activeAssignmentsOf($this->membership($user)),
-            fn (MembershipRole $assignment): bool => in_array($permission, $assignment->role->permissionKeys(), true),
+            fn (MembershipRole $assignment): bool => $this->grants($assignment, $permission),
         ));
+    }
+
+    /**
+     * Whether the assignment's role holds $permission: directly, or as the
+     * view key its manage key includes (ADR 0026 amendment).
+     */
+    private function grants(MembershipRole $assignment, string $permission): bool
+    {
+        $held = $assignment->role->permissionKeys();
+
+        if (in_array($permission, $held, true)) {
+            return true;
+        }
+
+        $manage = $this->catalogue->includedBy($permission);
+
+        return $manage !== null && in_array($manage, $held, true);
     }
 
     /**

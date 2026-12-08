@@ -52,6 +52,42 @@ final class PermissionCatalogue
         return array_key_exists($key, $this->tenantPermissions());
     }
 
+    /**
+     * The manage key that includes $key (ADR 0026 amendment): "taxes.manage"
+     * for "taxes.view", when both are tenant permissions. Null otherwise.
+     */
+    public function includedBy(string $key): ?string
+    {
+        if (! str_ends_with($key, '.view')) {
+            return null;
+        }
+
+        $manage = substr($key, 0, -strlen('.view')).'.manage';
+
+        return $this->isTenant($key) && $this->isTenant($manage) ? $manage : null;
+    }
+
+    /**
+     * $keys plus the view key each manage key in them includes.
+     *
+     * @param  list<string>  $keys
+     * @return list<string>
+     */
+    public function withIncluded(array $keys): array
+    {
+        foreach ($keys as $key) {
+            if (str_ends_with($key, '.manage')) {
+                $view = substr($key, 0, -strlen('.manage')).'.view';
+
+                if ($this->includedBy($view) === $key) {
+                    $keys[] = $view;
+                }
+            }
+        }
+
+        return array_values(array_unique($keys));
+    }
+
     public function isPlatform(string $key): bool
     {
         return array_key_exists($key, $this->platformPermissions());

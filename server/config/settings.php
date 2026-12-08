@@ -93,7 +93,7 @@ return [
         ],
 
         'einvoice.threshold_paise' => [
-            'label' => 'E-invoicing applies from this yearly turnover',
+            'label' => 'E-invoicing applies once yearly turnover exceeds (₹)',
             'group' => 'einvoice',
             'type' => 'paise',
             // ₹5 crore, the aggregate turnover limit in force since 1 August 2023.

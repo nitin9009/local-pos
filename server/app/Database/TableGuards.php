@@ -53,6 +53,9 @@ final class TableGuards
         'unit_conversions',
         'tax_rates',
         'tax_rate_versions',
+        'hsn_codes',
+        'turnover_declarations',
+        'einvoice_coverage',
     ];
 
     /**

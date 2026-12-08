@@ -31,8 +31,10 @@ beforeEach(function () {
 });
 
 /**
- * Test set-up only: a rate with versions written directly, as an import of
- * older documents would, past the service's "today or later" rule.
+ * Test set-up only: a rate with versions written directly, past the
+ * service. The database still refuses a later version dated before today
+ * (ADR 0026 amendment), so history here is a first version from any date
+ * and later ones from today on.
  *
  * @param  array<string, string>  $versions  effective_from => rate
  */
@@ -53,27 +55,27 @@ function indiaDay(int $days): string
     return TaxRates::today()->addDays($days)->toDateString();
 }
 
-it('resolves the rate in force on each side of 22 Sep 2025', function () {
+it('resolves the rate in force on each side of a change', function () {
     $this->context->run($this->tenant, function () {
-        $garments = rateWithHistory('Garments up to ₹2,500', ['2017-07-01' => '12', '2025-09-22' => '5']);
+        $garments = rateWithHistory('Garments up to ₹2,500', ['2017-07-01' => '12', indiaDay(0) => '5']);
         $rates = app(TaxRates::class);
 
         expect($rates->on($garments, '2017-06-30'))->toBeNull()
             ->and($rates->on($garments, '2017-07-01')?->rate)->toBe('12.0000')
-            ->and($rates->on($garments, '2025-09-21')?->rate)->toBe('12.0000')
-            ->and($rates->on($garments, '2025-09-22')?->rate)->toBe('5.0000')
-            ->and($rates->on($garments->id, '2026-12-08')?->rate)->toBe('5.0000');
+            ->and($rates->on($garments, indiaDay(-1))?->rate)->toBe('12.0000')
+            ->and($rates->on($garments, indiaDay(0))?->rate)->toBe('5.0000')
+            ->and($rates->on($garments->id, indiaDay(400))?->rate)->toBe('5.0000');
     });
 });
 
 it('takes the date in India, not in UTC', function () {
     $this->context->run($this->tenant, function () {
-        $garments = rateWithHistory('Garments', ['2017-07-01' => '12', '2025-09-22' => '5']);
+        $garments = rateWithHistory('Garments', ['2017-07-01' => '12', indiaDay(0) => '5']);
         $rates = app(TaxRates::class);
 
         // Midnight in India is 18:30 the evening before in UTC.
-        expect($rates->on($garments, CarbonImmutable::parse('2025-09-21 18:29:59', 'UTC'))?->rate)->toBe('12.0000')
-            ->and($rates->on($garments, CarbonImmutable::parse('2025-09-21 18:30:00', 'UTC'))?->rate)->toBe('5.0000')
+        expect($rates->on($garments, CarbonImmutable::parse(indiaDay(-1).' 18:29:59', 'UTC'))?->rate)->toBe('12.0000')
+            ->and($rates->on($garments, CarbonImmutable::parse(indiaDay(-1).' 18:30:00', 'UTC'))?->rate)->toBe('5.0000')
             ->and(TaxRates::day(CarbonImmutable::parse('2025-09-21 23:59', 'Asia/Kolkata')))->toBe('2025-09-21');
 
         expect(fn () => $rates->on($garments, '22/09/2025'))->toThrow(InvalidArgumentException::class)
@@ -83,16 +85,16 @@ it('takes the date in India, not in UTC', function () {
 
 it('resolves a whole bill\'s rates in one query', function () {
     $this->context->run($this->tenant, function () {
-        $garments = rateWithHistory('Garments', ['2017-07-01' => '12', '2025-09-22' => '5']);
-        $cars = rateWithHistory('Small cars', ['2017-07-01' => '28', '2025-09-22' => '18']);
+        $garments = rateWithHistory('Garments', ['2017-07-01' => '12', indiaDay(0) => '5']);
+        $cars = rateWithHistory('Small cars', ['2017-07-01' => '28', indiaDay(0) => '18']);
         $future = rateWithHistory('Not yet', [indiaDay(30) => '18']);
 
-        $resolved = assertMaxQueries(1, fn () => app(TaxRates::class)->onMany([$garments->id, $cars->id, $future->id, $garments->id], '2025-09-21'));
+        $resolved = assertMaxQueries(1, fn () => app(TaxRates::class)->onMany([$garments->id, $cars->id, $future->id, $garments->id], indiaDay(-1)));
 
         expect(array_keys($resolved))->toEqualCanonicalizing([$garments->id, $cars->id])
             ->and($resolved[$garments->id]->rate)->toBe('12.0000')
             ->and($resolved[$cars->id]->rate)->toBe('28.0000')
-            ->and(app(TaxRates::class)->onMany([], '2025-09-21'))->toBe([]);
+            ->and(app(TaxRates::class)->onMany([], indiaDay(-1)))->toBe([]);
     });
 });
 
@@ -184,6 +186,60 @@ it('makes the database refuse a change to a version in effect, for the owner too
     }
 });
 
+it('makes the database refuse a backdated later version, but not a rate\'s first one, for the owner too', function () {
+    $this->context->run($this->tenant, function () {
+        // A first version may be dated any day from 1 Jul 2017.
+        $rate = app(TaxRateService::class)->create($this->admin, 'Paint', 'taxable', '28', '2017-07-01');
+        $direct = TaxRate::query()->create(['name' => 'Direct', 'kind' => 'taxable']);
+        TaxRateVersion::query()->create(['tax_rate_id' => $direct->id, 'effective_from' => '2019-04-01', 'rate' => '12']);
+
+        // A later one dated before today, past the service: refused.
+        expectSqlState('42501', fn () => TaxRateVersion::query()->create(['tax_rate_id' => $rate->id, 'effective_from' => indiaDay(-1), 'rate' => '18']));
+        expectSqlState('42501', fn () => TaxRateVersion::query()->create(['tax_rate_id' => $direct->id, 'effective_from' => '2025-09-22', 'rate' => '5']));
+
+        // From today on: allowed.
+        TaxRateVersion::query()->create(['tax_rate_id' => $rate->id, 'effective_from' => indiaDay(0), 'rate' => '18']);
+        TaxRateVersion::query()->create(['tax_rate_id' => $direct->id, 'effective_from' => indiaDay(7), 'rate' => '5']);
+
+        expect(TaxRateVersion::query()->whereIn('tax_rate_id', [$rate->id, $direct->id])->count())->toBe(4);
+    });
+
+    // The owner, in a business of its own, all rolled back (see above).
+    $owner = DB::connection('pgsql_owner');
+    $tenantId = (string) Str::uuid7();
+    $rateId = (string) Str::uuid7();
+    $owner->beginTransaction();
+
+    try {
+        $owner->insert("INSERT INTO public.tenants (id, name, status, created_at, updated_at) VALUES (?, 'Owner backdate check', 'active', now(), now())", [$tenantId]);
+        $owner->select("SELECT set_config('app.tenant_id', ?, true)", [$tenantId]);
+        $owner->insert("INSERT INTO public.tax_rates (id, tenant_id, name, kind, created_at, updated_at) VALUES (?, ?, 'Paint', 'taxable', now(), now())", [$rateId, $tenantId]);
+        $owner->insert("INSERT INTO public.tax_rate_versions (id, tenant_id, tax_rate_id, effective_from, rate, created_at, updated_at) VALUES (?, ?, ?, DATE '2017-07-01', 28, now(), now())", [(string) Str::uuid7(), $tenantId, $rateId]);
+
+        expectSqlState('42501', fn () => $owner->insert("INSERT INTO public.tax_rate_versions (id, tenant_id, tax_rate_id, effective_from, rate, created_at, updated_at) VALUES (?, ?, ?, DATE '2025-09-22', 18, now(), now())", [(string) Str::uuid7(), $tenantId, $rateId]), $owner);
+    } finally {
+        $owner->rollBack();
+    }
+});
+
+it('refuses a backdated change through the service, and reads the latest version under a lock', function () {
+    $this->context->run($this->tenant, function () {
+        $service = app(TaxRateService::class);
+        $rate = $service->create($this->admin, 'Tiles', 'taxable', '28', '2017-07-01');
+
+        expect(fn () => $service->addVersion($this->admin, $rate, '18', indiaDay(-1)))
+            ->toThrow(InvalidArgumentException::class, 'A rate change takes effect today or later.');
+
+        $queries = [];
+        DB::listen(function ($query) use (&$queries) {
+            $queries[] = $query->sql;
+        });
+        $service->addVersion($this->admin, $rate, '18', indiaDay(3));
+
+        expect(collect($queries)->contains(fn (string $sql): bool => str_contains($sql, 'from "tax_rates"') && str_contains($sql, 'for update')))->toBeTrue();
+    });
+});
+
 it('keeps exempt, nil-rated and non-GST rates at 0%', function () {
     $this->context->run($this->tenant, function () {
         $service = app(TaxRateService::class);
@@ -244,7 +300,7 @@ it('keeps tax rates to those who may see them', function () {
 });
 
 it('lists rates with their history in two queries, defaults in the reader\'s language', function () {
-    $this->context->run($this->tenant, fn () => rateWithHistory('Garments', ['2017-07-01' => '12', '2025-09-22' => '5', indiaDay(30) => '18']));
+    $this->context->run($this->tenant, fn () => rateWithHistory('Garments', ['2017-07-01' => '12', indiaDay(0) => '5', indiaDay(30) => '18']));
     $this->admin->forceFill(['locale' => 'hi'])->save();
 
     $response = assertMaxQueries(20, fn () => $this->actingAs($this->admin)->get(route('tax-rates.index')));
@@ -260,7 +316,7 @@ it('lists rates with their history in two queries, defaults in the reader\'s lan
             return $rates->count() === 10
                 && $rates->contains('name', 'GST 18%')
                 && $rates->contains('name', 'टैक्स-मुक्त')
-                && $garments['current'] === ['id' => $garments['versions'][1]['id'], 'rate' => '5', 'effective_from' => '2025-09-22', 'in_effect' => true]
+                && $garments['current'] === ['id' => $garments['versions'][1]['id'], 'rate' => '5', 'effective_from' => indiaDay(0), 'in_effect' => true]
                 && $garments['versions'][2]['in_effect'] === false
                 && $garments['versions'][2]['rate'] === '18';
         }));

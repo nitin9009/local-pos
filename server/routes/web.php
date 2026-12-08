@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\Masters\EInvoicingController;
 use App\Http\Controllers\Masters\TaxRatesController;
 use App\Http\Controllers\Masters\UnitsController;
 use App\Http\Controllers\NoticesController;
@@ -122,6 +123,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{taxRate}/versions', [TaxRatesController::class, 'storeVersion'])->whereUuid('taxRate')->name('versions.store');
             Route::put('versions/{version}', [TaxRatesController::class, 'updateVersion'])->whereUuid('version')->name('versions.update');
         });
+
+        // E-invoicing coverage (ADR 0026 §6): see with taxes.view; declaring a
+        // PAN's turnover needs taxes.manage at one of its companies.
+        Route::get('e-invoicing', [EInvoicingController::class, 'index'])->middleware('can:taxes.view')->name('einvoicing.index');
+        Route::post('e-invoicing/declarations', [EInvoicingController::class, 'store'])->middleware(['can:taxes.manage', 'throttle:30,1'])->name('einvoicing.declare');
 
         // The setup wizard skeleton (ADR 0025 §7).
         Route::middleware('can:settings.manage')->prefix('setup')->name('setup.')->group(function () {

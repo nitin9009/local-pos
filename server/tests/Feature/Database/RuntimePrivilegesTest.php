@@ -48,6 +48,9 @@ it('pins the privilege matrix', function () {
             'unit_conversions' => ['SELECT', 'INSERT', 'UPDATE'],
             'tax_rates' => ['SELECT', 'INSERT', 'UPDATE'],
             'tax_rate_versions' => ['SELECT', 'INSERT', 'UPDATE'],
+            'hsn_codes' => ['SELECT'],
+            'turnover_declarations' => ['SELECT', 'INSERT'],
+            'einvoice_coverage' => ['SELECT', 'INSERT'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])

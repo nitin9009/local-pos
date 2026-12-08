@@ -1,6 +1,6 @@
 # 0026. Tax and unit masters: GST states, units, dated tax rates, HSN/SAC and e-invoicing
 
-- Status: Proposed
+- Status: Accepted (2026-12-08)
 - Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §4 ("Tax is resolved by document date"), §6; PR-11 in the milestone plan; architecture.md INV-01 (items and units), GST-01 to GST-03, the caching row ("per-tenant masters"); ADRs 0005, 0014, 0015, 0018, 0021, 0025
@@ -147,3 +147,43 @@ The plan review (2026-12-08) settled these points:
   `RuntimePrivilegesTest` and `TableGuardsTest` pin these.
 - A scheduled rate change can be corrected until it takes effect, and not after. A mistaken change that has already taken effect is corrected by a further version.
 - Revisit when HSN codes become mandatory on every line, or if a rate ever has to change with retrospective effect. That would need its own reviewed path.
+
+## Amendment (2026-12-08, PR-11b): manage includes view, no backdated changes, and how §5–6 were built
+
+Nitin asked for points 1 and 2 after #54 was merged.
+
+1. **A manage key includes its view key.** This replaces §4's "existing businesses keep their roles as their Admin left them".
+   - `TenantAccess` treats X.manage, held for a company or branch, as granting X.view there too (`PermissionCatalogue::includedBy()`), for every pair in the catalogue. A view key never grants its manage key.
+   - `RoleService` stores the view key with the manage key when a role is made or changed, so a role reads true. The role editor shows the view key ticked and disabled while its manage key is ticked: "(comes with the manage permission)".
+   - The migration `2026_12_12_100000_grant_view_with_manage`, in every business:
+     - gives each role the view keys of the manage keys it holds;
+     - gives the built-in Manager, Accountant and Inventory staff roles `taxes.view` and `units.view` where the business hasn't edited them, meaning there is no `role.updated` entry for the role in its audit chain;
+     - records one `role.permissions_granted` entry per role it changed, as the system actor. It only adds rows and is idempotent.
+2. **No backdated later versions.** §3 already required a later version to take effect today or later. The database now enforces this too.
+   - The trigger `tax_rate_versions_not_backdated` (BEFORE INSERT, function `reject_backdated_tax_rate_version()`: invoker's rights, `search_path = pg_catalog`, listed in `PrivilegeGuard::TRIGGERS`) refuses a version dated before today in India when the rate already has one. A rate's first version may still have any date from 1 Jul 2017.
+   - The trigger locks the parent rate (`FOR UPDATE`) and `TaxRateService::addVersion` reads the latest version under the same lock, so two changes at once can't both pass.
+   - **Consequence:** a business can't key in a rate's history. A rate that changed in the past (such as garments, 12% until 21 Sep 2025) can only be entered as its current rate. If older documents must be imported with their old rates (the Tally import, Phase 6), that needs its own reviewed path, as the Consequences section already says.
+3. **HSN/SAC library, as built (§5).**
+   - **Input.** The master spreadsheet the GST portal publishes, saved as CSV: one file per sheet (HSN_MSTR, SAC_MSTR), with a header row. No spreadsheet package was added.
+   - Spreadsheets drop leading zeros, so an odd-length code gets one back ("101" is 0101). Codes starting 99 are SAC.
+   - **`hsn_codes`** is a platform table:
+     - `code` (2, 4, 6 or 8 digits) is the key, with `chapter`, `heading` and `subheading` stored for `=` lookups;
+     - checks keep these consistent with the code;
+     - the runtime user may only read it, and it is never deleted;
+     - a code no longer in the files is retired, only for the kinds (HSN or SAC) the run includes, and comes back if it reappears.
+   - **Suggested rates** come only from a separate rates file (code, rate, source, effective_from on or after 22 Sep 2025). A rates file names every suggestion: codes it doesn't list lose theirs, and a file naming a code that isn't in the master is refused.
+   - `App\Tax\HsnCodes` reads the library. `suggestion()` offers the nearest rate (the code's own, else its subheading's, heading's or chapter's) with its source and date, and nothing applies it.
+   - **`hsn:import`** runs as the owner role, in one transaction. Any bad row fails the whole run, naming the lines. Each run is recorded as `hsn.imported` in the platform audit chain, with each file's name and SHA-256 and the counts. `--dry-run` writes nothing. See `docs/runbooks/hsn-import.md`.
+4. **E-invoicing, as built (§6).**
+   - **`turnover_declarations`** (tenant): a PAN, a financial year (2017 for 2017-18), the aggregate turnover in paise, and who declared it.
+     - Declarations are append-only; the latest for a PAN and year counts.
+     - Declaring needs `taxes.manage` for the company, and the company needs a GSTIN. The year runs from 2017-18 to the current one.
+     - Each declaration is audited as `turnover.declared`, with the turnover it replaced.
+   - **`einvoice_coverage`** (tenant): the date a PAN is covered from (always 1 April), written when a declaration exceeds the threshold and nothing earlier is recorded. It is audited as `einvoice.covered`. A recorded date never moves later: not on a correction, and not if the threshold rises.
+   - **The answer** (`App\EInvoicing\EInvoicing::coverage()` / `applies()`) is the earlier of the recorded dates and the latest declarations checked against today's threshold. A lower platform threshold therefore covers a PAN without waiting for a new declaration. Turnover exactly at the threshold doesn't exceed it.
+   - Both tables are INSERT and SELECT only for the runtime user, and never deleted.
+   - **The page** Masters → E-invoicing (`taxes.view`) lists the companies with a GSTIN that the user may see, grouped by PAN, with each PAN's declarations and coverage. The form appears where the user holds `taxes.manage` for one of the PAN's companies.
+
+**Consequences.**
+- **Rights.** `PrivilegeGuard` gains SELECT on `hsn_codes`, and SELECT and INSERT on `turnover_declarations` and `einvoice_coverage`. `TableGuards::NEVER_DELETE` gains all three, and there is one more trigger.
+- **Audit entries on deploy.** The migration in point 1 writes one entry per role it changes. On an existing business that is typically 3: Manager, Accountant and Inventory staff, unless the business edited them.
