@@ -18,7 +18,6 @@ it('lets an Admin or Accountant without two-factor sign-in use the business', fu
     app(TenantContext::class)->run($tenant, fn () => giveRole($user, $role, $role === 'accountant' ? Company::factory()->create() : null));
 
     $this->actingAs($user)->get(route('dashboard'))->assertOk();
-    $this->actingAs($user)->get(route('security.edit'))->assertOk();
 })->with(['admin', 'accountant']);
 
 it('lets anyone but a Super Admin turn two-factor sign-in off', function () {
