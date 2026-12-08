@@ -27,6 +27,7 @@ return [
     'groups' => [
         'business' => 'Business',
         'billing' => 'Billing',
+        'items' => 'Items',
         'printing' => 'Printing',
         'einvoice' => 'E-invoicing',
         'security' => 'Security',
@@ -78,6 +79,18 @@ return [
             'permission' => 'settings.manage',
             'rules' => ['min:1'],
             'counter' => true,
+        ],
+
+        'items.prices_include_tax' => [
+            'label' => 'Prices of new items include tax',
+            'group' => 'items',
+            'type' => 'bool',
+            // Copied onto each new item, which keeps its own flag (ADR 0028 §4):
+            // changing this changes no existing item.
+            'default' => true,
+            'scopes' => ['tenant'],
+            'permission' => 'settings.manage',
+            'rules' => [],
         ],
 
         'printing.paper' => [

@@ -113,6 +113,17 @@ final readonly class DefaultMasters
     }
 
     /**
+     * A default the business hasn't renamed, in the reader's language;
+     * anything else as the business wrote it.
+     */
+    public static function shownName(string $table, ?string $systemKey, string $name): string
+    {
+        $default = self::defaultName($table, $systemKey);
+
+        return $default !== null && $default === $name ? (string) __($default) : $name;
+    }
+
+    /**
      * The audit entries a full install writes: one per unit, conversion and
      * rate, plus one tax_rate.history_extended per older version.
      */

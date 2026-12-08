@@ -7,6 +7,8 @@ use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\Masters\EInvoicingController;
+use App\Http\Controllers\Masters\ItemCategoriesController;
+use App\Http\Controllers\Masters\ItemsController;
 use App\Http\Controllers\Masters\TaxRatesController;
 use App\Http\Controllers\Masters\UnitsController;
 use App\Http\Controllers\NoticesController;
@@ -123,6 +125,35 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{taxRate}/versions', [TaxRatesController::class, 'storeVersion'])->whereUuid('taxRate')->name('versions.store');
             Route::post('{taxRate}/history', [TaxRatesController::class, 'storeHistory'])->whereUuid('taxRate')->name('history.store');
             Route::put('versions/{version}', [TaxRatesController::class, 'updateVersion'])->whereUuid('version')->name('versions.update');
+        });
+
+        // The item master (ADR 0028): see with items.view; change with
+        // items.manage, and ItemService asks for it for the whole business
+        // for prices, tax, HSN and archiving.
+        Route::middleware('can:items.view')->group(function () {
+            Route::get('items', [ItemsController::class, 'index'])->name('items.index');
+            Route::get('items/{item}', [ItemsController::class, 'edit'])->whereUuid('item')->name('items.edit');
+            Route::get('item-categories', [ItemCategoriesController::class, 'index'])->name('item-categories.index');
+        });
+        Route::get('items/new', [ItemsController::class, 'create'])->middleware('can:items.manage')->name('items.create');
+        Route::middleware(['can:items.manage', 'throttle:60,1'])->group(function () {
+            Route::post('items', [ItemsController::class, 'store'])->name('items.store');
+            Route::put('items/{item}', [ItemsController::class, 'update'])->whereUuid('item')->name('items.update');
+            Route::post('items/{item}/archive', [ItemsController::class, 'archive'])->whereUuid('item')->name('items.archive');
+            Route::post('items/{item}/variants', [ItemsController::class, 'storeVariant'])->whereUuid('item')->name('items.variants.store');
+            Route::put('item-variants/{variant}', [ItemsController::class, 'updateVariant'])->whereUuid('variant')->name('items.variants.update');
+            Route::post('item-variants/{variant}/archive', [ItemsController::class, 'archiveVariant'])->whereUuid('variant')->name('items.variants.archive');
+            Route::post('items/{item}/packs', [ItemsController::class, 'storePack'])->whereUuid('item')->name('items.packs.store');
+            Route::put('item-packs/{pack}', [ItemsController::class, 'updatePack'])->whereUuid('pack')->name('items.packs.update');
+            Route::post('item-packs/{pack}/archive', [ItemsController::class, 'archivePack'])->whereUuid('pack')->name('items.packs.archive');
+            Route::post('item-variants/{variant}/barcodes', [ItemsController::class, 'storeBarcode'])->whereUuid('variant')->name('items.barcodes.store');
+            Route::post('item-barcodes/{barcode}/archive', [ItemsController::class, 'archiveBarcode'])->whereUuid('barcode')->name('items.barcodes.archive');
+            Route::post('item-categories', [ItemCategoriesController::class, 'storeCategory'])->name('item-categories.store');
+            Route::put('item-categories/{category}', [ItemCategoriesController::class, 'renameCategory'])->whereUuid('category')->name('item-categories.update');
+            Route::post('item-categories/{category}/archive', [ItemCategoriesController::class, 'archiveCategory'])->whereUuid('category')->name('item-categories.archive');
+            Route::post('brands', [ItemCategoriesController::class, 'storeBrand'])->name('brands.store');
+            Route::put('brands/{brand}', [ItemCategoriesController::class, 'renameBrand'])->whereUuid('brand')->name('brands.update');
+            Route::post('brands/{brand}/archive', [ItemCategoriesController::class, 'archiveBrand'])->whereUuid('brand')->name('brands.archive');
         });
 
         // E-invoicing coverage (ADR 0026 §6): see with taxes.view; declaring a

@@ -4,6 +4,26 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the item master, ADR 0028)
+
+- **Masters → Items:**
+  - Search by name, or by exact barcode or SKU.
+  - Filter by category and brand, and show archived items.
+  - Pages of 50, newest first, with "Next page".
+  - Each item shows its price, MRP, today's tax rate, and its HSN or SAC code, flagged if the code has since been retired.
+- **The item page** adds or changes an item with its variants, packs and barcodes:
+  - **Variants.** Every item has one main variant, and prices, barcodes and (later) stock attach to variants. Other variants carry up to 3 options, such as Size: M.
+  - **Packs.** A pack holds a number of base units to 3 decimal places. Between units with a fixed conversion, the pack must use the conversion's factor: a 500 g pack of a kg item is 0.5.
+  - **Barcodes.** EAN-8, EAN-13 and UPC-A check digits are verified, and UPC-A is stored in its EAN-13 form. A barcode is unique per business among active ones, and may point to a pack.
+  - **HSN and SAC.** Codes have 4, 6 or 8 digits and must be in use when set. The library's suggested rate is shown with its source and date, and is applied only by "Use this rate".
+- **Masters → Categories and brands.** Categories go two levels deep.
+- **Rights:**
+  - `items.manage` anywhere adds items, variants, packs, barcodes, categories and brands.
+  - Changing an existing price, MRP, cost, tax rate, HSN code or "prices include tax", archiving, and renaming a category or brand need `items.manage` for the whole business.
+  - Cost is in the pages, and accepted, only where the role's "Cost and margin visibility" allows it.
+- **Setting `items.prices_include_tax`** (default on): copied onto each new item, which keeps its own flag. When prices include tax, the sale price can't exceed the MRP.
+- **Migration:** creates `item_categories`, `brands`, `items`, `item_variants`, `item_packs` and `item_barcodes`. They are tenant tables under FORCE row-level security, never deleted (`guard_delete`), with SELECT, INSERT and UPDATE for the runtime user and an index on `(tenant_id, updated_at)` for counter sync. The migration writes no rows and no audit entries.
+
 ### Added (price slabs and earlier rate history, ADR 0026 amendment)
 
 - **A tax rate version can carry a price slab:** one rate up to a price per piece or pair after discount, another above it. Masters → Tax rates shows it ("5% up to ₹2,500 a piece, 18% above"), and the forms take it in whole rupees. `TaxRateVersion::rateFor()` gives a piece's rate.

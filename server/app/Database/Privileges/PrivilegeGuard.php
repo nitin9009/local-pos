@@ -71,6 +71,13 @@ class PrivilegeGuard
         'turnover_declarations' => ['SELECT', 'INSERT'],
         'einvoice_coverage' => ['SELECT', 'INSERT'],
         'einvoice_coverage_withdrawals' => ['SELECT', 'INSERT'],
+        // The item master: archived, never deleted (ADR 0028).
+        'item_categories' => ['SELECT', 'INSERT', 'UPDATE'],
+        'brands' => ['SELECT', 'INSERT', 'UPDATE'],
+        'items' => ['SELECT', 'INSERT', 'UPDATE'],
+        'item_variants' => ['SELECT', 'INSERT', 'UPDATE'],
+        'item_packs' => ['SELECT', 'INSERT', 'UPDATE'],
+        'item_barcodes' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];

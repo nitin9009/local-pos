@@ -35,6 +35,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0025](0025-settings.md) | Settings: typed definitions, scoped values, one resolver | Accepted |
 | [0026](0026-tax-and-unit-masters.md) | Tax and unit masters: GST states, units, dated tax rates, HSN/SAC and e-invoicing | Accepted |
 | [0027](0027-optional-two-factor.md) | Two-factor sign-in is each user's choice, except for Super Admins | Accepted |
+| [0028](0028-item-master.md) | Item master: items, variants, packs and barcodes | Accepted |
 
 ## Template
 

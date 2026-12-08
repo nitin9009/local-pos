@@ -7,10 +7,12 @@ import {
     LifeBuoy,
     Mail,
     Monitor,
+    Package,
     Percent,
     Ruler,
     Settings,
     Shield,
+    Tags,
     Users,
 } from 'lucide-react';
 import {
@@ -32,6 +34,8 @@ export const navIcons: Record<string, LucideIcon> = {
     users: Users,
     monitor: Monitor,
     ruler: Ruler,
+    package: Package,
+    tags: Tags,
     percent: Percent,
     'file-check': FileCheck,
     'life-buoy': LifeBuoy,

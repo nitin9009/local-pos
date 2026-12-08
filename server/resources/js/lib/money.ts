@@ -35,3 +35,18 @@ export function regroupRupees(text: string): string {
 
     return paise === null ? text : (groupWholeRupees(paise) ?? text);
 }
+
+/**
+ * 123450 paise → "1,234.50"; 1200 → "12". Prices of items, which have
+ * paise (ADR 0028 §4). Integer arithmetic only.
+ */
+export function formatRupees(paise: number): string {
+    if (!Number.isSafeInteger(paise) || paise < 0) {
+        return '';
+    }
+
+    const rest = paise % 100;
+    const rupees = GROUPING.format((paise - rest) / 100);
+
+    return rest === 0 ? rupees : `${rupees}.${String(rest).padStart(2, '0')}`;
+}
