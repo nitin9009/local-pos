@@ -123,6 +123,13 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - A manage key includes its view key (`PermissionCatalogue::includedBy`); `RoleService` stores both.
   - Rates, factors and quantities are `numeric`, handled as strings (`App\Support\Decimal`), never floats.
   - Defaults for every business live in `DefaultMasters`, installed by `TenantService::create` and `permissions:sync`; keyed on `system_key`, never overwriting the business's own changes.
+- Item master (ADR 0028):
+  - Change items, variants, packs and barcodes only through `App\Items\ItemService`, and categories and brands only through `ItemCatalogueService`. Read lists and lookups through `ItemList`.
+  - Every item has exactly one default variant. Prices, barcodes and stock attach to variants, never to the item.
+  - Rights (`ItemAccess`): `items.manage` anywhere adds things. Changing an existing price, MRP, cost, tax rate, HSN code or "prices include tax", and archiving, need it for the whole business.
+  - Send or accept a cost only where `see_cost_and_margin` allows it.
+  - Barcodes go through `Barcodes::normalise()` (check digits; UPC-A stored as EAN-13). Barcode and SKU lookups use `=` only. Lists page on `id` (keyset), never OFFSET.
+  - Prices are typed as rupees and paise (`App\Support\Rupees`, `formatRupees` in `@/lib/money`). Pack factors are `numeric(15,3)` and must equal a fixed unit conversion where one applies.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 ## Interface (ADR 0019)
 

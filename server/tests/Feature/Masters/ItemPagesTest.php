@@ -1,0 +1,265 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Authorization\RoleService;
+use App\Items\ItemCatalogueService;
+use App\Items\ItemService;
+use App\Models\Branch;
+use App\Models\Brand;
+use App\Models\Company;
+use App\Models\Item;
+use App\Models\ItemCategory;
+use App\Models\ItemVariant;
+use App\Models\Role;
+use App\Models\TaxRate;
+use App\Models\Unit;
+use App\Models\User;
+use App\Tenancy\TenantContext;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Inertia\Testing\AssertableInertia as Assert;
+
+/*
+ * Masters → Items and Masters → Categories and brands (ADR 0028): a fixed
+ * number of queries however many items, cost only for those who may see
+ * it, prices typed in rupees and paise, and the page rights.
+ */
+
+beforeEach(function () {
+    $this->tenant = tenantWithRoles('Item pages shop');
+    $this->context = app(TenantContext::class);
+    $this->admin = User::factory()->withTwoFactor()->create();
+    $this->context->run($this->tenant, fn () => giveRole($this->admin, 'admin', owner: true));
+});
+
+/** Makes $count items, each with a category, a brand, a barcode and a second variant. */
+function pageItems(User $admin, int $count, int $from = 0): void
+{
+    $items = app(ItemService::class);
+    $catalogue = app(ItemCatalogueService::class);
+    $category = $catalogue->createCategory($admin, 'Clothing '.$from);
+    $brand = $catalogue->createBrand($admin, 'Brand '.$from);
+
+    foreach (range($from + 1, $from + $count) as $n) {
+        $item = $items->create($admin, [
+            'name' => "Shirt {$n}",
+            'kind' => 'goods',
+            'category_id' => $category->id,
+            'brand_id' => $brand->id,
+            'hsn_code' => null,
+            'tax_rate_id' => TaxRate::query()->where('system_key', 'gst_5')->sole()->id,
+            'base_unit_id' => Unit::query()->where('system_key', 'pcs')->sole()->id,
+            'prices_include_tax' => true,
+        ], ['sku' => "SH-{$n}", 'options' => [], 'mrp_paise' => 99_900, 'sale_price_paise' => 89_950, 'cost_paise' => 50_000], 'CODE-'.$n);
+        $items->addVariant($admin, $item, ['sku' => null, 'options' => ['Size' => 'L'], 'mrp_paise' => 99_900, 'sale_price_paise' => 89_950]);
+    }
+}
+
+/** How many queries a request makes. */
+function queriesFor(Closure $request): int
+{
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $request();
+    $count = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    return $count;
+}
+
+it('lists items in the same number of queries for 2 items or 12', function () {
+    $this->context->run($this->tenant, fn () => pageItems($this->admin, 2));
+    $few = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.index'))->assertOk());
+    $search = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.index', ['q' => 'CODE-1']))->assertOk());
+
+    $this->context->run($this->tenant, fn () => pageItems($this->admin, 10, 2));
+    $many = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.index'))->assertOk());
+
+    expect($many)->toBe($few)
+        ->and(queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.index', ['q' => 'CODE-1']))->assertOk()))->toBe($search);
+
+    $response = assertMaxQueries(30, fn () => $this->actingAs($this->admin)->get(route('items.index')));
+    $response->assertInertia(fn (Assert $page) => $page
+        ->component('masters/items')
+        ->has('items', 12)
+        ->where('items.0.name', 'Shirt 12')
+        ->where('items.0.category', 'Clothing 2')
+        ->where('items.0.sale_price_paise', 89_950)
+        ->where('items.0.cost_paise', 50_000)
+        ->where('items.0.variants', 2)
+        ->where('items.0.rate_today', '5%')
+        ->where('next', null)
+        ->where('canManage', true)
+        ->where('canSeeCost', true));
+
+    // An exact barcode finds its item, not every name containing it.
+    $this->actingAs($this->admin)->get(route('items.index', ['q' => 'CODE-1']))
+        ->assertInertia(fn (Assert $page) => $page->has('items', 1)->where('items.0.name', 'Shirt 1'));
+});
+
+it('shows one item, its variants, packs and barcodes in the same number of queries however many', function () {
+    $this->context->run($this->tenant, fn () => pageItems($this->admin, 1));
+    $item = $this->context->run($this->tenant, fn () => Item::query()->sole());
+    $one = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk());
+
+    $this->context->run($this->tenant, function () use ($item) {
+        foreach (['M', 'S', 'XL'] as $size) {
+            $variant = app(ItemService::class)->addVariant($this->admin, $item, ['sku' => null, 'options' => ['Size' => $size], 'mrp_paise' => null, 'sale_price_paise' => 100]);
+            app(ItemService::class)->addBarcode($this->admin, $variant, 'CODE-'.$size);
+        }
+        app(ItemService::class)->addPack($this->admin, $item, Unit::query()->where('system_key', 'box')->sole(), '10', 'both', 85_000_00);
+    });
+
+    expect(queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk()))->toBe($one);
+
+    $this->actingAs($this->admin)->get(route('items.edit', $item->id))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('masters/item')
+            ->where('item.name', 'Shirt 1')
+            ->has('item.variants', 5)
+            ->where('item.variants.0.is_default', true)
+            ->where('item.variants.0.sale_price', '899.50')
+            ->where('item.variants.0.cost', '500')
+            ->where('item.variants.0.barcodes.0.barcode', 'CODE-1')
+            ->where('item.packs.0.factor', '10')
+            ->where('item.packs.0.price', '85000')
+            ->where('canManageWholeBusiness', true));
+});
+
+it('leaves cost out of the pages for someone whose role may not see it', function () {
+    $clerk = User::factory()->create();
+
+    $this->context->run($this->tenant, function () use ($clerk) {
+        pageItems($this->admin, 1);
+        $role = app(RoleService::class)->create($this->admin, 'Shelf clerk', 3, Role::SCOPE_TENANT, ['items.manage'], roleLimits(['see_cost_and_margin' => false]));
+        giveRole($clerk, $role);
+    });
+    $item = $this->context->run($this->tenant, fn () => Item::query()->sole());
+
+    $this->actingAs($clerk)->get(route('items.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('canSeeCost', false)
+            ->missing('items.0.cost_paise'));
+
+    $this->actingAs($clerk)->get(route('items.edit', $item->id))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('canSeeCost', false)
+            ->missing('item.variants.0.cost'));
+
+    // A cost sent anyway is refused, not ignored.
+    $this->actingAs($clerk)->post(route('items.store'), [
+        'name' => 'Socks',
+        'kind' => 'goods',
+        'base_unit_id' => $this->context->run($this->tenant, fn () => Unit::query()->where('system_key', 'pcs')->sole()->id),
+        'tax_rate_id' => $this->context->run($this->tenant, fn () => TaxRate::query()->where('system_key', 'gst_5')->sole()->id),
+        'prices_include_tax' => '1',
+        'sale_price' => '99',
+        'cost' => '40',
+    ])->assertSessionHasErrors('items');
+
+    $this->context->run($this->tenant, fn () => expect(Item::query()->where('name', 'Socks')->exists())->toBeFalse());
+});
+
+it('adds an item through the page, with prices in rupees and paise', function () {
+    [$pcs, $gst5] = $this->context->run($this->tenant, fn () => [
+        Unit::query()->where('system_key', 'pcs')->sole()->id,
+        TaxRate::query()->where('system_key', 'gst_5')->sole()->id,
+    ]);
+    $form = [
+        'name' => 'Basmati rice 1 kg',
+        'kind' => 'goods',
+        'base_unit_id' => $pcs,
+        'tax_rate_id' => $gst5,
+        'prices_include_tax' => '1',
+        'sale_price' => '₹1,249.50',
+        'mrp' => '1299',
+        'cost' => '980.25',
+        'sku' => 'rice-bas-1',
+        'barcode' => '8901030865275',
+    ];
+
+    $this->actingAs($this->admin)->post(route('items.store'), [...$form, 'sale_price' => '12.345'])->assertSessionHasErrors('sale_price');
+    $this->actingAs($this->admin)->post(route('items.store'), [...$form, 'barcode' => '8901030865271'])->assertSessionHasErrors('items');
+
+    $response = $this->actingAs($this->admin)->post(route('items.store'), $form)->assertSessionHasNoErrors();
+
+    $this->context->run($this->tenant, function () use ($response) {
+        $item = Item::query()->sole();
+        $variant = ItemVariant::query()->sole();
+
+        $response->assertRedirect(route('items.edit', $item->id));
+        expect($variant->sale_price_paise)->toBe(124_950)
+            ->and($variant->mrp_paise)->toBe(129_900)
+            ->and($variant->cost_paise)->toBe(98_025)
+            ->and($variant->sku)->toBe('RICE-BAS-1')
+            ->and($item->prices_include_tax)->toBeTrue();
+    });
+});
+
+it('keeps the item pages from those without the item permissions', function () {
+    $manager = User::factory()->create();
+
+    $this->context->run($this->tenant, fn () => giveRole($manager, 'manager', Branch::factory()->create(['company_id' => Company::factory()->create()->id])));
+
+    // A manager may look, not change.
+    $this->actingAs($manager)->get(route('items.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('canManage', false));
+    $this->actingAs($manager)->get(route('items.create'))->assertForbidden();
+    $this->actingAs($manager)->post(route('brands.store'), ['name' => 'Nope'])->assertForbidden();
+});
+
+it('keeps categories two levels deep and names unique, and renaming for the whole business', function () {
+    $inventory = User::factory()->create();
+
+    $this->context->run($this->tenant, function () use ($inventory) {
+        giveRole($inventory, 'inventory', Branch::factory()->create(['company_id' => Company::factory()->create()->id]));
+        $catalogue = app(ItemCatalogueService::class);
+
+        // Adding needs items.manage anywhere.
+        $clothing = $catalogue->createCategory($inventory, '  Clothing  ');
+        $shirts = $catalogue->createCategory($inventory, 'Shirts', $clothing);
+        $catalogue->createCategory($inventory, 'Shirts');
+        $brand = $catalogue->createBrand($inventory, 'Acme');
+
+        expect($clothing->name)->toBe('Clothing')
+            ->and(fn () => $catalogue->createCategory($inventory, 'Formal', $shirts))
+            ->toThrow(InvalidArgumentException::class, 'top-level category')
+            ->and(fn () => $catalogue->createCategory($inventory, 'shirts', $clothing))
+            ->toThrow(InvalidArgumentException::class, 'already a category')
+            ->and(fn () => $catalogue->createBrand($inventory, 'ACME'))
+            ->toThrow(InvalidArgumentException::class, 'already a brand')
+            // Renaming and archiving change it for everyone.
+            ->and(fn () => $catalogue->renameBrand($inventory, $brand, 'Acme Ltd'))
+            ->toThrow(AuthorizationException::class, 'for the whole business')
+            ->and(fn () => $catalogue->archiveCategory($inventory, $clothing))
+            ->toThrow(AuthorizationException::class, 'for the whole business')
+            ->and(fn () => $catalogue->archiveCategory($this->admin, $clothing))
+            ->toThrow(InvalidArgumentException::class, 'sub-categories first');
+
+        $catalogue->renameBrand($this->admin, $brand, 'Acme Ltd');
+        $catalogue->archiveCategory($this->admin, $shirts);
+        $catalogue->archiveCategory($this->admin, $clothing);
+        $catalogue->createCategory($this->admin, 'Clothing');
+
+        expect(ItemCategory::query()->whereNull('archived_at')->pluck('name')->sort()->values()->all())->toBe(['Clothing', 'Shirts'])
+            ->and(Brand::query()->sole()->name)->toBe('Acme Ltd')
+            ->and(DB::table('audit_log')->where('subject_id', $brand->id)->orderBy('seq')->pluck('action')->all())->toBe(['brand.created', 'brand.changed']);
+    });
+
+    $this->actingAs($inventory)->get(route('item-categories.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('masters/item-categories')
+            ->has('categories', 2)
+            ->has('brands', 1)
+            ->where('canManage', true)
+            ->where('canManageWholeBusiness', false));
+});
+
+it('shows the item master in the Masters menu, translated', function () {
+    $this->admin->forceFill(['locale' => 'hi'])->save();
+
+    $this->actingAs($this->admin)->get(route('items.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('navigation', fn ($navigation) => collect($navigation)->contains(fn ($entry) => $entry['title'] === 'आइटम' && $entry['href'] === route('items.index', absolute: false))
+            && collect($navigation)->contains(fn ($entry) => $entry['title'] === 'कैटेगरी और ब्रांड')));
+});

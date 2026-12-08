@@ -108,6 +108,24 @@ final readonly class HsnCodes
         ];
     }
 
+    /**
+     * Which of $codes have been retired since they were set: an item keeps
+     * its code and is flagged (ADR 0028 §4). One query.
+     *
+     * @param  list<string>  $codes
+     * @return list<string>
+     */
+    public function retiredAmong(array $codes): array
+    {
+        $codes = array_values(array_unique($codes));
+
+        if ($codes === []) {
+            return [];
+        }
+
+        return array_values(array_map(strval(...), $this->table()->whereIn('code', $codes)->whereNotNull('retired_at')->pluck('code')->all()));
+    }
+
     private function table(): Builder
     {
         return $this->db->connection($this->connection)->table('hsn_codes');

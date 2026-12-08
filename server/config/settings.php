@@ -11,12 +11,12 @@ declare(strict_types=1);
 | it can be set, the permission needed to change it, extra validation, and
 | a label and group (English; Hindi in lang/hi.json). Values set by the
 | business live in setting_values; the Super Admin's platform defaults in
-| platform_settings. App\Settings\Settings resolves counter → branch →
-| company → tenant → platform → default.
+| platform_settings. App\Settings\Settings resolves counter â branch â
+| company â tenant â platform â default.
 |
 | Types: bool, int, string, enum (with options), list (of options), paise,
 | basis_points, series_format. `counter: true` marks what the counter app
-| needs offline (ADR 0025 §6). Retire a key with `retired: true`; never
+| needs offline (ADR 0025 Â§6). Retire a key with `retired: true`; never
 | remove it, so stored values stay readable. Never put a secret here
 | (SettingsCatalogueTest refuses suspicious keys).
 |
@@ -27,6 +27,7 @@ return [
     'groups' => [
         'business' => 'Business',
         'billing' => 'Billing',
+        'items' => 'Items',
         'printing' => 'Printing',
         'einvoice' => 'E-invoicing',
         'security' => 'Security',
@@ -80,6 +81,18 @@ return [
             'counter' => true,
         ],
 
+        'items.prices_include_tax' => [
+            'label' => 'Prices of new items include tax',
+            'group' => 'items',
+            'type' => 'bool',
+            // Copied onto each new item, which keeps its own flag (ADR 0028 Â§4):
+            // changing this changes no existing item.
+            'default' => true,
+            'scopes' => ['tenant'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+        ],
+
         'printing.paper' => [
             'label' => 'Receipt paper',
             'group' => 'printing',
@@ -93,10 +106,10 @@ return [
         ],
 
         'einvoice.threshold_paise' => [
-            'label' => 'E-invoicing applies once yearly turnover exceeds (₹)',
+            'label' => 'E-invoicing applies once yearly turnover exceeds (â¹)',
             'group' => 'einvoice',
             'type' => 'paise',
-            // ₹5 crore, the aggregate turnover limit in force since 1 August 2023.
+            // â¹5 crore, the aggregate turnover limit in force since 1 August 2023.
             'default' => 5_000_000_000,
             'scopes' => ['platform'],
             'permission' => 'platform.settings.manage',

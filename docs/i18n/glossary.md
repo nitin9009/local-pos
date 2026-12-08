@@ -68,3 +68,10 @@ Rules:
 | takes effect from, scheduled (a rate change) | से लागू, आगे से लागू | प्रभावी, अनुसूचित |
 | archive | आर्काइव करना | संग्रहित करना |
 | unit symbol (kg, pcs) | छोटा नाम | प्रतीक |
+| item, variant | आइटम, वैरिएंट | वस्तु, मद, प्रकार |
+| barcode, SKU | बारकोड, SKU | दंड-कूट |
+| pack (box, carton) | पैक | पैकेट-इकाई |
+| category, sub-category | कैटेगरी, सब-कैटेगरी | श्रेणी, उप-श्रेणी |
+| brand | ब्रांड | ब्रांड-नाम, चिह्न |
+| goods, service | सामान, सर्विस | माल, सेवा |
+| sale price, MRP, cost | बिक्री कीमत, MRP, लागत | विक्रय मूल्य, अधिकतम खुदरा मूल्य |

@@ -7,6 +7,7 @@ use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
 use App\Invitations\OwnerInvitations;
 use App\Models\Branch;
+use App\Models\Brand;
 use App\Models\CashierPin;
 use App\Models\Company;
 use App\Models\Counter;
@@ -17,6 +18,11 @@ use App\Models\EinvoiceCoverage;
 use App\Models\EinvoiceCoverageWithdrawal;
 use App\Models\FinancialYear;
 use App\Models\Godown;
+use App\Models\Item;
+use App\Models\ItemBarcode;
+use App\Models\ItemCategory;
+use App\Models\ItemPack;
+use App\Models\ItemVariant;
 use App\Models\MemberInvitation;
 use App\Models\Membership;
 use App\Models\Role;
@@ -103,6 +109,12 @@ class AppServiceProvider extends ServiceProvider
             'turnover_declaration' => TurnoverDeclaration::class,
             'einvoice_coverage' => EinvoiceCoverage::class,
             'einvoice_coverage_withdrawal' => EinvoiceCoverageWithdrawal::class,
+            'item_category' => ItemCategory::class,
+            'brand' => Brand::class,
+            'item' => Item::class,
+            'item_variant' => ItemVariant::class,
+            'item_pack' => ItemPack::class,
+            'item_barcode' => ItemBarcode::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

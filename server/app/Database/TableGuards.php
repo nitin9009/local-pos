@@ -59,6 +59,12 @@ final class TableGuards
         'turnover_declarations',
         'einvoice_coverage',
         'einvoice_coverage_withdrawals',
+        'item_categories',
+        'brands',
+        'items',
+        'item_variants',
+        'item_packs',
+        'item_barcodes',
     ];
 
     /**

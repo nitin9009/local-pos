@@ -52,6 +52,12 @@ it('pins the privilege matrix', function () {
             'turnover_declarations' => ['SELECT', 'INSERT'],
             'einvoice_coverage' => ['SELECT', 'INSERT'],
             'einvoice_coverage_withdrawals' => ['SELECT', 'INSERT'],
+            'item_categories' => ['SELECT', 'INSERT', 'UPDATE'],
+            'brands' => ['SELECT', 'INSERT', 'UPDATE'],
+            'items' => ['SELECT', 'INSERT', 'UPDATE'],
+            'item_variants' => ['SELECT', 'INSERT', 'UPDATE'],
+            'item_packs' => ['SELECT', 'INSERT', 'UPDATE'],
+            'item_barcodes' => ['SELECT', 'INSERT', 'UPDATE'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])
