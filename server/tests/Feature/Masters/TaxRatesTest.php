@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Masters\DefaultMasters;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\TaxRate;
@@ -347,6 +348,6 @@ it('keeps one business\'s rates from another', function () {
 
     $this->context->run($other, function () {
         expect(TaxRate::query()->where('name', 'Ours only')->exists())->toBeFalse()
-            ->and(DB::table('tax_rates')->count())->toBe(9);
+            ->and(DB::table('tax_rates')->count())->toBe(count(DefaultMasters::TAX_RATES));
     });
 });
