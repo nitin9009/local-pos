@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (issued document numbers, ADR 0025 amendment)
+
+- Issued document numbers can't be changed:
+  - the runtime user loses UPDATE on `document_numbers`;
+  - a new table-owner trigger, `document_numbers_immutable`, refuses any change to an issued number's identity, even while cPanel has re-granted everything. It is pinned in the privilege matrix and trigger allowlist.
+- A unit test covers `DocumentNumbering::issue()` refusing to run outside a transaction.
+
+### Changed
+
+- ADRs 0019, 0021, 0022, 0023, 0024 and 0025 (with its numbering amendment) are Accepted. ADR 0020 stays Proposed: its invitation link lifetime was to move into the settings framework, which hasn't happened.
+- CLAUDE.md and the deploy runbook say the privilege repair runs every 5 minutes, as ADR 0021 decided, not hourly.
+
 ### Security (dependencies)
 
 - WebAuthn libraries, lock file only (advisories published 4–5 December 2026):

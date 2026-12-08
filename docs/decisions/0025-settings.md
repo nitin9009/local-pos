@@ -1,7 +1,7 @@
 # 0025. Settings: typed definitions, scoped values, one resolver
 
-- Status: Proposed (amended 2026-12-06 after the #41 review: document numbering)
-- Date: 2026-12-06
+- Status: Accepted, with the document numbering amendment (2026-12-06) and immutable issued numbers (2026-12-08)
+- Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §4 ("Nothing a business would reasonably want to change is hard-coded"), §5 (setup wizard), §6, PR-10 in the milestone plan; architecture.md ADM-06, the caching row ("per-tenant masters … cached … invalidated on change"), §8 (offline sync); ADRs 0001, 0003, 0014, 0015, 0018, 0019, 0022, 0024
 
@@ -184,9 +184,11 @@ The #41 review asked for Rule 46 (1)(b) to be enforced by the database, not by t
   - it is unique on `(tenant_id, company_id, financial_year, doc_type, number)`. A company has one GSTIN, so this means unique per GSTIN and year;
   - `number` is `varchar(16)`, and a CHECK allows only `^[A-Za-z0-9/-]+$`;
   - `doc_type` is checked against the known types (`sales_invoice` for now). Each new type widens the CHECK in its own migration.
-- **Never deleted:**
+- **Never deleted, never changed:**
   - both tables are in `TableGuards::NEVER_DELETE`;
-  - the runtime user has SELECT, INSERT and UPDATE only;
+  - the runtime user has SELECT, INSERT and UPDATE on `document_series` (the series moves on), and only SELECT and INSERT on `document_numbers`;
+  - the trigger `document_numbers_immutable` (`reject_document_number_change()`: owned by the owner role, invoker's rights, `search_path = pg_catalog`) refuses any change to `id`, `tenant_id`, `company_id`, `counter_id`, `financial_year`, `doc_type`, `number` or `issued_at`. It refuses the owner too, and it holds while cPanel's re-grant of ALL is in place (ADR 0021);
+  - nothing links a number to its document yet. When the billing PR needs that, it adds the column and grants UPDATE on that column only;
   - a cancelled invoice keeps its number.
 - **`issue()` refuses before the database does:**
   - a prefix plus width over 16, for example from a format stored before these rules;

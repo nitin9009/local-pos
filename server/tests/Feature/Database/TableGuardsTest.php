@@ -77,6 +77,7 @@ it('pins the trigger allowlist', function () {
         'platform_audit_log_no_truncate',
         'financial_years_default_books_begin_on',
         'memberships_sync_directory',
+        'document_numbers_immutable',
     ]);
 });
 

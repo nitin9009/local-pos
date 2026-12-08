@@ -47,7 +47,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Set the tenant context with `set_config` at the start of every request, job and command, and clear it at the end. No tenant set means no rows.
 - Two database users (ADR 0006): the owner (`posown`) runs migrations only, and the runtime user (`posapp`) does everything else. The runtime user has INSERT and SELECT only on `audit_log`.
   - cPanel re-grants ALL on every table to its per-database group role (`adaptiv1_pos`), which the runtime user inherits (ADR 0016).
-  - `db:privileges:enforce` revokes those grants, and `db:privileges:check` compares the runtime user's effective rights with the matrix in `App\Database\Privileges\PrivilegeGuard`. Every deploy runs both, and the scheduler runs the check hourly with `--repair`.
+  - `db:privileges:enforce` revokes those grants, and `db:privileges:check` compares the runtime user's effective rights with the matrix in `App\Database\Privileges\PrivilegeGuard`. Every deploy runs both, and the scheduler runs the check every 5 minutes with `--repair` (ADR 0021).
   - A table or sequence with non-default rights goes into that matrix, deliberately.
   - Never `SET ROLE adaptiv1_pos`; every object must belong to `posown`.
   - Pin the connection's `search_path` to `public`.
@@ -111,7 +111,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Declare every setting in `config/settings.php` (type, default, scopes, permission, label); never hard-code a value a business might change, and never store a secret as a setting.
   - Read through `App\Settings\Settings` (scoped, one load per request) and change only through `SettingsService`. Retire a key with `retired: true`; never delete it.
   - Invoice number formats go through `SeriesFormat` and `SeriesCheck` (CGST Rule 46: ≤ 16 characters, unique per year across the company's counters).
-  - Issue document numbers only through `DocumentNumbering::issue()`, inside the transaction that saves the document. `document_numbers` enforces Rule 46 in the database; never delete a number or a series.
+  - Issue document numbers only through `DocumentNumbering::issue()`, inside the transaction that saves the document. `document_numbers` enforces Rule 46 in the database. Never delete a number or a series, and never change an issued number: the runtime user has no UPDATE on `document_numbers`, and the `document_numbers_immutable` trigger refuses it anyway.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 ## Interface (ADR 0019)
 

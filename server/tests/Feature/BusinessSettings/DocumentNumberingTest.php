@@ -135,3 +135,54 @@ it('never lets the runtime user delete an issued number or a series', function (
     expect(sqlStateOf(fn () => DB::table('document_numbers')->delete()))->toBe('42501')
         ->and(sqlStateOf(fn () => DB::table('document_series')->delete()))->toBe('42501');
 });
+
+it('never lets the runtime user change an issued number', function () {
+    issueOn('2026-12-06');
+
+    expect(DB::selectOne("SELECT has_table_privilege('public.document_numbers', 'UPDATE') AS granted")->granted)->toBeFalse()
+        ->and(sqlStateOf(fn () => DB::table('document_numbers')->update(['number' => 'C1/2627/99999'])))->toBe('42501')
+        ->and(DB::table('document_numbers')->value('number'))->toBe('C1/2627/00001');
+});
+
+it('refuses to change an issued number even while cPanel has re-granted everything', function () {
+    $owner = DB::connection('pgsql_owner');
+    $group = config()->string('database.cpanel_group_role');
+    issueOn('2026-12-06');
+
+    // What cPanel's synchronisation does (ADR 0016), committed so this session sees it.
+    $owner->statement("GRANT ALL ON public.document_numbers TO \"{$group}\"");
+
+    $refusal = function (Closure $statement): string {
+        try {
+            DB::transaction($statement);
+        } catch (QueryException $e) {
+            return (string) $e->getCode().' '.$e->getMessage();
+        }
+
+        return 'not refused';
+    };
+
+    try {
+        // The grant really is there: only the trigger stands in the way.
+        expect(DB::selectOne("SELECT has_table_privilege('public.document_numbers', 'UPDATE') AS granted")->granted)->toBeTrue();
+
+        foreach ([
+            'number' => 'C1/2627/99999',
+            'financial_year' => 2027,
+            'doc_type' => 'sales_invoice ',
+            'company_id' => Company::factory()->create()->id,
+            'counter_id' => null,
+            'issued_at' => now()->subDay(),
+        ] as $column => $value) {
+            expect($refusal(fn () => DB::table('document_numbers')->update([$column => $value])))
+                ->toStartWith('42501')
+                ->toContain('issued document numbers never change');
+        }
+
+        // Only what was issued is frozen; the row's own bookkeeping isn't.
+        expect($refusal(fn () => DB::table('document_numbers')->update(['updated_at' => now()])))->toBe('not refused')
+            ->and(DB::table('document_numbers')->value('number'))->toBe('C1/2627/00001');
+    } finally {
+        $owner->statement("REVOKE ALL ON public.document_numbers FROM \"{$group}\"");
+    }
+})->skip(fn () => config()->string('database.cpanel_group_role') === '' || DB::selectOne('SELECT 1 AS found FROM pg_catalog.pg_roles WHERE rolname = ?', [config()->string('database.cpanel_group_role')]) === null, 'no cPanel group role in this database');

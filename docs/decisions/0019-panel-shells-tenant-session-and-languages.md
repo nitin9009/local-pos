@@ -1,7 +1,7 @@
 # 0019. Panel shells, the tenant session and languages
 
-- Status: Proposed
-- Date: 2026-11-26
+- Status: Accepted
+- Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §3–§6; architecture.md NFR on Hindi and English; ADRs 0002, 0004, 0007, 0012, 0014, 0017, 0018
 

@@ -53,9 +53,10 @@ class PrivilegeGuard
         'support_elevations' => ['SELECT', 'INSERT', 'UPDATE'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
-        // A number once issued stays issued (CGST Rule 46, ADR 0025).
+        // A number once issued stays issued (CGST Rule 46, ADR 0025): the
+        // series moves on; an issued number is never changed or deleted.
         'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
-        'document_numbers' => ['SELECT', 'INSERT', 'UPDATE'],
+        'document_numbers' => ['SELECT', 'INSERT'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];
@@ -81,6 +82,7 @@ class PrivilegeGuard
         'platform_audit_log_no_truncate' => ['function' => 'reject_audit_change', 'tables' => ['platform_audit_log']],
         'financial_years_default_books_begin_on' => ['function' => 'financial_years_default_books_begin_on', 'tables' => ['financial_years']],
         'memberships_sync_directory' => ['function' => 'sync_user_tenant_directory', 'tables' => ['memberships']],
+        'document_numbers_immutable' => ['function' => 'reject_document_number_change', 'tables' => ['document_numbers']],
     ];
 
     public const REQUIRED_FUNCTIONS = [

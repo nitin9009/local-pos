@@ -1,7 +1,7 @@
 # 0023. Cashier PIN sign-in at a registered counter
 
-- Status: Proposed
-- Date: 2026-12-03
+- Status: Accepted
+- Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md security table ("cashiers use a PIN on a registered counter"), §8 (offline sync); build-brief.md §5; ADRs 0004, 0014, 0015, 0017, 0018, 0021, 0022
 
