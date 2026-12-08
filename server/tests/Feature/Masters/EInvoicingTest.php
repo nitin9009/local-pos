@@ -143,6 +143,71 @@ it('checks the latest declarations against today\'s threshold', function () {
     });
 });
 
+it('uses only the latest declaration for a year: a correction below the threshold before coverage was recorded uncovers the PAN', function () {
+    $superAdmin = User::factory()->superAdmin()->withTwoFactor()->create();
+
+    // ₹3 crore is under ₹5 crore: nothing is recorded.
+    $this->context->run($this->tenant, fn () => einvoicing()->declare($this->admin, $this->maharashtra, 2024, 3_000_000_000));
+
+    // At ₹2 crore the PAN is covered by the check alone; still nothing recorded.
+    app(SettingsService::class)->setPlatform($superAdmin, 'einvoice.threshold_paise', 2_000_000_000);
+    app(Settings::class)->forget();
+
+    $this->context->run($this->tenant, function () {
+        expect(einvoicing()->applies($this->maharashtra, '2025-04-01'))->toBeTrue()
+            ->and(EinvoiceCoverage::query()->count())->toBe(0);
+
+        // The correction to ₹1 crore is the one in force: the earlier ₹3 crore no longer counts.
+        $this->travel(5)->seconds();
+        einvoicing()->declare($this->admin, $this->maharashtra, 2024, 1_000_000_000);
+
+        expect(einvoicing()->latestDeclarations([EINVOICE_PAN])[EINVOICE_PAN][2024]->turnover_paise)->toBe(1_000_000_000)
+            ->and(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => null])
+            ->and(einvoicing()->applies($this->maharashtra, '2025-04-01'))->toBeFalse()
+            ->and(einvoicing()->applies($this->karnataka, '2026-12-08'))->toBeFalse()
+            ->and(EinvoiceCoverage::query()->count())->toBe(0)
+            ->and(TurnoverDeclaration::query()->count())->toBe(2);
+    });
+});
+
+it('lists each year\'s declaration in force, with the corrections it replaced, who made them and when', function () {
+    $accountant = User::factory()->withTwoFactor()->create(['name' => 'Meera Accountant']);
+
+    $this->context->run($this->tenant, function () use ($accountant) {
+        giveRole($accountant, 'accountant', $this->maharashtra);
+
+        einvoicing()->declare($this->admin, $this->maharashtra, 2024, 6_000_000_000);
+        $this->travel(5)->seconds();
+        einvoicing()->declare($accountant, $this->maharashtra, 2024, 4_000_000_000);
+        $this->travel(5)->seconds();
+        einvoicing()->declare($accountant, $this->maharashtra, 2024, 4_500_000_000);
+        einvoicing()->declare($this->admin, $this->maharashtra, 2023, 1_00);
+    });
+
+    $response = assertMaxQueries(25, fn () => $this->actingAs($this->admin)->get(route('einvoicing.index')));
+
+    $response->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('pans.0.declarations', 2)
+        ->where('pans.0.declarations.0.label', '2024-25')
+        ->where('pans.0.declarations.0.turnover_paise', 4_500_000_000)
+        ->where('pans.0.declarations.0.declared_by', 'Meera Accountant')
+        ->where('pans.0.declarations.0.declared_at', '2026-12-08T06:30:10+00:00')
+        ->has('pans.0.declarations.0.replaced', 2)
+        ->where('pans.0.declarations.0.replaced.0', [
+            'financial_year' => 2024,
+            'label' => '2024-25',
+            'turnover_paise' => 4_000_000_000,
+            'declared_by' => 'Meera Accountant',
+            'declared_at' => '2026-12-08T06:30:05+00:00',
+        ])
+        ->where('pans.0.declarations.0.replaced.1.turnover_paise', 6_000_000_000)
+        ->where('pans.0.declarations.0.replaced.1.declared_by', $this->admin->name)
+        ->where('pans.0.declarations.1.label', '2023-24')
+        ->where('pans.0.declarations.1.replaced', [])
+        // The first ₹6 crore recorded coverage, and a correction doesn't undo it.
+        ->where('pans.0.covered_from', '2025-04-01'));
+});
+
 it('refuses a declaration it can\'t accept, saying why', function () {
     $reader = User::factory()->create();
 

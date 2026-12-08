@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (e-invoicing corrections, ADR 0026 amendment)
+
+- **Masters → E-invoicing lists the corrections behind each year's turnover.** Below each year's declaration in force are the declarations it replaced, marked "Replaced by a correction", each with who declared it and when.
+- **Declarations for the same PAN and year are made one at a time** (an advisory lock), so each correction's audit entry names the one it replaced.
+- ADR 0026 records that past tax-rate versions come with the Phase 6 Tally import, as an owner-run, audited command that refuses to run once the business has issued its first document.
+
 ### Added (HSN/SAC library and e-invoicing coverage, ADR 0026, PR-11b)
 
 - **HSN/SAC library.** The platform table `hsn_codes` and the command `hsn:import`, which loads the GST portal's master saved as CSV (see `docs/runbooks/hsn-import.md`).

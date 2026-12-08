@@ -12,13 +12,16 @@ import { tk, useTrans } from '@/lib/i18n';
 import { groupWholeRupees, regroupRupees } from '@/lib/money';
 import { declare, index as einvoicingIndex } from '@/routes/einvoicing';
 
-type Declaration = {
+type DeclarationRow = {
     financial_year: number;
     label: string;
     turnover_paise: number;
     declared_by: string;
     declared_at: string | null;
 };
+
+/** The declaration in force for a year, and the corrections it replaced (newest first). */
+type Declaration = DeclarationRow & { replaced: DeclarationRow[] };
 
 type Pan = {
     pan: string;
@@ -147,39 +150,38 @@ export default function EInvoicingIndex({
                                                 </th>
                                                 <th
                                                     scope="col"
-                                                    className="py-2 font-medium"
+                                                    className="py-2 pr-4 font-medium"
                                                 >
                                                     {t('When')}
+                                                </th>
+                                                <th
+                                                    scope="col"
+                                                    className="py-2 font-medium"
+                                                >
+                                                    {t('Status')}
                                                 </th>
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {pan.declarations.map((row) => (
-                                                <tr
-                                                    key={row.financial_year}
-                                                    className="border-t"
-                                                >
-                                                    <td className="py-2 pr-4">
-                                                        {row.label}
-                                                    </td>
-                                                    <td className="py-2 pr-4 text-right tabular-nums">
-                                                        {groupWholeRupees(
-                                                            row.turnover_paise -
-                                                                (row.turnover_paise %
-                                                                    100),
-                                                        )}
-                                                    </td>
-                                                    <td className="py-2 pr-4">
-                                                        {row.declared_by}
-                                                    </td>
-                                                    <td className="py-2">
-                                                        {formatDateTime(
-                                                            row.declared_at,
-                                                            locale,
-                                                        )}
-                                                    </td>
-                                                </tr>
-                                            ))}
+                                            {pan.declarations.flatMap((row) => [
+                                                <DeclarationTableRow
+                                                    key={`${row.financial_year}-in-force`}
+                                                    row={row}
+                                                    status={t('In force')}
+                                                />,
+                                                ...row.replaced.map(
+                                                    (earlier, index) => (
+                                                        <DeclarationTableRow
+                                                            key={`${row.financial_year}-replaced-${index}`}
+                                                            row={earlier}
+                                                            status={t(
+                                                                'Replaced by a correction',
+                                                            )}
+                                                            replaced
+                                                        />
+                                                    ),
+                                                ),
+                                            ])}
                                         </tbody>
                                     </table>
                                 </div>
@@ -193,6 +195,34 @@ export default function EInvoicingIndex({
                 )}
             </div>
         </>
+    );
+}
+
+function DeclarationTableRow({
+    row,
+    status,
+    replaced = false,
+}: {
+    row: DeclarationRow;
+    status: string;
+    replaced?: boolean;
+}) {
+    const { locale } = useTrans();
+
+    return (
+        <tr className={replaced ? 'text-muted-foreground' : 'border-t'}>
+            <td className="py-2 pr-4">{row.label}</td>
+            <td className="py-2 pr-4 text-right tabular-nums">
+                {groupWholeRupees(
+                    row.turnover_paise - (row.turnover_paise % 100),
+                )}
+            </td>
+            <td className="py-2 pr-4">{row.declared_by}</td>
+            <td className="py-2 pr-4">
+                {formatDateTime(row.declared_at, locale)}
+            </td>
+            <td className="py-2">{status}</td>
+        </tr>
     );
 }
 

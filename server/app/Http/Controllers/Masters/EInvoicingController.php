@@ -47,7 +47,8 @@ final class EInvoicingController extends Controller
         ksort($byPan);
 
         $pans = array_map('strval', array_keys($byPan));
-        $latest = $this->einvoicing->latestDeclarations($pans);
+        $history = $this->einvoicing->declarationHistory($pans);
+        $latest = $this->einvoicing->latestDeclarations($pans, $history);
         $coverage = $this->einvoicing->coverage($pans, $latest);
 
         $current = EInvoicing::currentFinancialYear();
@@ -67,13 +68,11 @@ final class EInvoicingController extends Controller
                 ], $byPan[$pan]),
                 'covered_from' => $coverage[$pan] ?? null,
                 'can_declare' => collect($byPan[$pan])->contains(fn (Company $company): bool => $gate->allows('taxes.manage', [$company])),
-                'declarations' => array_values(array_map(fn (TurnoverDeclaration $declaration): array => [
-                    'financial_year' => $declaration->financial_year,
-                    'label' => EInvoicing::yearLabel($declaration->financial_year),
-                    'turnover_paise' => $declaration->turnover_paise,
-                    'declared_by' => $declaration->declarer->name ?? '',
-                    'declared_at' => $declaration->created_at?->toIso8601String(),
-                ], array_reverse($latest[$pan] ?? [], true))),
+                // Newest year first: the declaration in force, then the corrections it replaced, newest first.
+                'declarations' => array_values(array_map(fn (array $declarations): array => [
+                    ...self::declaration($declarations[array_key_last($declarations)]),
+                    'replaced' => array_map(self::declaration(...), array_reverse(array_slice($declarations, 0, -1))),
+                ], array_reverse($history[$pan] ?? [], true))),
             ], $pans),
         ]);
     }
@@ -104,5 +103,19 @@ final class EInvoicingController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Turnover declared. It is in the audit log.')]);
 
         return back();
+    }
+
+    /**
+     * @return array{financial_year: int, label: string, turnover_paise: int, declared_by: string, declared_at: string|null}
+     */
+    private static function declaration(TurnoverDeclaration $declaration): array
+    {
+        return [
+            'financial_year' => $declaration->financial_year,
+            'label' => EInvoicing::yearLabel($declaration->financial_year),
+            'turnover_paise' => $declaration->turnover_paise,
+            'declared_by' => $declaration->declarer->name ?? '',
+            'declared_at' => $declaration->created_at?->toIso8601String(),
+        ];
     }
 }
