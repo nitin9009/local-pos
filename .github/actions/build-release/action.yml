@@ -44,7 +44,8 @@ runs:
         cp server/.env.example server/.env
         (cd server && php artisan key:generate --no-interaction && php artisan wayfinder:generate --with-form --no-interaction)
         npm ci
-        npm run build
+        # No network while building: assets never depend on an outside host.
+        bash scripts/offline.sh npm run build
         rm server/.env
 
     - name: Package the release

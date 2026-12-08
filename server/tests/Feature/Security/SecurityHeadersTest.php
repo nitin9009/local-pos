@@ -36,6 +36,14 @@ it('allows scripts only from this origin or with this response\'s nonce', functi
     expect((string) $response->headers->get('Content-Security-Policy'))->not->toContain("script-src 'self' 'unsafe-inline'");
 });
 
+it('loads fonts only from this origin', function () {
+    $policy = (string) $this->get('/login')->headers->get('Content-Security-Policy');
+
+    preg_match('/font-src ([^;]+)/', $policy, $match);
+
+    expect(trim($match[1] ?? ''))->toBe("'self'");
+});
+
 it('uses a new nonce for every response', function () {
     $first = (string) $this->get('/login')->headers->get('Content-Security-Policy');
     $second = (string) $this->get('/login')->headers->get('Content-Security-Policy');

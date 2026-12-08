@@ -136,6 +136,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Everything works from the keyboard: labelled controls, visible focus, `role="status"` for messages, and no `tabIndex={-1}` on controls.
 - Dates go only through `@/lib/dates` ("4 Dec 2026, 7:07 pm", never 4/12/2026; `DateFormatsTest`). Whole-rupee amounts are typed and shown with Indian grouping through `@/lib/money` and stored as paise.
 - Shared components and tokens go in `packages/ui`.
+- Fonts are self-hosted woff2 under `server/resources/fonts` (with their licence), declared with `@font-face`; never fetch fonts or other assets at build time. CI and the deploy package build assets with no network (`scripts/offline.sh`), and the CSP keeps `font-src 'self'`.
 
 ## Quality gates
 

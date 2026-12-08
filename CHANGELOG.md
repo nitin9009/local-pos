@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (self-hosted fonts, ADR 0019 amendment)
+
+- **Instrument Sans is self-hosted:** the woff2 files and their licence (SIL OFL 1.1) are in `server/resources/fonts`, declared with `@font-face`. The build no longer downloads fonts from fonts.bunny.net, which made CI fail once on #58 with ETIMEDOUT.
+- **The CSP's `font-src` is now `'self'` only** (it allowed `data:` too). The Vite dev server's origin is added in development.
+- **CI and the deploy package build assets with the network blocked** (`scripts/offline.sh`). A build that tries to reach the network fails.
+
 ### Changed (e-invoicing corrections, ADR 0026 amendment)
 
 - **Masters → E-invoicing lists the corrections behind each year's turnover.** Below each year's declaration in force are the declarations it replaced, marked "Replaced by a correction", each with who declared it and when.

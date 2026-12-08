@@ -89,3 +89,21 @@ lucide-react 1.x renders icons `aria-hidden` unless they're given an accessible 
   - Audit trails add seconds; a time alone is used only where the day is plain from the context.
   - `DateFormatsTest` names any other file that calls `Intl.DateTimeFormat`, `toLocaleString()` or `dateStyle`.
 - **Whole-rupee amounts** a person types, such as the e-invoicing threshold, are shown and typed with Indian grouping (₹5,00,00,000) through `resources/js/lib/money.ts`, and stored as integer paise. The server refuses part-rupees where a setting takes whole rupees (`multiple_of:100`).
+
+## Amendment (2026-12-08): self-hosted fonts, and an offline asset build
+
+Context: on #58, CI's Vite build failed once with "fetch failed / ETIMEDOUT". `laravel-vite-plugin`'s fonts option was downloading Instrument Sans from fonts.bunny.net at build time, so every build, including the deploy package, depended on an outside host.
+
+1. **The fonts are committed.**
+   - Instrument Sans 400, 500 and 600 (Latin subset, woff2) are in `server/resources/fonts/instrument-sans/`, with their licence (SIL OFL 1.1, `OFL.txt`). They are the files production already served: the build produces the same content hashes.
+   - `resources/css/app.css` declares them with `@font-face`, and Vite bundles them under `/build/assets`. The plugin's `fonts` option and the `@fonts` Blade directive are gone, and with them the font preload links; the fonts use `font-display: swap`.
+   - Hindi text still falls back to Noto Sans Devanagari or Nirmala UI.
+2. **The CSP's `font-src` is `'self'` only.**
+   - `data:` is removed: no font is inlined, because each file is well over Vite's 4 KB inline limit. While the Vite dev server runs, its origin is added, as it already is for scripts and styles.
+   - `SecurityHeadersTest` pins it. This replaces ADR 0017's `font-src 'self' data:`.
+3. **The asset build runs with no network.**
+   - `scripts/offline.sh` runs a command in a new network namespace that holds only loopback. It first checks that the internet really can't be reached, and refuses to run if it can.
+   - CI's frontend build and the `build-release` action, which builds every deploy package, run `npm run build` through it. A plugin that fetches at build time now fails CI instead of an occasional deploy.
+   - Dependencies (`composer install`, `npm ci`) are still downloaded before the offline step.
+
+**To update a font:** replace the woff2 files and `OFL.txt` in the same PR, and keep the file names in `app.css` in step.
