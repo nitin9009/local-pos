@@ -101,8 +101,15 @@ it('lists items in the same number of queries for 2 items or 12', function () {
 });
 
 it('shows one item, its variants, packs and barcodes in the same number of queries however many', function () {
-    $this->context->run($this->tenant, fn () => pageItems($this->admin, 1));
-    $item = $this->context->run($this->tenant, fn () => Item::query()->sole());
+    // One of everything to start with: with no packs at all, the packs'
+    // units aren't queried, so the first pack adds one query, once.
+    $item = $this->context->run($this->tenant, function () {
+        pageItems($this->admin, 1);
+        $item = Item::query()->sole();
+        app(ItemService::class)->addPack($this->admin, $item, Unit::query()->where('system_key', 'box')->sole(), '10', 'both', 85_000_00);
+
+        return $item;
+    });
     $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk();
     $one = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk());
 
@@ -111,7 +118,7 @@ it('shows one item, its variants, packs and barcodes in the same number of queri
             $variant = app(ItemService::class)->addVariant($this->admin, $item, ['sku' => null, 'options' => ['Size' => $size], 'mrp_paise' => null, 'sale_price_paise' => 100]);
             app(ItemService::class)->addBarcode($this->admin, $variant, 'CODE-'.$size);
         }
-        app(ItemService::class)->addPack($this->admin, $item, Unit::query()->where('system_key', 'box')->sole(), '10', 'both', 85_000_00);
+        app(ItemService::class)->addPack($this->admin, $item, Unit::query()->where('system_key', 'pack')->sole(), '6', 'sale', null);
     });
 
     expect(queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk()))->toBe($one);
@@ -127,6 +134,7 @@ it('shows one item, its variants, packs and barcodes in the same number of queri
             ->where('item.variants.0.barcodes.0.barcode', 'CODE-1')
             ->where('item.packs.0.factor', '10')
             ->where('item.packs.0.price', '85000')
+            ->has('item.packs', 2)
             ->where('canManageWholeBusiness', true));
 });
 
