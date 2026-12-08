@@ -70,6 +70,8 @@ function queriesFor(Closure $request): int
 
 it('lists items in the same number of queries for 2 items or 12', function () {
     $this->context->run($this->tenant, fn () => pageItems($this->admin, 2));
+    // The first request in a test does one-off work (session, caches): not counted.
+    $this->actingAs($this->admin)->get(route('items.index'))->assertOk();
     $few = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.index'))->assertOk());
     $search = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.index', ['q' => 'CODE-1']))->assertOk());
 
@@ -101,6 +103,7 @@ it('lists items in the same number of queries for 2 items or 12', function () {
 it('shows one item, its variants, packs and barcodes in the same number of queries however many', function () {
     $this->context->run($this->tenant, fn () => pageItems($this->admin, 1));
     $item = $this->context->run($this->tenant, fn () => Item::query()->sole());
+    $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk();
     $one = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk());
 
     $this->context->run($this->tenant, function () use ($item) {
@@ -132,8 +135,8 @@ it('leaves cost out of the pages for someone whose role may not see it', functio
 
     $this->context->run($this->tenant, function () use ($clerk) {
         pageItems($this->admin, 1);
-        $role = app(RoleService::class)->create($this->admin, 'Shelf clerk', 3, Role::SCOPE_TENANT, ['items.manage'], roleLimits(['see_cost_and_margin' => false]));
-        giveRole($clerk, $role);
+        $role = app(RoleService::class)->create($this->admin, 'Shelf clerk', 3, Role::SCOPE_COMPANY, ['items.manage'], roleLimits(['see_cost_and_margin' => false]));
+        giveRole($clerk, $role, Company::factory()->create());
     });
     $item = $this->context->run($this->tenant, fn () => Item::query()->sole());
 

@@ -149,8 +149,9 @@ it('accepts a cost only from someone whose role may see it', function () {
     $clerk = User::factory()->create();
 
     $this->context->run($this->tenant, function () use ($clerk) {
-        $role = app(RoleService::class)->create($this->admin, 'Stock clerk', 3, Role::SCOPE_TENANT, ['items.manage'], roleLimits(['see_cost_and_margin' => false]));
-        giveRole($clerk, $role);
+        // Custom roles apply to a company or a branch: items.manage anywhere.
+        $role = app(RoleService::class)->create($this->admin, 'Stock clerk', 3, Role::SCOPE_COMPANY, ['items.manage'], roleLimits(['see_cost_and_margin' => false]));
+        giveRole($clerk, $role, Company::factory()->create());
 
         expect(fn () => $this->items->create($clerk, itemData(), variantData(['cost_paise' => 40_000])))
             ->toThrow(AuthorizationException::class, 'cost');
@@ -187,8 +188,10 @@ it('keeps the sale price within the MRP when prices include tax', function () {
 });
 
 it('copies the prices-include-tax setting onto each new item, which keeps its own flag', function () {
-    expect(config('settings.definitions.items.prices_include_tax.default'))->toBeTrue()
-        ->and(config('settings.definitions.items.prices_include_tax.scopes'))->toBe(['tenant']);
+    // The key has a dot in it, so not config('settings.definitions.items…').
+    $definition = config('settings.definitions')['items.prices_include_tax'];
+    expect($definition['default'])->toBeTrue()
+        ->and($definition['scopes'])->toBe(['tenant']);
 
     $this->actingAs($this->admin)->get(route('items.create'))->assertOk()
         ->assertInertia(fn ($page) => $page->component('masters/item')->where('pricesIncludeTax', true));
