@@ -19,6 +19,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -42,16 +43,18 @@ final class TaxRatesController extends Controller
     {
         $today = TaxRates::today()->toDateString();
         $rates = TaxRate::query()
-            ->with('versions:id,tax_rate_id,effective_from,rate')
+            ->with('versions:id,tax_rate_id,effective_from,rate,slab_threshold_paise,rate_above')
             ->orderByRaw('archived_at IS NOT NULL')
             ->orderBy('name')
-            ->get(['id', 'name', 'kind', 'system_key', 'archived_at']);
+            ->get(['id', 'name', 'kind', 'slab_unit', 'system_key', 'archived_at']);
 
         return Inertia::render('masters/tax-rates', [
             'rates' => $rates->map(function (TaxRate $rate) use ($today): array {
                 $versions = $rate->versions->map(fn (TaxRateVersion $version): array => [
                     'id' => $version->id,
                     'rate' => Decimal::trim($version->rate),
+                    'slab_threshold_paise' => $version->slab_threshold_paise,
+                    'rate_above' => $version->rate_above === null ? null : Decimal::trim($version->rate_above),
                     'effective_from' => $version->effective_from->toDateString(),
                     'in_effect' => $version->effective_from->toDateString() <= $today,
                 ])->values();
@@ -62,6 +65,7 @@ final class TaxRatesController extends Controller
                     'id' => $rate->id,
                     'name' => $default !== null && $default === $rate->name ? (string) __($default) : $rate->name,
                     'kind' => $rate->kind,
+                    'slab_unit' => $rate->slab_unit,
                     'is_default' => $rate->system_key !== null,
                     'archived' => $rate->isArchived(),
                     'current' => $current,
@@ -69,6 +73,7 @@ final class TaxRatesController extends Controller
                 ];
             })->values()->all(),
             'today' => $today,
+            'nameMax' => TaxRate::NAME_MAX,
             'canManage' => $this->access->canManage($user, 'taxes.manage'),
         ]);
     }
@@ -76,11 +81,14 @@ final class TaxRatesController extends Controller
     public function store(Request $request, #[CurrentUser] User $user): RedirectResponse
     {
         $input = $request->validate([
-            'name' => ['required', 'string', 'max:60'],
+            'name' => ['required', 'string', 'max:'.TaxRate::NAME_MAX],
             'kind' => ['required', 'string', Rule::in(TaxRate::KINDS)],
             'rate' => ['nullable', 'string', 'max:10'],
+            'slab_unit' => ['nullable', 'string', Rule::in(TaxRate::SLAB_UNITS)],
             'effective_from' => ['required', 'string', 'max:10'],
+            ...self::SLAB_RULES,
         ]);
+        [$threshold, $above] = $this->slab($input);
 
         return $this->attempt(fn () => $this->rates->create(
             $user,
@@ -88,15 +96,22 @@ final class TaxRatesController extends Controller
             (string) $input['kind'],
             (string) ($input['rate'] ?? '0'),
             (string) $input['effective_from'],
+            $threshold,
+            $above,
+            (string) ($input['slab_unit'] ?? 'piece'),
         ), __('Tax rate added.'));
     }
 
     public function rename(Request $request, #[CurrentUser] User $user, string $taxRate): RedirectResponse
     {
-        $input = $request->validate(['name' => ['required', 'string', 'max:60']]);
+        $input = $request->validate([
+            'name' => ['required', 'string', 'max:'.TaxRate::NAME_MAX],
+            'slab_unit' => ['nullable', 'string', Rule::in(TaxRate::SLAB_UNITS)],
+        ]);
         $found = TaxRate::query()->findOrFail($taxRate);
+        $unit = isset($input['slab_unit']) ? (string) $input['slab_unit'] : null;
 
-        return $this->attempt(fn () => $this->rates->rename($user, $found, (string) $input['name']), __('Tax rate saved.'));
+        return $this->attempt(fn () => $this->rates->rename($user, $found, (string) $input['name'], $unit), __('Tax rate saved.'));
     }
 
     public function archive(#[CurrentUser] User $user, string $taxRate): RedirectResponse
@@ -111,7 +126,19 @@ final class TaxRatesController extends Controller
         $input = $this->versionInput($request);
         $found = TaxRate::query()->findOrFail($taxRate);
 
-        return $this->attempt(fn () => $this->rates->addVersion($user, $found, $input['rate'], $input['effective_from']), __('Rate change scheduled.'));
+        return $this->attempt(fn () => $this->rates->addVersion($user, $found, $input['rate'], $input['effective_from'], $input['slab'][0], $input['slab'][1]), __('Rate change scheduled.'));
+    }
+
+    /**
+     * An earlier version, before the rate's earliest one (ADR 0026
+     * amendment of 8 Dec 2026).
+     */
+    public function storeHistory(Request $request, #[CurrentUser] User $user, string $taxRate): RedirectResponse
+    {
+        $input = $this->versionInput($request, rateRequired: false);
+        $found = TaxRate::query()->findOrFail($taxRate);
+
+        return $this->attempt(fn () => $this->rates->extendHistory($user, $found, $input['rate'], $input['effective_from'], $input['slab'][0], $input['slab'][1]), __('Earlier rate added.'));
     }
 
     public function updateVersion(Request $request, #[CurrentUser] User $user, string $version): RedirectResponse
@@ -119,20 +146,56 @@ final class TaxRatesController extends Controller
         $input = $this->versionInput($request);
         $found = TaxRateVersion::query()->with('taxRate')->findOrFail($version);
 
-        return $this->attempt(fn () => $this->rates->changeVersion($user, $found, $input['rate'], $input['effective_from']), __('Rate change saved.'));
+        return $this->attempt(fn () => $this->rates->changeVersion($user, $found, $input['rate'], $input['effective_from'], $input['slab'][0], $input['slab'][1]), __('Rate change saved.'));
+    }
+
+    /** The optional price slab: whole rupees per piece, and the rate above. */
+    private const SLAB_RULES = [
+        'slab_threshold' => ['nullable', 'string', 'max:20'],
+        'rate_above' => ['nullable', 'string', 'max:10'],
+    ];
+
+    /**
+     * @return array{rate: string, effective_from: string, slab: array{0: int|null, 1: string|null}}
+     */
+    private function versionInput(Request $request, bool $rateRequired = true): array
+    {
+        $input = $request->validate([
+            'rate' => [$rateRequired ? 'required' : 'nullable', 'string', 'max:10'],
+            'effective_from' => ['required', 'string', 'max:10'],
+            ...self::SLAB_RULES,
+        ]);
+
+        return [
+            'rate' => (string) ($input['rate'] ?? '0'),
+            'effective_from' => (string) $input['effective_from'],
+            'slab' => $this->slab($input),
+        ];
     }
 
     /**
-     * @return array{rate: string, effective_from: string}
+     * Whole rupees, as typed ("₹2,500" or "2500"), to paise.
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{0: int|null, 1: string|null}
      */
-    private function versionInput(Request $request): array
+    private function slab(array $input): array
     {
-        $input = $request->validate([
-            'rate' => ['required', 'string', 'max:10'],
-            'effective_from' => ['required', 'string', 'max:10'],
-        ]);
+        $typed = trim((string) ($input['slab_threshold'] ?? ''));
+        $above = trim((string) ($input['rate_above'] ?? ''));
+        $threshold = null;
 
-        return ['rate' => (string) $input['rate'], 'effective_from' => (string) $input['effective_from']];
+        if ($typed !== '') {
+            $rupees = (string) preg_replace('/[₹,\s]/u', '', $typed);
+
+            if (preg_match('/^\d{1,13}$/', $rupees) !== 1) {
+                throw ValidationException::withMessages(['slab_threshold' => __('Enter the price in whole rupees.')]);
+            }
+
+            $threshold = (int) $rupees * 100;
+        }
+
+        return [$threshold, $above === '' ? null : $above];
     }
 
     /**

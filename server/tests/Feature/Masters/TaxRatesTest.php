@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Masters\DefaultMasters;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\TaxRate;
@@ -313,10 +314,10 @@ it('lists rates with their history in two queries, defaults in the reader\'s lan
             $rates = collect($rates);
             $garments = $rates->firstWhere('name', 'Garments');
 
-            return $rates->count() === 10
+            return $rates->count() === count(DefaultMasters::TAX_RATES) + 1
                 && $rates->contains('name', 'GST 18%')
                 && $rates->contains('name', 'टैक्स-मुक्त')
-                && $garments['current'] === ['id' => $garments['versions'][1]['id'], 'rate' => '5', 'effective_from' => indiaDay(0), 'in_effect' => true]
+                && $garments['current'] === ['id' => $garments['versions'][1]['id'], 'rate' => '5', 'slab_threshold_paise' => null, 'rate_above' => null, 'effective_from' => indiaDay(0), 'in_effect' => true]
                 && $garments['versions'][2]['in_effect'] === false
                 && $garments['versions'][2]['rate'] === '18';
         }));
@@ -347,6 +348,6 @@ it('keeps one business\'s rates from another', function () {
 
     $this->context->run($other, function () {
         expect(TaxRate::query()->where('name', 'Ours only')->exists())->toBeFalse()
-            ->and(DB::table('tax_rates')->count())->toBe(9);
+            ->and(DB::table('tax_rates')->count())->toBe(count(DefaultMasters::TAX_RATES));
     });
 });

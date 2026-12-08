@@ -10,12 +10,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
+import { groupWholeRupees, regroupRupees } from '@/lib/money';
 import {
     archive as archiveRate,
     index as taxRatesIndex,
     rename as renameRate,
     store as storeRate,
 } from '@/routes/tax-rates';
+import { store as storeHistory } from '@/routes/tax-rates/history';
 import {
     store as storeVersion,
     update as updateVersion,
@@ -23,9 +25,13 @@ import {
 
 type Kind = 'taxable' | 'exempt' | 'nil_rated' | 'non_gst';
 
+type SlabUnit = 'piece' | 'pair';
+
 type Version = {
     id: string;
     rate: string;
+    slab_threshold_paise: number | null;
+    rate_above: string | null;
     effective_from: string;
     in_effect: boolean;
 };
@@ -34,6 +40,7 @@ type TaxRate = {
     id: string;
     name: string;
     kind: Kind;
+    slab_unit: SlabUnit;
     is_default: boolean;
     archived: boolean;
     current: Version | null;
@@ -43,6 +50,7 @@ type TaxRate = {
 type Props = {
     rates: TaxRate[];
     today: string;
+    nameMax: number;
     canManage: boolean;
 };
 
@@ -60,12 +68,25 @@ function nextDay(ymd: string): string {
     return date.toISOString().slice(0, 10);
 }
 
+/** The day before a "YYYY-MM-DD" date, as "YYYY-MM-DD". */
+function previousDay(ymd: string): string {
+    const date = new Date(`${ymd}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() - 1);
+
+    return date.toISOString().slice(0, 10);
+}
+
 /**
  * Tax rates with their history (ADR 0026 §3). A change takes effect from
  * a date; documents dated before it keep the rate they had. A change
  * already in effect can't be edited; a scheduled one can, until its date.
  */
-export default function TaxRatesIndex({ rates, today, canManage }: Props) {
+export default function TaxRatesIndex({
+    rates,
+    today,
+    nameMax,
+    canManage,
+}: Props) {
     const { t } = useTrans();
     const { errors } = usePage().props as { errors?: Record<string, string> };
     const active = rates.filter((rate) => !rate.archived);
@@ -91,7 +112,7 @@ export default function TaxRatesIndex({ rates, today, canManage }: Props) {
                     </p>
                 )}
 
-                {canManage && <RateForm today={today} />}
+                {canManage && <RateForm today={today} nameMax={nameMax} />}
 
                 <section aria-labelledby="rates-heading" className="grid gap-4">
                     <h2 id="rates-heading" className="text-lg font-semibold">
@@ -112,6 +133,7 @@ export default function TaxRatesIndex({ rates, today, canManage }: Props) {
                                     key={rate.id}
                                     rate={rate}
                                     today={today}
+                                    nameMax={nameMax}
                                     canManage={canManage}
                                 />
                             ))}
@@ -141,6 +163,7 @@ export default function TaxRatesIndex({ rates, today, canManage }: Props) {
                                     key={rate.id}
                                     rate={rate}
                                     today={today}
+                                    nameMax={nameMax}
                                     canManage={false}
                                 />
                             ))}
@@ -165,6 +188,165 @@ function useKindLabel() {
 }
 
 /**
+ * What a version charges: "18%", or "5% up to ₹2,500 a piece, 18% above"
+ * ("a pair" for footwear: the rate's slab unit).
+ */
+function useRateText() {
+    const { t } = useTrans();
+
+    return (version: Version, unit: SlabUnit): string => {
+        if (
+            version.slab_threshold_paise === null ||
+            version.rate_above === null
+        ) {
+            return t(':rate%', { rate: version.rate });
+        }
+
+        const replace = {
+            rate: version.rate,
+            threshold:
+                groupWholeRupees(version.slab_threshold_paise) ??
+                String(version.slab_threshold_paise / 100),
+            above: version.rate_above,
+        };
+
+        return unit === 'pair'
+            ? t(':rate% up to ₹:threshold a pair, :above% above', replace)
+            : t(':rate% up to ₹:threshold a piece, :above% above', replace);
+    };
+}
+
+/** A select for what a slab's price is per. */
+function SlabUnitSelect({
+    id,
+    value,
+    onChange,
+}: {
+    id: string;
+    value: SlabUnit;
+    onChange: (unit: SlabUnit) => void;
+}) {
+    const { t } = useTrans();
+
+    return (
+        <div className="grid gap-2">
+            <Label htmlFor={id}>{t('Price slab is per')}</Label>
+            <select
+                id={id}
+                name="slab_unit"
+                className={selectClass}
+                value={value}
+                onChange={(event) => onChange(event.target.value as SlabUnit)}
+            >
+                <option value="piece">{t('Piece')}</option>
+                <option value="pair">{t('Pair')}</option>
+            </select>
+        </div>
+    );
+}
+
+/**
+ * The optional price slab (ADR 0026): one rate up to a price per piece (or
+ * pair, for footwear) after discount, another above it. With
+ * `onUnitChange`, the unit is chosen here too (a new rate).
+ */
+function SlabFields({
+    id,
+    unit,
+    onUnitChange,
+    version,
+    errors,
+}: {
+    id: string;
+    unit: SlabUnit;
+    onUnitChange?: (unit: SlabUnit) => void;
+    version?: Version;
+    errors: Record<string, string | undefined>;
+}) {
+    const { t } = useTrans();
+    const [on, setOn] = useState(
+        version !== undefined && version.slab_threshold_paise !== null,
+    );
+
+    return (
+        <fieldset className="grid gap-3 sm:col-span-2">
+            <legend className="sr-only">{t('Price slab')}</legend>
+            <label className="flex items-center gap-2 text-sm">
+                <input
+                    type="checkbox"
+                    checked={on}
+                    onChange={(event) => setOn(event.target.checked)}
+                    aria-controls={`${id}-slab`}
+                />
+                {t('A different rate above a price per piece or pair')}
+            </label>
+            {on && (
+                <div id={`${id}-slab`} className="grid gap-3 sm:grid-cols-2">
+                    {onUnitChange !== undefined && (
+                        <SlabUnitSelect
+                            id={`${id}-unit`}
+                            value={unit}
+                            onChange={onUnitChange}
+                        />
+                    )}
+                    <div className="grid gap-2">
+                        <Label htmlFor={`${id}-threshold`}>
+                            {unit === 'pair'
+                                ? t('Up to this price a pair (₹)')
+                                : t('Up to this price a piece (₹)')}
+                        </Label>
+                        <Input
+                            id={`${id}-threshold`}
+                            name="slab_threshold"
+                            required
+                            inputMode="numeric"
+                            maxLength={20}
+                            aria-describedby={`${id}-threshold-help`}
+                            defaultValue={
+                                version?.slab_threshold_paise == null
+                                    ? undefined
+                                    : (groupWholeRupees(
+                                          version.slab_threshold_paise,
+                                      ) ?? undefined)
+                            }
+                            onBlur={(event) => {
+                                event.currentTarget.value = regroupRupees(
+                                    event.currentTarget.value,
+                                );
+                            }}
+                        />
+                        <p
+                            id={`${id}-threshold-help`}
+                            className="text-xs text-muted-foreground"
+                        >
+                            {t(
+                                'Whole rupees, after discount. The rate above applies to anything dearer.',
+                            )}
+                        </p>
+                        <InputError message={errors.slab_threshold} />
+                    </div>
+                    <div className="grid gap-2">
+                        <Label htmlFor={`${id}-above`}>
+                            {t('Rate above that price (%)')}
+                        </Label>
+                        <Input
+                            id={`${id}-above`}
+                            name="rate_above"
+                            required
+                            inputMode="decimal"
+                            maxLength={10}
+                            defaultValue={version?.rate_above ?? undefined}
+                            className="font-mono"
+                        />
+                        <InputError message={errors.rate_above} />
+                    </div>
+                </div>
+            )}
+        </fieldset>
+    );
+}
+
+/**
  * A date field that also shows the chosen date with the month as a word,
  * so it can't be misread as day-month or month-day.
  */
@@ -172,12 +354,14 @@ function DateField({
     id,
     label,
     min,
+    max,
     defaultValue,
     error,
 }: {
     id: string;
     label: string;
     min: string;
+    max?: string;
     defaultValue: string;
     error?: string;
 }) {
@@ -193,6 +377,7 @@ function DateField({
                 name="effective_from"
                 required
                 min={min}
+                max={max}
                 value={value}
                 aria-describedby={`${id}-shown`}
                 onChange={(event) => setValue(event.target.value)}
@@ -237,10 +422,11 @@ function RateInput({
     );
 }
 
-function RateForm({ today }: { today: string }) {
+function RateForm({ today, nameMax }: { today: string; nameMax: number }) {
     const { t } = useTrans();
     const kindLabel = useKindLabel();
     const [kind, setKind] = useState<Kind>('taxable');
+    const [unit, setUnit] = useState<SlabUnit>('piece');
 
     return (
         <Form
@@ -261,7 +447,7 @@ function RateForm({ today }: { today: string }) {
                                 id="new-rate-name"
                                 name="name"
                                 required
-                                maxLength={60}
+                                maxLength={nameMax}
                             />
                             <InputError message={errors.name} />
                         </div>
@@ -301,6 +487,14 @@ function RateForm({ today }: { today: string }) {
                             defaultValue={today}
                             error={errors.effective_from}
                         />
+                        {kind === 'taxable' && (
+                            <SlabFields
+                                id="new-rate"
+                                unit={unit}
+                                onUnitChange={setUnit}
+                                errors={errors}
+                            />
+                        )}
                     </div>
                     <div>
                         <Button type="submit" disabled={processing}>
@@ -316,14 +510,19 @@ function RateForm({ today }: { today: string }) {
 function RateRow({
     rate,
     today,
+    nameMax,
     canManage,
 }: {
     rate: TaxRate;
     today: string;
+    nameMax: number;
     canManage: boolean;
 }) {
     const { t, locale } = useTrans();
     const kindLabel = useKindLabel();
+    const rateText = useRateText();
+    const earliest = rate.versions[0]?.effective_from ?? null;
+    const [unit, setUnit] = useState<SlabUnit>(rate.slab_unit);
     const nameId = `rate-${rate.id}-name`;
     const scheduled = rate.versions.filter((version) => !version.in_effect);
 
@@ -341,8 +540,8 @@ function RateRow({
             <p className="text-sm">
                 {rate.current === null
                     ? t('Not in effect yet')
-                    : t(':rate% since :date', {
-                          rate: rate.current.rate,
+                    : t(':rate since :date', {
+                          rate: rateText(rate.current, rate.slab_unit),
                           date: formatCalendarDate(
                               rate.current.effective_from,
                               locale,
@@ -359,8 +558,8 @@ function RateRow({
                     {rate.versions.map((version) => (
                         <li key={version.id} className="grid gap-2">
                             <span>
-                                {t(':rate% from :date', {
-                                    rate: version.rate,
+                                {t(':rate from :date', {
+                                    rate: rateText(version, rate.slab_unit),
                                     date: formatCalendarDate(
                                         version.effective_from,
                                         locale,
@@ -377,6 +576,7 @@ function RateRow({
                                 rate.kind === 'taxable' && (
                                     <VersionForm
                                         version={version}
+                                        unit={rate.slab_unit}
                                         today={today}
                                     />
                                 )}
@@ -412,6 +612,11 @@ function RateRow({
                                             defaultValue={today}
                                             error={errors.effective_from}
                                         />
+                                        <SlabFields
+                                            id={`rate-${rate.id}-new`}
+                                            unit={rate.slab_unit}
+                                            errors={errors}
+                                        />
                                         <div>
                                             <Button
                                                 type="submit"
@@ -419,6 +624,66 @@ function RateRow({
                                                 disabled={processing}
                                             >
                                                 {t('Schedule the change')}
+                                            </Button>
+                                        </div>
+                                    </>
+                                )}
+                            </Form>
+                        </details>
+                    )}
+                    {earliest !== null && earliest > GST_START && (
+                        <details className="grow">
+                            <summary className="cursor-pointer text-sm font-medium underline-offset-4 hover:underline">
+                                {t('Add an earlier rate')}
+                                <span className="sr-only"> {rate.name}</span>
+                            </summary>
+                            <p className="mt-2 text-sm text-muted-foreground">
+                                {t(
+                                    'For dates before :date, which this rate doesn’t cover yet. Documents dated earlier can then use it; nothing already billed changes.',
+                                    {
+                                        date: formatCalendarDate(
+                                            earliest,
+                                            locale,
+                                        ),
+                                    },
+                                )}
+                            </p>
+                            <Form
+                                {...storeHistory.form(rate.id)}
+                                options={{ preserveScroll: true }}
+                                resetOnSuccess
+                                className="mt-3 grid gap-3 sm:grid-cols-2"
+                            >
+                                {({ processing, errors }) => (
+                                    <>
+                                        {rate.kind === 'taxable' && (
+                                            <RateInput
+                                                id={`rate-${rate.id}-earlier`}
+                                                error={errors.rate}
+                                            />
+                                        )}
+                                        <DateField
+                                            id={`rate-${rate.id}-earlier-from`}
+                                            label={t('Takes effect from')}
+                                            min={GST_START}
+                                            max={previousDay(earliest)}
+                                            defaultValue={GST_START}
+                                            error={errors.effective_from}
+                                        />
+                                        {rate.kind === 'taxable' && (
+                                            <SlabFields
+                                                id={`rate-${rate.id}-earlier`}
+                                                unit={rate.slab_unit}
+                                                errors={errors}
+                                            />
+                                        )}
+                                        <div>
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                disabled={processing}
+                                            >
+                                                {t('Add the earlier rate')}
                                             </Button>
                                         </div>
                                     </>
@@ -448,11 +713,18 @@ function RateRow({
                                             id={`rate-${rate.id}-rename`}
                                             name="name"
                                             required
-                                            maxLength={60}
+                                            maxLength={nameMax}
                                             defaultValue={rate.name}
                                         />
                                         <InputError message={errors.name} />
                                     </div>
+                                    {rate.kind === 'taxable' && (
+                                        <SlabUnitSelect
+                                            id={`rate-${rate.id}-unit`}
+                                            value={unit}
+                                            onChange={setUnit}
+                                        />
+                                    )}
                                     <div>
                                         <Button
                                             type="submit"
@@ -488,7 +760,15 @@ function RateRow({
     );
 }
 
-function VersionForm({ version, today }: { version: Version; today: string }) {
+function VersionForm({
+    version,
+    unit,
+    today,
+}: {
+    version: Version;
+    unit: SlabUnit;
+    today: string;
+}) {
     const { t } = useTrans();
 
     return (
@@ -510,6 +790,12 @@ function VersionForm({ version, today }: { version: Version; today: string }) {
                         min={nextDay(today)}
                         defaultValue={version.effective_from}
                         error={errors.effective_from}
+                    />
+                    <SlabFields
+                        id={`version-${version.id}`}
+                        unit={unit}
+                        version={version}
+                        errors={errors}
                     />
                     <div>
                         <Button type="submit" size="sm" disabled={processing}>

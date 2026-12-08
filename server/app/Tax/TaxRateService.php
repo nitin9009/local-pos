@@ -25,8 +25,14 @@ use InvalidArgumentException;
  *
  *  - a rate's first version may have any date from 1 Jul 2017;
  *  - a later version takes effect today or later, after the latest one;
+ *  - an earlier version extends the history backwards: from 1 Jul 2017 and
+ *    before the rate's earliest version, where nothing resolved before
+ *    (amendment of 8 Dec 2026; tax_rate_versions_not_backdated);
  *  - a version in effect can't be changed; a future one can, until then
  *    (the database refuses it too: tax_rate_versions_frozen).
+ *
+ * A taxable version may carry a price slab: `rate` up to a value per piece,
+ * a different rate above it (TaxRateVersion::rateFor()).
  *
  * Nothing is deleted.
  */
@@ -42,11 +48,12 @@ final readonly class TaxRateService
 
     /**
      * A rate and its first version. Exempt, nil-rated and non-GST rates are
-     * always 0%.
+     * always 0%, without a slab. $slabUnit says what a slab's price is per:
+     * a piece, or a pair (footwear).
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function create(User $actor, string $name, string $kind, string $rate, string $effectiveFrom): TaxRate
+    public function create(User $actor, string $name, string $kind, string $rate, string $effectiveFrom, ?int $slabThresholdPaise = null, ?string $rateAbove = null, string $slabUnit = 'piece'): TaxRate
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $name = $this->validName($name);
@@ -56,20 +63,21 @@ final readonly class TaxRateService
         }
 
         $rate = $kind === 'taxable' ? $this->validRate($rate) : '0';
+        $slab = $kind === 'taxable' ? $this->validSlab($rate, $slabThresholdPaise, $rateAbove) : [null, null];
+        $slabUnit = $this->validSlabUnit($slabUnit);
         $from = $this->validDate($effectiveFrom);
         $this->assertNameFree($name);
 
-        return $this->saving(function () use ($actor, $name, $kind, $rate, $from): TaxRate {
-            $taxRate = new TaxRate(['name' => $name, 'kind' => $kind]);
+        return $this->saving(function () use ($actor, $name, $kind, $rate, $slab, $slabUnit, $from): TaxRate {
+            $taxRate = new TaxRate(['name' => $name, 'kind' => $kind, 'slab_unit' => $slabUnit]);
             $taxRate->save();
-            $version = $this->newVersion($actor, $taxRate, $rate, $from);
+            $version = $this->newVersion($actor, $taxRate, $rate, $from, $slab);
 
             $this->audit->record('tax_rate.created', $taxRate, null, [
                 'name' => $name,
                 'kind' => $kind,
-                'version_id' => $version->id,
-                'rate' => $rate,
-                'effective_from' => $from,
+                'slab_unit' => $slabUnit,
+                ...$this->versionValues($version),
             ], RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             return $taxRate;
@@ -77,25 +85,34 @@ final readonly class TaxRateService
     }
 
     /**
+     * Renames a rate, and sets what its price slab is per (null keeps it).
+     * Audited as tax_rate.renamed, or tax_rate.slab_unit_changed when only
+     * the unit changes.
+     *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function rename(User $actor, TaxRate $taxRate, string $name): TaxRate
+    public function rename(User $actor, TaxRate $taxRate, string $name, ?string $slabUnit = null): TaxRate
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $this->assertInUse($taxRate);
         $name = $this->validName($name);
+        $slabUnit = $slabUnit === null ? $taxRate->slab_unit : $this->validSlabUnit($slabUnit);
 
-        if ($name === $taxRate->name) {
+        if ($name === $taxRate->name && $slabUnit === $taxRate->slab_unit) {
             return $taxRate;
         }
 
-        $this->assertNameFree($name, $taxRate->id);
+        if ($name !== $taxRate->name) {
+            $this->assertNameFree($name, $taxRate->id);
+        }
 
-        return $this->saving(function () use ($actor, $taxRate, $name): TaxRate {
+        return $this->saving(function () use ($actor, $taxRate, $name, $slabUnit): TaxRate {
+            $action = $name !== $taxRate->name ? 'tax_rate.renamed' : 'tax_rate.slab_unit_changed';
             $taxRate->name = $name;
+            $taxRate->slab_unit = $slabUnit;
             $taxRate->save();
 
-            $this->audit->recordChange('tax_rate.renamed', $taxRate, RequestContext::fromRequest(request()), Actor::user($actor->id));
+            $this->audit->recordChange($action, $taxRate, RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             return $taxRate;
         });
@@ -128,35 +145,98 @@ final readonly class TaxRateService
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function addVersion(User $actor, TaxRate $taxRate, string $rate, string $effectiveFrom): TaxRateVersion
+    public function addVersion(User $actor, TaxRate $taxRate, string $rate, string $effectiveFrom, ?int $slabThresholdPaise = null, ?string $rateAbove = null): TaxRateVersion
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $this->assertInUse($taxRate);
         $this->assertTaxable($taxRate);
         $rate = $this->validRate($rate);
+        $slab = $this->validSlab($rate, $slabThresholdPaise, $rateAbove);
         $from = $this->validDate($effectiveFrom);
         $this->assertNotPast($from);
 
-        return $this->saving(function () use ($actor, $taxRate, $rate, $from): TaxRateVersion {
+        return $this->saving(function () use ($actor, $taxRate, $rate, $slab, $from): TaxRateVersion {
             // One change to a rate at a time: the latest version is read
             // under the lock the database trigger takes too (ADR 0026).
-            TaxRate::query()->whereKey($taxRate->id)->lockForUpdate()->first();
+            $this->lock($taxRate);
             $latest = TaxRateVersion::query()->where('tax_rate_id', $taxRate->id)->max('effective_from');
 
             if (is_string($latest) && $from <= substr($latest, 0, 10)) {
                 throw new InvalidArgumentException((string) __('A new rate must take effect after the latest one already set.'));
             }
 
-            $version = $this->newVersion($actor, $taxRate, $rate, $from);
+            $version = $this->newVersion($actor, $taxRate, $rate, $from, $slab);
 
-            $this->audit->record('tax_rate.version_added', $taxRate, null, [
-                'version_id' => $version->id,
-                'rate' => $rate,
-                'effective_from' => $from,
-            ], RequestContext::fromRequest(request()), Actor::user($actor->id));
+            $this->audit->record('tax_rate.version_added', $taxRate, null, $this->versionValues($version), RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             return $version;
         });
+    }
+
+    /**
+     * Extends a rate's history backwards: a version dated from 1 Jul 2017
+     * and before the rate's earliest one. Before the earliest version
+     * nothing resolved, and billing refuses such a line, so no document
+     * changes (ADR 0026 amendment of 8 Dec 2026). Audited as
+     * tax_rate.history_extended, with both earliest dates.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function extendHistory(User $actor, TaxRate $taxRate, string $rate, string $effectiveFrom, ?int $slabThresholdPaise = null, ?string $rateAbove = null): TaxRateVersion
+    {
+        $this->access->assertCanManage($actor, 'taxes.manage');
+        $this->assertInUse($taxRate);
+        $rate = $taxRate->isTaxable() ? $this->validRate($rate) : '0';
+        $slab = $taxRate->isTaxable() ? $this->validSlab($rate, $slabThresholdPaise, $rateAbove) : [null, null];
+        $from = $this->validDate($effectiveFrom);
+
+        return $this->saving(fn (): TaxRateVersion => $this->prependVersion($taxRate, $rate, $from, $slab, $actor->id, Actor::user($actor->id), RequestContext::fromRequest(request())));
+    }
+
+    /**
+     * Inserts a version before the rate's earliest one, under the rate's
+     * lock, and audits it. Also used by DefaultMasters, inside its own
+     * transaction, for a default rate's older versions.
+     *
+     * @param  array{0: int|null, 1: string|null}  $slab
+     * @param  array<string, string>|null  $context  RequestContext::fromRequest()
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    public function prependVersion(TaxRate $taxRate, string $rate, string $from, array $slab, ?string $createdBy, Actor $actor, ?array $context = null): TaxRateVersion
+    {
+        // The rate's row first, as the trigger does: two earlier versions
+        // for one rate are taken one after the other, and the second sees
+        // the first.
+        $this->lock($taxRate);
+        $earliest = TaxRateVersion::query()->where('tax_rate_id', $taxRate->id)->min('effective_from');
+        $earliest = is_string($earliest) ? substr($earliest, 0, 10) : null;
+
+        if ($earliest === null) {
+            throw new InvalidArgumentException((string) __('This tax rate has no rate yet to add an earlier one to.'));
+        }
+
+        if ($from >= $earliest) {
+            throw new InvalidArgumentException((string) __('An earlier rate must take effect before the earliest date this rate already has.'));
+        }
+
+        $version = new TaxRateVersion([
+            'tax_rate_id' => $taxRate->id,
+            'effective_from' => $from,
+            'rate' => $rate,
+            'slab_threshold_paise' => $slab[0],
+            'rate_above' => $slab[1],
+        ]);
+        $version->created_by = $createdBy;
+        $version->save();
+
+        $this->audit->record('tax_rate.history_extended', $taxRate, ['earliest' => $earliest], [
+            'earliest' => $from,
+            'previous_earliest' => $earliest,
+            ...$this->versionValues($version),
+        ], $context, $actor);
+
+        return $version;
     }
 
     /**
@@ -164,12 +244,13 @@ final readonly class TaxRateService
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function changeVersion(User $actor, TaxRateVersion $version, string $rate, string $effectiveFrom): TaxRateVersion
+    public function changeVersion(User $actor, TaxRateVersion $version, string $rate, string $effectiveFrom, ?int $slabThresholdPaise = null, ?string $rateAbove = null): TaxRateVersion
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $taxRate = $version->taxRate;
         $this->assertInUse($taxRate);
         $rate = $taxRate->isTaxable() ? $this->validRate($rate) : '0';
+        $slab = $taxRate->isTaxable() ? $this->validSlab($rate, $slabThresholdPaise, $rateAbove) : [null, null];
         $from = $this->validDate($effectiveFrom);
         $today = TaxRates::today()->toDateString();
 
@@ -184,32 +265,60 @@ final readonly class TaxRateService
             throw new InvalidArgumentException((string) __('A scheduled change can only move to a later date than today.'));
         }
 
-        return $this->saving(function () use ($actor, $taxRate, $version, $rate, $from): TaxRateVersion {
-            $old = ['rate' => Decimal::trim($version->rate), 'effective_from' => $version->effective_from->toDateString()];
+        return $this->saving(function () use ($actor, $taxRate, $version, $rate, $slab, $from): TaxRateVersion {
+            $old = $this->versionValues($version);
             $version->rate = $rate;
             $version->effective_from = CarbonImmutable::parse($from);
+            $version->slab_threshold_paise = $slab[0];
+            $version->rate_above = $slab[1];
 
             if ($version->isDirty()) {
                 $version->save();
 
-                $this->audit->record('tax_rate.version_changed', $taxRate, $old, [
-                    'version_id' => $version->id,
-                    'rate' => $rate,
-                    'effective_from' => $from,
-                ], RequestContext::fromRequest(request()), Actor::user($actor->id));
+                $this->audit->record('tax_rate.version_changed', $taxRate, $old, $this->versionValues($version), RequestContext::fromRequest(request()), Actor::user($actor->id));
             }
 
             return $version;
         });
     }
 
-    private function newVersion(User $actor, TaxRate $taxRate, string $rate, string $from): TaxRateVersion
+    /**
+     * @param  array{0: int|null, 1: string|null}  $slab
+     */
+    private function newVersion(User $actor, TaxRate $taxRate, string $rate, string $from, array $slab): TaxRateVersion
     {
-        $version = new TaxRateVersion(['tax_rate_id' => $taxRate->id, 'effective_from' => $from, 'rate' => $rate]);
+        $version = new TaxRateVersion([
+            'tax_rate_id' => $taxRate->id,
+            'effective_from' => $from,
+            'rate' => $rate,
+            'slab_threshold_paise' => $slab[0],
+            'rate_above' => $slab[1],
+        ]);
         $version->created_by = $actor->id;
         $version->save();
 
         return $version;
+    }
+
+    /**
+     * What the audit log records of a version.
+     *
+     * @return array{version_id: string, rate: string, effective_from: string, slab_threshold_paise: int|null, rate_above: string|null}
+     */
+    private function versionValues(TaxRateVersion $version): array
+    {
+        return [
+            'version_id' => $version->id,
+            'rate' => Decimal::trim((string) $version->rate),
+            'effective_from' => $version->effective_from->toDateString(),
+            'slab_threshold_paise' => $version->slab_threshold_paise,
+            'rate_above' => $version->rate_above === null ? null : Decimal::trim((string) $version->rate_above),
+        ];
+    }
+
+    private function lock(TaxRate $taxRate): void
+    {
+        TaxRate::query()->whereKey($taxRate->id)->lockForUpdate()->first();
     }
 
     private function validRate(string $rate): string
@@ -221,6 +330,45 @@ final readonly class TaxRateService
         }
 
         return $parsed;
+    }
+
+    private function validSlabUnit(string $unit): string
+    {
+        if (! in_array($unit, TaxRate::SLAB_UNITS, true)) {
+            throw new InvalidArgumentException((string) __('Choose whether the price is per piece or per pair.'));
+        }
+
+        return $unit;
+    }
+
+    /**
+     * Both or neither: a value per piece, and the rate above it.
+     *
+     * @return array{0: int|null, 1: string|null}
+     */
+    private function validSlab(string $rate, ?int $thresholdPaise, ?string $rateAbove): array
+    {
+        $rateAbove = $rateAbove === null || trim($rateAbove) === '' ? null : $rateAbove;
+
+        if ($thresholdPaise === null && $rateAbove === null) {
+            return [null, null];
+        }
+
+        if ($thresholdPaise === null || $rateAbove === null) {
+            throw new InvalidArgumentException((string) __('Enter both the price and the rate above it, or neither.'));
+        }
+
+        if ($thresholdPaise <= 0) {
+            throw new InvalidArgumentException((string) __('Enter a price of at least ₹1.'));
+        }
+
+        $above = $this->validRate($rateAbove);
+
+        if (Decimal::compare($above, $rate) === 0) {
+            throw new InvalidArgumentException((string) __('The rate above the price must differ from the rate up to it.'));
+        }
+
+        return [$thresholdPaise, $above];
     }
 
     private function validDate(string $date): string
@@ -263,8 +411,8 @@ final readonly class TaxRateService
     {
         $name = trim($name);
 
-        if ($name === '' || mb_strlen($name) > 60) {
-            throw new InvalidArgumentException((string) __('Give the tax rate a name of up to 60 characters.'));
+        if ($name === '' || mb_strlen($name) > TaxRate::NAME_MAX) {
+            throw new InvalidArgumentException((string) __('Give the tax rate a name of up to :max characters.', ['max' => TaxRate::NAME_MAX]));
         }
 
         return $name;
