@@ -179,6 +179,17 @@ Within about a minute, the `grep` should find one `H7 queue probe processed` lin
 
 Don't build a probe with `tinker --execute`. A closure written there can't be serialised, so the job always fails with "Call to a member function bindTo() on null".
 
+**The privilege repair uses the owner's credentials.** Every 5 minutes, `db:privileges:check --repair` reads `DB_OWNER_USERNAME` and `DB_OWNER_PASSWORD` from the shared `.env` (ADR 0021). It connects as the owner only when it finds drift. It then runs only three kinds of statement:
+
+- `REVOKE ALL … FROM` the cPanel group role;
+- `CREATE TRIGGER guard_truncate` / `guard_delete`, using the existing guard functions;
+- `DROP TRIGGER` for triggers outside the allowlist. It skips this while the database has migrations the live release lacks.
+
+It never grants, alters a role or creates a function. `TableGuardsTest` pins this: it records every statement the repair sends as the owner and fails on any other kind. So:
+
+- keep the shared `.env` at mode `600`;
+- if you rotate the owner's password, update `.env` the same minute, or the next repair logs `Database privilege repair failed`.
+
 ## 2. Everyday deploys
 
 Merge a pull request into `main`. CI runs, and Deploy starts automatically when it passes. The run summary shows the release SHA and the health-check result.
