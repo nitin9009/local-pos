@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (dependencies)
+
+- WebAuthn libraries, lock file only (advisories published 4–5 December 2026):
+  - spomky-labs/pki-framework 1.6.3 → 1.6.4 (ASN.1 and PEM parsing CPU cost, certificate policy, signature policy);
+  - spomky-labs/cbor-php 3.4.2 → 3.4.3 (memory exhaustion in `decode()`);
+  - web-auth/webauthn-lib 5.3.17 → 5.3.18 (x5c as a CBOR map bypassing attestation chain validation).
+
 ### Added (PR-10: settings, ADR 0025)
 
 - **Settings framework.**
