@@ -32,6 +32,9 @@ class TaxRate extends Model
 {
     public const KINDS = ['taxable', 'exempt', 'nil_rated', 'non_gst'];
 
+    /** tax_rates.name is varchar(100) since 2026_12_15 (it was 60). */
+    public const NAME_MAX = 100;
+
     use BelongsToTenant;
     use HasUuids;
 

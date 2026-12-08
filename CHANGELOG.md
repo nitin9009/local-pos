@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (price slabs and earlier rate history, ADR 0026 amendment)
+
+- **A tax rate version can carry a price slab:** one rate up to a price per piece or pair after discount, another above it. Masters → Tax rates shows it ("5% up to ₹2,500 a piece, 18% above"), and the forms take it in whole rupees. `TaxRateVersion::rateFor()` gives a piece's rate.
+- **A new default rate, "Apparel and footwear (5% up to ₹2,500 per piece or pair, else 18%)",** has both dated slabs: from 1 Jul 2017, ₹1,000 with 5%/12%; from 22 Sep 2025, ₹2,500 with 5%/18%. `permissions:sync` installs it in existing businesses on deploy.
+- **"Add an earlier rate" extends a rate's history backwards,** to dates before its earliest version and from 1 Jul 2017. It's audited as `tax_rate.history_extended`.
+  - The database still refuses a past date between or after existing versions, for the owner too.
+  - The trigger and the service both lock the rate before reading its earliest date.
+- **Tax rate names can be up to 100 characters** (were 60).
+- **Migration:** `tax_rate_versions.slab_threshold_paise` and `rate_above`, `tax_rates.name` widened, and the `tax_rate_versions_not_backdated` function replaced.
+
 ### Changed (font preload, ADR 0019 amendment)
 
 - **The regular weight of Instrument Sans is preloaded** from its built URL (`<link rel="preload" as="font" … crossorigin>`), so the first paint no longer uses a fallback font. The release smoke test checks that the preloaded file ships.

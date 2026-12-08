@@ -121,6 +121,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('{taxRate}', [TaxRatesController::class, 'rename'])->whereUuid('taxRate')->name('rename');
             Route::post('{taxRate}/archive', [TaxRatesController::class, 'archive'])->whereUuid('taxRate')->name('archive');
             Route::post('{taxRate}/versions', [TaxRatesController::class, 'storeVersion'])->whereUuid('taxRate')->name('versions.store');
+            Route::post('{taxRate}/history', [TaxRatesController::class, 'storeHistory'])->whereUuid('taxRate')->name('history.store');
             Route::put('versions/{version}', [TaxRatesController::class, 'updateVersion'])->whereUuid('version')->name('versions.update');
         });
 

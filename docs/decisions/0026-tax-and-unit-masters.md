@@ -222,3 +222,24 @@ Nitin decided this after #58, to deal with mistyped declarations (₹50 crore ty
    - **The column's default is the threshold in force at migration time,** only so that the previous release, which doesn't set the column, can still record coverage after a rollback. This release always sets it. A later release drops the default (contract).
 6. **Declarations are serialised per PAN,** not per PAN and year, because reconciling reads all of a PAN's years.
 7. **The page.** Masters → E-invoicing shows each declaration's reason, and the form has a "Reason for a correction" field. A missing reason is reported on that field.
+
+## Amendment (2026-12-08, PR-12a): price slabs, and extending a rate's history backwards
+
+Nitin decided this after #62. It narrows point 1 of the amendment after #57: past versions *between* or *after* existing ones still wait for the Phase 6 import.
+
+1. **A version may carry a price slab.**
+   - `tax_rate_versions.slab_threshold_paise` (bigint) and `rate_above` (numeric) are optional, but must be set together (a CHECK).
+   - Up to and including the threshold, per piece or pair after discount, the version's `rate` applies; above it, `rate_above`. `TaxRates::on()` returns the version, and `TaxRateVersion::rateFor($piecePaise)` gives the rate for one piece. Billing applies it to each piece's value after discount.
+   - The threshold is dated with the version, because it changes too.
+2. **A default rate for apparel and footwear:** "Apparel and footwear (5% up to ₹2,500 per piece or pair, else 18%)".
+   - It has two versions: from 1 Jul 2017, 5% up to ₹1,000 and 12% above; from 22 Sep 2025, 5% up to ₹2,500 and 18% above.
+   - `DefaultMasters` installs the 22 Sep 2025 version first, as the rate's first version, then the older one as a backwards extension (point 3).
+   - `tax_rates.name` widens from 60 to 100 characters for this name.
+3. **A past-dated version is allowed if it is earlier than every version the rate has.** This extends the rate's history backwards.
+   - **Why it changes no document.** Before a rate's first version, `TaxRates::on()` resolves nothing, and billing must refuse such a line (point 4). So no document can have used the rate on those dates.
+   - **Still refused:** a past date between or after existing versions, for the owner too.
+   - **Serialised.** `tax_rate_versions_not_backdated` locks the rate's `tax_rates` row (`SELECT … FOR UPDATE`) before reading `MIN(effective_from)`. `TaxRateService::extendHistory` does the same before its own check. Two concurrent "earliest" inserts are therefore taken one after the other, and the second sees the first. A test with two connections proves it.
+   - **Audited** as `tax_rate.history_extended`, with `previous_earliest` and `earliest` (the new one).
+   - **The earliest date allowed is still 1 Jul 2017** (the CHECK constraint and `TaxRateService::GST_START`).
+   - Needs `taxes.manage` for the whole business, like every other rate change.
+4. **Acceptance test for the first invoice PR.** A line whose tax rate has no version in force on the document's date is refused, and nothing is saved. Point 3 is safe only because of this rule. `TaxRateSlabsTest` names it in a skipped test until then.

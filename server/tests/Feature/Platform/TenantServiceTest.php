@@ -64,8 +64,9 @@ it('suspends, reactivates and renames with the old and new values and a reason',
 
     $tenant->run(function () {
         // tenant.created, five system roles (role.created), the default
-        // units, conversions and tax rates (ADR 0026), then the three changes.
-        $defaults = count(DefaultMasters::UNITS) + count(DefaultMasters::CONVERSIONS) + count(DefaultMasters::TAX_RATES);
+        // units, conversions and tax rates with their older versions (ADR 0026),
+        // then the three changes.
+        $defaults = DefaultMasters::auditEntries();
         expect(DB::selectOne('SELECT max(seq) AS n FROM public.audit_log')->n)->toBe(9 + $defaults);
     });
 });

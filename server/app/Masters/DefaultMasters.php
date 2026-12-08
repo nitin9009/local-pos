@@ -10,7 +10,9 @@ use App\Models\TaxRate;
 use App\Models\TaxRateVersion;
 use App\Models\Unit;
 use App\Models\UnitConversion;
+use App\Tax\TaxRateService;
 use App\Tenancy\TenantContext;
+use Illuminate\Database\DatabaseManager;
 use LogicException;
 
 /**
@@ -51,24 +53,37 @@ final readonly class DefaultMasters
         'dozen_pcs' => ['dozen', 'pcs', '12'],
     ];
 
-    /** system_key => [name, kind, rate, effective from] */
+    /**
+     * system_key => [name, kind, versions]. Each version is [effective
+     * from, rate, slab threshold in paise or null, rate above or null], in
+     * the order they are installed: the latest first, then older ones, which
+     * extend the history backwards (ADR 0026 amendment of 8 Dec 2026).
+     */
     public const TAX_RATES = [
-        'gst_0' => ['GST 0%', 'taxable', '0', '2017-07-01'],
-        'gst_5' => ['GST 5%', 'taxable', '5', '2017-07-01'],
-        'gst_18' => ['GST 18%', 'taxable', '18', '2017-07-01'],
+        'gst_0' => ['GST 0%', 'taxable', [['2017-07-01', '0', null, null]]],
+        'gst_5' => ['GST 5%', 'taxable', [['2017-07-01', '5', null, null]]],
+        'gst_18' => ['GST 18%', 'taxable', [['2017-07-01', '18', null, null]]],
         // The 40% slab arrived with the rate changes of 22 Sep 2025.
-        'gst_40' => ['GST 40%', 'taxable', '40', '2025-09-22'],
+        'gst_40' => ['GST 40%', 'taxable', [['2025-09-22', '40', null, null]]],
         // Precious metals and stones.
-        'gst_3' => ['GST 3%', 'taxable', '3', '2017-07-01'],
-        'gst_0_25' => ['GST 0.25%', 'taxable', '0.25', '2017-07-01'],
-        'exempt' => ['Exempt', 'exempt', '0', '2017-07-01'],
-        'nil_rated' => ['Nil-rated', 'nil_rated', '0', '2017-07-01'],
-        'non_gst' => ['Non-GST', 'non_gst', '0', '2017-07-01'],
+        'gst_3' => ['GST 3%', 'taxable', [['2017-07-01', '3', null, null]]],
+        'gst_0_25' => ['GST 0.25%', 'taxable', [['2017-07-01', '0.25', null, null]]],
+        'exempt' => ['Exempt', 'exempt', [['2017-07-01', '0', null, null]]],
+        'nil_rated' => ['Nil-rated', 'nil_rated', [['2017-07-01', '0', null, null]]],
+        'non_gst' => ['Non-GST', 'non_gst', [['2017-07-01', '0', null, null]]],
+        // Priced per piece or pair, after discount: since 22 Sep 2025, 5% up
+        // to ₹2,500 and 18% above; before it, 5% up to ₹1,000 and 12% above.
+        'apparel_footwear' => ['Apparel and footwear (5% up to ₹2,500 per piece or pair, else 18%)', 'taxable', [
+            ['2025-09-22', '5', 250_000, '18'],
+            ['2017-07-01', '5', 100_000, '12'],
+        ]],
     ];
 
     public function __construct(
         private AuditLogger $audit,
         private TenantContext $tenants,
+        private TaxRateService $taxRates,
+        private DatabaseManager $db,
     ) {}
 
     /**
@@ -86,6 +101,17 @@ final readonly class DefaultMasters
             'tax_rates' => self::TAX_RATES[$systemKey][0] ?? null,
             default => null,
         };
+    }
+
+    /**
+     * The audit entries a full install writes: one per unit, conversion and
+     * rate, plus one tax_rate.history_extended per older version.
+     */
+    public static function auditEntries(): int
+    {
+        $versions = array_sum(array_map(fn (array $rate): int => count($rate[2]), self::TAX_RATES));
+
+        return count(self::UNITS) + count(self::CONVERSIONS) + $versions;
     }
 
     /**
@@ -174,27 +200,44 @@ final readonly class DefaultMasters
         $names = $this->namesInUse(TaxRate::query()->whereNull('archived_at')->pluck('name')->all());
         $created = 0;
 
-        foreach (self::TAX_RATES as $key => [$name, $kind, $rate, $from]) {
+        foreach (self::TAX_RATES as $key => [$name, $kind, $versions]) {
             if (in_array($key, $existing, true) || isset($names[mb_strtolower($name)])) {
                 continue;
             }
 
-            $taxRate = new TaxRate(['name' => $name, 'kind' => $kind]);
-            $taxRate->system_key = $key;
-            $taxRate->save();
+            $this->db->connection()->transaction(function () use ($actor, $key, $name, $kind, $versions): void {
+                $taxRate = new TaxRate(['name' => $name, 'kind' => $kind]);
+                $taxRate->system_key = $key;
+                $taxRate->save();
 
-            $version = new TaxRateVersion(['tax_rate_id' => $taxRate->id, 'effective_from' => $from, 'rate' => $rate]);
-            $version->save();
+                [$from, $rate, $threshold, $above] = $versions[0];
+                $version = new TaxRateVersion([
+                    'tax_rate_id' => $taxRate->id,
+                    'effective_from' => $from,
+                    'rate' => $rate,
+                    'slab_threshold_paise' => $threshold,
+                    'rate_above' => $above,
+                ]);
+                $version->save();
+
+                $this->audit->record('tax_rate.created', $taxRate, null, [
+                    'name' => $name,
+                    'kind' => $kind,
+                    'system_key' => $key,
+                    'version_id' => $version->id,
+                    'rate' => $rate,
+                    'effective_from' => $from,
+                    'slab_threshold_paise' => $threshold,
+                    'rate_above' => $above,
+                ], null, $actor);
+
+                // Older versions extend the history backwards, audited as
+                // tax_rate.history_extended.
+                foreach (array_slice($versions, 1) as [$olderFrom, $olderRate, $olderThreshold, $olderAbove]) {
+                    $this->taxRates->prependVersion($taxRate, $olderRate, $olderFrom, [$olderThreshold, $olderAbove], null, $actor);
+                }
+            });
             $created++;
-
-            $this->audit->record('tax_rate.created', $taxRate, null, [
-                'name' => $name,
-                'kind' => $kind,
-                'system_key' => $key,
-                'version_id' => $version->id,
-                'rate' => $rate,
-                'effective_from' => $from,
-            ], null, $actor);
         }
 
         return $created;

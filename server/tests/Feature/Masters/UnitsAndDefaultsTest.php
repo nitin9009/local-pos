@@ -34,7 +34,7 @@ it('gives a new business the default units, conversions and tax rates', function
         expect(Unit::query()->whereNotNull('system_key')->count())->toBe(count(DefaultMasters::UNITS))
             ->and(UnitConversion::query()->whereNotNull('system_key')->count())->toBe(count(DefaultMasters::CONVERSIONS))
             ->and(TaxRate::query()->orderBy('system_key')->pluck('system_key')->all())
-            ->toBe(['exempt', 'gst_0', 'gst_0_25', 'gst_18', 'gst_3', 'gst_40', 'gst_5', 'nil_rated', 'non_gst']);
+            ->toBe(['apparel_footwear', 'exempt', 'gst_0', 'gst_0_25', 'gst_18', 'gst_3', 'gst_40', 'gst_5', 'nil_rated', 'non_gst']);
 
         $rates = app(TaxRates::class);
         $gst40 = TaxRate::query()->where('system_key', 'gst_40')->sole();
@@ -51,8 +51,8 @@ it('gives a new business the default units, conversions and tax rates', function
             ->and($kg->decimals)->toBe(3)
             ->and(UnitConversion::query()->where('system_key', 'kg_g')->sole()->factor)->toBe('1000.000000');
 
-        expect(DB::table('audit_log')->whereIn('action', ['unit.created', 'unit_conversion.created', 'tax_rate.created'])->count())
-            ->toBe(count(DefaultMasters::UNITS) + count(DefaultMasters::CONVERSIONS) + count(DefaultMasters::TAX_RATES));
+        expect(DB::table('audit_log')->whereIn('action', ['unit.created', 'unit_conversion.created', 'tax_rate.created', 'tax_rate.history_extended'])->count())
+            ->toBe(DefaultMasters::auditEntries());
     });
 });
 
