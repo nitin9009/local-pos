@@ -53,7 +53,11 @@ final class SupportController extends Controller
             ->get());
 
         return Inertia::render('platform/support', [
-            'tenant' => ['id' => $found->id, 'name' => $found->name, 'active' => $found->status === Tenant::STATUS_ACTIVE],
+            // Not `tenant`: that shared prop means "inside a business" and
+            // drives the sidebar's Switch business entry (ADR 0019).
+            'business' => ['id' => $found->id, 'name' => $found->name, 'active' => $found->status === Tenant::STATUS_ACTIVE],
+            // Why support mode just ended, if it did (InitializeTenantFromSession).
+            'ended' => $request->session()->get(InitializeTenantFromSession::ENDED_KEY),
             'sessions' => $sessions->map(fn (SupportSession $session): array => [
                 'id' => $session->id,
                 'status' => self::status($session),

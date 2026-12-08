@@ -27,13 +27,15 @@ type Session = {
  * and code.
  */
 export default function PlatformSupport({
-    tenant,
+    business,
+    ended,
     sessions,
     minutes,
     steppedUp,
     inSupportHere,
 }: {
-    tenant: { id: string; name: string; active: boolean };
+    business: { id: string; name: string; active: boolean };
+    ended: string | null;
     sessions: Session[];
     minutes: { default: number; max: number };
     steppedUp: boolean;
@@ -53,14 +55,29 @@ export default function PlatformSupport({
 
     return (
         <>
-            <Head title={t('Support access to :name', { name: tenant.name })} />
+            <Head
+                title={t('Support access to :name', { name: business.name })}
+            />
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <Heading
-                    title={t('Support access to :name', { name: tenant.name })}
+                    title={t('Support access to :name', {
+                        name: business.name,
+                    })}
                     description={t(
                         'The owner approves each request. Read-only unless they approve write access too; every page you open is recorded in their audit log.',
                     )}
                 />
+
+                {ended && (
+                    <p
+                        role="status"
+                        className="rounded-md border border-warning-foreground/40 bg-warning px-4 py-3 text-sm text-warning-foreground"
+                    >
+                        {t('Support mode has ended. :reason', {
+                            reason: ended,
+                        })}
+                    </p>
+                )}
 
                 {errors?.support && (
                     <p
@@ -81,14 +98,14 @@ export default function PlatformSupport({
                         {steppedUp ? (
                             <Form
                                 {...enter.form({
-                                    tenant: tenant.id,
+                                    tenant: business.id,
                                     session: open.id,
                                 })}
                             >
                                 {({ processing }) => (
                                     <Button type="submit" disabled={processing}>
                                         {t('Enter :name in support mode', {
-                                            name: tenant.name,
+                                            name: business.name,
                                         })}
                                     </Button>
                                 )}
@@ -99,9 +116,9 @@ export default function PlatformSupport({
                     </section>
                 )}
 
-                {!open && !waiting && tenant.active && (
+                {!open && !waiting && business.active && (
                     <Form
-                        {...store.form(tenant.id)}
+                        {...store.form(business.id)}
                         resetOnSuccess
                         className="grid max-w-xl gap-2 rounded-xl border p-4"
                     >

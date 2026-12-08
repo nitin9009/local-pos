@@ -24,6 +24,9 @@ final class SupportContext
     /** @var list<SupportElevation> */
     private array $elevations = [];
 
+    /** @var list<string> permissions the Gate refused in this request, in order */
+    private array $refused = [];
+
     /**
      * @param  list<SupportElevation>  $elevations  approved and current
      */
@@ -37,6 +40,7 @@ final class SupportContext
     {
         $this->session = null;
         $this->elevations = [];
+        $this->refused = [];
     }
 
     public function active(): bool
@@ -95,6 +99,24 @@ final class SupportContext
             return true;
         }
 
-        return in_array($permission, $writable, true) && in_array($permission, $this->writePermissions(), true);
+        if (in_array($permission, $writable, true) && in_array($permission, $this->writePermissions(), true)) {
+            return true;
+        }
+
+        $this->refused[] = $permission;
+
+        return false;
+    }
+
+    /**
+     * Permissions refused in this request, first first. Most are only
+     * checks that hide a button; SupportModeGuard records them only when
+     * the request itself was refused (403).
+     *
+     * @return list<string>
+     */
+    public function refused(): array
+    {
+        return $this->refused;
     }
 }

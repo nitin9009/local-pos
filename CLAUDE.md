@@ -106,7 +106,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Exports and downloads are always their own permission, never part of a `.view`. Add each to `support.excluded_permissions`; `SupportPermissionsTest` fails otherwise.
   - `support.write_permissions` may never contain people, roles, devices, support, PIN or platform permissions; boot refuses it. A PR that changes `config/support.php` says why under `Support write access:` (CI checks).
   - The Tenants list reads support status from the platform audit chain only (`PlatformSupportStatus`), never a business's tables.
-  - `SupportModeGuard` records every support-mode request and sets READ ONLY without an elevation. A new self-service route that writes to the user's own account goes into its `EXEMPT` list.
+  - `SupportModeGuard` records every support-mode request and sets READ ONLY without an elevation. A new self-service route that writes to the user's own account goes into its `EXEMPT` list. A refused request (403) is recorded again as `support.denied`: method, route and permission, never the body.
+  - Never name a page prop after a shared prop (`tenant`, `auth`, `support`, `navigation`, …): the page's value replaces the shared one.
 - Settings (ADR 0025):
   - Declare every setting in `config/settings.php` (type, default, scopes, permission, label); never hard-code a value a business might change, and never store a secret as a setting.
   - Read through `App\Settings\Settings` (scoped, one load per request) and change only through `SettingsService`. Retire a key with `retired: true`; never delete it.

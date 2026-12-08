@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Models\SupportSession;
 use App\Models\User;
 use App\SupportAccess\SupportAccess;
 use App\SupportAccess\SupportContext;
@@ -19,7 +20,10 @@ use Symfony\Component\HttpFoundation\Response;
  *  2. without a current write elevation, run with the database session
  *     READ ONLY, and READ WRITE again in `finally`, before the session is
  *     saved. The Gate is the boundary; this is the backstop.
- *  3. with one, the first write request marks the elevation used.
+ *  3. with one, the first write request marks the elevation used;
+ *  4. if refused (403), recorded again as support.denied with its route,
+ *     method and the first permission the Gate refused, never its body.
+ *     Written after READ WRITE is restored.
  *
  * Exempt: platform pages, including the support controls (SupportAccess
  * audits those), and the Super Admin's own account pages, which write only
@@ -72,18 +76,29 @@ final class SupportModeGuard
                 $this->support->markFirstUse($session, $this->context->elevations());
             }
 
-            return $next($request);
+            return $this->recordIfDenied($session, $request, $next($request));
         }
 
         $connection = $this->db->connection();
         $connection->statement(self::READ_ONLY);
 
         try {
-            return $next($request);
+            $response = $next($request);
         } finally {
             // Before StartSession saves the session, and before the next
             // request on this connection (persistent connections, Octane).
             $connection->statement(self::READ_WRITE);
         }
+
+        return $this->recordIfDenied($session, $request, $response);
+    }
+
+    private function recordIfDenied(SupportSession $session, Request $request, Response $response): Response
+    {
+        if ($response->getStatusCode() === Response::HTTP_FORBIDDEN) {
+            $this->support->recordDenied($session, $request, $this->context->refused()[0] ?? null);
+        }
+
+        return $response;
     }
 }

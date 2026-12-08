@@ -108,7 +108,7 @@ echo 'PHP_BIN=/usr/local/bin/php' > ~/apps/local-pos/shared/deploy.env
 | `SESSION_COOKIE` | `__Host-local_pos_session`: the browser then only accepts it over HTTPS, for this host, on path `/` (ADR 0017) |
 | `SESSION_LIFETIME` / `SESSION_ABSOLUTE_LIFETIME` | `30` / `720` (minutes idle, and minutes from sign-in) |
 | `MAIL_*` | the cPanel mailbox (SMTP host, port 465, `MAIL_SCHEME=smtps`, username, password). **Needed for invitations** (ADR 0020): with `MAIL_MAILER=log` they are only written to the log. Set `MAIL_FROM_ADDRESS` to that mailbox |
-| `INVITATION_TTL_HOURS` | optional; how long invitation links work, 72 by default |
+| `INVITATION_TTL_HOURS` | optional; how long invitation links work, in hours: 1 to 168, 72 by default. A platform security limit, not a business setting (ADR 0020). Outside that range the app refuses to boot |
 
 Then:
 
