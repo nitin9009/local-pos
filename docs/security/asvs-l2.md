@@ -27,8 +27,8 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 2.7–2.8 | Time-based one-time passwords | Met | Fortify TOTP with confirmation; `TwoFactorRequirementTest` |
 | 2.8.3 | Brute-force protection on the second factor | Met | Fortify `two-factor` limiter (5 a minute) |
 | 2.5.x / 3.7.1 | Recovery codes protected like credentials | Met | Shown once, right after setup or regeneration, never fetched or rendered on load; regenerating needs a password confirmation from the last 5 minutes; "regenerated" and "shown" audited (`RecoveryCodesTest`, ADR 0017 amendment) |
-| — | Two-factor required for Super Admin | Met | `RequireTwoFactor`; `TwoFactorRequirementTest` |
-| — | Two-factor required for Admin and Accountant | Planned | PR-07 (roles) |
+| — | Two-factor required for Super Admin | Met | `RequireTwoFactor`, which also refuses turning it off; `TwoFactorRequirementTest` |
+| — | Two-factor required for Admin and Accountant | Deviation | Each user's choice (ADR 0027, replacing brief §6). Super Admins must keep it on |
 
 ## V3 Session management
 
@@ -63,7 +63,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 4.2.1 | Protection against insecure direct object references | Partial | Row-level security across tenants; the session's business is re-checked on every request and only the user's own can be chosen (`TenantSelectionTest`, `TenantDirectoryTest`); permission checks against a company or branch (`TenantAccessTest`); per-record policies arrive with the first editable tenant pages (PR-07b onwards) |
 | — | Sensitive data not exposed to the client beyond need | Met | Pages receive a minimal user object, never the model (`TenantSelectionTest`); the tenant directory is unreadable by the runtime user (ADR 0019) |
 | — | Every control has an accessible name | Met | ESLint `local/no-icon-only-control` fails CI on icon-only buttons and links; `AccessibleNamesTest`; labels translated (`TranslationsTest`) |
-| 4.3.1 | Administrative interfaces use multi-factor authentication | Met | Two-factor sign-in required for Super Admins, and in a tenant for roles that need it (Admin and Accountant by default; `TenantAccessTest`) |
+| 4.3.1 | Administrative interfaces use multi-factor authentication | Partly met | Platform administration: met, since Super Admins must use two-factor sign-in and can't turn it off (`TwoFactorRequirementTest`). A business's own Admins choose for themselves: an accepted deviation (ADR 0027), to revisit before customer data arrives |
 
 ## V7 Error handling and logging
 

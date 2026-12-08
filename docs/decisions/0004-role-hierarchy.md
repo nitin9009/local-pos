@@ -38,3 +38,7 @@ Architecture ADM-01 defines four roles: owner, manager, accountant and cashier. 
 - Architecture ADM-01 is superseded for the list of roles. Its intent (limits on discounts, edits and cost visibility) is kept.
 - Authorisation tests cover a matrix of every role against every level and permission, including attempts to escalate.
 - Customer-facing logins (for example a loyalty portal) would need a new decision.
+
+## Amendment (2026-12-08): two-factor sign-in is optional below Super Admin
+
+ADR 0027 replaces the two-factor rule in decision 7. Only Super Admins must use two-factor sign-in. Admins, Accountants and everyone else choose for themselves.

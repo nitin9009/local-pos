@@ -32,6 +32,8 @@ class SecurityController extends Controller
 
             $props['twoFactorEnabled'] = $user->hasEnabledTwoFactorAuthentication();
             $props['requiresConfirmation'] = Features::optionEnabled(Features::twoFactorAuthentication(), 'confirm');
+            // Only Super Admins (ADR 0027); RequireTwoFactor refuses the request too.
+            $props['mustKeepTwoFactor'] = $user->mustUseTwoFactor();
         }
 
         return Inertia::render('settings/security', $props);

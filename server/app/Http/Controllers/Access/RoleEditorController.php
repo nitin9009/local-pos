@@ -53,7 +53,6 @@ final class RoleEditorController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'level' => ['required', 'integer', Rule::in([3, 4])],
             'scope_type' => ['required', 'string', Rule::in([Role::SCOPE_COMPANY, Role::SCOPE_BRANCH])],
-            'requires_two_factor' => ['boolean'],
             ...$this->permissionAndLimitRules(),
         ]);
 
@@ -64,7 +63,6 @@ final class RoleEditorController extends Controller
             (string) $validated['scope_type'],
             $this->permissions($validated),
             $this->limits($validated),
-            (bool) ($validated['requires_two_factor'] ?? false),
         ), __('Role created.'));
     }
 
@@ -112,7 +110,6 @@ final class RoleEditorController extends Controller
                 'kind' => $role->isAdmin() ? 'locked' : ($role->isSystem() ? 'system' : 'custom'),
                 'level' => $role->level,
                 'scope_type' => $role->scope_type,
-                'requires_two_factor' => $role->requires_two_factor,
                 'permissions' => $role->permissionKeys(),
                 'limits' => $role->limits,
             ],

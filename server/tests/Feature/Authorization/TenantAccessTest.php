@@ -33,14 +33,14 @@ afterEach(function () {
 });
 
 it('installs the five system roles when a tenant is created', function () {
-    $roles = Role::query()->orderBy('level')->orderBy('system_key')->get(['system_key', 'level', 'scope_type', 'requires_two_factor']);
+    $roles = Role::query()->orderBy('level')->orderBy('system_key')->get(['system_key', 'level', 'scope_type']);
 
-    expect($roles->map(fn (Role $r) => [$r->system_key, $r->level, $r->scope_type, $r->requires_two_factor])->all())->toBe([
-        ['admin', 2, 'tenant', true],
-        ['accountant', 3, 'company', true],
-        ['inventory', 3, 'branch', false],
-        ['manager', 3, 'branch', false],
-        ['cashier', 4, 'counter', false],
+    expect($roles->map(fn (Role $r) => [$r->system_key, $r->level, $r->scope_type])->all())->toBe([
+        ['admin', 2, 'tenant'],
+        ['accountant', 3, 'company'],
+        ['inventory', 3, 'branch'],
+        ['manager', 3, 'branch'],
+        ['cashier', 4, 'counter'],
     ]);
 
     $admin = Role::query()->where('system_key', 'admin')->with('permissions')->firstOrFail();
@@ -182,17 +182,14 @@ it('uses the most generous limits of the roles that apply there', function () {
     ])->and($this->access->limits(User::factory()->create()))->toBe(roleLimits());
 });
 
-it('requires two-factor sign-in where a role in the current tenant needs it', function () {
+it('leaves two-factor sign-in to the user, whatever their role (ADR 0027)', function () {
     $accountant = User::factory()->create();
     giveRole($accountant, 'accountant', $this->company);
-    $manager = User::factory()->create();
-    giveRole($manager, 'manager', $this->branch);
+    $admin = User::factory()->create();
+    giveRole($admin, 'admin', owner: true);
 
-    expect($accountant->mustUseTwoFactor())->toBeTrue()
-        ->and($manager->mustUseTwoFactor())->toBeFalse();
-
-    $this->context->end();
-    expect($accountant->mustUseTwoFactor())->toBeFalse();
+    expect($accountant->mustUseTwoFactor())->toBeFalse()
+        ->and($admin->mustUseTwoFactor())->toBeFalse();
 });
 
 it('loads a member\'s access in a fixed number of queries, however many checks', function () {

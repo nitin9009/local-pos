@@ -48,7 +48,6 @@ it('creates a custom role with whole-number limits', function () {
             'name' => 'Stock helper',
             'level' => 4,
             'scope_type' => 'branch',
-            'requires_two_factor' => false,
             'permissions' => ['stock.view', 'items.view'],
             'limits' => limitsPayload(['max_discount_basis_points' => 1250]),
         ])

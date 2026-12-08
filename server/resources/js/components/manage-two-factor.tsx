@@ -13,6 +13,8 @@ export type Props = {
     canManageTwoFactor?: boolean;
     requiresConfirmation?: boolean;
     twoFactorEnabled?: boolean;
+    /** Super Admins can't turn it off (ADR 0027); the server refuses too. */
+    mustKeepTwoFactor?: boolean;
 };
 
 export default function ManageTwoFactor(props: Props) {
@@ -61,19 +63,37 @@ export default function ManageTwoFactor(props: Props) {
                         )}
                     </p>
 
-                    <div className="relative inline">
-                        <Form {...disable.form()}>
-                            {({ processing }) => (
-                                <Button
-                                    variant="destructive"
-                                    type="submit"
-                                    disabled={processing}
-                                >
-                                    {t('Disable 2FA')}
-                                </Button>
+                    {props.mustKeepTwoFactor ? (
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                'Super Admins keep two-factor sign-in on. It protects every business on the platform.',
                             )}
-                        </Form>
-                    </div>
+                        </p>
+                    ) : (
+                        <div className="relative inline">
+                            <Form {...disable.form()}>
+                                {({ processing, errors }) => (
+                                    <>
+                                        <Button
+                                            variant="destructive"
+                                            type="submit"
+                                            disabled={processing}
+                                        >
+                                            {t('Disable 2FA')}
+                                        </Button>
+                                        {errors.two_factor && (
+                                            <p
+                                                role="alert"
+                                                className="mt-2 text-sm text-destructive-foreground"
+                                            >
+                                                {errors.two_factor}
+                                            </p>
+                                        )}
+                                    </>
+                                )}
+                            </Form>
+                        </div>
+                    )}
 
                     <TwoFactorRecoveryCodes />
                 </div>

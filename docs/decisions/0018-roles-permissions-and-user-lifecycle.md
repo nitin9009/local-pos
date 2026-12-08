@@ -107,3 +107,7 @@ Nitin confirmed the decisions above after PR #15, with these additions:
    - The Admin role can't be edited.
    - People type limits in % and ₹; the page converts them to basis points and paise with string and integer arithmetic only, and the server accepts only whole numbers.
 3. **Refusals are translated.** Every `Hierarchy` refusal, and every service message a user can see, is a `__()` sentence with placeholders. It names a permission by its translated description, a role by its name, and limits by their labels (new `label` keys in `config/permissions.php`). The role editor's group headings come from the new `permissions.groups`, and `PermissionCatalogue::problems()` requires one for every permission group. The Invitations page now shows the real reason instead of a generic message.
+
+## Amendment (2026-12-08): roles no longer require two-factor sign-in
+
+ADR 0027 removes the per-role two-factor rule (decision 9 and the roles table's Two-factor column). The role editor no longer offers it. The `roles.requires_two_factor` column is no longer read and will be dropped by a later contract migration.

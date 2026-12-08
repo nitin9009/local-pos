@@ -28,7 +28,6 @@ type Props = {
         kind: 'locked' | 'system' | 'custom';
         level: number;
         scope_type: string;
-        requires_two_factor: boolean;
         permissions: string[];
         limits: Limits;
     } | null;
@@ -63,7 +62,6 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
         name: '',
         level: 4,
         scope_type: 'branch',
-        requires_two_factor: false,
         permissions: role?.permissions ?? ([] as string[]),
         discount_percent: basisPointsToPercent(start.max_discount_basis_points),
         bill_edit_window_minutes: String(start.bill_edit_window_minutes),
@@ -99,7 +97,6 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                       name: data.name,
                       level: data.level,
                       scope_type: data.scope_type,
-                      requires_two_factor: data.requires_two_factor,
                   }
                 : {}),
             permissions: data.permissions,
@@ -217,19 +214,6 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                                 </option>
                             </select>
                         </div>
-                        <label className="flex items-center gap-2 self-end text-sm">
-                            <input
-                                type="checkbox"
-                                checked={form.data.requires_two_factor}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'requires_two_factor',
-                                        event.target.checked,
-                                    )
-                                }
-                            />
-                            {t('Two-factor sign-in')}
-                        </label>
                     </fieldset>
                 )}
 

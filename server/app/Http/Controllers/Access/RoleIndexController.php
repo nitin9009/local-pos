@@ -52,7 +52,6 @@ final class RoleIndexController extends Controller
                 'name' => $role->isSystem() ? __($role->name) : $role->name,
                 'level' => $role->level,
                 'scope_type' => $role->scope_type,
-                'requires_two_factor' => $role->requires_two_factor,
                 // The Admin role always holds everything and can't be edited (ADR 0018).
                 'kind' => $role->isAdmin() ? 'locked' : ($role->isSystem() ? 'system' : 'custom'),
                 'members_count' => (int) $role->getAttribute('members_count'),
