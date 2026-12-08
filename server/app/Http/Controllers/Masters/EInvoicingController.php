@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Masters;
 
+use App\EInvoicing\DeclarationRefused;
 use App\EInvoicing\EInvoicing;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
@@ -83,6 +84,7 @@ final class EInvoicingController extends Controller
             'company_id' => ['required', 'uuid'],
             'financial_year' => ['required', 'integer'],
             'turnover' => ['required', 'string', 'max:40'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
         // Typed with Indian grouping (₹5,00,00,000): whole rupees only.
@@ -95,9 +97,11 @@ final class EInvoicingController extends Controller
         $company = Company::query()->findOrFail((string) $input['company_id']);
 
         try {
-            $this->einvoicing->declare($user, $company, (int) $input['financial_year'], (int) $rupees * 100);
+            $this->einvoicing->declare($user, $company, (int) $input['financial_year'], (int) $rupees * 100, isset($input['reason']) ? (string) $input['reason'] : null);
+        } catch (DeclarationRefused $e) {
+            return back()->withErrors([$e->field => $e->getMessage()])->withInput();
         } catch (AuthorizationException|InvalidArgumentException $e) {
-            return back()->withErrors(['turnover' => $e->getMessage()]);
+            return back()->withErrors(['turnover' => $e->getMessage()])->withInput();
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Turnover declared. It is in the audit log.')]);
@@ -106,7 +110,7 @@ final class EInvoicingController extends Controller
     }
 
     /**
-     * @return array{financial_year: int, label: string, turnover_paise: int, declared_by: string, declared_at: string|null}
+     * @return array{financial_year: int, label: string, turnover_paise: int, reason: string|null, declared_by: string, declared_at: string|null}
      */
     private static function declaration(TurnoverDeclaration $declaration): array
     {
@@ -114,6 +118,7 @@ final class EInvoicingController extends Controller
             'financial_year' => $declaration->financial_year,
             'label' => EInvoicing::yearLabel($declaration->financial_year),
             'turnover_paise' => $declaration->turnover_paise,
+            'reason' => $declaration->reason,
             'declared_by' => $declaration->declarer->name ?? '',
             'declared_at' => $declaration->created_at?->toIso8601String(),
         ];

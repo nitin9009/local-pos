@@ -51,6 +51,7 @@ it('pins the privilege matrix', function () {
             'hsn_codes' => ['SELECT'],
             'turnover_declarations' => ['SELECT', 'INSERT'],
             'einvoice_coverage' => ['SELECT', 'INSERT'],
+            'einvoice_coverage_withdrawals' => ['SELECT', 'INSERT'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])
