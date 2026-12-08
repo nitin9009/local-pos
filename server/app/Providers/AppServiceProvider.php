@@ -13,6 +13,7 @@ use App\Models\Counter;
 use App\Models\CounterSession;
 use App\Models\Device;
 use App\Models\DeviceToken;
+use App\Models\EinvoiceCoverage;
 use App\Models\FinancialYear;
 use App\Models\Godown;
 use App\Models\MemberInvitation;
@@ -23,6 +24,7 @@ use App\Models\SupportSession;
 use App\Models\TaxRate;
 use App\Models\Tenant;
 use App\Models\TenantInvitation;
+use App\Models\TurnoverDeclaration;
 use App\Models\Unit;
 use App\Models\UnitConversion;
 use App\Models\User;
@@ -97,6 +99,8 @@ class AppServiceProvider extends ServiceProvider
             'unit' => Unit::class,
             'unit_conversion' => UnitConversion::class,
             'tax_rate' => TaxRate::class,
+            'turnover_declaration' => TurnoverDeclaration::class,
+            'einvoice_coverage' => EinvoiceCoverage::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

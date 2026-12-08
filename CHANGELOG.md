@@ -4,6 +4,27 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (HSN/SAC library and e-invoicing coverage, ADR 0026, PR-11b)
+
+- **HSN/SAC library.** The platform table `hsn_codes` and the command `hsn:import`, which loads the GST portal's master saved as CSV (see `docs/runbooks/hsn-import.md`).
+  - It runs as the owner role, in one transaction, and is idempotent. `--dry-run` writes nothing.
+  - Codes that leave the master are retired, never deleted, and come back if they reappear.
+  - Suggested rates come from a separate rates file, dated on or after 22 Sep 2025, with their source. They are only offered (`HsnCodes::suggestion()`), never applied.
+  - Each run is recorded as `hsn.imported` in the platform audit chain, with each file's SHA-256 and the counts.
+- **E-invoicing coverage by PAN.** A new page, Masters → E-invoicing, where aggregate turnover is declared per PAN and financial year (from 2017-18).
+  - A PAN must e-invoice from 1 April after the first year whose turnover exceeds the platform threshold (₹5 crore), and stays covered.
+  - Declarations and coverage are append-only and audited (`turnover.declared`, `einvoice.covered`). Declaring needs `taxes.manage` for the company.
+  - New tenant tables `turnover_declarations` and `einvoice_coverage`, INSERT and SELECT only for the runtime user.
+
+### Changed (PR-11b)
+
+- **A manage key includes its view key,** for every pair in the catalogue. The role editor ticks the view key with its manage key and stores both.
+  - **On deploy, in every business,** a migration gives each role the view keys of the manage keys it holds. It also gives the built-in Manager, Accountant and Inventory staff roles `taxes.view` and `units.view` where the business hasn't edited them.
+  - Each role it changes gets one `role.permissions_granted` audit entry, as the system actor. That is typically 3 per existing business.
+- **A later tax-rate version dated before today is refused by the database too:** the new trigger `tax_rate_versions_not_backdated`. A rate's first version may still have any date from 1 Jul 2017. A business can no longer enter a rate's past changes; see the ADR 0026 amendment.
+- **The e-invoicing threshold's label** is now "E-invoicing applies once yearly turnover exceeds (₹)".
+- **ADR 0026 is Accepted.**
+
 ### Added (two-factor sign-in by business, ADR 0027 amendment)
 
 - **A business can require two-factor sign-in of its Admins and Accountants:** Settings → Security, for the whole business. It is off by default, needs `settings.manage` for the whole business, and changes are audited.
@@ -39,6 +60,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - 14 units, with the conversions kg→g, l→ml, m→cm and dozen→pieces.
 
   New businesses get them on creation. Existing businesses get them from `permissions:sync` on the next deploy. Defaults the business has renamed, changed or archived are left alone.
+
+  On that deploy, each existing business got 28 audit entries:
+  - 27 from the defaults: 14 units, 4 conversions and 9 rates;
+  - 1 `role.permissions_granted` on its Admin role, for the new `taxes.view` and `units.view`.
 - **Pages and permissions.** The Units and Tax rates pages are under a new Masters menu group, in English and Hindi.
   - New permissions `units.view` and `taxes.view`, held by Manager, Accountant and Inventory staff in new businesses.
   - Changes need `units.manage` or `taxes.manage` held for the whole business.

@@ -44,7 +44,8 @@ final class RoleService
         array $limits,
     ): Role {
         $name = $this->validName($name);
-        $permissions = array_values(array_unique($permissions));
+        // A manage key includes its view key; stored too, so the role reads true (ADR 0026 amendment).
+        $permissions = $this->catalogue->withIncluded(array_values(array_unique($permissions)));
         $limits = $this->catalogue->validLimits($limits);
 
         if (! in_array($level, [3, 4], true)) {
@@ -89,7 +90,8 @@ final class RoleService
      */
     public function update(User $actor, Role $role, array $permissions, array $limits): Role
     {
-        $permissions = array_values(array_unique($permissions));
+        // A manage key includes its view key; stored too, so the role reads true (ADR 0026 amendment).
+        $permissions = $this->catalogue->withIncluded(array_values(array_unique($permissions)));
         $limits = $this->catalogue->validLimits($limits);
 
         if ($role->isArchived()) {

@@ -137,13 +137,16 @@ final readonly class TaxRateService
         $from = $this->validDate($effectiveFrom);
         $this->assertNotPast($from);
 
-        $latest = TaxRateVersion::query()->where('tax_rate_id', $taxRate->id)->max('effective_from');
-
-        if (is_string($latest) && $from <= substr($latest, 0, 10)) {
-            throw new InvalidArgumentException((string) __('A new rate must take effect after the latest one already set.'));
-        }
-
         return $this->saving(function () use ($actor, $taxRate, $rate, $from): TaxRateVersion {
+            // One change to a rate at a time: the latest version is read
+            // under the lock the database trigger takes too (ADR 0026).
+            TaxRate::query()->whereKey($taxRate->id)->lockForUpdate()->first();
+            $latest = TaxRateVersion::query()->where('tax_rate_id', $taxRate->id)->max('effective_from');
+
+            if (is_string($latest) && $from <= substr($latest, 0, 10)) {
+                throw new InvalidArgumentException((string) __('A new rate must take effect after the latest one already set.'));
+            }
+
             $version = $this->newVersion($actor, $taxRate, $rate, $from);
 
             $this->audit->record('tax_rate.version_added', $taxRate, null, [
@@ -293,6 +296,11 @@ final readonly class TaxRateService
         } catch (QueryException $e) {
             if ((string) $e->getCode() === '23505') {
                 throw new InvalidArgumentException((string) __('Someone has just saved a tax rate like this one, or one on the same date. Reload and check.'));
+            }
+
+            // tax_rate_versions_not_backdated, if the date passed midnight in India meanwhile.
+            if ((string) $e->getCode() === '42501' && str_contains($e->getMessage(), 'takes effect today or later')) {
+                throw new InvalidArgumentException((string) __('A rate change takes effect today or later. Earlier documents keep the rate they had.'));
             }
 
             throw $e;

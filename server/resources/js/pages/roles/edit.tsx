@@ -76,6 +76,22 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
         : null;
     const errors = form.errors as Record<string, string | undefined>;
 
+    // A manage key includes its view key (ADR 0026 amendment); the server stores both.
+    const catalogueKeys = new Set(
+        groups.flatMap((group) => group.permissions.map((item) => item.key)),
+    );
+    const includedByManage = (key: string): boolean => {
+        if (!key.endsWith('.view')) {
+            return false;
+        }
+
+        const manage = `${key.slice(0, -'.view'.length)}.manage`;
+
+        return (
+            catalogueKeys.has(manage) && form.data.permissions.includes(manage)
+        );
+    };
+
     const toggle = (key: string, on: boolean) =>
         form.setData(
             'permissions',
@@ -235,10 +251,16 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                                     <input
                                         type="checkbox"
                                         className="mt-1"
-                                        checked={form.data.permissions.includes(
-                                            permission.key,
-                                        )}
-                                        disabled={!permission.grantable}
+                                        checked={
+                                            form.data.permissions.includes(
+                                                permission.key,
+                                            ) ||
+                                            includedByManage(permission.key)
+                                        }
+                                        disabled={
+                                            !permission.grantable ||
+                                            includedByManage(permission.key)
+                                        }
                                         onChange={(event) =>
                                             toggle(
                                                 permission.key,
@@ -253,6 +275,16 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                                                 {t('(you don’t hold this)')}
                                             </span>
                                         )}
+                                        {permission.grantable &&
+                                            includedByManage(
+                                                permission.key,
+                                            ) && (
+                                                <span className="ml-1 text-xs text-muted-foreground">
+                                                    {t(
+                                                        '(comes with the manage permission)',
+                                                    )}
+                                                </span>
+                                            )}
                                     </span>
                                 </label>
                             ))}

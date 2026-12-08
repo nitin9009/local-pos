@@ -65,6 +65,11 @@ class PrivilegeGuard
         'unit_conversions' => ['SELECT', 'INSERT', 'UPDATE'],
         'tax_rates' => ['SELECT', 'INSERT', 'UPDATE'],
         'tax_rate_versions' => ['SELECT', 'INSERT', 'UPDATE'],
+        // Filled only by hsn:import as the owner (ADR 0026 §5).
+        'hsn_codes' => ['SELECT'],
+        // Declared, superseded, never changed; coverage stays (ADR 0026 §6).
+        'turnover_declarations' => ['SELECT', 'INSERT'],
+        'einvoice_coverage' => ['SELECT', 'INSERT'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];
@@ -92,6 +97,7 @@ class PrivilegeGuard
         'memberships_sync_directory' => ['function' => 'sync_user_tenant_directory', 'tables' => ['memberships']],
         'document_numbers_immutable' => ['function' => 'reject_document_number_change', 'tables' => ['document_numbers']],
         'tax_rate_versions_frozen' => ['function' => 'reject_tax_rate_version_change', 'tables' => ['tax_rate_versions']],
+        'tax_rate_versions_not_backdated' => ['function' => 'reject_backdated_tax_rate_version', 'tables' => ['tax_rate_versions']],
     ];
 
     public const REQUIRED_FUNCTIONS = [

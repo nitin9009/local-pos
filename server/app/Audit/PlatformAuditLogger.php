@@ -18,6 +18,7 @@ final class PlatformAuditLogger
      * @param  array<array-key, mixed>|null  $old
      * @param  array<array-key, mixed>|null  $new
      * @param  array<array-key, mixed>|null  $context
+     * @param  string|null  $connection  another connection, when the change is made on it (hsn:import runs as the owner)
      */
     public function record(
         string $action,
@@ -27,9 +28,10 @@ final class PlatformAuditLogger
         ?array $old = null,
         ?array $new = null,
         ?array $context = null,
+        ?string $connection = null,
     ): AuditRecord {
         return AuditChain::platform()->append(
-            $this->db->connection(),
+            $this->db->connection($connection),
             $actor,
             $action,
             $subjectType,

@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
     Building2,
+    FileCheck,
     LayoutGrid,
     LifeBuoy,
     Mail,
@@ -32,6 +33,7 @@ export const navIcons: Record<string, LucideIcon> = {
     monitor: Monitor,
     ruler: Ruler,
     percent: Percent,
+    'file-check': FileCheck,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };
