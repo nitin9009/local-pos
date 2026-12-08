@@ -45,3 +45,24 @@ The `audit_log` append-only trigger (ADR 0015) already held through these window
 - A new table without guards fails both CI and the deploy, before activation.
 - A new trigger needs an entry in `PrivilegeGuard::TRIGGERS` in the same PR. Otherwise the scheduled repair drops it within 5 minutes.
 - The owner can still truncate, for example in a future migration. That's deliberate: migrations run as the owner, and FORCE row-level security already binds it (ADR 0014).
+
+## Amendment, 8 December 2026: the repair must not undo a newer release
+
+**What happened.** After Deploy #45 (12:44–12:45 UTC), `db:privileges:check` failed on the host: `table einvoice_coverage_withdrawals has no guard_delete trigger`. Its CRITICAL "drift remains after repair" repeated every 5 minutes from 12:46. The runtime user has no DELETE on that table, so nothing was exposed.
+
+**Why.** The scheduler runs the repair from `current`. `prepare` migrates first, and the switch comes about a minute later, so in between `current` is still the previous release. That release's repair saw `guard_delete` on a table missing from its own `NEVER_DELETE`, took it for a trigger outside the allowlist, and dropped it. The new release could only report the missing guard, because the repair had no way to put it back. CI didn't catch this: it migrates from scratch and checks with one release's code, and that passed. A rollback causes the same race: the old code runs against the newer schema indefinitely.
+
+**Decision.**
+
+1. **`--repair` installs missing guards** (`TableGuards::installMissing()`, as the owner). Guards only refuse, so adding one is always safe, whichever release adds it.
+2. **`--repair` never drops a trigger while the database has migrations the running release lacks** (`PrivilegeGuard::migrationsUnknownToThisRelease()`). It logs a warning and still reports the triggers, and the CRITICAL line says the code is older than the schema.
+3. **The CRITICAL line names the fix** (`fix` in its context): the command and the migration that reinstall missing guards.
+4. **The migration `2026_12_14_100000_reinstall_missing_guards`** reinstalls them on deploy, as the owner.
+5. **`activate` and `rollback` run the live release's `db:privileges:check --repair` straight after the switch**, warning only. The health gate still decides.
+6. **CI runs `main`'s repair against the branch's schema,** as the host's cron would between `prepare` and `activate`, and then the branch's own check must pass. CI also drops a guard and checks that the repair reinstalls it.
+
+**Consequences.**
+
+- Point 2 protects a deploy only once the release being replaced has it, so from the deploy after this one. Until then, points 1, 4 and 5 put a dropped guard back within the same deploy.
+- A PR that adds a trigger fails CI if `main`'s repair would drop it. That is the deploy race, caught before merge.
+- After a rollback, the CRITICAL repeats every 5 minutes until the newer release is live again. That is deliberate: a rollback is a state to resolve, not to forget.

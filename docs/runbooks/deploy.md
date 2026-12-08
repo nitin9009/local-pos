@@ -17,7 +17,8 @@ push to main → CI green → Deploy workflow (GitHub Actions)
        db:privileges:check (the runtime user's effective rights) ─ fails → not activated
        permissions:sync (catalogue and system roles, ADR 0018) ─ fails → not activated
        artisan optimize
-  4. activate: current → releases/<sha> (atomic), previous → old release, OPcache refresh
+  4. activate: current → releases/<sha> (atomic), previous → old release, OPcache refresh,
+       queue:restart, db:privileges:check --repair from the new release (warning only, ADR 0021)
   5. health check from the server over SSH (gate): /up must report status ok, this SHA, database ok
        └─ then the same check from GitHub's runner: warning only (firewalls greylist runner IPs)
        └─ fails → automatic rollback to previous
@@ -269,6 +270,7 @@ Keep a copy of the value in your password manager. Without it, a lost `.env` mea
 | CI on `main` fails at `composer audit` or `npm audit`, and Deploy is skipped | A new advisory was published for a package we use (an issue labelled `security-advisory` says which; the daily Security audit opens it) | **Fix PR first**: a small PR that updates the package, lock file only, no `--force`, all four CI jobs green. Merge it before anything else; its deploy carries everything merged since. The issue closes itself on the next clean daily run (or run **Security audit** by hand) (ADR 0013, amendment of 1 Dec 2026) |
 | A CRITICAL `Database privilege drift` line in `laravel.log` | cPanel re-granted ALL to its group role (it does this from time to time, and on **Synchronize Grants**) | The 5-minute `db:privileges:check --repair` revokes it and audits the repair. Don't click **Synchronize Grants** in cPanel → PostgreSQL Databases. If it reports `remains after repair`, run `php artisan db:privileges:check` and fix it by hand |
 | Drift at 01:00, 07:00 or 19:00 UTC, about 154 grants each time | cPanel's scheduled grant synchronisation (ADR 0021) | Expected until the host stops it; the 5-minute repair revokes it and the table-owner guards hold meanwhile. **Ask the host to disable PostgreSQL grant synchronisation for `adaptiv1_pos`.** A `trigger … is not in the allowlist` line means a trigger appeared that we didn't make: the repair drops it; find out who created it |
+| `drift remains after repair` with `table … has no guard_delete trigger` (or `guard_truncate`) | A guard was dropped. On 8 Dec 2026 the previous release's 5-minute repair ran between Deploy #45's `prepare` and `activate`, and dropped `guard_delete` on the new table `einvoice_coverage_withdrawals` as "not in the allowlist" | Since the ADR 0021 amendment of 8 Dec 2026, repair reinstalls missing guards as the owner, and the CRITICAL line's `fix` says how. By hand: `php artisan db:privileges:check --repair` in `current` (needs `DB_OWNER_USERNAME` and `DB_OWNER_PASSWORD` in the shared `.env`), or `php artisan migrate --database=pgsql_owner --force` with a release that has `2026_12_14_100000_reinstall_missing_guards` |
 
 ## Restore test log
 

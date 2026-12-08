@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Database;
 
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
@@ -24,7 +25,8 @@ use InvalidArgumentException;
  *
  * TenantSchema::create adds guard_truncate itself. Platform tables call
  * protect() in their migration. TableGuardsTest and db:privileges:check
- * name any table without its guards.
+ * name any table without its guards, and db:privileges:check --repair
+ * installs missing ones as the owner (installMissing()).
  */
 final class TableGuards
 {
@@ -114,5 +116,66 @@ final class TableGuards
         if (in_array($table, self::NEVER_DELETE, true)) {
             DB::statement("CREATE TRIGGER guard_delete BEFORE DELETE ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_delete()");
         }
+    }
+
+    /**
+     * Installs every missing guard: guard_truncate on each table in public,
+     * guard_delete on each never-delete table. Run as the owner, who owns
+     * every table. Guards only refuse, so adding one is always safe; an
+     * older release adds only the guards it knows of. Idempotent.
+     *
+     * @return list<string> what was installed, as "guard_delete on roles"
+     */
+    public static function installMissing(ConnectionInterface $owner): array
+    {
+        $functions = $owner->selectOne(<<<'SQL'
+            SELECT pg_catalog.to_regprocedure('public.guard_truncate()') IS NOT NULL
+               AND pg_catalog.to_regprocedure('public.guard_delete()') IS NOT NULL AS present
+            SQL);
+
+        if (! is_object($functions) || ((array) $functions)['present'] !== true) {
+            return [];
+        }
+
+        $have = [];
+        foreach ($owner->select(<<<'SQL'
+            SELECT c.relname AS "table", t.tgname AS "trigger"
+            FROM pg_catalog.pg_trigger t
+            JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND NOT t.tgisinternal AND t.tgname IN ('guard_truncate', 'guard_delete')
+            SQL) as $row) {
+            $row = (array) $row;
+            $have[(string) $row['table']][(string) $row['trigger']] = true;
+        }
+
+        $tables = $owner->select(<<<'SQL'
+            SELECT c.relname FROM pg_catalog.pg_class c
+            JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+            ORDER BY 1
+            SQL);
+
+        $installed = [];
+        foreach ($tables as $row) {
+            $table = (string) ((array) $row)['relname'];
+
+            // Names come from the catalogue; anything unusual is left for the check to report.
+            if (preg_match('/^[a-z_][a-z0-9_]{0,62}$/', $table) !== 1) {
+                continue;
+            }
+
+            if (! isset($have[$table]['guard_truncate'])) {
+                $owner->statement("CREATE TRIGGER guard_truncate BEFORE TRUNCATE ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_truncate()");
+                $installed[] = "guard_truncate on {$table}";
+            }
+
+            if (in_array($table, self::NEVER_DELETE, true) && ! isset($have[$table]['guard_delete'])) {
+                $owner->statement("CREATE TRIGGER guard_delete BEFORE DELETE ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_delete()");
+                $installed[] = "guard_delete on {$table}";
+            }
+        }
+
+        return $installed;
     }
 }

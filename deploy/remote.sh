@@ -226,6 +226,7 @@ cmd_activate() {
     fi
     refresh_php
     restart_workers
+    repair_privileges
     log "live: $sha (previous: ${old:-none})"
 }
 
@@ -247,6 +248,7 @@ cmd_rollback() {
     fi
     refresh_php
     restart_workers
+    repair_privileges
     log "rolled back: live $target (was ${old:-none}). Migrations are not reversed (expand/contract, CLAUDE.md)."
 }
 
@@ -294,6 +296,17 @@ restart_workers() {
     php="$(resolve_php)"
     (cd "$APP_ROOT/current" && "$php" artisan queue:restart --no-interaction) \
         || log "WARNING: queue:restart failed; workers pick up new code within a minute anyway"
+}
+
+# The scheduler's 5-minute repair runs from `current`. Between `prepare` and
+# the switch, that was the previous release, which doesn't know this schema's
+# triggers (ADR 0021 amendment). Run the live release's repair at once, so a
+# guard the old repair touched is back now, not in up to 5 minutes.
+repair_privileges() {
+    local php
+    php="$(resolve_php)"
+    (cd "$APP_ROOT/current" && "$php" artisan db:privileges:check --repair --no-interaction) \
+        || log "WARNING: db:privileges:check --repair failed after the switch; see the CRITICAL log line for the fix"
 }
 
 # Is the /up response in <file> healthy for <sha>? Laravel returns compact

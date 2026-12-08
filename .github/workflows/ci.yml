@@ -108,6 +108,37 @@ jobs:
       - name: The privilege check must pass
         run: php artisan db:privileges:check --no-interaction
 
+      # ADR 0021 amendment: the host's 5-minute repair runs from `current`. While
+      # a deploy runs, and after a rollback, that is the previous release, whose
+      # allowlist doesn't know this schema's triggers. Run main's repair against
+      # this schema, as the cron would between `prepare` and `activate`; this
+      # release's check must still pass afterwards.
+      - name: The previous release's repair leaves this schema intact
+        run: |
+          git fetch --no-tags --depth=1 origin main
+          git worktree add --detach "$RUNNER_TEMP/previous" FETCH_HEAD
+          cd "$RUNNER_TEMP/previous/server"
+          composer install --no-interaction --no-progress --prefer-dist
+          cp "$GITHUB_WORKSPACE/server/.env" .env
+          php artisan db:privileges:check --repair --no-interaction || true
+          cd "$GITHUB_WORKSPACE/server"
+          php artisan db:privileges:check --no-interaction
+
+      # ADR 0021 amendment: a missing guard is reported, and repair reinstalls it
+      # as the owner role.
+      - name: Repair reinstalls a missing guard
+        env:
+          PGPASSWORD: postgres_ci
+        run: |
+          psql -h 127.0.0.1 -U postgres -d local_pos_test -v ON_ERROR_STOP=1 \
+            -c 'DROP TRIGGER guard_delete ON public.einvoice_coverage_withdrawals'
+          if php artisan db:privileges:check --no-interaction; then
+            echo "::error::db:privileges:check did not report the missing guard"
+            exit 1
+          fi
+          php artisan db:privileges:check --repair --no-interaction
+          php artisan db:privileges:check --no-interaction
+
       # ADR 0018: the catalogue is synced from config, as every deploy does.
       - name: Sync the permission catalogue
         run: php artisan permissions:sync --no-interaction

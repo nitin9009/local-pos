@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (guard triggers survive a deploy, ADR 0021 amendment)
+
+- **On the host, `einvoice_coverage_withdrawals` lost its `guard_delete` trigger during Deploy #45.** The previous release's 5-minute repair ran between the new release's migrations and its activation, and dropped the trigger as "not in the allowlist". The runtime user has no DELETE on that table, so nothing was exposed.
+- **`db:privileges:check --repair` now installs missing guard triggers** as the owner role, and audits them (`guards_installed`).
+- **It never drops a trigger while the database has migrations the running release lacks**, during a deploy or after a rollback. It logs a warning instead.
+- **A CRITICAL "drift remains after repair" now says how to fix it** (the command, and the migration below).
+- **Migration:** `2026_12_14_100000_reinstall_missing_guards` reinstalls every missing guard.
+- **Deploy:** `activate` and `rollback` run the live release's repair straight after the switch (warning only).
+- **CI** runs `main`'s repair against the branch's schema, then the branch's check must pass. It also drops a guard and checks that the repair reinstalls it.
+
 ### Changed (e-invoicing coverage is provisional until a document is issued, ADR 0026 amendment)
 
 - **A correction to a year's turnover needs a reason,** shown on Masters → E-invoicing and audited.

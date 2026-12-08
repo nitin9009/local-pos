@@ -15,13 +15,21 @@ use Illuminate\Support\Facades\Log;
  * A guard whose drift() answers from a script, to drive the command paths.
  *
  * @param  list<list<string>>  $driftSequence  one answer per drift() call
+ * @param  list<string>  $installed  what installMissingGuardsAsOwner() reports
+ * @param  list<string>  $newer  migrations the database has and this release doesn't
  */
-function scriptedGuard(array $driftSequence, ?int $removed = 3): PrivilegeGuard
+function scriptedGuard(array $driftSequence, ?int $removed = 3, array $installed = [], array $newer = []): PrivilegeGuard
 {
-    return new class(app(DatabaseManager::class), $driftSequence, $removed) extends PrivilegeGuard
+    return new class(app(DatabaseManager::class), $driftSequence, $removed, $installed, $newer) extends PrivilegeGuard
     {
-        /** @param list<list<string>> $driftSequence */
-        public function __construct(DatabaseManager $db, private array $driftSequence, private readonly ?int $removed)
+        public bool $dropped = false;
+
+        /**
+         * @param  list<list<string>>  $driftSequence
+         * @param  list<string>  $installed
+         * @param  list<string>  $newer
+         */
+        public function __construct(DatabaseManager $db, private array $driftSequence, private readonly ?int $removed, private readonly array $installed, private readonly array $newer)
         {
             parent::__construct($db);
         }
@@ -36,8 +44,20 @@ function scriptedGuard(array $driftSequence, ?int $removed = 3): PrivilegeGuard
             return $this->removed;
         }
 
+        public function installMissingGuardsAsOwner(): array
+        {
+            return $this->installed;
+        }
+
+        public function migrationsUnknownToThisRelease(): array
+        {
+            return $this->newer;
+        }
+
         public function dropUnknownTriggersAsOwner(): int
         {
+            $this->dropped = true;
+
             return 0;
         }
     };
@@ -90,6 +110,59 @@ it('fails with --repair when drift remains', function () {
         ->assertFailed();
 
     expect(array_slice(platformActions(), $before))->toBe(['database.privileges.drift', 'database.privileges.repair_incomplete']);
+});
+
+it('installs a missing guard on repair, and records it', function () {
+    $missing = 'table einvoice_coverage_withdrawals has no guard_delete trigger';
+    $guard = scriptedGuard([[$missing], []], 0, ['guard_delete on einvoice_coverage_withdrawals']);
+    $this->app->instance(PrivilegeGuard::class, $guard);
+    $before = count(platformActions());
+
+    $this->artisan('db:privileges:check --repair')
+        ->expectsOutputToContain('installed 1 missing guard(s)')
+        ->assertSuccessful();
+
+    expect($guard->dropped)->toBeTrue()
+        ->and(array_slice(platformActions(), $before))->toBe(['database.privileges.drift', 'database.privileges.repaired']);
+
+    $values = DB::selectOne("SELECT new_values::text AS v FROM public.platform_audit_log WHERE action = 'database.privileges.repaired' ORDER BY seq DESC LIMIT 1");
+    expect(json_decode((string) $values->v, true)['guards_installed'])->toBe(['guard_delete on einvoice_coverage_withdrawals']);
+});
+
+it('never drops a trigger while the schema is newer than this release', function () {
+    // The race behind the einvoice_coverage_withdrawals outage: the previous
+    // release's repair ran between the new release's migrations and its
+    // activation, and took the new table's guard for an unknown trigger.
+    $unknown = 'trigger guard_delete on einvoice_coverage_withdrawals (function guard_delete) is not in the allowlist';
+    $guard = scriptedGuard([[$unknown], [$unknown]], 0, [], ['2099_01_01_000000_from_the_next_release']);
+    $this->app->instance(PrivilegeGuard::class, $guard);
+    Log::spy();
+
+    $this->artisan('db:privileges:check --repair')
+        ->expectsOutputToContain('Activate the release that has those migrations')
+        ->assertFailed();
+
+    expect($guard->dropped)->toBeFalse();
+    Log::shouldHaveReceived('warning')->withArgs(fn (string $message): bool => str_contains($message, 'not dropping unknown triggers'));
+});
+
+it('names the command and the migration that fix a guard repair could not install', function () {
+    $missing = 'table einvoice_coverage_withdrawals has no guard_delete trigger';
+    $this->app->instance(PrivilegeGuard::class, scriptedGuard([[$missing], [$missing]], 0));
+    Log::spy();
+
+    $this->artisan('db:privileges:check --repair')
+        ->expectsOutputToContain('2026_12_14_100000_reinstall_missing_guards')
+        ->assertFailed();
+
+    Log::shouldHaveReceived('critical')->withArgs(function (string $message, array $context = []): bool {
+        $fix = (string) ($context['fix'] ?? '');
+
+        return $message === 'Database privilege drift remains after repair'
+            && str_contains($fix, 'db:privileges:check --repair')
+            && str_contains($fix, 'DB_OWNER_USERNAME')
+            && str_contains($fix, '2026_12_14_100000_reinstall_missing_guards');
+    });
 });
 
 it('enforces idempotently: nothing to revoke after CI has already revoked', function () {
