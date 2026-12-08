@@ -63,7 +63,8 @@ final class SecurityHeaders
             'script-src '.implode(' ', $script),
             'style-src '.implode(' ', $style),
             "img-src 'self' data:",
-            "font-src 'self' data:",
+            // Fonts are self-hosted and bundled by Vite; none is inlined (ADR 0019 amendment).
+            'font-src '.implode(' ', ["'self'", ...$dev]),
             'connect-src '.implode(' ', array_unique($connect)),
             "object-src 'none'",
             "base-uri 'self'",

@@ -164,8 +164,9 @@ jobs:
       - name: Lint (ESLint)
         run: npm run lint
 
-      - name: Build (Vite)
-        run: npm run build
+      # With the network blocked: the build must not fetch fonts or anything else.
+      - name: Build (Vite, offline)
+        run: bash scripts/offline.sh npm run build
 
       - name: npm audit
         run: npm audit

@@ -89,7 +89,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 14.2.1 | Components up to date, vulnerability-checked | Met | `composer audit` and `npm audit` in CI; Dependabot |
 | 14.3.2 | Debug modes off in production | Met | `APP_DEBUG=false` (deploy runbook) |
 | 14.4.1 | Content-Type with a safe charset | Met | Laravel responses |
-| 14.4.3 | Content-Security-Policy | Met | `SecurityHeaders`, script nonce; `SecurityHeadersTest` |
+| 14.4.3 | Content-Security-Policy | Met | `SecurityHeaders`, script nonce; `font-src 'self'` only, fonts self-hosted (ADR 0019 amendment); `SecurityHeadersTest` |
 | 14.4.4 | `X-Content-Type-Options: nosniff` | Met | `SecurityHeadersTest` |
 | 14.4.5 | Strict-Transport-Security | Met | HTTPS only; `SecurityHeadersTest` |
 | 14.4.6 | Referrer-Policy | Met | `SecurityHeadersTest` |
