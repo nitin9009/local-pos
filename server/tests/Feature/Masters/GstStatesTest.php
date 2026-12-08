@@ -26,11 +26,12 @@ beforeEach(function () {
 it('holds every state code, with 25 and 28 legacy and 96 a place of supply only', function () {
     $states = GstState::query()->orderBy('code')->get()->keyBy('code');
 
+    // PHP turns array keys such as "97" into integers, so compare codes, not keys.
     expect($states)->toHaveCount(40)
-        ->and($states->keys()->first())->toBe('01')
-        ->and($states->keys()->last())->toBe('97')
-        ->and($states->where('legacy', true)->keys()->all())->toBe(['25', '28'])
-        ->and($states->where('place_of_supply_only', true)->keys()->all())->toBe(['96'])
+        ->and($states->first()?->code)->toBe('01')
+        ->and($states->last()?->code)->toBe('97')
+        ->and($states->where('legacy', true)->pluck('code')->values()->all())->toBe(['25', '28'])
+        ->and($states->where('place_of_supply_only', true)->pluck('code')->values()->all())->toBe(['96'])
         ->and($states['96']->intra_state_levy)->toBeNull()
         ->and($states['97']->name)->toBe('Other Territory')
         ->and($states['97']->intra_state_levy)->toBe('UTGST')
