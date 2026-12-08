@@ -67,6 +67,8 @@ final readonly class HsnImport
             $sources[] = ['file' => basename($file), 'sha256' => $this->checksum($file)];
 
             foreach ($this->masterRows($file) as $code => $description) {
+                // PHP turns numeric string keys ("6109") into ints: cast them back.
+                $code = (string) $code;
                 $master[$code] = $description;
                 $kinds[self::kindOf($code)] = true;
             }
@@ -134,6 +136,8 @@ final readonly class HsnImport
             // Codes outside the run keep their suggestion unless a rates file is given.
             $retire = [];
             foreach ($existing as $code => $old) {
+                $code = (string) $code;
+
                 if (isset($master[$code])) {
                     continue;
                 }
@@ -216,7 +220,7 @@ final readonly class HsnImport
     }
 
     /**
-     * @return array<string, string> code => description
+     * @return array<array-key, string> code => description (numeric codes become int keys)
      */
     private function masterRows(string $file): array
     {
@@ -247,7 +251,7 @@ final readonly class HsnImport
     }
 
     /**
-     * @return array<string, array{rate: string, source: string, effective_from: string}>
+     * @return array<array-key, array{rate: string, source: string, effective_from: string}>
      */
     private function rateRows(string $file): array
     {
@@ -366,7 +370,7 @@ final readonly class HsnImport
      * The suggestion columns for $code: from the rates file when given,
      * otherwise as they were.
      *
-     * @param  array<string, array{rate: string, source: string, effective_from: string}>|null  $rates
+     * @param  array<array-key, array{rate: string, source: string, effective_from: string}>|null  $rates
      * @param  array<string, mixed>|null  $old
      * @return array{suggested_rate: string|null, rate_source: string|null, rate_effective_from: string|null}
      */
