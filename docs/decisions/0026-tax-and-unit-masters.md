@@ -201,3 +201,24 @@ Nitin decided point 1 after #57 was merged, and asked for point 2 to be confirme
    - **`coverage()` and `applies()` read only the declaration in force** for each year, plus any coverage already recorded in `einvoice_coverage`.
    - **A correction below the threshold uncovers the PAN only if no coverage was recorded,** which happens when the coverage came from a lowered platform threshold rather than a declaration. A declaration over the threshold records coverage in the same transaction, and a recorded date stays (§6).
    - **Masters → E-invoicing** shows each year's declaration in force, with the corrections it replaced beneath it ("Replaced by a correction"), each with who declared it and when. There is still one query for all of them.
+
+## Amendment (2026-12-08, after #58): coverage is provisional until a document is issued under it
+
+Nitin decided this after #58, to deal with mistyped declarations (₹50 crore typed for ₹50 lakh). It replaces "coverage stays once recorded" in §6, and the corrections point of the previous amendment.
+
+1. **Provisional until the first document.**
+   - Until the business issues its first document dated on or after a coverage's start date, the coverage follows the declarations in force and isn't final.
+   - From that document on, it is permanent. `EInvoicing::isFinal()` answers this. **The first invoice PR must make it return true once such a document exists** (a `TODO` marks it); until then no documents exist, so it returns false.
+   - **A correction after coverage is final is still saved,** because declared turnover must stay accurate for audits and the annual return. The coverage stays, the audit log records `einvoice.correction_after_final` with both declarations, and Masters → E-invoicing shows "Coverage stays because documents were issued under it" against that year (`EInvoicing::coverageHeld()`). A skipped test names the first invoice PR.
+2. **A correction needs a reason.** A declaration for a PAN and year that already has one is a correction. Its reason (up to 500 characters) is stored on the declaration (`turnover_declarations.reason`) and audited with `turnover.declared`.
+3. **Withdrawal, never by changing a row.**
+   - When a correction leaves a recorded coverage unsupported, `EInvoicing::declare` withdraws it in the same transaction. "Unsupported" means the year's declaration in force no longer exceeds the threshold the coverage was recorded under.
+   - A withdrawal is a row in the new tenant table `einvoice_coverage_withdrawals` (at most one per coverage row), holding the correction, its reason and who made it. It is audited as `einvoice.coverage_withdrawn`, with the coverage, the declaration that recorded it and the correction.
+   - `einvoice_coverage` stays insert-only. The new table is INSERT and SELECT only for the runtime user, and never deleted.
+4. **Coverage is reconciled on every declaration.** After each declaration, if the declarations in force show coverage earlier than any still recorded (and not withdrawn), that coverage is recorded. For example, when an earlier year is corrected below the threshold and a later year still exceeds it, coverage from the later year is recorded afresh.
+5. **A rise in the threshold never withdraws coverage.**
+   - Each coverage row now keeps the threshold it was recorded under (`einvoice_coverage.threshold_paise`, NOT NULL), and support is checked against that. Today's threshold is never used as a stand-in.
+   - The migration fills existing rows from each row's `einvoice.covered` audit entry, which recorded the threshold in force at the time (₹5 crore, the only one so far; ₹5 crore if an entry were missing). It runs per business inside `TenantContext::run`, then sets NOT NULL.
+   - **The column's default is the threshold in force at migration time,** only so that the previous release, which doesn't set the column, can still record coverage after a rollback. This release always sets it. A later release drops the default (contract).
+6. **Declarations are serialised per PAN,** not per PAN and year, because reconciling reads all of a PAN's years.
+7. **The page.** Masters → E-invoicing shows each declaration's reason, and the form has a "Reason for a correction" field. A missing reason is reported on that field.

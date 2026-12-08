@@ -10,6 +10,7 @@ use App\Audit\RequestContext;
 use App\Authorization\PermissionCatalogue;
 use App\Models\Company;
 use App\Models\EinvoiceCoverage;
+use App\Models\EinvoiceCoverageWithdrawal;
 use App\Models\TurnoverDeclaration;
 use App\Models\User;
 use App\Settings\Settings;
@@ -29,11 +30,17 @@ use InvalidArgumentException;
  *
  * A PAN is covered from 1 April after the first financial year, from
  * 2017-18, whose declared turnover exceeds the platform threshold
- * (einvoice.threshold_paise), and stays covered:
- *  - each declaration that shows coverage records it (einvoice_coverage);
- *    a recorded date never moves later, even if a declaration is corrected
- *    or the threshold rises;
- *  - the latest declarations are also checked against today's threshold,
+ * (einvoice.threshold_paise):
+ *  - the declaration in force for a year is the latest; a correction needs
+ *    a reason;
+ *  - each declaration records the coverage the declarations in force show
+ *    (einvoice_coverage), with the threshold it was recorded under, so a
+ *    rise in the threshold never withdraws it;
+ *  - until the business issues a document under it, coverage is
+ *    provisional: a correction that leaves it unsupported withdraws it
+ *    (einvoice_coverage_withdrawals). From the first such document it is
+ *    permanent (enforced by the first invoice PR: see isFinal());
+ *  - the declarations in force are also checked against today's threshold,
  *    so a lower threshold covers a PAN without waiting for a declaration.
  * Dates before 1 Aug 2023 (when the ₹5 crore limit began) are not
  * meaningful: only current documents ask.
@@ -114,7 +121,7 @@ final readonly class EInvoicing
             }
         }
 
-        foreach (EinvoiceCoverage::query()->whereIn('pan', $pans)->get(['pan', 'covered_from']) as $row) {
+        foreach (EinvoiceCoverage::query()->whereIn('pan', $pans)->whereDoesntHave('withdrawal')->get(['pan', 'covered_from']) as $row) {
             $result[$row->pan] = self::earlier($result[$row->pan] ?? null, $row->covered_from->toDateString());
         }
 
@@ -125,7 +132,7 @@ final readonly class EInvoicing
      * Every declaration for each PAN and year, oldest first: one query. The
      * last one for a year is in force; the earlier ones are corrections it
      * replaced. Order is by created_at, then by the UUIDv7 id (millisecond
-     * time), and declare() serialises declarations for a PAN and year.
+     * time), and declare() serialises declarations for a PAN.
      *
      * @param  list<string>  $pans
      * @return array<string, array<int, non-empty-list<TurnoverDeclaration>>>
@@ -186,11 +193,12 @@ final readonly class EInvoicing
 
     /**
      * Records $company's PAN's aggregate turnover for $year (2024 for
-     * 2024-25), in paise, and the coverage it shows.
+     * 2024-25), in paise, and brings the PAN's coverage in line with it.
+     * A correction (a second declaration for the same year) needs a reason.
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function declare(User $actor, Company $company, int $year, int $turnoverPaise): TurnoverDeclaration
+    public function declare(User $actor, Company $company, int $year, int $turnoverPaise, ?string $reason = null): TurnoverDeclaration
     {
         if (! $this->gate->forUser($actor)->allows('taxes.manage', [$company])) {
             throw new AuthorizationException((string) __('You need the permission “:permission” for this company to declare its turnover.', [
@@ -209,46 +217,220 @@ final readonly class EInvoicing
             throw new InvalidArgumentException((string) __('Enter the turnover in whole rupees.'));
         }
 
-        return $this->db->connection()->transaction(function () use ($actor, $company, $pan, $year, $turnoverPaise): TurnoverDeclaration {
-            // One declaration at a time for a PAN and year, so each replaces the one before it.
+        $reason = trim((string) preg_replace('/\s+/u', ' ', $reason ?? ''));
+
+        if (mb_strlen($reason) > 500) {
+            throw new DeclarationRefused((string) __('Keep the reason to 500 characters.'), 'reason');
+        }
+
+        return $this->db->connection()->transaction(function () use ($actor, $company, $pan, $year, $turnoverPaise, $reason): TurnoverDeclaration {
+            // One declaration at a time for a PAN: each replaces the one before
+            // it for its year, and coverage is reconciled across all its years.
             $this->db->connection()->select(
                 'SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(?))',
-                [self::LOCK_CLASS, "{$company->tenant_id}:{$pan}:{$year}"],
+                [self::LOCK_CLASS, "{$company->tenant_id}:{$pan}"],
             );
 
             $previous = $this->latestDeclarations([$pan])[$pan][$year] ?? null;
 
-            $declaration = new TurnoverDeclaration(['pan' => $pan, 'financial_year' => $year, 'turnover_paise' => $turnoverPaise]);
+            if ($previous !== null && $reason === '') {
+                throw new DeclarationRefused((string) __('Give a reason for the correction: it replaces the turnover already declared for :year.', [
+                    'year' => self::yearLabel($year),
+                ]), 'reason');
+            }
+
+            $declaration = new TurnoverDeclaration([
+                'pan' => $pan,
+                'financial_year' => $year,
+                'turnover_paise' => $turnoverPaise,
+                'reason' => $reason === '' ? null : $reason,
+            ]);
             $declaration->declared_by = $actor->id;
             $declaration->save();
 
             $context = RequestContext::fromRequest(request());
             $this->audit->record('turnover.declared', $declaration,
                 $previous === null ? null : ['turnover_paise' => $previous->turnover_paise, 'declaration_id' => $previous->id],
-                ['pan' => $pan, 'financial_year' => $year, 'turnover_paise' => $turnoverPaise],
+                ['pan' => $pan, 'financial_year' => $year, 'turnover_paise' => $turnoverPaise, 'reason' => $declaration->reason],
                 $context, Actor::user($actor->id));
 
-            $threshold = $this->thresholdPaise();
-            $from = self::coveredFromYear($year);
-
-            if ($turnoverPaise > $threshold) {
-                $recorded = EinvoiceCoverage::query()->where('pan', $pan)->min('covered_from');
-
-                if (! is_string($recorded) || substr($recorded, 0, 10) > $from) {
-                    $coverage = EinvoiceCoverage::query()->create(['pan' => $pan, 'covered_from' => $from, 'turnover_declaration_id' => $declaration->id]);
-
-                    $this->audit->record('einvoice.covered', $coverage, null, [
-                        'pan' => $pan,
-                        'covered_from' => $from,
-                        'financial_year' => $year,
-                        'turnover_paise' => $turnoverPaise,
-                        'threshold_paise' => $threshold,
-                    ], $context, Actor::user($actor->id));
-                }
-            }
+            $this->reconcile($actor, $pan, $declaration, $context);
 
             return $declaration;
         });
+    }
+
+    /**
+     * After $declaration, brings the PAN's recorded coverage in line with
+     * the declarations in force:
+     *  1. coverage recorded from $declaration's year that the year's
+     *     declaration in force no longer supports (it no longer exceeds the
+     *     threshold the coverage was recorded under) is withdrawn, with the
+     *     correction's reason; it is never changed or deleted. Coverage that
+     *     is final stays, and the correction is audited against it;
+     *  2. if the declarations in force show coverage earlier than any still
+     *     recorded, that coverage is recorded.
+     *
+     * @param  array<string, string>|null  $context  the request's, from RequestContext
+     */
+    private function reconcile(User $actor, string $pan, TurnoverDeclaration $declaration, ?array $context): void
+    {
+        $latest = $this->latestDeclarations([$pan])[$pan] ?? [];
+        $threshold = $this->thresholdPaise();
+        $year = $declaration->financial_year;
+
+        $active = EinvoiceCoverage::query()
+            ->where('pan', $pan)
+            ->whereDoesntHave('withdrawal')
+            ->with('declaration')
+            ->orderBy('covered_from')
+            ->get();
+
+        $recorded = null;
+
+        foreach ($active as $coverage) {
+            $inForce = $latest[$coverage->declaration->financial_year] ?? null;
+            $limit = $coverage->threshold_paise;
+            $supported = $inForce !== null && $inForce->turnover_paise > $limit;
+
+            if ($supported || $coverage->declaration->financial_year !== $year) {
+                $recorded = self::earlier($recorded, $coverage->covered_from->toDateString());
+
+                continue;
+            }
+
+            if ($this->isFinal($coverage)) {
+                // Final: the correction stands (declared turnover must stay
+                // accurate for audits and the annual return), and so does the coverage.
+                $recorded = self::earlier($recorded, $coverage->covered_from->toDateString());
+
+                $this->audit->record('einvoice.correction_after_final', $coverage,
+                    [
+                        'covered_from' => $coverage->covered_from->toDateString(),
+                        'declaration_id' => $coverage->turnover_declaration_id,
+                        'turnover_paise' => $coverage->declaration->turnover_paise,
+                        'threshold_paise' => $limit,
+                    ],
+                    [
+                        'pan' => $pan,
+                        'financial_year' => $year,
+                        'declaration_id' => $declaration->id,
+                        'turnover_paise' => $declaration->turnover_paise,
+                        'reason' => $declaration->reason,
+                    ],
+                    $context, Actor::user($actor->id));
+
+                continue;
+            }
+
+            $withdrawal = new EinvoiceCoverageWithdrawal([
+                'einvoice_coverage_id' => $coverage->id,
+                'turnover_declaration_id' => $declaration->id,
+                'reason' => (string) $declaration->reason,
+            ]);
+            $withdrawal->withdrawn_by = $actor->id;
+            $withdrawal->save();
+
+            $this->audit->record('einvoice.coverage_withdrawn', $withdrawal,
+                [
+                    'covered_from' => $coverage->covered_from->toDateString(),
+                    'coverage_id' => $coverage->id,
+                    'declaration_id' => $coverage->turnover_declaration_id,
+                    'turnover_paise' => $coverage->declaration->turnover_paise,
+                    'threshold_paise' => $limit,
+                ],
+                [
+                    'pan' => $pan,
+                    'financial_year' => $year,
+                    'declaration_id' => $declaration->id,
+                    'turnover_paise' => $declaration->turnover_paise,
+                    'reason' => $declaration->reason,
+                ],
+                $context, Actor::user($actor->id));
+        }
+
+        // The earliest coverage the declarations in force show today.
+        $source = null;
+        foreach ($latest as $inForce) {
+            if ($inForce->turnover_paise > $threshold
+                && ($source === null || $inForce->financial_year < $source->financial_year)) {
+                $source = $inForce;
+            }
+        }
+
+        if ($source === null) {
+            return;
+        }
+
+        $from = self::coveredFromYear($source->financial_year);
+
+        if ($recorded !== null && $recorded <= $from) {
+            return;
+        }
+
+        $coverage = EinvoiceCoverage::query()->create([
+            'pan' => $pan,
+            'covered_from' => $from,
+            'turnover_declaration_id' => $source->id,
+            'threshold_paise' => $threshold,
+        ]);
+
+        $this->audit->record('einvoice.covered', $coverage, null, [
+            'pan' => $pan,
+            'covered_from' => $from,
+            'financial_year' => $source->financial_year,
+            'declaration_id' => $source->id,
+            'turnover_paise' => $source->turnover_paise,
+            'threshold_paise' => $threshold,
+        ], $context, Actor::user($actor->id));
+    }
+
+    /**
+     * The years whose declaration in force no longer supports the coverage
+     * they recorded, where that coverage stays because it is final:
+     * [pan => [year => covered_from]]. Two queries.
+     *
+     * @param  list<string>  $pans
+     * @param  array<string, array<int, TurnoverDeclaration>>  $latest  from latestDeclarations()
+     * @return array<string, array<int, string>>
+     */
+    public function coverageHeld(array $pans, array $latest): array
+    {
+        $held = [];
+
+        if ($pans === []) {
+            return $held;
+        }
+
+        $rows = EinvoiceCoverage::query()
+            ->whereIn('pan', $pans)
+            ->whereDoesntHave('withdrawal')
+            ->with('declaration:id,financial_year')
+            ->get();
+
+        foreach ($rows as $coverage) {
+            $year = $coverage->declaration->financial_year;
+            $inForce = $latest[$coverage->pan][$year] ?? null;
+
+            if ($inForce !== null && $inForce->turnover_paise <= $coverage->threshold_paise && $this->isFinal($coverage)) {
+                $held[$coverage->pan][$year] = $coverage->covered_from->toDateString();
+            }
+        }
+
+        return $held;
+    }
+
+    /**
+     * Whether coverage is final: once the business has issued a document
+     * dated on or after it starts, it can never be withdrawn. A correction
+     * after that is still saved, and audited as einvoice.correction_after_final.
+     */
+    private function isFinal(EinvoiceCoverage $coverage): bool
+    {
+        // TODO(first invoice PR): return true once the business has issued a
+        // document dated on or after $coverage->covered_from (ADR 0026
+        // amendment). No documents exist yet, so coverage is still provisional.
+        return false;
     }
 
     /** 1 April after the year: 2024-25 exceeding means covered from 1 Apr 2025. */

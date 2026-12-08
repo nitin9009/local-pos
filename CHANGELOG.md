@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (e-invoicing coverage is provisional until a document is issued, ADR 0026 amendment)
+
+- **A correction to a year's turnover needs a reason,** shown on Masters → E-invoicing and audited.
+- **A correction can withdraw e-invoicing coverage while it is provisional,** that is, until the business issues a document dated on or after its start. A mistyped ₹50 crore for ₹50 lakh can now be put right.
+  - The withdrawal is a row in the new table `einvoice_coverage_withdrawals`, audited as `einvoice.coverage_withdrawn` with both declarations. Coverage rows are never changed.
+  - If another year still shows coverage, that coverage is recorded instead.
+  - Making coverage permanent once a document exists is left to the first invoice PR (a `TODO` in `EInvoicing::isFinal()`). After that, a correction is still saved, coverage stays, the audit log records `einvoice.correction_after_final`, and the page says "Coverage stays because documents were issued under it". This has a skipped test.
+- **Coverage keeps the threshold it was recorded under,** so a later rise in the threshold doesn't withdraw it.
+- **Migration:**
+  - `turnover_declarations.reason` and the table `einvoice_coverage_withdrawals` are new;
+  - `einvoice_coverage.threshold_paise` is filled for existing rows from their audit entries (₹5 crore), then made NOT NULL, with a default for the previous release only.
 ### Changed (self-hosted fonts, ADR 0019 amendment)
 
 - **Instrument Sans is self-hosted:** the woff2 files and their licence (SIL OFL 1.1) are in `server/resources/fonts`, declared with `@font-face`. The build no longer downloads fonts from fonts.bunny.net, which made CI fail once on #58 with ETIMEDOUT.

@@ -56,6 +56,7 @@ final class TableGuards
         'hsn_codes',
         'turnover_declarations',
         'einvoice_coverage',
+        'einvoice_coverage_withdrawals',
     ];
 
     /**

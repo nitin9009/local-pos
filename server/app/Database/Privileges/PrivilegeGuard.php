@@ -70,6 +70,7 @@ class PrivilegeGuard
         // Declared, superseded, never changed; coverage stays (ADR 0026 §6).
         'turnover_declarations' => ['SELECT', 'INSERT'],
         'einvoice_coverage' => ['SELECT', 'INSERT'],
+        'einvoice_coverage_withdrawals' => ['SELECT', 'INSERT'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];

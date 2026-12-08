@@ -16,12 +16,17 @@ type DeclarationRow = {
     financial_year: number;
     label: string;
     turnover_paise: number;
+    reason: string | null;
     declared_by: string;
     declared_at: string | null;
 };
 
 /** The declaration in force for a year, and the corrections it replaced (newest first). */
-type Declaration = DeclarationRow & { replaced: DeclarationRow[] };
+type Declaration = DeclarationRow & {
+    replaced: DeclarationRow[];
+    /** Coverage that stays although this year no longer supports it: documents were issued under it. */
+    coverage_held_from: string | null;
+};
 
 type Pan = {
     pan: string;
@@ -156,6 +161,12 @@ export default function EInvoicingIndex({
                                                 </th>
                                                 <th
                                                     scope="col"
+                                                    className="py-2 pr-4 font-medium"
+                                                >
+                                                    {t('Reason')}
+                                                </th>
+                                                <th
+                                                    scope="col"
                                                     className="py-2 font-medium"
                                                 >
                                                     {t('Status')}
@@ -168,6 +179,13 @@ export default function EInvoicingIndex({
                                                     key={`${row.financial_year}-in-force`}
                                                     row={row}
                                                     status={t('In force')}
+                                                    note={
+                                                        row.coverage_held_from
+                                                            ? t(
+                                                                  'Coverage stays because documents were issued under it',
+                                                              )
+                                                            : undefined
+                                                    }
                                                 />,
                                                 ...row.replaced.map(
                                                     (earlier, index) => (
@@ -201,10 +219,12 @@ export default function EInvoicingIndex({
 function DeclarationTableRow({
     row,
     status,
+    note,
     replaced = false,
 }: {
     row: DeclarationRow;
     status: string;
+    note?: string;
     replaced?: boolean;
 }) {
     const { locale } = useTrans();
@@ -221,7 +241,15 @@ function DeclarationTableRow({
             <td className="py-2 pr-4">
                 {formatDateTime(row.declared_at, locale)}
             </td>
-            <td className="py-2">{status}</td>
+            <td className="py-2 pr-4">{row.reason ?? ''}</td>
+            <td className="py-2">
+                {status}
+                {note && (
+                    <span className="block text-xs text-muted-foreground">
+                        {note}
+                    </span>
+                )}
+            </td>
         </tr>
     );
 }
@@ -307,6 +335,26 @@ function DeclareForm({ pan, years }: { pan: Pan; years: Props['years'] }) {
                             )}
                         </p>
                         <InputError message={errors.turnover} />
+                    </div>
+                    <div className="grid gap-2 sm:col-span-3">
+                        <Label htmlFor={`${id}-reason`}>
+                            {t('Reason for a correction')}
+                        </Label>
+                        <Input
+                            id={`${id}-reason`}
+                            name="reason"
+                            maxLength={500}
+                            aria-describedby={`${id}-reason-help`}
+                        />
+                        <p
+                            id={`${id}-reason-help`}
+                            className="text-xs text-muted-foreground"
+                        >
+                            {t(
+                                'Needed when you change a year already declared. A correction can withdraw e-invoicing until a document is issued under it.',
+                            )}
+                        </p>
+                        <InputError message={errors.reason} />
                     </div>
                     <div className="sm:col-span-3">
                         <Button type="submit" disabled={processing}>

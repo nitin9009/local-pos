@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use App\Authorization\RolePermissions;
+use App\EInvoicing\DeclarationRefused;
 use App\EInvoicing\EInvoicing;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\EinvoiceCoverage;
+use App\Models\EinvoiceCoverageWithdrawal;
 use App\Models\Role;
 use App\Models\TurnoverDeclaration;
 use App\Models\User;
@@ -77,7 +79,7 @@ it('reads the PAN, the financial year and its label', function () {
     });
 });
 
-it('covers a PAN from 1 April after the first year over the threshold, and keeps it covered', function () {
+it('covers a PAN from 1 April after the first year over the threshold', function () {
     $this->context->run($this->tenant, function () {
         // Exactly at the threshold doesn't exceed it.
         einvoicing()->declare($this->admin, $this->maharashtra, 2023, FIVE_CRORE_PAISE);
@@ -92,16 +94,17 @@ it('covers a PAN from 1 April after the first year over the threshold, and keeps
             ->and(einvoicing()->applies($this->karnataka, '2025-04-01'))->toBeTrue()
             ->and(EinvoiceCoverage::query()->count())->toBe(1);
 
-        // A correction below the threshold doesn't undo recorded coverage.
-        einvoicing()->declare($this->admin, $this->karnataka, 2024, 100);
-        expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => '2025-04-01']);
+        // A correction below the threshold withdraws coverage while it is provisional (below).
+        einvoicing()->declare($this->admin, $this->karnataka, 2024, 100, 'Typed paise as rupees');
+        expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => null]);
 
-        // An earlier year over the threshold moves it earlier; a later one doesn't add a row.
+        // An earlier year over the threshold covers from its next April; a later one doesn't add a row.
         einvoicing()->declare($this->admin, $this->maharashtra, 2022, 6 * FIVE_CRORE_PAISE);
         einvoicing()->declare($this->admin, $this->maharashtra, 2025, 9 * FIVE_CRORE_PAISE);
         expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => '2023-04-01'])
             ->and(EinvoiceCoverage::query()->orderBy('covered_from')->get()->map(fn (EinvoiceCoverage $row): string => $row->covered_from->toDateString())->all())
             ->toBe(['2023-04-01', '2025-04-01'])
+            ->and(EinvoiceCoverageWithdrawal::query()->count())->toBe(1)
             ->and(TurnoverDeclaration::query()->count())->toBe(5);
     });
 });
@@ -109,7 +112,7 @@ it('covers a PAN from 1 April after the first year over the threshold, and keeps
 it('audits each declaration with who made it and what it replaced', function () {
     $this->context->run($this->tenant, function () {
         $first = einvoicing()->declare($this->admin, $this->maharashtra, 2024, FIVE_CRORE_PAISE + 1);
-        $second = einvoicing()->declare($this->admin, $this->maharashtra, 2024, 7);
+        $second = einvoicing()->declare($this->admin, $this->maharashtra, 2024, 7, 'Typed paise as rupees');
 
         $entries = DB::table('audit_log')->whereIn('action', ['turnover.declared', 'einvoice.covered'])->orderBy('seq')->get();
 
@@ -159,7 +162,7 @@ it('uses only the latest declaration for a year: a correction below the threshol
 
         // The correction to ₹1 crore is the one in force: the earlier ₹3 crore no longer counts.
         $this->travel(5)->seconds();
-        einvoicing()->declare($this->admin, $this->maharashtra, 2024, 1_000_000_000);
+        einvoicing()->declare($this->admin, $this->maharashtra, 2024, 1_000_000_000, 'Audited figure');
 
         expect(einvoicing()->latestDeclarations([EINVOICE_PAN])[EINVOICE_PAN][2024]->turnover_paise)->toBe(1_000_000_000)
             ->and(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => null])
@@ -170,6 +173,114 @@ it('uses only the latest declaration for a year: a correction below the threshol
     });
 });
 
+it('withdraws provisional coverage when a mistyped past year is corrected, while no documents exist', function () {
+    $this->context->run($this->tenant, function () {
+        // ₹50 crore typed for ₹50 lakh.
+        $typo = einvoicing()->declare($this->admin, $this->maharashtra, 2023, 50_00_00_000_00);
+        expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => '2024-04-01']);
+        $coverage = EinvoiceCoverage::query()->sole();
+        expect($coverage->threshold_paise)->toBe(FIVE_CRORE_PAISE);
+
+        // A correction needs a reason.
+        expect(fn () => einvoicing()->declare($this->admin, $this->maharashtra, 2023, 50_00_000_00, ' '))
+            ->toThrow(DeclarationRefused::class, 'Give a reason for the correction: it replaces the turnover already declared for 2023-24.');
+
+        $this->travel(5)->seconds();
+        $correction = einvoicing()->declare($this->admin, $this->maharashtra, 2023, 50_00_000_00, 'Typed ₹50 crore for ₹50 lakh');
+
+        // Withdrawn by a row of its own: the coverage row is kept as it was.
+        expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => null])
+            ->and(einvoicing()->applies($this->maharashtra, '2026-12-08'))->toBeFalse()
+            ->and(EinvoiceCoverage::query()->sole()->covered_from->toDateString())->toBe('2024-04-01')
+            ->and($coverage->fresh()?->updated_at?->eq($coverage->updated_at))->toBeTrue();
+
+        $withdrawal = EinvoiceCoverageWithdrawal::query()->sole();
+        expect($withdrawal->einvoice_coverage_id)->toBe($coverage->id)
+            ->and($withdrawal->turnover_declaration_id)->toBe($correction->id)
+            ->and($withdrawal->reason)->toBe('Typed ₹50 crore for ₹50 lakh')
+            ->and($withdrawal->withdrawn_by)->toBe($this->admin->id);
+
+        // Audited with both declarations.
+        $entry = DB::table('audit_log')->where('action', 'einvoice.coverage_withdrawn')->sole();
+        expect($entry->subject_type)->toBe('einvoice_coverage_withdrawal')
+            ->and($entry->actor_id)->toBe($this->admin->id)
+            ->and(json_decode((string) $entry->old_values, true))->toMatchArray([
+                'covered_from' => '2024-04-01',
+                'coverage_id' => $coverage->id,
+                'declaration_id' => $typo->id,
+                'turnover_paise' => 50_00_00_000_00,
+            ])
+            ->and(json_decode((string) $entry->new_values, true))->toMatchArray([
+                'pan' => EINVOICE_PAN,
+                'financial_year' => 2023,
+                'declaration_id' => $correction->id,
+                'turnover_paise' => 50_00_000_00,
+                'reason' => 'Typed ₹50 crore for ₹50 lakh',
+            ]);
+
+        // If the year really was over the threshold, coverage is recorded afresh.
+        $this->travel(5)->seconds();
+        einvoicing()->declare($this->admin, $this->maharashtra, 2023, 6 * FIVE_CRORE_PAISE, 'The ₹50 lakh was one GSTIN only');
+        expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => '2024-04-01'])
+            ->and(EinvoiceCoverage::query()->count())->toBe(2)
+            ->and(EinvoiceCoverageWithdrawal::query()->count())->toBe(1);
+    });
+});
+
+it('falls back to the next year that still shows coverage when one is withdrawn', function () {
+    $this->context->run($this->tenant, function () {
+        einvoicing()->declare($this->admin, $this->maharashtra, 2022, 6 * FIVE_CRORE_PAISE);
+        $later = einvoicing()->declare($this->admin, $this->maharashtra, 2024, 7 * FIVE_CRORE_PAISE);
+        expect(EinvoiceCoverage::query()->count())->toBe(1);
+
+        $this->travel(5)->seconds();
+        einvoicing()->declare($this->admin, $this->maharashtra, 2022, FIVE_CRORE_PAISE / 2, 'Included a sister concern');
+
+        $recorded = EinvoiceCoverage::query()->whereDoesntHave('withdrawal')->sole();
+        expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => '2025-04-01'])
+            ->and($recorded->covered_from->toDateString())->toBe('2025-04-01')
+            ->and($recorded->turnover_declaration_id)->toBe($later->id);
+    });
+});
+
+it('keeps coverage recorded under a lower threshold when the threshold rises', function () {
+    $superAdmin = User::factory()->superAdmin()->withTwoFactor()->create();
+
+    $this->context->run($this->tenant, fn () => einvoicing()->declare($this->admin, $this->maharashtra, 2024, 6 * FIVE_CRORE_PAISE / 5));
+
+    app(SettingsService::class)->setPlatform($superAdmin, 'einvoice.threshold_paise', 2 * FIVE_CRORE_PAISE);
+    app(Settings::class)->forget();
+
+    $this->context->run($this->tenant, function () {
+        // ₹5.5 crore is under today's ₹10 crore, but over the ₹5 crore the coverage was recorded under.
+        $this->travel(5)->seconds();
+        einvoicing()->declare($this->admin, $this->maharashtra, 2024, 11 * FIVE_CRORE_PAISE / 10, 'Audited figure');
+
+        expect(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => '2025-04-01'])
+            ->and(EinvoiceCoverageWithdrawal::query()->count())->toBe(0);
+    });
+});
+
+it('saves a correction after coverage is final, keeps the coverage, and audits einvoice.correction_after_final', function () {
+    // Once a document dated on or after the coverage start exists
+    // (EInvoicing::isFinal()), a correction below the threshold is saved,
+    // the coverage stays, the audit log has einvoice.correction_after_final
+    // with both declarations, and the page shows "Coverage stays because
+    // documents were issued under it" against that year.
+})->skip('Needs issued documents: written in the first invoice PR, with EInvoicing::isFinal() (ADR 0026 amendment).');
+
+it('keeps the threshold on every coverage row, with the threshold in force as the default for the previous release', function () {
+    $column = DB::selectOne(<<<'SQL'
+        SELECT a.attnotnull AS not_null, pg_catalog.pg_get_expr(d.adbin, d.adrelid) AS default_value
+        FROM pg_catalog.pg_attribute a
+        LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+        WHERE a.attrelid = 'public.einvoice_coverage'::regclass AND a.attname = 'threshold_paise'
+        SQL);
+
+    expect($column?->not_null)->toBeTrue()
+        ->and((string) $column?->default_value)->toContain((string) FIVE_CRORE_PAISE);
+});
+
 it('lists each year\'s declaration in force, with the corrections it replaced, who made them and when', function () {
     $accountant = User::factory()->withTwoFactor()->create(['name' => 'Meera Accountant']);
 
@@ -178,9 +289,9 @@ it('lists each year\'s declaration in force, with the corrections it replaced, w
 
         einvoicing()->declare($this->admin, $this->maharashtra, 2024, 6_000_000_000);
         $this->travel(5)->seconds();
-        einvoicing()->declare($accountant, $this->maharashtra, 2024, 4_000_000_000);
+        einvoicing()->declare($accountant, $this->maharashtra, 2024, 4_000_000_000, 'Added a GSTIN twice');
         $this->travel(5)->seconds();
-        einvoicing()->declare($accountant, $this->maharashtra, 2024, 4_500_000_000);
+        einvoicing()->declare($accountant, $this->maharashtra, 2024, 4_500_000_000, 'Audited figure');
         einvoicing()->declare($this->admin, $this->maharashtra, 2023, 1_00);
     });
 
@@ -191,21 +302,25 @@ it('lists each year\'s declaration in force, with the corrections it replaced, w
         ->where('pans.0.declarations.0.label', '2024-25')
         ->where('pans.0.declarations.0.turnover_paise', 4_500_000_000)
         ->where('pans.0.declarations.0.declared_by', 'Meera Accountant')
+        ->where('pans.0.declarations.0.reason', 'Audited figure')
         ->where('pans.0.declarations.0.declared_at', '2026-12-08T06:30:10+00:00')
         ->has('pans.0.declarations.0.replaced', 2)
         ->where('pans.0.declarations.0.replaced.0', [
             'financial_year' => 2024,
             'label' => '2024-25',
             'turnover_paise' => 4_000_000_000,
+            'reason' => 'Added a GSTIN twice',
             'declared_by' => 'Meera Accountant',
             'declared_at' => '2026-12-08T06:30:05+00:00',
         ])
         ->where('pans.0.declarations.0.replaced.1.turnover_paise', 6_000_000_000)
         ->where('pans.0.declarations.0.replaced.1.declared_by', $this->admin->name)
+        ->where('pans.0.declarations.0.replaced.1.reason', null)
         ->where('pans.0.declarations.1.label', '2023-24')
         ->where('pans.0.declarations.1.replaced', [])
-        // The first ₹6 crore recorded coverage, and a correction doesn't undo it.
-        ->where('pans.0.covered_from', '2025-04-01'));
+        ->where('pans.0.declarations.0.coverage_held_from', null)
+        // The first ₹6 crore recorded coverage; the correction below ₹5 crore withdrew it.
+        ->where('pans.0.covered_from', null));
 });
 
 it('refuses a declaration it can\'t accept, saying why', function () {
@@ -282,6 +397,10 @@ it('takes turnover typed in rupees with Indian grouping', function () {
     $this->actingAs($this->admin)->post(route('einvoicing.declare'), ['company_id' => $this->karnataka->id, 'financial_year' => 2030, 'turnover' => '1']);
     expect(sessionError('turnover'))->toBe('Choose a financial year from 2017-18 to this one.');
 
+    // A correction without a reason: the error is on the reason field.
+    $this->actingAs($this->admin)->post(route('einvoicing.declare'), ['company_id' => $this->karnataka->id, 'financial_year' => 2024, 'turnover' => '1', 'reason' => '  ']);
+    expect(sessionError('reason'))->toBe('Give a reason for the correction: it replaces the turnover already declared for 2024-25.');
+
     $this->context->run($this->tenant, function () {
         expect(TurnoverDeclaration::query()->sole()->turnover_paise)->toBe(6_000_000_000)
             ->and(einvoicing()->coverage([EINVOICE_PAN]))->toBe([EINVOICE_PAN => '2025-04-01']);
@@ -314,5 +433,10 @@ it('lets the runtime role add declarations but never change or delete them', fun
         expectSqlState('42501', fn () => DB::table('turnover_declarations')->delete());
         expectSqlState('42501', fn () => DB::table('einvoice_coverage')->update(['covered_from' => '2030-04-01']));
         expectSqlState('42501', fn () => DB::table('einvoice_coverage')->delete());
+
+        einvoicing()->declare($this->admin, $this->maharashtra, 2024, 1, 'Typed paise as rupees');
+
+        expectSqlState('42501', fn () => DB::table('einvoice_coverage_withdrawals')->update(['reason' => 'x']));
+        expectSqlState('42501', fn () => DB::table('einvoice_coverage_withdrawals')->delete());
     });
 });

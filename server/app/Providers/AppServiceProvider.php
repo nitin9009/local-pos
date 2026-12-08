@@ -14,6 +14,7 @@ use App\Models\CounterSession;
 use App\Models\Device;
 use App\Models\DeviceToken;
 use App\Models\EinvoiceCoverage;
+use App\Models\EinvoiceCoverageWithdrawal;
 use App\Models\FinancialYear;
 use App\Models\Godown;
 use App\Models\MemberInvitation;
@@ -101,6 +102,7 @@ class AppServiceProvider extends ServiceProvider
             'tax_rate' => TaxRate::class,
             'turnover_declaration' => TurnoverDeclaration::class,
             'einvoice_coverage' => EinvoiceCoverage::class,
+            'einvoice_coverage_withdrawal' => EinvoiceCoverageWithdrawal::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

@@ -23,6 +23,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property int $financial_year the year it starts: 2024 is 2024-25
  * @property int $turnover_paise
  * @property string $declared_by
+ * @property string|null $reason why it replaced the earlier declaration for its year
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read User $declarer
@@ -32,7 +33,7 @@ class TurnoverDeclaration extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    protected $fillable = ['pan', 'financial_year', 'turnover_paise'];
+    protected $fillable = ['pan', 'financial_year', 'turnover_paise', 'reason'];
 
     /** @return BelongsTo<User, $this> */
     public function declarer(): BelongsTo
