@@ -1,6 +1,7 @@
 import { EmptyState } from '@local-pos/ui';
 import { Form, Head } from '@inertiajs/react';
 import { FileCheck } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -267,6 +268,7 @@ function DeclareForm({ pan, years }: { pan: Pan; years: Props['years'] }) {
         >
             {({ processing, errors }) => (
                 <fieldset className="grid gap-3 sm:grid-cols-3">
+                    <FormErrors />
                     <legend className="mb-2 text-sm font-semibold">
                         {t('Declare turnover')}
                     </legend>

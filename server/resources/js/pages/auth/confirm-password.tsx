@@ -1,4 +1,5 @@
 import { Form, Head } from '@inertiajs/react';
+import FormErrors from '@/components/form-errors';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,7 @@ export default function ConfirmPassword({ status }: { status?: string }) {
             <Form {...store.form()} resetOnSuccess={['password']}>
                 {({ processing, errors }) => (
                     <div className="space-y-6">
+                        <FormErrors />
                         <div className="grid gap-2">
                             <Label htmlFor="password">{t('Password')}</Label>
                             <PasswordInput
@@ -36,7 +38,10 @@ export default function ConfirmPassword({ status }: { status?: string }) {
                                 autoFocus
                             />
 
-                            <InputError message={errors.password} />
+                            <InputError
+                                id="password-error"
+                                message={errors.password}
+                            />
                         </div>
 
                         <div className="flex items-center">

@@ -16,6 +16,8 @@ use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Settings\SettingsService;
+use App\Support\FieldErrors;
+use App\Tax\HsnCodes;
 use App\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -104,7 +106,7 @@ it('lets items.manage anywhere add things, and keeps prices, tax and archiving f
         // Anywhere: names, SKUs, new variants, packs and barcodes.
         $this->items->update($inventory, $item, [...array_diff_key(itemData(['name' => 'Cotton shirt, half sleeve']), ['kind' => 1, 'base_unit_id' => 1])]);
         $this->items->updateVariant($inventory, $variant, variantData(['sku' => 'CS-HS']));
-        $red = $this->items->addVariant($inventory, $item, variantData(['options' => ['Colour' => 'Red']]));
+        $red = $this->items->addVariant($inventory, $item, variantData(['options' => ['Colour' => 'Red']]), ['Colour' => 'White']);
         $this->items->addPack($inventory, $item, Unit::query()->where('system_key', 'box')->sole(), '10', 'both', null);
         $this->items->addBarcode($inventory, $red, '96385074');
 
@@ -232,10 +234,9 @@ it('makes packs follow a fixed conversion, in 3 decimal places', function () {
             ->toThrow(InvalidArgumentException::class, 'decimal places')
             ->and(fn () => $this->items->addPack($this->admin, $eggs, $unit('pcs'), '1', 'sale', null))
             ->toThrow(InvalidArgumentException::class, 'different unit')
-            ->and(fn () => $this->items->addPack($this->admin, $rice, $unit('box'), '1.2345', 'sale', null))
+            ->and(fn () => $this->items->addPack($this->admin, $rice, $unit('g'), '1.2345', 'sale', null))
             ->toThrow(InvalidArgumentException::class, 'up to 3 decimal places');
         $this->items->addPack($this->admin, $eggs, $unit('dozen'), '12', 'sale', null);
-        $this->items->addPack($this->admin, $rice, $unit('box'), '25.5', 'both', null);
         expect(fn () => $this->items->addPack($this->admin, $eggs, $unit('dozen'), '12', 'purchase', null))
             ->toThrow(InvalidArgumentException::class, 'already has that pack');
 
@@ -286,7 +287,7 @@ it('archives an item with its barcodes, and the default variant only with its it
     $this->context->run($this->tenant, function () {
         $item = $this->items->create($this->admin, itemData(), variantData(), '96385074');
         $default = ItemVariant::query()->where('item_id', $item->id)->sole();
-        $red = $this->items->addVariant($this->admin, $item, variantData(['options' => ['Colour' => 'Red']]));
+        $red = $this->items->addVariant($this->admin, $item, variantData(['options' => ['Colour' => 'Red']]), ['Colour' => 'White']);
 
         expect(fn () => $this->items->archiveVariant($this->admin, $default))
             ->toThrow(InvalidArgumentException::class, 'Archive the item instead');
@@ -315,7 +316,7 @@ it('refuses SKUs in use and variants without options', function () {
             ->and(fn () => $this->items->addVariant($this->admin, $item, variantData(['options' => ['A' => '1', 'B' => '2', 'C' => '3', 'D' => '4']])))
             ->toThrow(InvalidArgumentException::class, 'up to 3 options');
 
-        $large = $this->items->addVariant($this->admin, $item, variantData(['options' => ['Size' => 'L', 'Colour' => 'Blue']]));
+        $large = $this->items->addVariant($this->admin, $item, variantData(['options' => ['Size' => 'L', 'Colour' => 'Blue']]), ['Size' => 'M', 'Colour' => 'Blue']);
         expect($large->fresh()?->options)->toEqualCanonicalizing(['Size' => 'L', 'Colour' => 'Blue']);
     });
 });
@@ -383,5 +384,139 @@ it('keeps one business\'s items from another', function () {
         expect(Item::query()->count())->toBe(0)
             ->and(app(ItemList::class)->byBarcode('96385074'))->toBeNull()
             ->and(app(ItemList::class)->bySku('MINE'))->toBeNull();
+    });
+});
+
+it('restores an archived item with the barcodes still free, for the whole business only, audited', function () {
+    $this->context->run($this->tenant, function () {
+        $item = $this->items->create($this->admin, itemData(), variantData(), '96385074');
+        $variant = ItemVariant::query()->where('item_id', $item->id)->sole();
+        $this->items->addBarcode($this->admin, $variant, '036000291452');
+        $this->items->archive($this->admin, $item);
+
+        // Meanwhile another item takes one of its barcodes.
+        $other = $this->items->create($this->admin, itemData(['name' => 'Linen shirt']), variantData(), '96385074');
+
+        expect(fn () => $this->items->restore(branchInventory(), $item->fresh() ?? $item))
+            ->toThrow(AuthorizationException::class, 'for the whole business');
+
+        $left = $this->items->restore($this->admin, $item->fresh() ?? $item);
+        $list = app(ItemList::class);
+
+        expect($left)->toBe(['Barcode 96385074 is now on “Linen shirt”.'])
+            ->and($item->fresh()?->archived_at)->toBeNull()
+            ->and($list->byBarcode('036000291452')?->variant->item_id)->toBe($item->id)
+            ->and($list->byBarcode('96385074')?->variant->item_id)->toBe($other->id)
+            ->and(DB::table('audit_log')->where('subject_id', $item->id)->orderBy('seq')->pluck('action')->all())
+            ->toBe(['item.created', 'item.archived', 'item.restored'])
+            ->and(DB::table('audit_log')->where('action', 'item_barcode.restored')->count())->toBe(1)
+            ->and(fn () => $this->items->restore($this->admin, $item->fresh() ?? $item))
+            ->toThrow(InvalidArgumentException::class, 'This item is in use.');
+    });
+});
+
+it('restores a variant without a SKU taken since, and a pack unless the same one is in use again', function () {
+    $this->context->run($this->tenant, function () {
+        $box = fn (): Unit => Unit::query()->where('system_key', 'box')->sole();
+        $item = $this->items->create($this->admin, itemData(), variantData());
+        $red = $this->items->addVariant($this->admin, $item, variantData(['sku' => 'CS-RED', 'options' => ['Colour' => 'Red']]), ['Colour' => 'White']);
+        $this->items->addBarcode($this->admin, $red, '96385074');
+        $this->items->archiveVariant($this->admin, $red);
+        $this->items->create($this->admin, itemData(['name' => 'Red scarf']), variantData(['sku' => 'cs-red']));
+
+        $left = $this->items->restoreVariant($this->admin, $red->fresh() ?? $red);
+
+        expect($left)->toBe(['SKU CS-RED is now on “Red scarf”, so the variant comes back without it.'])
+            ->and($red->fresh()?->sku)->toBeNull()
+            ->and($red->fresh()?->archived_at)->toBeNull()
+            ->and(app(ItemList::class)->byBarcode('96385074')?->variant->id)->toBe($red->id)
+            ->and(DB::table('audit_log')->where('subject_id', $red->id)->orderBy('seq')->pluck('action')->all())
+            ->toBe(['item_variant.created', 'item_variant.archived', 'item_variant.restored']);
+
+        $pack = $this->items->addPack($this->admin, $item, $box(), '10', 'both', null);
+        $this->items->archivePack($this->admin, $pack);
+        $again = $this->items->addPack($this->admin, $item, $box(), '10', 'sale', null);
+
+        expect(fn () => $this->items->restorePack($this->admin, $pack->fresh() ?? $pack))
+            ->toThrow(InvalidArgumentException::class, 'This item has the same pack in use again.');
+
+        $this->items->archivePack($this->admin, $again);
+
+        expect($this->items->restorePack($this->admin, $pack->fresh() ?? $pack))->toBe([])
+            ->and($pack->fresh()?->archived_at)->toBeNull()
+            ->and(DB::table('audit_log')->where('subject_id', $pack->id)->orderBy('seq')->pluck('action')->all())
+            ->toBe(['item_pack.created', 'item_pack.archived', 'item_pack.restored']);
+    });
+});
+
+it('asks for the main variant’s options with the first extra variant, and sets them in the same change', function () {
+    $this->context->run($this->tenant, function () {
+        $item = $this->items->create($this->admin, itemData(), variantData());
+        $main = ItemVariant::query()->where('item_id', $item->id)->sole();
+
+        try {
+            $this->items->addVariant($this->admin, $item, variantData(['options' => ['Size' => 'L']]));
+            $this->fail('The main variant needed options.');
+        } catch (FieldErrors $e) {
+            expect($e->errors)->toBe(['main_options' => 'Give the main variant its options too, such as Size: M.']);
+        }
+
+        expect(fn () => $this->items->addVariant($this->admin, $item, variantData(['options' => ['Size' => 'L']]), ['Size' => 'L']))
+            ->toThrow(FieldErrors::class, 'The main variant and the new one need different options.')
+            ->and($this->items->mainNeedingOptions($item)?->id)->toBe($main->id);
+
+        $this->items->addVariant($this->admin, $item, variantData(['options' => ['Size' => 'L']]), ['Size' => 'M']);
+
+        expect($main->fresh()?->options)->toBe(['Size' => 'M'])
+            ->and(DB::table('audit_log')->where('subject_id', $main->id)->orderBy('seq')->pluck('action')->all())
+            ->toBe(['item_variant.created', 'item_variant.changed'])
+            ->and($this->items->mainNeedingOptions($item))->toBeNull();
+
+        // A third variant asks nothing more of the main one.
+        $this->items->addVariant($this->admin, $item, variantData(['options' => ['Size' => 'S']]));
+        expect(ItemVariant::query()->where('item_id', $item->id)->count())->toBe(3);
+    });
+});
+
+it('keeps packs to the item’s kind of unit: counted for counted items, measured for measured ones', function () {
+    $this->context->run($this->tenant, function () {
+        $unit = fn (string $key): Unit => Unit::query()->where('system_key', $key)->sole();
+        $rice = $this->items->create($this->admin, itemData(['name' => 'Rice', 'base_unit_id' => $unit('kg')->id]), variantData(['mrp_paise' => null]));
+        $shirt = $this->items->create($this->admin, itemData(), variantData());
+
+        try {
+            $this->items->addPack($this->admin, $rice, $unit('box'), '25', 'both', null);
+            $this->fail('A box of a measured item was accepted.');
+        } catch (FieldErrors $e) {
+            expect(array_keys($e->errors))->toBe(['unit_id'])
+                ->and($e->getMessage())->toContain('so its packs are measures too');
+        }
+
+        expect(fn () => $this->items->addPack($this->admin, $shirt, $unit('kg'), '1', 'both', null))
+            ->toThrow(FieldErrors::class, 'so its packs are counted too');
+
+        // Each kind still takes its own.
+        $this->items->addPack($this->admin, $rice, $unit('g'), '0.001', 'sale', null);
+        $this->items->addPack($this->admin, $shirt, $unit('box'), '10', 'both', null);
+        expect(ItemPack::query()->count())->toBe(2);
+    });
+});
+
+it('says the HSN library isn’t loaded yet, rather than that a code isn’t in it', function () {
+    $this->context->run($this->tenant, function () {
+        expect(app(HsnCodes::class)->isLoaded())->toBeFalse()
+            ->and(fn () => $this->items->create($this->admin, itemData(['hsn_code' => '61091000']), variantData()))
+            ->toThrow(FieldErrors::class, 'The HSN library hasn’t been loaded yet, so leave this blank for now.');
+    });
+});
+
+it('reports every refused field of a new item at once', function () {
+    $this->context->run($this->tenant, function () {
+        try {
+            $this->items->create($this->admin, itemData(['name' => '  ']), variantData(['sale_price_paise' => -1, 'sku' => 'has space']), '8901030865271');
+            $this->fail('The item was accepted.');
+        } catch (FieldErrors $e) {
+            expect(array_keys($e->errors))->toEqualCanonicalizing(['name', 'sale_price', 'sku', 'barcode']);
+        }
     });
 });

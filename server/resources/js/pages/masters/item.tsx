@@ -1,5 +1,15 @@
-import { Form, Head, Link, router, usePage } from '@inertiajs/react';
+import {
+    Form,
+    Head,
+    Link,
+    router,
+    setLayoutProps,
+    usePage,
+} from '@inertiajs/react';
 import { useEffect, useState } from 'react';
+import { ActionButton, ConfirmAction } from '@/components/confirm-action';
+import FormErrors from '@/components/form-errors';
+import FormField from '@/components/form-field';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -7,10 +17,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
-import { useTrans } from '@/lib/i18n';
+import { tk, useTrans } from '@/lib/i18n';
 import {
     archive as archiveItem,
+    create as createItem,
+    edit as editItem,
     index as itemsIndex,
+    restore as restoreItem,
     store as storeItem,
     update as updateItem,
 } from '@/routes/items';
@@ -20,11 +33,13 @@ import {
 } from '@/routes/items/barcodes';
 import {
     archive as archivePack,
+    restore as restorePack,
     store as storePack,
     update as updatePack,
 } from '@/routes/items/packs';
 import {
     archive as archiveVariant,
+    restore as restoreVariant,
     store as storeVariant,
     update as updateVariant,
 } from '@/routes/items/variants';
@@ -54,11 +69,12 @@ type Barcode = {
     symbology: string;
     pack_id: string | null;
 };
+type Options = Record<string, string> | [];
 type Variant = {
     id: string;
     is_default: boolean;
     sku: string | null;
-    options: Record<string, string> | [];
+    options: Options;
     mrp: string;
     sale_price: string;
     cost?: string;
@@ -71,19 +87,31 @@ type Pack = {
     purpose: 'sale' | 'purchase' | 'both';
     price: string;
 };
-type Unit = { id: string; name: string; symbol: string; decimals: number };
+type Unit = {
+    id: string;
+    name: string;
+    symbol: string;
+    decimals: number;
+    measure: boolean;
+};
 type Item = {
     id: string;
     name: string;
     kind: 'goods' | 'service';
     category_id: string | null;
     brand_id: string | null;
+    category: string | null;
+    brand: string | null;
+    tax_rate: string;
     hsn_code: string | null;
     hsn: HsnRow | null;
     tax_rate_id: string;
     base_unit: Unit;
     prices_include_tax: boolean;
     archived: boolean;
+    main_needs_options: boolean;
+    archived_variants: { id: string; sku: string | null; options: Options }[];
+    archived_packs: { id: string; unit: string; factor: string }[];
     variants: Variant[];
     packs: Pack[];
 };
@@ -94,6 +122,7 @@ type Props = {
     brands: Option[];
     taxRates: (Option & { rate_today: string | null })[];
     units: Unit[];
+    hsnLibraryLoaded: boolean;
     canManage: boolean;
     canManageWholeBusiness: boolean;
     canSeeCost: boolean;
@@ -103,20 +132,62 @@ type Props = {
 const selectClass =
     'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
+/** "Size: M, Colour: Red" */
+function optionText(options: Options): string {
+    return Object.entries(options)
+        .map(([name, value]) => `${name}: ${value}`)
+        .join(', ');
+}
+
+/**
+ * A rate's name, with today's rate after it only when the name doesn't
+ * already say it: "GST 5%", not "GST 5% (5%)". Long names get cut off in
+ * a select, so nothing is repeated.
+ */
+export function rateOption(name: string, rateToday: string | null): string {
+    if (rateToday === null) {
+        return name;
+    }
+
+    const inName = rateToday
+        .split(' / ')
+        .every((part) =>
+            new RegExp(`(^|[^\\d.])${part.replace('.', '\\.')}`).test(name),
+        );
+
+    return inName ? name : `${name} (${rateToday})`;
+}
+
 /**
  * One item (ADR 0028): its details, then its variants with their prices
  * and barcodes, then its packs. A new item is saved with its main variant
  * first; variants, packs and more barcodes are added after.
  *
  * Changing a price, the tax rate, the HSN code or "prices include tax" of
- * an existing item, and archiving, need items.manage for the whole
- * business: without it those fields are shown read-only.
+ * an existing item, archiving and restoring, need items.manage for the
+ * whole business: without it those fields are shown read-only. An
+ * archived item is shown read-only, with Restore.
  */
 export default function ItemPage(props: Props) {
     const { t } = useTrans();
-    const { item, canManage, canManageWholeBusiness } = props;
-    const { errors } = usePage().props as { errors?: Record<string, string> };
+    const { item, canManageWholeBusiness } = props;
+    const { flash } = usePage();
     const title = item === null ? t('Add an item') : item.name;
+    const notRestored = Array.isArray(flash?.notRestored)
+        ? (flash.notRestored as unknown[]).filter(
+              (line): line is string => typeof line === 'string',
+          )
+        : [];
+
+    setLayoutProps({
+        breadcrumbs: [
+            { title: tk('Items'), href: itemsIndex() },
+            {
+                title,
+                href: item === null ? createItem() : editItem(item.id),
+            },
+        ],
+    });
 
     return (
         <>
@@ -141,59 +212,231 @@ export default function ItemPage(props: Props) {
                     </Link>
                 </div>
 
-                {errors?.items && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
+                {notRestored.length > 0 && (
+                    <div
+                        role="status"
+                        className="grid gap-2 rounded-md border px-4 py-3 text-sm"
                     >
-                        {errors.items}
-                    </p>
+                        <p className="font-semibold">
+                            {t('Restored, except:')}
+                        </p>
+                        <ul className="list-inside list-disc">
+                            {notRestored.map((line) => (
+                                <li key={line}>{line}</li>
+                            ))}
+                        </ul>
+                    </div>
                 )}
 
-                {item?.archived && (
-                    <p role="status" className="text-sm text-muted-foreground">
-                        {t('This item is archived.')}
-                    </p>
-                )}
-
-                <ItemDetails {...props} />
-
-                {item !== null && !item.archived && (
+                {item?.archived ? (
+                    <ArchivedItem
+                        item={item}
+                        canRestore={canManageWholeBusiness}
+                        canSeeCost={props.canSeeCost}
+                    />
+                ) : (
                     <>
-                        <Variants
-                            item={item}
-                            canManage={canManage}
-                            canManageWholeBusiness={canManageWholeBusiness}
-                            canSeeCost={props.canSeeCost}
-                        />
-                        {item.kind === 'goods' && (
-                            <Packs
-                                item={item}
-                                units={props.units}
-                                canManage={canManage}
-                                canManageWholeBusiness={canManageWholeBusiness}
-                            />
-                        )}
-                        {canManageWholeBusiness && (
-                            <Form
-                                {...archiveItem.form(item.id)}
-                                options={{ preserveScroll: true }}
-                            >
-                                {({ processing }) => (
-                                    <Button
-                                        type="submit"
-                                        variant="secondary"
-                                        disabled={processing}
-                                    >
-                                        {t('Archive this item')}
-                                    </Button>
+                        <ItemDetails {...props} />
+
+                        {item !== null && (
+                            <>
+                                <Variants
+                                    item={item}
+                                    canManage={props.canManage}
+                                    canManageWholeBusiness={
+                                        canManageWholeBusiness
+                                    }
+                                    canSeeCost={props.canSeeCost}
+                                />
+                                {item.kind === 'goods' && (
+                                    <Packs
+                                        item={item}
+                                        units={props.units}
+                                        canManage={props.canManage}
+                                        canManageWholeBusiness={
+                                            canManageWholeBusiness
+                                        }
+                                    />
                                 )}
-                            </Form>
+                                {canManageWholeBusiness && (
+                                    <div>
+                                        <ConfirmAction
+                                            form={archiveItem.form(item.id)}
+                                            size="default"
+                                            label={t('Archive this item')}
+                                            title={t('Archive “:name”?', {
+                                                name: item.name,
+                                            })}
+                                            description={t(
+                                                'It can’t be sold or bought until it’s restored. Its barcodes are archived with it; restoring brings back those no other item has taken.',
+                                            )}
+                                            confirmLabel={t('Archive the item')}
+                                        />
+                                    </div>
+                                )}
+                            </>
                         )}
                     </>
                 )}
             </div>
         </>
+    );
+}
+
+ItemPage.layout = {
+    breadcrumbs: [
+        {
+            title: tk('Items'),
+            href: itemsIndex(),
+        },
+    ],
+};
+
+/**
+ * An archived item, read-only: what it was, with Restore for someone who
+ * may archive it.
+ */
+function ArchivedItem({
+    item,
+    canRestore,
+    canSeeCost,
+}: {
+    item: Item;
+    canRestore: boolean;
+    canSeeCost: boolean;
+}) {
+    const { t } = useTrans();
+
+    return (
+        <>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted px-4 py-3">
+                <p role="status" className="text-sm font-semibold">
+                    {t('This item is archived.')}{' '}
+                    <span className="font-normal text-muted-foreground">
+                        {t('It can’t be sold or bought until it’s restored.')}
+                    </span>
+                </p>
+                {canRestore && (
+                    <ActionButton
+                        form={restoreItem.form(item.id)}
+                        label={t('Restore this item')}
+                        size="default"
+                    />
+                )}
+            </div>
+
+            <section
+                aria-labelledby="item-details-heading"
+                className="grid gap-3 rounded-xl border p-4"
+            >
+                <h2
+                    id="item-details-heading"
+                    className="text-base font-semibold"
+                >
+                    {t('Item details')}
+                </h2>
+                <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                    <Detail term={t('Goods or service')}>
+                        {item.kind === 'goods' ? t('Goods') : t('Service')}
+                    </Detail>
+                    <Detail term={t('Category')}>{item.category ?? '—'}</Detail>
+                    <Detail term={t('Brand')}>{item.brand ?? '—'}</Detail>
+                    <Detail term={t('Unit the item is counted in')}>
+                        {item.base_unit.name}
+                    </Detail>
+                    <Detail
+                        term={
+                            item.kind === 'service'
+                                ? t('SAC code')
+                                : t('HSN code')
+                        }
+                    >
+                        {item.hsn_code ?? '—'}
+                    </Detail>
+                    <Detail term={t('Tax rate')}>{item.tax_rate}</Detail>
+                    <Detail term={t('Prices include tax')}>
+                        {item.prices_include_tax ? t('Yes') : t('No')}
+                    </Detail>
+                </dl>
+            </section>
+
+            <section aria-labelledby="variants-heading" className="grid gap-3">
+                <h2 id="variants-heading" className="text-lg font-semibold">
+                    {t('Variants, prices and barcodes')}
+                </h2>
+                <ul className="grid gap-3">
+                    {item.variants.map((variant) => (
+                        <li
+                            key={variant.id}
+                            className="grid gap-2 rounded-xl border p-4 text-sm"
+                        >
+                            <p className="font-medium">
+                                {variant.is_default
+                                    ? t('Main variant')
+                                    : optionText(variant.options)}
+                                {variant.sku !== null && (
+                                    <span className="ml-2 font-mono text-muted-foreground">
+                                        {variant.sku}
+                                    </span>
+                                )}
+                            </p>
+                            <dl className="grid gap-1 sm:grid-cols-3">
+                                <Detail term={t('Sale price')}>
+                                    ₹{variant.sale_price}
+                                </Detail>
+                                <Detail term={t('MRP')}>
+                                    {variant.mrp === ''
+                                        ? '—'
+                                        : `₹${variant.mrp}`}
+                                </Detail>
+                                {canSeeCost && (
+                                    <Detail term={t('Cost')}>
+                                        {variant.cost === undefined ||
+                                        variant.cost === ''
+                                            ? '—'
+                                            : `₹${variant.cost}`}
+                                    </Detail>
+                                )}
+                            </dl>
+                        </li>
+                    ))}
+                </ul>
+            </section>
+
+            {item.packs.length > 0 && (
+                <section aria-labelledby="packs-heading" className="grid gap-3">
+                    <h2 id="packs-heading" className="text-lg font-semibold">
+                        {t('Packs')}
+                    </h2>
+                    <ul className="grid gap-2 text-sm">
+                        {item.packs.map((pack) => (
+                            <li key={pack.id}>
+                                {t('1 :pack = :factor :unit', {
+                                    pack: pack.unit,
+                                    factor: pack.factor,
+                                    unit: item.base_unit.name,
+                                })}
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
+        </>
+    );
+}
+
+function Detail({
+    term,
+    children,
+}: {
+    term: string;
+    children: React.ReactNode;
+}) {
+    return (
+        <div className="flex flex-wrap gap-x-2">
+            <dt className="text-muted-foreground">{term}</dt>
+            <dd>{children}</dd>
+        </div>
     );
 }
 
@@ -204,6 +447,7 @@ function ItemDetails({
     brands,
     taxRates,
     units,
+    hsnLibraryLoaded,
     canManage,
     canManageWholeBusiness,
     canSeeCost,
@@ -213,7 +457,7 @@ function ItemDetails({
     const creating = item === null;
     // Tax fields of an existing item need the whole business.
     const taxLocked = !creating && !canManageWholeBusiness;
-    const readOnly = !canManage || item?.archived === true;
+    const readOnly = !canManage;
     const [kind, setKind] = useState<'goods' | 'service'>(
         item?.kind ?? 'goods',
     );
@@ -225,7 +469,7 @@ function ItemDetails({
     const [hsnTouched, setHsnTouched] = useState(false);
 
     useEffect(() => {
-        if (!hsnTouched) {
+        if (!hsnTouched || !hsnLibraryLoaded) {
             return;
         }
 
@@ -237,14 +481,16 @@ function ItemDetails({
         }, 400);
 
         return () => clearTimeout(timer);
-    }, [hsn, hsnTouched]);
+    }, [hsn, hsnTouched, hsnLibraryLoaded]);
 
     const form = creating ? storeItem.form() : updateItem.form(item.id);
 
     return (
         <Form
             {...form}
-            options={{ preserveScroll: true }}
+            // A new item opens at the top of its page; a refused one stays
+            // where it was, and FormErrors moves to the first error.
+            options={{ preserveScroll: creating ? 'errors' : true }}
             className="grid gap-4 rounded-xl border p-4"
         >
             {({ processing, errors }) => (
@@ -253,8 +499,10 @@ function ItemDetails({
                         {t('Item details')}
                     </legend>
 
+                    <FormErrors errors={errors} />
+
                     <div className="grid gap-3 sm:grid-cols-2">
-                        <Field
+                        <FormField
                             id="item-name"
                             label={t('Name')}
                             error={errors.name}
@@ -266,9 +514,9 @@ function ItemDetails({
                                 maxLength={120}
                                 defaultValue={item?.name}
                             />
-                        </Field>
+                        </FormField>
 
-                        <Field
+                        <FormField
                             id="item-kind"
                             label={t('Goods or service')}
                             error={errors.kind}
@@ -298,9 +546,9 @@ function ItemDetails({
                                         : t('Service')}
                                 </p>
                             )}
-                        </Field>
+                        </FormField>
 
-                        <Field
+                        <FormField
                             id="item-category"
                             label={t('Category')}
                             error={errors.category_id}
@@ -321,9 +569,9 @@ function ItemDetails({
                                     </option>
                                 ))}
                             </select>
-                        </Field>
+                        </FormField>
 
-                        <Field
+                        <FormField
                             id="item-brand"
                             label={t('Brand')}
                             error={errors.brand_id}
@@ -341,9 +589,9 @@ function ItemDetails({
                                     </option>
                                 ))}
                             </select>
-                        </Field>
+                        </FormField>
 
-                        <Field
+                        <FormField
                             id="item-unit"
                             label={t('Unit the item is counted in')}
                             error={errors.base_unit_id}
@@ -371,7 +619,7 @@ function ItemDetails({
                                     {item.base_unit.symbol})
                                 </p>
                             )}
-                        </Field>
+                        </FormField>
                     </div>
 
                     <fieldset className="grid gap-3 rounded-lg border p-3">
@@ -386,7 +634,7 @@ function ItemDetails({
                             </p>
                         )}
                         <div className="grid gap-3 sm:grid-cols-2">
-                            <Field
+                            <FormField
                                 id="item-hsn"
                                 label={
                                     kind === 'service'
@@ -412,11 +660,15 @@ function ItemDetails({
                                     id="item-hsn-help"
                                     className="text-xs text-muted-foreground"
                                 >
-                                    {t('4, 6 or 8 digits.')}
+                                    {hsnLibraryLoaded
+                                        ? t('4, 6 or 8 digits.')
+                                        : t(
+                                              'The HSN library hasn’t been loaded yet, so leave this blank for now.',
+                                          )}
                                 </p>
-                            </Field>
+                            </FormField>
 
-                            <Field
+                            <FormField
                                 id="item-tax-rate"
                                 label={t('Tax rate')}
                                 error={errors.tax_rate_id}
@@ -431,6 +683,7 @@ function ItemDetails({
                                 <select
                                     id="item-tax-rate"
                                     name={taxLocked ? undefined : 'tax_rate_id'}
+                                    data-field="tax_rate_id"
                                     required
                                     disabled={taxLocked}
                                     className={selectClass}
@@ -444,14 +697,14 @@ function ItemDetails({
                                     </option>
                                     {taxRates.map((rate) => (
                                         <option key={rate.id} value={rate.id}>
-                                            {rate.name}
-                                            {rate.rate_today === null
-                                                ? ''
-                                                : ` (${rate.rate_today})`}
+                                            {rateOption(
+                                                rate.name,
+                                                rate.rate_today,
+                                            )}
                                         </option>
                                     ))}
                                 </select>
-                            </Field>
+                            </FormField>
                         </div>
 
                         <HsnPanel
@@ -466,18 +719,25 @@ function ItemDetails({
                             name="prices_include_tax"
                             value={includesTax ? '1' : '0'}
                         />
-                        <label className="flex items-center gap-2 text-sm">
+                        <div className="flex items-center gap-2 text-sm">
                             <input
+                                id="item-prices-include-tax"
                                 type="checkbox"
+                                data-field="prices_include_tax"
                                 checked={includesTax}
                                 disabled={taxLocked}
                                 onChange={(event) =>
                                     setIncludesTax(event.target.checked)
                                 }
                             />
-                            {t('Prices include tax')}
-                        </label>
-                        <InputError message={errors.prices_include_tax} />
+                            <Label htmlFor="item-prices-include-tax">
+                                {t('Prices include tax')}
+                            </Label>
+                        </div>
+                        <InputError
+                            id="item-prices-include-tax-error"
+                            message={errors.prices_include_tax}
+                        />
                     </fieldset>
 
                     {creating && (
@@ -491,7 +751,7 @@ function ItemDetails({
                                 errors={errors}
                             />
                             <div className="grid gap-3 sm:grid-cols-2">
-                                <Field
+                                <FormField
                                     id="new-item-sku"
                                     label={t('SKU (optional)')}
                                     error={errors.sku}
@@ -501,8 +761,8 @@ function ItemDetails({
                                         name="sku"
                                         maxLength={40}
                                     />
-                                </Field>
-                                <Field
+                                </FormField>
+                                <FormField
                                     id="new-item-barcode"
                                     label={t('Barcode (optional)')}
                                     error={errors.barcode}
@@ -513,7 +773,7 @@ function ItemDetails({
                                         maxLength={40}
                                         inputMode="numeric"
                                     />
-                                </Field>
+                                </FormField>
                             </div>
                         </fieldset>
                     )}
@@ -676,13 +936,13 @@ function PriceFields({
     variant?: Variant;
     canSeeCost: boolean;
     locked?: boolean;
-    errors: Record<string, string>;
+    errors: Partial<Record<string, string>>;
 }) {
     const { t } = useTrans();
 
     return (
         <div className="grid gap-3 sm:grid-cols-3">
-            <Field
+            <FormField
                 id={`${idPrefix}-sale`}
                 label={t('Sale price (₹)')}
                 error={errors.sale_price}
@@ -696,8 +956,8 @@ function PriceFields({
                     readOnly={locked}
                     defaultValue={variant?.sale_price}
                 />
-            </Field>
-            <Field
+            </FormField>
+            <FormField
                 id={`${idPrefix}-mrp`}
                 label={t('MRP (₹, optional)')}
                 error={errors.mrp}
@@ -710,9 +970,9 @@ function PriceFields({
                     readOnly={locked}
                     defaultValue={variant?.mrp}
                 />
-            </Field>
+            </FormField>
             {canSeeCost && (
-                <Field
+                <FormField
                     id={`${idPrefix}-cost`}
                     label={t('Cost (₹, optional)')}
                     error={errors.cost}
@@ -725,31 +985,43 @@ function PriceFields({
                         readOnly={locked}
                         defaultValue={variant?.cost}
                     />
-                </Field>
+                </FormField>
             )}
         </div>
     );
 }
 
+/**
+ * Up to three option rows, sent as field[0][name], field[0][value], … An
+ * error for the field or one of its rows shows under the rows.
+ */
 function OptionFields({
     idPrefix,
     variant,
+    field = 'options',
+    legend,
+    errors,
 }: {
     idPrefix: string;
     variant?: Variant;
+    field?: 'options' | 'main_options';
+    legend: string;
+    errors: Partial<Record<string, string>>;
 }) {
     const { t } = useTrans();
     const existing = Object.entries(variant?.options ?? {});
+    const error = Object.entries(errors).find(
+        ([key]) => key === field || key.startsWith(`${field}.`),
+    )?.[1];
+    const errorId = `${idPrefix}-option-0-name-error`;
 
     return (
         <fieldset className="grid gap-2">
-            <legend className="text-sm font-medium">
-                {t('Options, such as Size: M or Colour: Red')}
-            </legend>
+            <legend className="text-sm font-medium">{legend}</legend>
             {[0, 1, 2].map((row) => (
                 <div key={row} className="grid gap-2 sm:grid-cols-2">
                     <Input
-                        name={`options[${row}][name]`}
+                        name={`${field}[${row}][name]`}
                         maxLength={30}
                         aria-label={t('Option :number name', {
                             number: row + 1,
@@ -759,7 +1031,7 @@ function OptionFields({
                         id={`${idPrefix}-option-${row}-name`}
                     />
                     <Input
-                        name={`options[${row}][value]`}
+                        name={`${field}[${row}][value]`}
                         maxLength={30}
                         aria-label={t('Option :number value', {
                             number: row + 1,
@@ -770,6 +1042,7 @@ function OptionFields({
                     />
                 </div>
             ))}
+            <InputError id={errorId} message={error} />
         </fieldset>
     );
 }
@@ -823,13 +1096,43 @@ function Variants({
                             <legend className="text-base font-semibold">
                                 {t('Add a variant')}
                             </legend>
-                            <OptionFields idPrefix="new-variant" />
+                            <FormErrors errors={errors} />
+                            {item.main_needs_options && (
+                                <div className="grid gap-2 rounded-lg bg-muted p-3">
+                                    <p className="text-sm">
+                                        {t(
+                                            'This is the item’s first extra variant, so the main variant needs options too, to tell the two apart.',
+                                        )}
+                                    </p>
+                                    <OptionFields
+                                        idPrefix="main-variant"
+                                        field="main_options"
+                                        legend={t(
+                                            'The main variant’s options, such as Size: M',
+                                        )}
+                                        errors={errors}
+                                    />
+                                </div>
+                            )}
+                            <OptionFields
+                                idPrefix="new-variant"
+                                legend={
+                                    item.main_needs_options
+                                        ? t(
+                                              'The new variant’s options, such as Size: L',
+                                          )
+                                        : t(
+                                              'Options, such as Size: M or Colour: Red',
+                                          )
+                                }
+                                errors={errors}
+                            />
                             <PriceFields
                                 idPrefix="new-variant"
                                 canSeeCost={canSeeCost}
                                 errors={errors}
                             />
-                            <Field
+                            <FormField
                                 id="new-variant-sku"
                                 label={t('SKU (optional)')}
                                 error={errors.sku}
@@ -839,7 +1142,7 @@ function Variants({
                                     name="sku"
                                     maxLength={40}
                                 />
-                            </Field>
+                            </FormField>
                             <div>
                                 <Button type="submit" disabled={processing}>
                                     {t('Add variant')}
@@ -848,6 +1151,37 @@ function Variants({
                         </fieldset>
                     )}
                 </Form>
+            )}
+            {item.archived_variants.length > 0 && (
+                <div className="grid gap-2">
+                    <h3 className="text-sm font-semibold">
+                        {t('Archived variants')}
+                    </h3>
+                    <ul className="grid gap-2">
+                        {item.archived_variants.map((variant) => (
+                            <li
+                                key={variant.id}
+                                className="flex flex-wrap items-center gap-3 text-sm"
+                            >
+                                <span id={`archived-variant-${variant.id}`}>
+                                    {optionText(variant.options)}
+                                    {variant.sku !== null && (
+                                        <span className="ml-2 font-mono text-muted-foreground">
+                                            {variant.sku}
+                                        </span>
+                                    )}
+                                </span>
+                                {canManageWholeBusiness && (
+                                    <ActionButton
+                                        form={restoreVariant.form(variant.id)}
+                                        label={t('Restore')}
+                                        describedBy={`archived-variant-${variant.id}`}
+                                    />
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
             )}
         </section>
     );
@@ -867,10 +1201,9 @@ function VariantCard({
     canSeeCost: boolean;
 }) {
     const { t } = useTrans();
-    const options = Object.entries(variant.options);
     const label = variant.is_default
         ? t('Main variant')
-        : options.map(([name, value]) => `${name}: ${value}`).join(', ');
+        : optionText(variant.options);
     const nameId = `variant-${variant.id}-name`;
 
     return (
@@ -878,6 +1211,9 @@ function VariantCard({
             <div className="flex flex-wrap items-center gap-2">
                 <span id={nameId} className="font-medium">
                     {label}
+                    {variant.is_default &&
+                        Object.keys(variant.options).length > 0 &&
+                        ` · ${optionText(variant.options)}`}
                 </span>
                 {variant.sku !== null && (
                     <span className="font-mono text-sm text-muted-foreground">
@@ -894,10 +1230,16 @@ function VariantCard({
                 >
                     {({ processing, errors }) => (
                         <>
-                            {!variant.is_default && (
+                            <FormErrors errors={errors} />
+                            {(!variant.is_default ||
+                                Object.keys(variant.options).length > 0) && (
                                 <OptionFields
                                     idPrefix={`variant-${variant.id}`}
                                     variant={variant}
+                                    legend={t(
+                                        'Options, such as Size: M or Colour: Red',
+                                    )}
+                                    errors={errors}
                                 />
                             )}
                             <PriceFields
@@ -907,7 +1249,7 @@ function VariantCard({
                                 locked={!canManageWholeBusiness}
                                 errors={errors}
                             />
-                            <Field
+                            <FormField
                                 id={`variant-${variant.id}-sku`}
                                 label={t('SKU (optional)')}
                                 error={errors.sku}
@@ -918,7 +1260,7 @@ function VariantCard({
                                     maxLength={40}
                                     defaultValue={variant.sku ?? ''}
                                 />
-                            </Field>
+                            </FormField>
                             <div>
                                 <Button
                                     type="submit"
@@ -955,26 +1297,22 @@ function VariantCard({
                                 </span>
                                 {barcode.pack_id !== null && (
                                     <Badge variant="outline">
-                                        {packLabel(item, barcode.pack_id)}
+                                        {packLabel(item, barcode.pack_id, t)}
                                     </Badge>
                                 )}
                                 {canManage && (
-                                    <Form
-                                        {...archiveBarcode.form(barcode.id)}
-                                        options={{ preserveScroll: true }}
-                                    >
-                                        {({ processing }) => (
-                                            <Button
-                                                type="submit"
-                                                size="sm"
-                                                variant="secondary"
-                                                disabled={processing}
-                                                aria-describedby={`barcode-${barcode.id}`}
-                                            >
-                                                {t('Archive')}
-                                            </Button>
+                                    <ConfirmAction
+                                        form={archiveBarcode.form(barcode.id)}
+                                        label={t('Archive')}
+                                        describedBy={`barcode-${barcode.id}`}
+                                        title={t('Archive barcode :barcode?', {
+                                            barcode: barcode.barcode,
+                                        })}
+                                        description={t(
+                                            'It stops finding this item, and another item may then use it.',
                                         )}
-                                    </Form>
+                                        confirmLabel={t('Archive the barcode')}
+                                    />
                                 )}
                             </li>
                         ))}
@@ -985,59 +1323,70 @@ function VariantCard({
                         {...storeBarcode.form(variant.id)}
                         options={{ preserveScroll: true }}
                         resetOnSuccess
-                        className="flex flex-wrap items-end gap-3"
+                        className="grid gap-3"
                     >
                         {({ processing, errors }) => (
                             <>
-                                <Field
-                                    id={`variant-${variant.id}-barcode`}
-                                    label={t('Add a barcode')}
-                                    error={errors.barcode}
-                                >
-                                    <Input
+                                <FormErrors errors={errors} />
+                                <div className="flex flex-wrap items-end gap-3">
+                                    <FormField
                                         id={`variant-${variant.id}-barcode`}
-                                        name="barcode"
-                                        required
-                                        maxLength={40}
-                                        inputMode="numeric"
-                                    />
-                                </Field>
-                                {item.packs.length > 0 && (
-                                    <Field
-                                        id={`variant-${variant.id}-barcode-pack`}
-                                        label={t('For')}
-                                        error={errors.pack_id}
+                                        label={t('Add a barcode')}
+                                        error={errors.barcode}
                                     >
-                                        <select
+                                        <Input
+                                            id={`variant-${variant.id}-barcode`}
+                                            name="barcode"
+                                            required
+                                            maxLength={40}
+                                            inputMode="numeric"
+                                        />
+                                    </FormField>
+                                    {item.packs.length > 0 && (
+                                        <FormField
                                             id={`variant-${variant.id}-barcode-pack`}
-                                            name="pack_id"
-                                            className={selectClass}
-                                            defaultValue=""
+                                            label={t('For')}
+                                            error={errors.pack_id}
                                         >
-                                            <option value="">
-                                                {t('One :unit', {
-                                                    unit: item.base_unit.symbol,
-                                                })}
-                                            </option>
-                                            {item.packs.map((pack) => (
-                                                <option
-                                                    key={pack.id}
-                                                    value={pack.id}
-                                                >
-                                                    {packLabel(item, pack.id)}
+                                            <select
+                                                id={`variant-${variant.id}-barcode-pack`}
+                                                name="pack_id"
+                                                className={selectClass}
+                                                defaultValue=""
+                                            >
+                                                <option value="">
+                                                    {t(
+                                                        ':unit, the item’s own unit',
+                                                        {
+                                                            unit: item.base_unit
+                                                                .name,
+                                                        },
+                                                    )}
                                                 </option>
-                                            ))}
-                                        </select>
-                                    </Field>
-                                )}
-                                <Button
-                                    type="submit"
-                                    size="sm"
-                                    disabled={processing}
-                                    aria-describedby={nameId}
-                                >
-                                    {t('Add barcode')}
-                                </Button>
+                                                {item.packs.map((pack) => (
+                                                    <option
+                                                        key={pack.id}
+                                                        value={pack.id}
+                                                    >
+                                                        {packLabel(
+                                                            item,
+                                                            pack.id,
+                                                            t,
+                                                        )}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        </FormField>
+                                    )}
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        disabled={processing}
+                                        aria-describedby={nameId}
+                                    >
+                                        {t('Add barcode')}
+                                    </Button>
+                                </div>
                             </>
                         )}
                     </Form>
@@ -1045,33 +1394,40 @@ function VariantCard({
             </div>
 
             {canManageWholeBusiness && !variant.is_default && (
-                <Form
-                    {...archiveVariant.form(variant.id)}
-                    options={{ preserveScroll: true }}
-                >
-                    {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="secondary"
-                            disabled={processing}
-                            aria-describedby={nameId}
-                        >
-                            {t('Archive variant')}
-                        </Button>
-                    )}
-                </Form>
+                <div>
+                    <ConfirmAction
+                        form={archiveVariant.form(variant.id)}
+                        label={t('Archive variant')}
+                        describedBy={nameId}
+                        title={t('Archive the variant “:name”?', {
+                            name: label,
+                        })}
+                        description={t(
+                            'Its barcodes are archived with it; restoring brings back those no other item has taken.',
+                        )}
+                        confirmLabel={t('Archive the variant')}
+                    />
+                </div>
             )}
         </li>
     );
 }
 
-function packLabel(item: Item, packId: string): string {
+/** "Box of 10 Pieces", in the reader's language. */
+function packLabel(
+    item: Item,
+    packId: string,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
     const pack = item.packs.find((candidate) => candidate.id === packId);
 
     return pack === undefined
         ? '?'
-        : `${pack.unit} × ${pack.factor} ${item.base_unit.symbol}`;
+        : t(':pack of :factor :unit', {
+              pack: pack.unit,
+              factor: pack.factor,
+              unit: item.base_unit.name,
+          });
 }
 
 function Packs({
@@ -1091,6 +1447,13 @@ function Packs({
         purchase: t('For buying'),
         both: t('For selling and buying'),
     };
+    // A count item packs in count units (box, dozen), a measured item in
+    // measures (g, kg): the server refuses the rest too.
+    const packUnits = units.filter(
+        (unit) =>
+            unit.id !== item.base_unit.id &&
+            unit.measure === item.base_unit.measure,
+    );
 
     return (
         <section aria-labelledby="packs-heading" className="grid gap-4">
@@ -1100,7 +1463,7 @@ function Packs({
             <p className="text-sm text-muted-foreground">
                 {t(
                     'A box, carton or other pack, and how many :unit it holds. Between units with a fixed conversion, such as kg and g, the conversion decides.',
-                    { unit: item.base_unit.symbol },
+                    { unit: item.base_unit.name },
                 )}
             </p>
             {item.packs.length === 0 ? (
@@ -1121,7 +1484,7 @@ function Packs({
                                     {t('1 :pack = :factor :unit', {
                                         pack: pack.unit,
                                         factor: pack.factor,
-                                        unit: item.base_unit.symbol,
+                                        unit: item.base_unit.name,
                                     })}
                                     <span className="ml-2 text-sm text-muted-foreground">
                                         {purposes[pack.purpose]}
@@ -1132,56 +1495,57 @@ function Packs({
                                         <Form
                                             {...updatePack.form(pack.id)}
                                             options={{ preserveScroll: true }}
-                                            className="flex flex-wrap items-end gap-3"
+                                            className="grid gap-3"
                                         >
                                             {({ processing, errors }) => (
                                                 <>
-                                                    <Field
-                                                        id={`pack-${pack.id}-price`}
-                                                        label={t(
-                                                            'Pack price (₹, optional)',
-                                                        )}
-                                                        error={errors.price}
-                                                    >
-                                                        <Input
+                                                    <FormErrors
+                                                        errors={errors}
+                                                    />
+                                                    <div className="flex flex-wrap items-end gap-3">
+                                                        <FormField
                                                             id={`pack-${pack.id}-price`}
-                                                            name="price"
-                                                            inputMode="decimal"
-                                                            maxLength={20}
-                                                            defaultValue={
-                                                                pack.price
+                                                            label={t(
+                                                                'Pack price (₹, optional)',
+                                                            )}
+                                                            error={errors.price}
+                                                        >
+                                                            <Input
+                                                                id={`pack-${pack.id}-price`}
+                                                                name="price"
+                                                                inputMode="decimal"
+                                                                maxLength={20}
+                                                                defaultValue={
+                                                                    pack.price
+                                                                }
+                                                            />
+                                                        </FormField>
+                                                        <Button
+                                                            type="submit"
+                                                            size="sm"
+                                                            disabled={
+                                                                processing
                                                             }
-                                                        />
-                                                    </Field>
-                                                    <Button
-                                                        type="submit"
-                                                        size="sm"
-                                                        disabled={processing}
-                                                        aria-describedby={
-                                                            nameId
-                                                        }
-                                                    >
-                                                        {t('Save')}
-                                                    </Button>
+                                                            aria-describedby={
+                                                                nameId
+                                                            }
+                                                        >
+                                                            {t('Save')}
+                                                        </Button>
+                                                    </div>
                                                 </>
                                             )}
                                         </Form>
-                                        <Form
-                                            {...archivePack.form(pack.id)}
-                                            options={{ preserveScroll: true }}
-                                        >
-                                            {({ processing }) => (
-                                                <Button
-                                                    type="submit"
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    disabled={processing}
-                                                    aria-describedby={nameId}
-                                                >
-                                                    {t('Archive')}
-                                                </Button>
+                                        <ConfirmAction
+                                            form={archivePack.form(pack.id)}
+                                            label={t('Archive')}
+                                            describedBy={nameId}
+                                            title={t('Archive this pack?')}
+                                            description={t(
+                                                'Barcodes for this pack are archived with it; restoring brings back those no other item has taken.',
                                             )}
-                                        </Form>
+                                            confirmLabel={t('Archive the pack')}
+                                        />
                                     </div>
                                 ) : (
                                     pack.price !== '' && (
@@ -1207,8 +1571,9 @@ function Packs({
                             <legend className="text-base font-semibold">
                                 {t('Add a pack')}
                             </legend>
+                            <FormErrors errors={errors} />
                             <div className="grid gap-3 sm:grid-cols-2">
-                                <Field
+                                <FormField
                                     id="new-pack-unit"
                                     label={t('Pack unit')}
                                     error={errors.unit_id}
@@ -1223,26 +1588,20 @@ function Packs({
                                         <option value="" disabled>
                                             {t('Choose the unit')}
                                         </option>
-                                        {units
-                                            .filter(
-                                                (unit) =>
-                                                    unit.id !==
-                                                    item.base_unit.id,
-                                            )
-                                            .map((unit) => (
-                                                <option
-                                                    key={unit.id}
-                                                    value={unit.id}
-                                                >
-                                                    {unit.name} ({unit.symbol})
-                                                </option>
-                                            ))}
+                                        {packUnits.map((unit) => (
+                                            <option
+                                                key={unit.id}
+                                                value={unit.id}
+                                            >
+                                                {unit.name} ({unit.symbol})
+                                            </option>
+                                        ))}
                                     </select>
-                                </Field>
-                                <Field
+                                </FormField>
+                                <FormField
                                     id="new-pack-factor"
                                     label={t(':unit in one pack', {
-                                        unit: item.base_unit.symbol,
+                                        unit: item.base_unit.name,
                                     })}
                                     error={errors.factor}
                                 >
@@ -1253,8 +1612,8 @@ function Packs({
                                         inputMode="decimal"
                                         maxLength={20}
                                     />
-                                </Field>
-                                <Field
+                                </FormField>
+                                <FormField
                                     id="new-pack-purpose"
                                     label={t('Used for')}
                                     error={errors.purpose}
@@ -1278,8 +1637,8 @@ function Packs({
                                             </option>
                                         ))}
                                     </select>
-                                </Field>
-                                <Field
+                                </FormField>
+                                <FormField
                                     id="new-pack-price"
                                     label={t('Pack price (₹, optional)')}
                                     error={errors.price}
@@ -1290,7 +1649,7 @@ function Packs({
                                         inputMode="decimal"
                                         maxLength={20}
                                     />
-                                </Field>
+                                </FormField>
                             </div>
                             <div>
                                 <Button type="submit" disabled={processing}>
@@ -1301,26 +1660,36 @@ function Packs({
                     )}
                 </Form>
             )}
+            {item.archived_packs.length > 0 && (
+                <div className="grid gap-2">
+                    <h3 className="text-sm font-semibold">
+                        {t('Archived packs')}
+                    </h3>
+                    <ul className="grid gap-2">
+                        {item.archived_packs.map((pack) => (
+                            <li
+                                key={pack.id}
+                                className="flex flex-wrap items-center gap-3 text-sm"
+                            >
+                                <span id={`archived-pack-${pack.id}`}>
+                                    {t('1 :pack = :factor :unit', {
+                                        pack: pack.unit,
+                                        factor: pack.factor,
+                                        unit: item.base_unit.name,
+                                    })}
+                                </span>
+                                {canManageWholeBusiness && (
+                                    <ActionButton
+                                        form={restorePack.form(pack.id)}
+                                        label={t('Restore')}
+                                        describedBy={`archived-pack-${pack.id}`}
+                                    />
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
         </section>
-    );
-}
-
-function Field({
-    id,
-    label,
-    error,
-    children,
-}: {
-    id: string;
-    label: string;
-    error?: string;
-    children: React.ReactNode;
-}) {
-    return (
-        <div className="grid gap-2">
-            <Label htmlFor={id}>{label}</Label>
-            {children}
-            <InputError message={error} />
-        </div>
     );
 }

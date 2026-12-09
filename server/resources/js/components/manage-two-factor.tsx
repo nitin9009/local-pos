@@ -1,6 +1,7 @@
 import { Form } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import TwoFactorRecoveryCodes from '@/components/two-factor-recovery-codes';
 import TwoFactorSetupModal from '@/components/two-factor-setup-modal';
@@ -72,8 +73,9 @@ export default function ManageTwoFactor(props: Props) {
                     ) : (
                         <div className="relative inline">
                             <Form {...disable.form()}>
-                                {({ processing, errors }) => (
+                                {({ processing }) => (
                                     <>
+                                        <FormErrors />
                                         <Button
                                             variant="destructive"
                                             type="submit"
@@ -81,14 +83,6 @@ export default function ManageTwoFactor(props: Props) {
                                         >
                                             {t('Disable 2FA')}
                                         </Button>
-                                        {errors.two_factor && (
-                                            <p
-                                                role="alert"
-                                                className="mt-2 text-sm text-destructive-foreground"
-                                            >
-                                                {errors.two_factor}
-                                            </p>
-                                        )}
                                     </>
                                 )}
                             </Form>
@@ -117,9 +111,15 @@ export default function ManageTwoFactor(props: Props) {
                                 onSuccess={() => setShowSetupModal(true)}
                             >
                                 {({ processing }) => (
-                                    <Button type="submit" disabled={processing}>
-                                        {t('Enable 2FA')}
-                                    </Button>
+                                    <>
+                                        <FormErrors />
+                                        <Button
+                                            type="submit"
+                                            disabled={processing}
+                                        >
+                                            {t('Enable 2FA')}
+                                        </Button>
+                                    </>
                                 )}
                             </Form>
                         )}

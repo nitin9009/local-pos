@@ -1,6 +1,7 @@
 import { EmptyState } from '@local-pos/ui';
 import { Form, Head, Link } from '@inertiajs/react';
 import { Bell } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -43,14 +44,17 @@ export default function NoticesIndex({ notices }: { notices: Notice[] }) {
                         options={{ preserveScroll: true }}
                     >
                         {({ processing }) => (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="secondary"
-                                disabled={processing}
-                            >
-                                {t('Mark all as read')}
-                            </Button>
+                            <>
+                                <FormErrors />
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={processing}
+                                >
+                                    {t('Mark all as read')}
+                                </Button>
+                            </>
                         )}
                     </Form>
                 )}
@@ -94,14 +98,17 @@ function NoticeItem({ notice }: { notice: Notice }) {
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="ghost"
-                            disabled={processing}
-                        >
-                            {t('Mark as read')}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                variant="ghost"
+                                disabled={processing}
+                            >
+                                {t('Mark as read')}
+                            </Button>
+                        </>
                     )}
                 </Form>
             )}

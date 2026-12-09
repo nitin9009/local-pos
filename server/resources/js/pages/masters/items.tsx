@@ -6,12 +6,28 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useTrans } from '@/lib/i18n';
+import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
 import { create, edit, index } from '@/routes/items';
 
+type Match = {
+    is_default: boolean;
+    options: Record<string, string>;
+    sku: string | null;
+    sale_price_paise: number;
+    mrp_paise: number | null;
+    cost_paise?: number | null;
+    pack: {
+        unit: string;
+        factor: string;
+        base_unit: string;
+        price_paise: number | null;
+    } | null;
+};
+
 type ItemRow = {
     id: string;
+    match: Match | null;
     name: string;
     kind: 'goods' | 'service';
     category: string | null;
@@ -34,6 +50,7 @@ type Option = { id: string; name: string };
 type Props = {
     items: ItemRow[];
     next: string | null;
+    hasArchived: boolean;
     filters: {
         q: string;
         category: string | null;
@@ -58,6 +75,7 @@ const selectClass =
 export default function ItemsIndex({
     items,
     next,
+    hasArchived,
     filters,
     categories,
     brands,
@@ -140,15 +158,18 @@ export default function ItemsIndex({
                             ))}
                         </select>
                     </div>
-                    <label className="flex h-9 items-center gap-2 text-sm">
+                    <div className="flex h-9 items-center gap-2 text-sm">
                         <input
+                            id="items-archived"
                             type="checkbox"
                             name="archived"
                             value="1"
                             defaultChecked={filters.archived}
                         />
-                        {t('Archived items')}
-                    </label>
+                        <Label htmlFor="items-archived">
+                            {t('Show archived items')}
+                        </Label>
+                    </div>
                     <Button type="submit" variant="secondary">
                         {t('Find')}
                     </Button>
@@ -163,11 +184,32 @@ export default function ItemsIndex({
                             filters.brand ||
                             filters.archived
                                 ? t('No items match')
-                                : t('No items yet')
+                                : hasArchived
+                                  ? t('No active items')
+                                  : t('No items yet')
                         }
-                        description={t(
-                            'Add the goods and services you sell. Each item gets a main variant for its price and barcode.',
-                        )}
+                        description={
+                            hasArchived
+                                ? t(
+                                      'Every item is archived. Open the archived items to restore one.',
+                                  )
+                                : t(
+                                      'Add the goods and services you sell. Each item gets a main variant for its price and barcode.',
+                                  )
+                        }
+                        action={
+                            hasArchived ? (
+                                <Button asChild variant="secondary">
+                                    <Link
+                                        href={index.url({
+                                            query: { archived: '1' },
+                                        })}
+                                    >
+                                        {t('Show archived items')}
+                                    </Link>
+                                </Button>
+                            ) : undefined
+                        }
                     />
                 ) : (
                     <ul className="grid gap-3" aria-label={t('Items')}>
@@ -217,6 +259,15 @@ function ItemCard({
     canSeeCost: boolean;
 }) {
     const { t } = useTrans();
+    // A barcode or SKU found a variant or a pack: its own prices, not the
+    // main variant's.
+    const match = item.match;
+    const prices = match ?? {
+        sale_price_paise: item.sale_price_paise,
+        mrp_paise: item.mrp_paise,
+        cost_paise: item.cost_paise,
+    };
+    const options = Object.entries(match?.options ?? {});
 
     return (
         <li className="grid gap-2 rounded-xl border p-4">
@@ -239,25 +290,58 @@ function ItemCard({
                     </Badge>
                 )}
             </div>
+            {match !== null && (options.length > 0 || match.pack !== null) && (
+                <p className="text-sm" role="status">
+                    {t('The search found')}{' '}
+                    <span className="font-medium">
+                        {match.pack !== null
+                            ? t(':pack of :factor :unit', {
+                                  pack: match.pack.unit,
+                                  factor: match.pack.factor,
+                                  unit: match.pack.base_unit,
+                              })
+                            : options
+                                  .map(([name, value]) => `${name}: ${value}`)
+                                  .join(', ')}
+                    </span>
+                    {match.pack !== null && options.length > 0 && (
+                        <>
+                            {' · '}
+                            {options
+                                .map(([name, value]) => `${name}: ${value}`)
+                                .join(', ')}
+                        </>
+                    )}
+                    {match.pack !== null && (
+                        <>
+                            {' · '}
+                            {t('Pack price')}:{' '}
+                            {match.pack.price_paise === null
+                                ? '—'
+                                : `₹${formatRupees(match.pack.price_paise)}`}
+                        </>
+                    )}
+                </p>
+            )}
             <dl className="grid gap-1 text-sm sm:grid-cols-2 lg:grid-cols-4">
                 <Detail term={t('Sale price')}>
-                    {item.sale_price_paise === null
+                    {prices.sale_price_paise === null
                         ? '—'
-                        : `₹${formatRupees(item.sale_price_paise)}`}
+                        : `₹${formatRupees(prices.sale_price_paise)}`}
                     {' / '}
                     {item.unit}
                 </Detail>
                 <Detail term={t('MRP')}>
-                    {item.mrp_paise === null
+                    {prices.mrp_paise === null
                         ? '—'
-                        : `₹${formatRupees(item.mrp_paise)}`}
+                        : `₹${formatRupees(prices.mrp_paise)}`}
                 </Detail>
                 {canSeeCost && (
                     <Detail term={t('Cost')}>
-                        {item.cost_paise === null ||
-                        item.cost_paise === undefined
+                        {prices.cost_paise === null ||
+                        prices.cost_paise === undefined
                             ? '—'
-                            : `₹${formatRupees(item.cost_paise)}`}
+                            : `₹${formatRupees(prices.cost_paise)}`}
                     </Detail>
                 )}
                 <Detail term={t('Tax rate')}>
@@ -280,7 +364,9 @@ function ItemCard({
                         </Badge>
                     )}
                 </Detail>
-                <Detail term={t('SKU')}>{item.sku ?? '—'}</Detail>
+                <Detail term={t('SKU')}>
+                    {(match !== null ? match.sku : item.sku) ?? '—'}
+                </Detail>
                 <Detail term={t('Category')}>{item.category ?? '—'}</Detail>
                 <Detail term={t('Brand')}>{item.brand ?? '—'}</Detail>
             </dl>
@@ -302,3 +388,12 @@ function Detail({
         </div>
     );
 }
+
+ItemsIndex.layout = {
+    breadcrumbs: [
+        {
+            title: tk('Items'),
+            href: index(),
+        },
+    ],
+};

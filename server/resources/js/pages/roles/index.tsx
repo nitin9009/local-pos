@@ -1,6 +1,7 @@
 import { EmptyState } from '@local-pos/ui';
 import { Form, Head, Link } from '@inertiajs/react';
 import { Lock, ShieldCheck, Users } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -199,6 +200,7 @@ export default function RolesIndex({
                                             >
                                                 {({ processing, errors }) => (
                                                     <>
+                                                        <FormErrors className="basis-full" />
                                                         <div className="grid gap-1">
                                                             <Label
                                                                 htmlFor={`archive-${role.id}`}
@@ -214,9 +216,9 @@ export default function RolesIndex({
                                                                 maxLength={500}
                                                             />
                                                             <InputError
+                                                                id={`archive-${role.id}-error`}
                                                                 message={
-                                                                    errors.reason ??
-                                                                    errors.role
+                                                                    errors.reason
                                                                 }
                                                             />
                                                         </div>

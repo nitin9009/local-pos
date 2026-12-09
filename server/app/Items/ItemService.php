@@ -7,6 +7,8 @@ namespace App\Items;
 use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
+use App\Masters\DefaultMasters;
+use App\Masters\UnitKinds;
 use App\Models\Brand;
 use App\Models\Item;
 use App\Models\ItemBarcode;
@@ -18,7 +20,9 @@ use App\Models\Unit;
 use App\Models\UnitConversion;
 use App\Models\User;
 use App\Support\Decimal;
+use App\Support\Refusals;
 use App\Tax\HsnCodes;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
@@ -62,15 +66,26 @@ final readonly class ItemService
     public function create(User $actor, array $data, array $variant, ?string $barcode = null): Item
     {
         $this->access->assertCanManage($actor);
+        $refusals = new Refusals;
 
         if (! in_array($data['kind'], Item::KINDS, true)) {
-            throw new InvalidArgumentException((string) __('Choose whether this is goods or a service.'));
+            $refusals->add('kind', (string) __('Choose whether this is goods or a service.'));
         }
 
-        $data = $this->validItem($data, null);
-        $this->assertActive(Unit::query()->whereKey($data['base_unit_id'])->whereNull('archived_at')->exists(), (string) __('Choose a unit in use.'));
-        $variant = $this->validVariant($actor, $variant, $data['prices_include_tax']);
-        $code = $barcode === null || trim($barcode) === '' ? null : Barcodes::normalise($barcode);
+        $data = $this->validItem($data, null, $refusals);
+
+        if (! Unit::query()->whereKey($data['base_unit_id'])->whereNull('archived_at')->exists()) {
+            $refusals->add('base_unit_id', (string) __('Choose a unit in use.'));
+        }
+
+        $variant = $this->validVariant($actor, $variant, $data['prices_include_tax'], null, $refusals);
+        $code = $barcode === null || trim($barcode) === '' ? null : $refusals->check('barcode', fn (): array => Barcodes::normalise($barcode));
+
+        if ($code !== null) {
+            $refusals->check('barcode', fn () => $this->assertBarcodeFree($code['barcode']));
+        }
+
+        $refusals->throwIfAny();
 
         return $this->saving(function () use ($actor, $data, $variant, $code): Item {
             $item = new Item($data);
@@ -115,13 +130,16 @@ final readonly class ItemService
             $this->access->assertCanManageWholeBusiness($actor);
         }
 
-        $data = $this->validItem([...$changes, 'kind' => $item->kind, 'base_unit_id' => $item->base_unit_id], $item);
+        $refusals = new Refusals;
+        $data = $this->validItem([...$changes, 'kind' => $item->kind, 'base_unit_id' => $item->base_unit_id], $item, $refusals);
 
         if ($data['prices_include_tax'] && ! $item->prices_include_tax) {
             foreach (ItemVariant::query()->where('item_id', $item->id)->whereNull('archived_at')->get(['mrp_paise', 'sale_price_paise']) as $variant) {
-                self::assertWithinMrp($variant->sale_price_paise, $variant->mrp_paise);
+                $refusals->check('prices_include_tax', fn () => self::assertWithinMrp($variant->sale_price_paise, $variant->mrp_paise));
             }
         }
+
+        $refusals->throwIfAny();
 
         return $this->saving(function () use ($actor, $item, $data): Item {
             $item->fill(array_diff_key($data, ['kind' => true, 'base_unit_id' => true]));
@@ -147,40 +165,107 @@ final readonly class ItemService
         $this->assertItemInUse($item);
 
         return $this->db->connection()->transaction(function () use ($actor, $item): Item {
-            $item->archived_at = now();
+            // One time for the item and its barcodes, so a restore knows
+            // which barcodes went with it.
+            $at = now();
+            $item->archived_at = $at;
             $item->save();
             $this->audit->recordChange('item.archived', $item, RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             $variants = ItemVariant::query()->where('item_id', $item->id)->pluck('id')->all();
-            $this->archiveBarcodes($actor, ItemBarcode::query()->whereIn('variant_id', $variants));
+            $this->archiveBarcodes($actor, ItemBarcode::query()->whereIn('variant_id', $variants), $at);
 
             return $item;
         });
     }
 
     /**
-     * @param  VariantData  $data
+     * Brings an archived item back, with the barcodes archived with it
+     * that no other item has taken since. Its variants and packs were
+     * never archived with it, so their SKUs are still its own.
+     *
+     * @return list<string> the barcodes that stay archived, and why
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function addVariant(User $actor, Item $item, array $data): ItemVariant
+    public function restore(User $actor, Item $item): array
+    {
+        $this->access->assertCanManageWholeBusiness($actor);
+        $archivedAt = $this->archivedAt($item->archived_at, (string) __('This item is in use.'));
+
+        return $this->saving(function () use ($actor, $item, $archivedAt): array {
+            $item->archived_at = null;
+            $item->save();
+            $this->audit->recordChange('item.restored', $item, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            $variants = ItemVariant::query()->where('item_id', $item->id)->whereNull('archived_at')->pluck('id')->all();
+
+            return $this->restoreBarcodes($actor, ItemBarcode::query()->whereIn('variant_id', $variants), $archivedAt);
+        });
+    }
+
+    /**
+     * @param  VariantData  $data
+     * @param  array<string, string>  $mainOptions  the main variant's, when it has none yet
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function addVariant(User $actor, Item $item, array $data, array $mainOptions = []): ItemVariant
     {
         $this->access->assertCanManage($actor);
         $this->assertItemInUse($item);
-        $data = $this->validVariant($actor, $data, $item->prices_include_tax);
+        $refusals = new Refusals;
+        $data = $this->validVariant($actor, $data, $item->prices_include_tax, null, $refusals);
 
-        if ($data['options'] === []) {
-            throw new InvalidArgumentException((string) __('Give the variant at least one option, such as Size: M.'));
+        if ($data['options'] === [] && ! $refusals->has('options')) {
+            $refusals->add('options', (string) __('Give the variant at least one option, such as Size: M.'));
         }
 
-        return $this->saving(function () use ($actor, $item, $data): ItemVariant {
+        // The first extra variant: the main one needs options too, or the
+        // two can't be told apart.
+        $main = $this->mainNeedingOptions($item);
+
+        if ($main !== null) {
+            $mainOptions = $refusals->check('main_options', fn (): array => self::validOptions($mainOptions)) ?? [];
+
+            if ($mainOptions === [] && ! $refusals->has('main_options')) {
+                $refusals->add('main_options', (string) __('Give the main variant its options too, such as Size: M.'));
+            } elseif ($mainOptions !== [] && $mainOptions == $data['options']) {
+                $refusals->add('main_options', (string) __('The main variant and the new one need different options.'));
+            }
+        }
+
+        $refusals->throwIfAny();
+
+        return $this->saving(function () use ($actor, $item, $data, $main, $mainOptions): ItemVariant {
+            $context = RequestContext::fromRequest(request());
+            $by = Actor::user($actor->id);
+
+            if ($main !== null) {
+                $main->options = $mainOptions;
+                $main->save();
+                $this->audit->recordChange('item_variant.changed', $main, $context, $by);
+            }
+
             $variant = new ItemVariant(['item_id' => $item->id, ...$data]);
             $variant->save();
 
-            $this->audit->record('item_variant.created', $variant, null, ['item_id' => $item->id, 'is_default' => false, ...$data], RequestContext::fromRequest(request()), Actor::user($actor->id));
+            $this->audit->record('item_variant.created', $variant, null, ['item_id' => $item->id, 'is_default' => false, ...$data], $context, $by);
 
             return $variant;
         });
+    }
+
+    /**
+     * The item's main variant, when it has no options and no other variant
+     * in use: the moment an extra variant needs it to have some.
+     */
+    public function mainNeedingOptions(Item $item): ?ItemVariant
+    {
+        $variants = ItemVariant::query()->where('item_id', $item->id)->whereNull('archived_at')->get();
+        $main = $variants->firstWhere('is_default', true);
+
+        return $variants->count() === 1 && $main instanceof ItemVariant && $main->options === [] ? $main : null;
     }
 
     /**
@@ -196,11 +281,14 @@ final readonly class ItemService
     {
         $this->access->assertCanManage($actor);
         $this->assertVariantInUse($variant);
-        $data = $this->validVariant($actor, $data, $variant->item->prices_include_tax, $variant->id);
+        $refusals = new Refusals;
+        $data = $this->validVariant($actor, $data, $variant->item->prices_include_tax, $variant->id, $refusals);
 
-        if (! $variant->is_default && $data['options'] === []) {
-            throw new InvalidArgumentException((string) __('Give the variant at least one option, such as Size: M.'));
+        if (! $variant->is_default && $data['options'] === [] && ! $refusals->has('options')) {
+            $refusals->add('options', (string) __('Give the variant at least one option, such as Size: M.'));
         }
+
+        $refusals->throwIfAny();
 
         $priceChanged = $data['sale_price_paise'] !== $variant->sale_price_paise
             || $data['mrp_paise'] !== $variant->mrp_paise
@@ -237,12 +325,49 @@ final readonly class ItemService
         }
 
         return $this->db->connection()->transaction(function () use ($actor, $variant): ItemVariant {
-            $variant->archived_at = now();
+            $at = now();
+            $variant->archived_at = $at;
             $variant->save();
             $this->audit->recordChange('item_variant.archived', $variant, RequestContext::fromRequest(request()), Actor::user($actor->id));
-            $this->archiveBarcodes($actor, ItemBarcode::query()->where('variant_id', $variant->id));
+            $this->archiveBarcodes($actor, ItemBarcode::query()->where('variant_id', $variant->id), $at);
 
             return $variant;
+        });
+    }
+
+    /**
+     * Brings a variant back with the barcodes archived with it that are
+     * still free. A SKU another variant has taken since is left off.
+     *
+     * @return list<string> what stays off, and why
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function restoreVariant(User $actor, ItemVariant $variant): array
+    {
+        $this->access->assertCanManageWholeBusiness($actor);
+        $archivedAt = $this->archivedAt($variant->archived_at, (string) __('This variant is in use.'));
+        $this->assertItemInUse($variant->item);
+
+        return $this->saving(function () use ($actor, $variant, $archivedAt): array {
+            $left = [];
+            // = only (ADR 0028 §7).
+            $holder = $variant->sku === null ? null : ItemVariant::query()
+                ->where('sku', $variant->sku)
+                ->whereNull('archived_at')
+                ->with('item:id,name')
+                ->first();
+
+            if ($holder !== null) {
+                $left[] = (string) __('SKU :sku is now on “:item”, so the variant comes back without it.', ['sku' => $variant->sku, 'item' => $holder->item->name]);
+                $variant->sku = null;
+            }
+
+            $variant->archived_at = null;
+            $variant->save();
+            $this->audit->recordChange('item_variant.restored', $variant, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return [...$left, ...$this->restoreBarcodes($actor, ItemBarcode::query()->where('variant_id', $variant->id), $archivedAt)];
         });
     }
 
@@ -261,46 +386,48 @@ final readonly class ItemService
             throw new InvalidArgumentException((string) __('Packs are for goods, not services.'));
         }
 
-        $this->assertActive(! $unit->isArchived(), (string) __('Choose a unit in use.'));
+        $refusals = new Refusals;
+        $base = $item->baseUnit;
 
-        if ($unit->id === $item->base_unit_id) {
-            throw new InvalidArgumentException((string) __('A pack is in a different unit from the item’s own unit.'));
+        if ($unit->isArchived()) {
+            $refusals->add('unit_id', (string) __('Choose a unit in use.'));
+        } elseif ($unit->id === $item->base_unit_id) {
+            $refusals->add('unit_id', (string) __('A pack is in a different unit from the item’s own unit.'));
+        } elseif (UnitKinds::measures($unit->uqc_code) !== UnitKinds::measures($base->uqc_code)) {
+            $refusals->add('unit_id', UnitKinds::measures($base->uqc_code)
+                ? (string) __('This item is measured in :unit, so its packs are measures too, such as a kilogram or a litre.', ['unit' => self::unitName($base)])
+                : (string) __('This item is counted in :unit, so its packs are counted too, such as a box or a dozen.', ['unit' => self::unitName($base)]));
         }
 
         if (! in_array($purpose, ItemPack::PURPOSES, true)) {
-            throw new InvalidArgumentException((string) __('Choose whether the pack is for selling, buying or both.'));
+            $refusals->add('purpose', (string) __('Choose whether the pack is for selling, buying or both.'));
         }
 
         $factor = Decimal::parse($factor, 12, 3);
 
         if ($factor === null || Decimal::isZero($factor)) {
-            throw new InvalidArgumentException((string) __('Enter how many of the item’s unit are in one pack, with up to 3 decimal places.'));
+            $refusals->add('factor', (string) __('Enter how many of the item’s unit are in one pack, with up to 3 decimal places.'));
+        } elseif (! $refusals->has('unit_id')) {
+            $refusals->check('factor', fn () => $this->assertConversionFactor($item, $base, $unit, $factor));
+            $places = str_contains($factor, '.') ? strlen($factor) - (int) strpos($factor, '.') - 1 : 0;
+
+            if ($places > $base->decimals) {
+                $refusals->add('factor', (string) __(':unit is counted to :places decimal places, so a pack can’t hold :factor.', [
+                    'unit' => self::unitName($base),
+                    'places' => $base->decimals,
+                    'factor' => $factor,
+                ]));
+            }
         }
 
-        $base = $item->baseUnit;
-        $this->assertConversionFactor($item, $base, $unit, $factor);
-        $places = str_contains($factor, '.') ? strlen($factor) - (int) strpos($factor, '.') - 1 : 0;
+        $refusals->check('price', fn () => $this->assertPrice($pricePaise));
 
-        if ($places > $base->decimals) {
-            throw new InvalidArgumentException((string) __(':unit is counted to :places decimal places, so a pack can’t hold :factor.', [
-                'unit' => $base->symbol,
-                'places' => $base->decimals,
-                'factor' => $factor,
-            ]));
+        if ($factor !== null && ! $refusals->has('unit_id') && ! $refusals->has('factor') && $this->packInUse($item->id, $unit->id, $factor)) {
+            $refusals->add('factor', (string) __('This item already has that pack.'));
         }
 
-        $this->assertPrice($pricePaise);
-
-        $taken = ItemPack::query()
-            ->where('item_id', $item->id)
-            ->where('unit_id', $unit->id)
-            ->where('factor', $factor)
-            ->whereNull('archived_at')
-            ->exists();
-
-        if ($taken) {
-            throw new InvalidArgumentException((string) __('This item already has that pack.'));
-        }
+        $refusals->throwIfAny();
+        assert($factor !== null);
 
         return $this->saving(function () use ($actor, $item, $unit, $factor, $purpose, $pricePaise): ItemPack {
             $pack = new ItemPack(['item_id' => $item->id, 'unit_id' => $unit->id, 'factor' => $factor, 'purpose' => $purpose, 'price_paise' => $pricePaise]);
@@ -327,7 +454,9 @@ final readonly class ItemService
     {
         $this->access->assertCanManageWholeBusiness($actor);
         $this->assertPackInUse($pack);
-        $this->assertPrice($pricePaise);
+        $refusals = new Refusals;
+        $refusals->check('price', fn () => $this->assertPrice($pricePaise));
+        $refusals->throwIfAny();
 
         return $this->db->connection()->transaction(function () use ($actor, $pack, $pricePaise): ItemPack {
             $pack->price_paise = $pricePaise;
@@ -352,12 +481,40 @@ final readonly class ItemService
         $this->assertPackInUse($pack);
 
         return $this->db->connection()->transaction(function () use ($actor, $pack): ItemPack {
-            $pack->archived_at = now();
+            $at = now();
+            $pack->archived_at = $at;
             $pack->save();
             $this->audit->recordChange('item_pack.archived', $pack, RequestContext::fromRequest(request()), Actor::user($actor->id));
-            $this->archiveBarcodes($actor, ItemBarcode::query()->where('pack_id', $pack->id));
+            $this->archiveBarcodes($actor, ItemBarcode::query()->where('pack_id', $pack->id), $at);
 
             return $pack;
+        });
+    }
+
+    /**
+     * Brings a pack back with the barcodes archived with it that are still
+     * free, unless the item has the same pack in use again.
+     *
+     * @return list<string> the barcodes that stay archived, and why
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function restorePack(User $actor, ItemPack $pack): array
+    {
+        $this->access->assertCanManageWholeBusiness($actor);
+        $archivedAt = $this->archivedAt($pack->archived_at, (string) __('This pack is in use.'));
+        $this->assertItemInUse($pack->item);
+
+        if ($this->packInUse($pack->item_id, $pack->unit_id, $pack->factor)) {
+            throw new InvalidArgumentException((string) __('This item has the same pack in use again.'));
+        }
+
+        return $this->saving(function () use ($actor, $pack, $archivedAt): array {
+            $pack->archived_at = null;
+            $pack->save();
+            $this->audit->recordChange('item_pack.restored', $pack, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $this->restoreBarcodes($actor, ItemBarcode::query()->where('pack_id', $pack->id), $archivedAt);
         });
     }
 
@@ -371,11 +528,20 @@ final readonly class ItemService
         $this->access->assertCanManage($actor);
         $this->assertVariantInUse($variant);
 
+        $refusals = new Refusals;
+
         if ($pack !== null && ($pack->item_id !== $variant->item_id || $pack->isArchived())) {
-            throw new InvalidArgumentException((string) __('Choose a pack of this item that is in use.'));
+            $refusals->add('pack_id', (string) __('Choose a pack of this item that is in use.'));
         }
 
-        $code = Barcodes::normalise($barcode);
+        $code = $refusals->check('barcode', fn (): array => Barcodes::normalise($barcode));
+
+        if ($code !== null) {
+            $refusals->check('barcode', fn () => $this->assertBarcodeFree($code['barcode']));
+        }
+
+        $refusals->throwIfAny();
+        assert($code !== null);
 
         return $this->saving(fn (): ItemBarcode => $this->saveBarcode($actor, $variant, $pack, $code));
     }
@@ -407,16 +573,7 @@ final readonly class ItemService
      */
     private function saveBarcode(User $actor, ItemVariant $variant, ?ItemPack $pack, array $code): ItemBarcode
     {
-        // = only: leakproof, so it uses the index (ADR 0028 §7).
-        $holder = ItemBarcode::query()
-            ->where('barcode', $code['barcode'])
-            ->whereNull('archived_at')
-            ->with('variant.item:id,name')
-            ->first();
-
-        if ($holder !== null) {
-            throw new InvalidArgumentException((string) __('This barcode is already on “:item”. Archive it there first.', ['item' => $holder->variant->item->name]));
-        }
+        $this->assertBarcodeFree($code['barcode']);
 
         $barcode = new ItemBarcode(['variant_id' => $variant->id, 'pack_id' => $pack?->id, ...$code]);
         $barcode->save();
@@ -430,16 +587,104 @@ final readonly class ItemService
         return $barcode;
     }
 
+    private function assertBarcodeFree(string $code): void
+    {
+        $holder = $this->barcodeHolder($code);
+
+        if ($holder !== null) {
+            throw new InvalidArgumentException((string) __('This barcode is already on “:item”. Archive it there first.', ['item' => $holder]));
+        }
+    }
+
+    /**
+     * The item an active barcode is on, by = only: leakproof, so it uses
+     * the index (ADR 0028 §7).
+     */
+    private function barcodeHolder(string $code): ?string
+    {
+        return ItemBarcode::query()
+            ->where('barcode', $code)
+            ->whereNull('archived_at')
+            ->with('variant.item:id,name')
+            ->first()
+            ?->variant->item->name;
+    }
+
     /**
      * @param  Builder<ItemBarcode>  $barcodes
      */
-    private function archiveBarcodes(User $actor, Builder $barcodes): void
+    private function archiveBarcodes(User $actor, Builder $barcodes, CarbonImmutable $at): void
     {
         foreach ($barcodes->whereNull('archived_at')->get() as $barcode) {
-            $barcode->archived_at = now();
+            $barcode->archived_at = $at;
             $barcode->save();
             $this->audit->recordChange('item_barcode.archived', $barcode, RequestContext::fromRequest(request()), Actor::user($actor->id));
         }
+    }
+
+    /**
+     * Brings back the barcodes archived with something at $archivedAt: the
+     * same time, or a moment after for those archived before 9 Dec 2026,
+     * when each took its own time. A barcode archived on its own before
+     * stays archived; one another item has taken since, or whose pack is
+     * archived, stays archived and is listed.
+     *
+     * @param  Builder<ItemBarcode>  $barcodes
+     * @return list<string>
+     */
+    private function restoreBarcodes(User $actor, Builder $barcodes, CarbonImmutable $archivedAt): array
+    {
+        $left = [];
+        $found = $barcodes
+            ->where('archived_at', '>=', $archivedAt)
+            ->where('archived_at', '<=', $archivedAt->addSeconds(5))
+            ->with('pack:id,archived_at')
+            ->orderBy('id')
+            ->get();
+
+        foreach ($found as $barcode) {
+            $holder = $this->barcodeHolder($barcode->barcode);
+
+            if ($holder !== null) {
+                $left[] = (string) __('Barcode :barcode is now on “:item”.', ['barcode' => $barcode->barcode, 'item' => $holder]);
+
+                continue;
+            }
+
+            if ($barcode->pack !== null && $barcode->pack->isArchived()) {
+                continue;
+            }
+
+            $barcode->archived_at = null;
+            $barcode->save();
+            $this->audit->recordChange('item_barcode.restored', $barcode, RequestContext::fromRequest(request()), Actor::user($actor->id));
+        }
+
+        return $left;
+    }
+
+    private function packInUse(string $itemId, string $unitId, string $factor): bool
+    {
+        return ItemPack::query()
+            ->where('item_id', $itemId)
+            ->where('unit_id', $unitId)
+            ->where('factor', $factor)
+            ->whereNull('archived_at')
+            ->exists();
+    }
+
+    /**
+     * When something was archived, refusing what is in use.
+     */
+    private function archivedAt(?CarbonImmutable $archivedAt, string $inUse): CarbonImmutable
+    {
+        return $archivedAt ?? throw new InvalidArgumentException($inUse);
+    }
+
+    /** A unit by its name in the reader's language: "Pieces", "टुकड़े". */
+    private static function unitName(Unit $unit): string
+    {
+        return DefaultMasters::shownName('units', $unit->system_key, $unit->name);
     }
 
     /**
@@ -449,31 +694,36 @@ final readonly class ItemService
      * @param  ItemData  $data
      * @return ItemData
      */
-    private function validItem(array $data, ?Item $existing): array
+    private function validItem(array $data, ?Item $existing, Refusals $refusals): array
     {
         $name = trim((string) preg_replace('/\s+/u', ' ', $data['name']));
 
         if ($name === '' || mb_strlen($name) > Item::NAME_MAX) {
-            throw new InvalidArgumentException((string) __('Give the item a name of up to :max characters.', ['max' => Item::NAME_MAX]));
+            $refusals->add('name', (string) __('Give the item a name of up to :max characters.', ['max' => Item::NAME_MAX]));
         }
 
         $data['name'] = $name;
         $data['hsn_code'] = self::hsnOrNull($data['hsn_code']);
 
-        if ($data['category_id'] !== null && $data['category_id'] !== $existing?->category_id) {
-            $this->assertActive(ItemCategory::query()->whereKey($data['category_id'])->whereNull('archived_at')->exists(), (string) __('Choose a category in use.'));
+        if ($data['category_id'] !== null && $data['category_id'] !== $existing?->category_id
+            && ! ItemCategory::query()->whereKey($data['category_id'])->whereNull('archived_at')->exists()) {
+            $refusals->add('category_id', (string) __('Choose a category in use.'));
         }
 
-        if ($data['brand_id'] !== null && $data['brand_id'] !== $existing?->brand_id) {
-            $this->assertActive(Brand::query()->whereKey($data['brand_id'])->whereNull('archived_at')->exists(), (string) __('Choose a brand in use.'));
+        if ($data['brand_id'] !== null && $data['brand_id'] !== $existing?->brand_id
+            && ! Brand::query()->whereKey($data['brand_id'])->whereNull('archived_at')->exists()) {
+            $refusals->add('brand_id', (string) __('Choose a brand in use.'));
         }
 
-        if ($data['tax_rate_id'] !== $existing?->tax_rate_id) {
-            $this->assertActive(TaxRate::query()->whereKey($data['tax_rate_id'])->whereNull('archived_at')->exists(), (string) __('Choose a tax rate in use.'));
+        if ($data['tax_rate_id'] !== $existing?->tax_rate_id
+            && ! TaxRate::query()->whereKey($data['tax_rate_id'])->whereNull('archived_at')->exists()) {
+            $refusals->add('tax_rate_id', (string) __('Choose a tax rate in use.'));
         }
 
-        if ($data['hsn_code'] !== null && $data['hsn_code'] !== $existing?->hsn_code) {
-            $this->assertHsn($data['hsn_code'], $data['kind']);
+        $hsn = $data['hsn_code'];
+
+        if ($hsn !== null && $hsn !== $existing?->hsn_code) {
+            $refusals->check('hsn_code', fn () => $this->assertHsn($hsn, $data['kind']));
         }
 
         return $data;
@@ -483,42 +733,41 @@ final readonly class ItemService
      * @param  VariantData  $data
      * @return VariantData
      */
-    private function validVariant(User $actor, array $data, bool $pricesIncludeTax, ?string $except = null): array
+    private function validVariant(User $actor, array $data, bool $pricesIncludeTax, ?string $except, Refusals $refusals): array
     {
         if (array_key_exists('cost_paise', $data)) {
             $this->access->assertCanSeeCost($actor);
-            $this->assertPrice($data['cost_paise']);
+            $cost = $data['cost_paise'];
+            $refusals->check('cost', fn () => $this->assertPrice($cost));
         }
 
-        $this->assertPrice($data['sale_price_paise']);
-        $this->assertPrice($data['mrp_paise']);
+        $refusals->check('sale_price', fn () => $this->assertPrice($data['sale_price_paise']));
+        $refusals->check('mrp', fn () => $this->assertPrice($data['mrp_paise']));
 
-        if ($pricesIncludeTax) {
-            self::assertWithinMrp($data['sale_price_paise'], $data['mrp_paise']);
+        if ($pricesIncludeTax && ! $refusals->has('sale_price') && ! $refusals->has('mrp')) {
+            $refusals->check('sale_price', fn () => self::assertWithinMrp($data['sale_price_paise'], $data['mrp_paise']));
         }
 
         $sku = $data['sku'] === null ? '' : strtoupper(trim($data['sku']));
-
-        if ($sku !== '' && preg_match('/^[!-~]{1,40}$/', $sku) !== 1) {
-            throw new InvalidArgumentException((string) __('A SKU is up to 40 letters, digits or symbols, with no spaces.'));
-        }
-
         $data['sku'] = $sku === '' ? null : $sku;
 
-        if ($data['sku'] !== null) {
+        if ($sku !== '' && preg_match('/^[!-~]{1,40}$/', $sku) !== 1) {
+            $refusals->add('sku', (string) __('A SKU is up to 40 letters, digits or symbols, with no spaces.'));
+        } elseif ($sku !== '') {
             // = only (ADR 0028 §7).
             $taken = ItemVariant::query()
-                ->where('sku', $data['sku'])
+                ->where('sku', $sku)
                 ->whereNull('archived_at')
                 ->when($except !== null, fn ($query) => $query->whereKeyNot($except))
                 ->exists();
 
             if ($taken) {
-                throw new InvalidArgumentException((string) __('Another item already uses this SKU.'));
+                $refusals->add('sku', (string) __('Another item already uses this SKU.'));
             }
         }
 
-        $data['options'] = self::validOptions($data['options']);
+        $options = $data['options'];
+        $data['options'] = $refusals->check('options', fn (): array => self::validOptions($options)) ?? [];
 
         return $data;
     }
@@ -562,7 +811,9 @@ final readonly class ItemService
         $found = $this->hsn->find($code);
 
         if ($found === null) {
-            throw new InvalidArgumentException((string) __('This HSN or SAC code isn’t in the code library.'));
+            throw new InvalidArgumentException($this->hsn->isLoaded()
+                ? (string) __('This HSN or SAC code isn’t in the code library.')
+                : (string) __('The HSN library hasn’t been loaded yet, so leave this blank for now.'));
         }
 
         if ($found['retired']) {
@@ -650,13 +901,6 @@ final readonly class ItemService
         $code = $code === null ? '' : (string) preg_replace('/\s+/', '', $code);
 
         return $code === '' ? null : $code;
-    }
-
-    private function assertActive(bool $ok, string $refusal): void
-    {
-        if (! $ok) {
-            throw new InvalidArgumentException($refusal);
-        }
     }
 
     private function assertItemInUse(Item $item): void

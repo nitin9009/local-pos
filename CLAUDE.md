@@ -142,6 +142,13 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - `TranslationsTest` enforces this. The Hindi should be reviewed by a native speaker before customers see it.
 - Colours come from the tokens in `packages/ui/src/tokens.css`. `DesignTokensContrastTest` checks AA in light and dark: 4.5:1 for text, 3:1 for focus rings and field borders.
 - Everything works from the keyboard: labelled controls, visible focus, `role="status"` for messages, and no `tabIndex={-1}` on controls.
+- Form errors show by their fields, all at once (ADR 0028 amendment of 9 Dec 2026):
+  - every form has `<FormErrors />` first (it reads its `<Form>`'s errors; pass `errors` otherwise). It lists each problem with a link to its field and moves focus to the first;
+  - each field has its error under it: `FormField`, or `InputError` with the id `<control id>-error`. A control not found by its `name` gets `data-field="<key>"`;
+  - no page-level error banners;
+  - services refuse with `FieldErrors` (collected with `Refusals`), and controllers pass them on through `AttemptsChanges`.
+- Destructive actions ask first in the page (`ConfirmAction`), never with a browser dialog. Whatever can be archived can be restored, audited, with the same rights.
+- Front-end tests are Vitest in jsdom, with Inertia mocked by `resources/js/test/inertia.tsx`; axe checks the masters pages. Run `npm test` from the repository root.
 - Dates go only through `@/lib/dates` ("4 Dec 2026, 7:07 pm", never 4/12/2026; `DateFormatsTest`). Whole-rupee amounts are typed and shown with Indian grouping through `@/lib/money` and stored as paise.
 - Shared components and tokens go in `packages/ui`.
 - Fonts are self-hosted woff2 under `server/resources/fonts` (with their licence), declared with `@font-face`; never fetch fonts or other assets at build time. CI and the deploy package build assets with no network (`scripts/offline.sh`), and the CSP keeps `font-src 'self'`.

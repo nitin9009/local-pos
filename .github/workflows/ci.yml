@@ -195,6 +195,10 @@ jobs:
       - name: Lint (ESLint)
         run: npm run lint
 
+      # Vitest in jsdom: shared components, and axe on the masters pages.
+      - name: Front-end tests (Vitest, axe)
+        run: npm test
+
       # With the network blocked: the build must not fetch fonts or anything else.
       - name: Build (Vite, offline)
         run: bash scripts/offline.sh npm run build

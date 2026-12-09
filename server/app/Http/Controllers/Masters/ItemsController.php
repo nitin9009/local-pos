@@ -4,11 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Masters;
 
+use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
 use App\Items\ItemAccess;
 use App\Items\ItemList;
 use App\Items\ItemService;
+use App\Items\Matched;
 use App\Masters\DefaultMasters;
+use App\Masters\UnitKinds;
 use App\Models\Brand;
 use App\Models\Item;
 use App\Models\ItemBarcode;
@@ -23,9 +26,9 @@ use App\Settings\Settings;
 use App\Support\Decimal;
 use App\Support\Rupees;
 use App\Tax\HsnCodes;
+use App\Tax\TaxRateOrder;
 use App\Tax\TaxRates;
 use Closure;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
@@ -34,7 +37,6 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use InvalidArgumentException;
 
 /**
  * Items, their variants, packs and barcodes (ADR 0028). Pages need
@@ -44,6 +46,8 @@ use InvalidArgumentException;
  */
 final class ItemsController extends Controller
 {
+    use AttemptsChanges;
+
     public function __construct(
         private readonly ItemService $items,
         private readonly ItemAccess $access,
@@ -74,9 +78,13 @@ final class ItemsController extends Controller
         $seeCost = $this->access->canSeeCost($user);
         $today = $this->rates->onMany(array_values(array_unique($page['items']->pluck('tax_rate_id')->all())), TaxRates::today());
         $retired = array_flip($this->hsn->retiredAmong(array_values(array_filter($page['items']->pluck('hsn_code')->all()))));
+        $matches = $page['matches'];
 
         return Inertia::render('masters/items', [
             'items' => $page['items']->map(fn (Item $item): array => [
+                // A barcode or SKU found a variant or pack: show what it
+                // scanned as, with its own price.
+                'match' => isset($matches[$item->id]) ? self::matchRow($matches[$item->id], $item, $seeCost) : null,
                 'id' => $item->id,
                 'name' => $item->name,
                 'kind' => $item->kind,
@@ -95,6 +103,11 @@ final class ItemsController extends Controller
                 'archived' => $item->isArchived(),
             ])->all(),
             'next' => $page['next'],
+            // Asked only when the whole list, unfiltered, shows nothing in
+            // use: "No active items" then links to the archived ones. A
+            // search that finds nothing is "No items match" instead.
+            'hasArchived' => $search === null && $category === null && $brand === null && ! $archived && $after === null
+                && $page['items']->isEmpty() && Item::query()->whereNotNull('archived_at')->exists(),
             'filters' => ['q' => $search ?? '', 'category' => $category, 'brand' => $brand, 'archived' => $archived, 'after' => $after],
             'categories' => $this->categoryOptions(),
             'brands' => Brand::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])->map(fn (Brand $b): array => ['id' => $b->id, 'name' => $b->name])->all(),
@@ -136,20 +149,26 @@ final class ItemsController extends Controller
 
     public function edit(Request $request, #[CurrentUser] User $user, string $item): Response
     {
+        // Archived variants and packs come too, to be restored; their
+        // barcodes went with them.
         $found = Item::query()
             ->with([
-                'variants' => fn ($query) => $query->whereNull('archived_at'),
+                'variants',
                 'variants.barcodes' => fn ($query) => $query->whereNull('archived_at'),
-                'packs' => fn ($query) => $query->whereNull('archived_at'),
-                'packs.unit:id,name,symbol',
-                'category:id,name,parent_id',
-                'brand:id,name',
-                'baseUnit:id,name,symbol,decimals,system_key',
+                'packs',
+                'packs.unit:id,name,symbol,system_key',
+                'category:id,name,parent_id,archived_at',
+                'category.parent:id,name',
+                'brand:id,name,archived_at',
+                'baseUnit:id,name,symbol,decimals,uqc_code,system_key',
                 'taxRate:id,name,system_key,archived_at',
             ])
             ->findOrFail($item);
         $seeCost = $this->access->canSeeCost($user);
         $hsn = $found->hsn_code === null ? null : $this->hsn->find($found->hsn_code);
+        $variants = $found->variants->whereNull('archived_at');
+        $packs = $found->packs->whereNull('archived_at');
+        $main = $variants->firstWhere('is_default', true);
 
         return Inertia::render('masters/item', [
             'item' => [
@@ -158,18 +177,36 @@ final class ItemsController extends Controller
                 'kind' => $found->kind,
                 'category_id' => $found->category_id,
                 'brand_id' => $found->brand_id,
+                // Shown as text on the read-only page of an archived item,
+                // even if the category, brand or rate is archived too.
+                'category' => $found->category === null ? null : $this->categoryName($found->category),
+                'brand' => $found->brand?->name,
+                'tax_rate' => DefaultMasters::shownName('tax_rates', $found->taxRate->system_key, $found->taxRate->name),
                 'hsn_code' => $found->hsn_code,
                 'hsn' => $hsn,
                 'tax_rate_id' => $found->tax_rate_id,
                 'base_unit' => [
                     'id' => $found->baseUnit->id,
-                    'name' => DefaultMasters::shownName('units', $found->baseUnit->system_key, $found->baseUnit->name),
+                    'name' => self::unitName($found->baseUnit),
                     'symbol' => $found->baseUnit->symbol,
                     'decimals' => $found->baseUnit->decimals,
+                    'measure' => UnitKinds::measures($found->baseUnit->uqc_code),
                 ],
                 'prices_include_tax' => $found->prices_include_tax,
                 'archived' => $found->isArchived(),
-                'variants' => $found->variants->map(fn (ItemVariant $variant): array => [
+                // The first extra variant asks for the main one's options.
+                'main_needs_options' => $variants->count() === 1 && $main instanceof ItemVariant && $main->options === [],
+                'archived_variants' => $found->variants->whereNotNull('archived_at')->map(fn (ItemVariant $variant): array => [
+                    'id' => $variant->id,
+                    'sku' => $variant->sku,
+                    'options' => (object) $variant->options,
+                ])->values()->all(),
+                'archived_packs' => $found->packs->whereNotNull('archived_at')->map(fn (ItemPack $pack): array => [
+                    'id' => $pack->id,
+                    'unit' => self::unitName($pack->unit),
+                    'factor' => Decimal::trim($pack->factor),
+                ])->values()->all(),
+                'variants' => $variants->values()->map(fn (ItemVariant $variant): array => [
                     'id' => $variant->id,
                     'is_default' => $variant->is_default,
                     'sku' => $variant->sku,
@@ -184,9 +221,9 @@ final class ItemsController extends Controller
                         'pack_id' => $barcode->pack_id,
                     ])->all(),
                 ])->all(),
-                'packs' => $found->packs->map(fn (ItemPack $pack): array => [
+                'packs' => $packs->values()->map(fn (ItemPack $pack): array => [
                     'id' => $pack->id,
-                    'unit' => $pack->unit->symbol,
+                    'unit' => self::unitName($pack->unit),
                     'factor' => Decimal::trim($pack->factor),
                     'purpose' => $pack->purpose,
                     'price' => $pack->price_paise === null ? '' : Rupees::fromPaise($pack->price_paise),
@@ -212,12 +249,28 @@ final class ItemsController extends Controller
         return $this->attempt(fn () => $this->items->archive($user, $found), __('Item archived.'));
     }
 
-    public function storeVariant(Request $request, #[CurrentUser] User $user, string $item): RedirectResponse
+    /**
+     * Barcodes another item has taken since stay archived, and are listed
+     * on the page (flash notRestored).
+     */
+    public function restore(#[CurrentUser] User $user, string $item): RedirectResponse
     {
-        $input = $request->validate(self::variantRules());
         $found = Item::query()->findOrFail($item);
 
-        return $this->attempt(fn () => $this->items->addVariant($user, $found, self::variantData($input, $request)), __('Variant added.'));
+        return $this->restoring(fn (): array => $this->items->restore($user, $found), __('Item restored.'));
+    }
+
+    public function storeVariant(Request $request, #[CurrentUser] User $user, string $item): RedirectResponse
+    {
+        $input = $request->validate([
+            ...self::variantRules(),
+            'main_options' => ['nullable', 'array', 'max:'.ItemVariant::OPTIONS_MAX],
+            'main_options.*.name' => ['nullable', 'string', 'max:'.ItemVariant::OPTION_LENGTH_MAX],
+            'main_options.*.value' => ['nullable', 'string', 'max:'.ItemVariant::OPTION_LENGTH_MAX],
+        ]);
+        $found = Item::query()->findOrFail($item);
+
+        return $this->attempt(fn () => $this->items->addVariant($user, $found, self::variantData($input, $request), self::options($input['main_options'] ?? [])), __('Variant added.'));
     }
 
     public function updateVariant(Request $request, #[CurrentUser] User $user, string $variant): RedirectResponse
@@ -233,6 +286,13 @@ final class ItemsController extends Controller
         $found = ItemVariant::query()->with('item')->findOrFail($variant);
 
         return $this->attempt(fn () => $this->items->archiveVariant($user, $found), __('Variant archived.'));
+    }
+
+    public function restoreVariant(#[CurrentUser] User $user, string $variant): RedirectResponse
+    {
+        $found = ItemVariant::query()->with('item')->findOrFail($variant);
+
+        return $this->restoring(fn (): array => $this->items->restoreVariant($user, $found), __('Variant restored.'));
     }
 
     public function storePack(Request $request, #[CurrentUser] User $user, string $item): RedirectResponse
@@ -266,6 +326,13 @@ final class ItemsController extends Controller
         return $this->attempt(fn () => $this->items->archivePack($user, $found), __('Pack archived.'));
     }
 
+    public function restorePack(#[CurrentUser] User $user, string $pack): RedirectResponse
+    {
+        $found = ItemPack::query()->with('item')->findOrFail($pack);
+
+        return $this->restoring(fn (): array => $this->items->restorePack($user, $found), __('Pack restored.'));
+    }
+
     public function storeBarcode(Request $request, #[CurrentUser] User $user, string $variant): RedirectResponse
     {
         $input = $request->validate([
@@ -293,23 +360,32 @@ final class ItemsController extends Controller
      */
     private function formOptions(Request $request, User $user): array
     {
-        $rates = TaxRate::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'kind', 'system_key']);
+        $rates = TaxRate::query()->whereNull('archived_at')->get(['id', 'name', 'kind', 'system_key']);
         $today = $this->rates->onMany(array_values($rates->pluck('id')->all()), TaxRates::today());
+        $taxRates = $rates->map(fn (TaxRate $rate): array => [
+            'id' => $rate->id,
+            'name' => DefaultMasters::shownName('tax_rates', $rate->system_key, $rate->name),
+            'kind' => $rate->kind,
+            'rate' => isset($today[$rate->id]) ? Decimal::trim($today[$rate->id]->rate) : null,
+            'rate_today' => isset($today[$rate->id]) ? self::rateText($today[$rate->id]) : null,
+        ])->all();
+        usort($taxRates, TaxRateOrder::compare(...));
 
         return [
             'categories' => $this->categoryOptions(),
             'brands' => Brand::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name'])->map(fn (Brand $b): array => ['id' => $b->id, 'name' => $b->name])->all(),
-            'taxRates' => $rates->map(fn (TaxRate $rate): array => [
-                'id' => $rate->id,
-                'name' => DefaultMasters::shownName('tax_rates', $rate->system_key, $rate->name),
-                'rate_today' => isset($today[$rate->id]) ? self::rateText($today[$rate->id]) : null,
-            ])->all(),
-            'units' => Unit::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'symbol', 'decimals', 'system_key'])->map(fn (Unit $unit): array => [
+            // Taxable first, then by today's rate as a number (TaxRateOrder).
+            'taxRates' => array_map(fn (array $rate): array => array_diff_key($rate, ['kind' => true, 'rate' => true]), $taxRates),
+            'units' => Unit::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'symbol', 'decimals', 'uqc_code', 'system_key'])->map(fn (Unit $unit): array => [
                 'id' => $unit->id,
-                'name' => DefaultMasters::shownName('units', $unit->system_key, $unit->name),
+                'name' => self::unitName($unit),
                 'symbol' => $unit->symbol,
                 'decimals' => $unit->decimals,
+                // Counts or measures: packs stay on the item's side.
+                'measure' => UnitKinds::measures($unit->uqc_code),
             ])->all(),
+            // Until hsn:import has run, a code can't be checked.
+            'hsnLibraryLoaded' => $this->hsn->isLoaded(),
             'canManage' => $this->access->canManage($user),
             'canManageWholeBusiness' => $this->access->canManageWholeBusiness($user),
             'canSeeCost' => $this->access->canSeeCost($user),
@@ -357,6 +433,12 @@ final class ItemsController extends Controller
         ];
     }
 
+    /** "Clothing › Shirts" for a sub-category. */
+    private function categoryName(ItemCategory $category): string
+    {
+        return $category->parent === null ? $category->name : $category->parent->name.' › '.$category->name;
+    }
+
     /**
      * Categories in use, sub-categories after their parent: "Clothing ›
      * Shirts".
@@ -378,6 +460,39 @@ final class ItemsController extends Controller
         }
 
         return $options;
+    }
+
+    /**
+     * The variant or pack a barcode or SKU found: its options, and its own
+     * prices, or the pack's.
+     *
+     * @return array<string, mixed>
+     */
+    private static function matchRow(Matched $match, Item $item, bool $seeCost): array
+    {
+        $variant = $match->variant;
+        $pack = $match->pack;
+
+        return [
+            'is_default' => $variant->is_default,
+            'options' => (object) $variant->options,
+            'sku' => $variant->sku,
+            'sale_price_paise' => $variant->sale_price_paise,
+            'mrp_paise' => $variant->mrp_paise,
+            ...($seeCost ? ['cost_paise' => $variant->cost_paise] : []),
+            'pack' => $pack === null ? null : [
+                'unit' => self::unitName($pack->unit),
+                'factor' => Decimal::trim($pack->factor),
+                'base_unit' => self::unitName($item->baseUnit),
+                'price_paise' => $pack->price_paise,
+            ],
+        ];
+    }
+
+    /** A unit by its name in the reader's language, for sentences. */
+    private static function unitName(Unit $unit): string
+    {
+        return DefaultMasters::shownName('units', $unit->system_key, $unit->name);
     }
 
     private static function rateText(TaxRateVersion $version): string
@@ -445,17 +560,7 @@ final class ItemsController extends Controller
      */
     private static function variantData(array $input, Request $request): array
     {
-        $options = [];
-
-        foreach ((array) ($input['options'] ?? []) as $option) {
-            $name = is_array($option) ? trim((string) ($option['name'] ?? '')) : '';
-            $value = is_array($option) ? trim((string) ($option['value'] ?? '')) : '';
-
-            if ($name !== '' || $value !== '') {
-                $options[$name] = $value;
-            }
-        }
-
+        $options = self::options($input['options'] ?? []);
         $sale = self::paiseOrNull($input, 'sale_price');
 
         if ($sale === null) {
@@ -488,19 +593,50 @@ final class ItemsController extends Controller
     }
 
     /**
+     * Option rows from the form, as name => value; blank rows dropped.
+     *
+     * @return array<string, string>
+     */
+    private static function options(mixed $rows): array
+    {
+        $options = [];
+
+        foreach ((array) $rows as $option) {
+            $name = is_array($option) ? trim((string) ($option['name'] ?? '')) : '';
+            $value = is_array($option) ? trim((string) ($option['value'] ?? '')) : '';
+
+            if ($name !== '' || $value !== '') {
+                $options[$name] = $value;
+            }
+        }
+
+        return $options;
+    }
+
+    /**
+     * A restore, with what stayed archived listed on the page.
+     *
+     * @param  Closure(): list<string>  $restore
+     */
+    private function restoring(Closure $restore, string $done): RedirectResponse
+    {
+        $left = [];
+        $response = $this->attempt(function () use ($restore, &$left): void {
+            $left = $restore();
+        }, $done);
+
+        if ($left !== []) {
+            Inertia::flash('notRestored', $left);
+        }
+
+        return $response;
+    }
+
+    /**
      * @param  Closure(): mixed  $change
      */
     private function attempt(Closure $change, string $done): RedirectResponse
     {
-        try {
-            $change();
-        } catch (AuthorizationException|InvalidArgumentException $e) {
-            // The services give translated reasons (ADR 0019).
-            return back()->withErrors(['items' => $e->getMessage()]);
-        }
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => $done]);
-
-        return back();
+        return $this->attemptChange($change, $done, 'items');
     }
 }

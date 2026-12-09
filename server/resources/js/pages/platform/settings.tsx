@@ -1,6 +1,8 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
+import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -30,7 +32,6 @@ export default function PlatformSettings({
     settings: Setting[];
 }) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
 
     return (
         <>
@@ -42,14 +43,6 @@ export default function PlatformSettings({
                         'These apply to every business. Each change is recorded in the platform audit log.',
                     )}
                 />
-                {errors?.settings && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.settings}
-                    </p>
-                )}
                 <ul className="grid max-w-xl gap-3">
                     {settings.map((setting) => (
                         <PlatformRow key={setting.key} setting={setting} />
@@ -71,49 +64,63 @@ function PlatformRow({ setting }: { setting: Setting }) {
     const id = `platform-${setting.key.replace(/\./g, '-')}`;
     const amount = paise ? wholeRupeesToPaise(value) : null;
     const invalid = paise && amount === null;
+    // The server's refusal shows in this row, next to the field.
+    const [error, setError] = useState<string | undefined>();
+    const [saving, setSaving] = useState(false);
+
+    const save = (event: React.FormEvent) => {
+        event.preventDefault();
+        setSaving(true);
+        router.put(
+            update().url,
+            { key: setting.key, value: paise ? amount : value },
+            {
+                preserveScroll: true,
+                onSuccess: () => setError(undefined),
+                onError: (errors) => setError(Object.values(errors)[0]),
+                onFinish: () => setSaving(false),
+            },
+        );
+    };
 
     return (
-        <li className="grid gap-2 rounded-xl border p-4">
-            <Label htmlFor={id} id={`${id}-label`}>
-                {setting.label}
-                {paise ? ` (₹)` : ''}
-            </Label>
-            <Input
-                id={id}
-                value={value}
-                inputMode={paise ? 'numeric' : undefined}
-                aria-invalid={invalid || undefined}
-                aria-describedby={invalid ? `${id}-error` : undefined}
-                onChange={(event) => setValue(event.target.value)}
-                onBlur={() => paise && setValue(regroupRupees(value))}
-                className="max-w-xs font-mono"
-            />
-            {invalid && (
-                <p
+        <li className="rounded-xl border p-4">
+            <form onSubmit={save} className="grid gap-2">
+                <FormErrors errors={{ value: error }} />
+                <Label htmlFor={id} id={`${id}-label`}>
+                    {setting.label}
+                    {paise ? ` (₹)` : ''}
+                </Label>
+                <Input
+                    id={id}
+                    data-field="value"
+                    value={value}
+                    inputMode={paise ? 'numeric' : undefined}
+                    aria-invalid={invalid || undefined}
+                    aria-describedby={invalid ? `${id}-error` : undefined}
+                    onChange={(event) => setValue(event.target.value)}
+                    onBlur={() => paise && setValue(regroupRupees(value))}
+                    className="max-w-xs font-mono"
+                />
+                <InputError
                     id={`${id}-error`}
-                    role="alert"
-                    className="text-sm text-destructive-foreground"
-                >
-                    {t('Enter whole rupees, for example 5,00,00,000.')}
-                </p>
-            )}
-            <div>
-                <Button
-                    type="button"
-                    size="sm"
-                    disabled={invalid}
-                    aria-describedby={`${id}-label`}
-                    onClick={() =>
-                        router.put(
-                            update().url,
-                            { key: setting.key, value: paise ? amount : value },
-                            { preserveScroll: true },
-                        )
+                    message={
+                        invalid
+                            ? t('Enter whole rupees, for example 5,00,00,000.')
+                            : error
                     }
-                >
-                    {t('Save')}
-                </Button>
-            </div>
+                />
+                <div>
+                    <Button
+                        type="submit"
+                        size="sm"
+                        disabled={invalid || saving}
+                        aria-describedby={`${id}-label`}
+                    >
+                        {t('Save')}
+                    </Button>
+                </div>
+            </form>
         </li>
     );
 }

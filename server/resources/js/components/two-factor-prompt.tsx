@@ -1,5 +1,6 @@
 import { Form, Link, usePage } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import { Button } from '@/components/ui/button';
 import { useTrans } from '@/lib/i18n';
 import { edit as securityEdit } from '@/routes/security';
@@ -37,14 +38,17 @@ export function TwoFactorPrompt() {
                 </Button>
                 <Form {...dismiss.form()} options={{ preserveScroll: true }}>
                     {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="ghost"
-                            disabled={processing}
-                        >
-                            {t('Not now')}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                variant="ghost"
+                                disabled={processing}
+                            >
+                                {t('Not now')}
+                            </Button>
+                        </>
                     )}
                 </Form>
             </span>

@@ -37,9 +37,13 @@ function format(
         return empty;
     }
 
-    return new Intl.DateTimeFormat(intlLocale(locale), options).format(
+    const text = new Intl.DateTimeFormat(intlLocale(locale), options).format(
         new Date(iso),
     );
+
+    // ICU's Indian English spells September alone with four letters
+    // ("22 Sept 2025" beside "1 Jul 2017"). One style everywhere: "Sep".
+    return locale === 'en' ? text.replace(/\bSept\b/, 'Sep') : text;
 }
 
 /** "4 Dec 2026, 7:07 pm" */

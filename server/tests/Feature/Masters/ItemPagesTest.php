@@ -52,7 +52,7 @@ function pageItems(User $admin, int $count, int $from = 0): void
             'base_unit_id' => Unit::query()->where('system_key', 'pcs')->sole()->id,
             'prices_include_tax' => true,
         ], ['sku' => "SH-{$n}", 'options' => [], 'mrp_paise' => 99_900, 'sale_price_paise' => 89_950, 'cost_paise' => 50_000], 'CODE-'.$n);
-        $items->addVariant($admin, $item, ['sku' => null, 'options' => ['Size' => 'L'], 'mrp_paise' => 99_900, 'sale_price_paise' => 89_950]);
+        $items->addVariant($admin, $item, ['sku' => null, 'options' => ['Size' => 'L'], 'mrp_paise' => 99_900, 'sale_price_paise' => 89_950], ['Size' => 'M']);
     }
 }
 
@@ -114,7 +114,7 @@ it('shows one item, its variants, packs and barcodes in the same number of queri
     $one = queriesFor(fn () => $this->actingAs($this->admin)->get(route('items.edit', $item->id))->assertOk());
 
     $this->context->run($this->tenant, function () use ($item) {
-        foreach (['M', 'S', 'XL'] as $size) {
+        foreach (['XXL', 'S', 'XL'] as $size) {
             $variant = app(ItemService::class)->addVariant($this->admin, $item, ['sku' => null, 'options' => ['Size' => $size], 'mrp_paise' => null, 'sale_price_paise' => 100]);
             app(ItemService::class)->addBarcode($this->admin, $variant, 'CODE-'.$size);
         }
@@ -191,7 +191,7 @@ it('adds an item through the page, with prices in rupees and paise', function ()
     ];
 
     $this->actingAs($this->admin)->post(route('items.store'), [...$form, 'sale_price' => '12.345'])->assertSessionHasErrors('sale_price');
-    $this->actingAs($this->admin)->post(route('items.store'), [...$form, 'barcode' => '8901030865271'])->assertSessionHasErrors('items');
+    $this->actingAs($this->admin)->post(route('items.store'), [...$form, 'barcode' => '8901030865271'])->assertSessionHasErrors('barcode');
 
     $response = $this->actingAs($this->admin)->post(route('items.store'), $form)->assertSessionHasNoErrors();
 
@@ -273,4 +273,117 @@ it('shows the item master in the Masters menu, translated', function () {
     $this->actingAs($this->admin)->get(route('items.index'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('navigation', fn ($navigation) => collect($navigation)->contains(fn ($entry) => $entry['title'] === 'आइटम' && $entry['href'] === route('items.index', absolute: false))
             && collect($navigation)->contains(fn ($entry) => $entry['title'] === 'कैटेगरी और ब्रांड')));
+});
+
+it('shows what a barcode found: the variant or pack it scans as, with its own price', function () {
+    $this->context->run($this->tenant, function () {
+        $items = app(ItemService::class);
+        $item = $items->create($this->admin, [
+            'name' => 'Round-neck T-shirt',
+            'kind' => 'goods',
+            'category_id' => null,
+            'brand_id' => null,
+            'hsn_code' => null,
+            'tax_rate_id' => TaxRate::query()->where('system_key', 'gst_5')->sole()->id,
+            'base_unit_id' => Unit::query()->where('system_key', 'pcs')->sole()->id,
+            'prices_include_tax' => true,
+        ], ['sku' => null, 'options' => [], 'mrp_paise' => null, 'sale_price_paise' => 500_00]);
+        $large = $items->addVariant($this->admin, $item, ['sku' => 'TEE-L', 'options' => ['Size' => 'L'], 'mrp_paise' => null, 'sale_price_paise' => 550_00], ['Size' => 'M']);
+        $box = $items->addPack($this->admin, $item, Unit::query()->where('system_key', 'box')->sole(), '10', 'both', 4_800_00);
+        $items->addBarcode($this->admin, $large, '96385074', $box);
+    });
+
+    $this->actingAs($this->admin)->get(route('items.index', ['q' => '96385074']))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('items', 1)
+            ->where('items.0.sale_price_paise', 500_00)
+            ->where('items.0.match.is_default', false)
+            ->where('items.0.match.options', ['Size' => 'L'])
+            ->where('items.0.match.sale_price_paise', 550_00)
+            ->where('items.0.match.pack.factor', '10')
+            ->where('items.0.match.pack.price_paise', 4_800_00));
+
+    // A SKU finds the variant, with no pack; a name search matches nothing in particular.
+    $this->actingAs($this->admin)->get(route('items.index', ['q' => 'tee-l']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('items.0.match.sku', 'TEE-L')
+            ->where('items.0.match.pack', null));
+    $this->actingAs($this->admin)->get(route('items.index', ['q' => 'round']))
+        ->assertInertia(fn (Assert $page) => $page->where('items.0.match', null));
+});
+
+it('says there are no active items, and links to the archived ones, only when every item is archived', function () {
+    $this->context->run($this->tenant, function () {
+        pageItems($this->admin, 1);
+        app(ItemService::class)->archive($this->admin, Item::query()->sole());
+    });
+
+    $this->actingAs($this->admin)->get(route('items.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('items', 0)->where('hasArchived', true));
+
+    // A search that finds nothing isn't "every item is archived".
+    $this->actingAs($this->admin)->get(route('items.index', ['q' => 'nothing like this']))
+        ->assertInertia(fn (Assert $page) => $page->has('items', 0)->where('hasArchived', false));
+});
+
+it('restores an item through the page, and lists the barcodes that stay archived', function () {
+    $item = $this->context->run($this->tenant, function () {
+        pageItems($this->admin, 1);
+        $item = Item::query()->sole();
+        app(ItemService::class)->archive($this->admin, $item);
+        pageItems($this->admin, 1, 1);
+        // The second item takes the first one's old barcode.
+        app(ItemService::class)->addBarcode($this->admin, ItemVariant::query()->where('sku', 'SH-2')->sole(), 'CODE-1');
+
+        return $item;
+    });
+
+    $this->actingAs($this->admin)->post(route('items.restore', $item->id))->assertSessionHasNoErrors()->assertRedirect();
+
+    expect(data_get(session('inertia.flash_data'), 'notRestored'))->toBe(['Barcode CODE-1 is now on “Shirt 2”.']);
+    $this->context->run($this->tenant, fn () => expect($item->fresh()?->archived_at)->toBeNull());
+
+    // Archived variants and packs are listed on the item page, to restore.
+    $this->actingAs($this->admin)->get(route('items.edit', $item->id))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('item.archived', false)
+            ->has('item.archived_variants', 0)
+            ->has('item.archived_packs', 0));
+});
+
+it('restores categories under a top-level one in use, and brands whose name is free', function () {
+    $this->context->run($this->tenant, function () {
+        $catalogue = app(ItemCatalogueService::class);
+        $clothing = $catalogue->createCategory($this->admin, 'Clothing');
+        $shirts = $catalogue->createCategory($this->admin, 'Shirts', $clothing);
+        $acme = $catalogue->createBrand($this->admin, 'Acme');
+        $catalogue->archiveCategory($this->admin, $shirts);
+        $catalogue->archiveCategory($this->admin, $clothing);
+        $catalogue->archiveBrand($this->admin, $acme);
+        $catalogue->createBrand($this->admin, 'ACME');
+
+        expect(fn () => $catalogue->restoreCategory($this->admin, $shirts->fresh() ?? $shirts))
+            ->toThrow(InvalidArgumentException::class, 'Restore its top-level category, “Clothing”, first.')
+            ->and(fn () => $catalogue->restoreBrand($this->admin, $acme->fresh() ?? $acme))
+            ->toThrow(InvalidArgumentException::class, 'already a brand');
+
+        $catalogue->restoreCategory($this->admin, $clothing->fresh() ?? $clothing);
+        $catalogue->restoreCategory($this->admin, $shirts->fresh() ?? $shirts);
+
+        expect(ItemCategory::query()->whereNull('archived_at')->count())->toBe(2)
+            ->and(DB::table('audit_log')->where('subject_id', $shirts->id)->orderBy('seq')->pluck('action')->all())
+            ->toBe(['item_category.created', 'item_category.archived', 'item_category.restored'])
+            ->and(fn () => $catalogue->restoreCategory($this->admin, $shirts->fresh() ?? $shirts))
+            ->toThrow(InvalidArgumentException::class, 'This is in use.');
+    });
+
+    $brand = $this->context->run($this->tenant, fn () => Brand::query()->whereNotNull('archived_at')->sole());
+
+    $this->actingAs($this->admin)->get(route('item-categories.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('archivedCategories', 0)
+            ->has('archivedBrands', 1)
+            ->where('archivedBrands.0.id', $brand->id));
+
+    $this->actingAs($this->admin)->post(route('brands.restore', $brand->id))->assertSessionHasErrors('name');
 });

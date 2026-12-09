@@ -1,5 +1,6 @@
 import { Form, usePage } from '@inertiajs/react';
 import { Check, Copy, LockKeyhole, RefreshCw } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import { Button } from '@/components/ui/button';
 import {
     Card,
@@ -90,13 +91,17 @@ export default function TwoFactorRecoveryCodes() {
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (
-                        <Button
-                            variant="secondary"
-                            type="submit"
-                            disabled={processing}
-                        >
-                            <RefreshCw aria-hidden /> {t('Regenerate codes')}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                variant="secondary"
+                                type="submit"
+                                disabled={processing}
+                            >
+                                <RefreshCw aria-hidden />{' '}
+                                {t('Regenerate codes')}
+                            </Button>
+                        </>
                     )}
                 </Form>
             </CardContent>

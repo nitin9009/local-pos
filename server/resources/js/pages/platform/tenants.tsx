@@ -1,6 +1,7 @@
 import { EmptyState } from '@local-pos/ui';
 import { Form, Head, Link } from '@inertiajs/react';
 import { Building2 } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import {
@@ -83,6 +84,7 @@ export default function PlatformTenants({
                     >
                         {({ processing, errors }) => (
                             <>
+                                <FormErrors />
                                 <div className="grid gap-2">
                                     <Label htmlFor="business_name">
                                         {t('Business name')}
@@ -94,6 +96,7 @@ export default function PlatformTenants({
                                         maxLength={150}
                                     />
                                     <InputError
+                                        id="business_name-error"
                                         message={errors.business_name}
                                     />
                                 </div>
@@ -108,7 +111,10 @@ export default function PlatformTenants({
                                         required
                                         autoComplete="off"
                                     />
-                                    <InputError message={errors.email} />
+                                    <InputError
+                                        id="owner_email-error"
+                                        message={errors.email}
+                                    />
                                 </div>
                                 <p className="text-sm text-muted-foreground">
                                     {t(
@@ -215,24 +221,27 @@ export default function PlatformTenants({
                                                             {({
                                                                 processing,
                                                             }) => (
-                                                                <Button
-                                                                    type="submit"
-                                                                    size="sm"
-                                                                    variant="outline"
-                                                                    disabled={
-                                                                        processing
-                                                                    }
-                                                                    aria-label={t(
-                                                                        'Send again to :email',
-                                                                        {
-                                                                            email: invitation.email,
-                                                                        },
-                                                                    )}
-                                                                >
-                                                                    {t(
-                                                                        'Send again',
-                                                                    )}
-                                                                </Button>
+                                                                <>
+                                                                    <FormErrors />
+                                                                    <Button
+                                                                        type="submit"
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        disabled={
+                                                                            processing
+                                                                        }
+                                                                        aria-label={t(
+                                                                            'Send again to :email',
+                                                                            {
+                                                                                email: invitation.email,
+                                                                            },
+                                                                        )}
+                                                                    >
+                                                                        {t(
+                                                                            'Send again',
+                                                                        )}
+                                                                    </Button>
+                                                                </>
                                                             )}
                                                         </Form>
                                                         <Form
@@ -246,24 +255,27 @@ export default function PlatformTenants({
                                                             {({
                                                                 processing,
                                                             }) => (
-                                                                <Button
-                                                                    type="submit"
-                                                                    size="sm"
-                                                                    variant="destructive"
-                                                                    disabled={
-                                                                        processing
-                                                                    }
-                                                                    aria-label={t(
-                                                                        'Revoke the invitation for :email',
-                                                                        {
-                                                                            email: invitation.email,
-                                                                        },
-                                                                    )}
-                                                                >
-                                                                    {t(
-                                                                        'Revoke',
-                                                                    )}
-                                                                </Button>
+                                                                <>
+                                                                    <FormErrors />
+                                                                    <Button
+                                                                        type="submit"
+                                                                        size="sm"
+                                                                        variant="destructive"
+                                                                        disabled={
+                                                                            processing
+                                                                        }
+                                                                        aria-label={t(
+                                                                            'Revoke the invitation for :email',
+                                                                            {
+                                                                                email: invitation.email,
+                                                                            },
+                                                                        )}
+                                                                    >
+                                                                        {t(
+                                                                            'Revoke',
+                                                                        )}
+                                                                    </Button>
+                                                                </>
                                                             )}
                                                         </Form>
                                                     </div>

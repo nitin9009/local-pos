@@ -1,6 +1,7 @@
 import { EmptyState } from '@local-pos/ui';
 import { Form, Head } from '@inertiajs/react';
 import { Building2, Check, Inbox } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
 import { tk, useTrans } from '@/lib/i18n';
@@ -51,6 +52,7 @@ export default function SelectTenant({ tenants, currentTenantId }: Props) {
                                     >
                                         {({ processing }) => (
                                             <>
+                                                <FormErrors />
                                                 <span className="flex items-center gap-3 font-medium">
                                                     <Building2
                                                         className="size-5 text-muted-foreground"

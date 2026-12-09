@@ -11,6 +11,7 @@ use App\Models\Brand;
 use App\Models\Item;
 use App\Models\ItemCategory;
 use App\Models\User;
+use App\Support\FieldErrors;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
@@ -40,7 +41,7 @@ final readonly class ItemCatalogueService
         $name = self::name($name, ItemCategory::NAME_MAX, (string) __('Give the category a name of up to :max characters.', ['max' => ItemCategory::NAME_MAX]));
 
         if ($parent !== null && ($parent->isArchived() || $parent->parent_id !== null)) {
-            throw new InvalidArgumentException((string) __('A sub-category goes under a top-level category in use.'));
+            throw FieldErrors::of('parent_id', (string) __('A sub-category goes under a top-level category in use.'));
         }
 
         $this->assertCategoryNameFree($name, $parent?->id);
@@ -96,6 +97,37 @@ final readonly class ItemCatalogueService
             $category->archived_at = now();
             $category->save();
             $this->audit->recordChange('item_category.archived', $category, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $category;
+        });
+    }
+
+    /**
+     * Brings a category back, unless one in use has its name now, or its
+     * top-level category is archived.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function restoreCategory(User $actor, ItemCategory $category): ItemCategory
+    {
+        $this->access->assertCanManageWholeBusiness($actor);
+
+        if (! $category->isArchived()) {
+            throw new InvalidArgumentException((string) __('This is in use.'));
+        }
+
+        $parent = $category->parent_id === null ? null : ItemCategory::query()->find($category->parent_id);
+
+        if ($parent !== null && $parent->isArchived()) {
+            throw new InvalidArgumentException((string) __('Restore its top-level category, “:name”, first.', ['name' => $parent->name]));
+        }
+
+        $this->assertCategoryNameFree($category->name, $category->parent_id, $category->id);
+
+        return $this->saving(function () use ($actor, $category): ItemCategory {
+            $category->archived_at = null;
+            $category->save();
+            $this->audit->recordChange('item_category.restored', $category, RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             return $category;
         });
@@ -162,6 +194,30 @@ final readonly class ItemCatalogueService
     }
 
     /**
+     * Brings a brand back, unless one in use has its name now.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function restoreBrand(User $actor, Brand $brand): Brand
+    {
+        $this->access->assertCanManageWholeBusiness($actor);
+
+        if (! $brand->isArchived()) {
+            throw new InvalidArgumentException((string) __('This is in use.'));
+        }
+
+        $this->assertBrandNameFree($brand->name, $brand->id);
+
+        return $this->saving(function () use ($actor, $brand): Brand {
+            $brand->archived_at = null;
+            $brand->save();
+            $this->audit->recordChange('brand.restored', $brand, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $brand;
+        });
+    }
+
+    /**
      * How many items use each category and brand in use, in two queries:
      * shown on the page, so nothing is archived by surprise.
      *
@@ -193,7 +249,7 @@ final readonly class ItemCatalogueService
         $name = trim((string) preg_replace('/\s+/u', ' ', $name));
 
         if ($name === '' || mb_strlen($name) > $max) {
-            throw new InvalidArgumentException($refusal);
+            throw FieldErrors::of('name', $refusal);
         }
 
         return $name;
@@ -216,7 +272,7 @@ final readonly class ItemCatalogueService
             ->exists();
 
         if ($taken) {
-            throw new InvalidArgumentException((string) __('There is already a category with that name here.'));
+            throw FieldErrors::of('name', (string) __('There is already a category with that name here.'));
         }
     }
 
@@ -229,7 +285,7 @@ final readonly class ItemCatalogueService
             ->exists();
 
         if ($taken) {
-            throw new InvalidArgumentException((string) __('There is already a brand with that name.'));
+            throw FieldErrors::of('name', (string) __('There is already a brand with that name.'));
         }
     }
 

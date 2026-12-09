@@ -12,6 +12,8 @@ use App\Models\TaxRate;
 use App\Models\TaxRateVersion;
 use App\Models\User;
 use App\Support\Decimal;
+use App\Support\FieldErrors;
+use App\Support\Refusals;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
@@ -56,17 +58,21 @@ final readonly class TaxRateService
     public function create(User $actor, string $name, string $kind, string $rate, string $effectiveFrom, ?int $slabThresholdPaise = null, ?string $rateAbove = null, string $slabUnit = 'piece'): TaxRate
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
-        $name = $this->validName($name);
+        $refusals = new Refusals;
+        $name = $refusals->check('name', fn (): string => $this->validName($name)) ?? '';
 
         if (! in_array($kind, TaxRate::KINDS, true)) {
-            throw new InvalidArgumentException((string) __('Choose what kind of rate this is.'));
+            $refusals->add('kind', (string) __('Choose what kind of rate this is.'));
         }
 
-        $rate = $kind === 'taxable' ? $this->validRate($rate) : '0';
-        $slab = $kind === 'taxable' ? $this->validSlab($rate, $slabThresholdPaise, $rateAbove) : [null, null];
-        $slabUnit = $this->validSlabUnit($slabUnit);
-        $from = $this->validDate($effectiveFrom);
-        $this->assertNameFree($name);
+        [$rate, $slab, $from] = $this->versionFields($kind === 'taxable', $rate, $slabThresholdPaise, $rateAbove, $effectiveFrom, $refusals);
+        $slabUnit = $refusals->check('slab_unit', fn (): string => $this->validSlabUnit($slabUnit)) ?? 'piece';
+
+        if (! $refusals->has('name')) {
+            $refusals->check('name', fn () => $this->assertNameFree($name));
+        }
+
+        $refusals->throwIfAny();
 
         return $this->saving(function () use ($actor, $name, $kind, $rate, $slab, $slabUnit, $from): TaxRate {
             $taxRate = new TaxRate(['name' => $name, 'kind' => $kind, 'slab_unit' => $slabUnit]);
@@ -95,8 +101,10 @@ final readonly class TaxRateService
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $this->assertInUse($taxRate);
-        $name = $this->validName($name);
-        $slabUnit = $slabUnit === null ? $taxRate->slab_unit : $this->validSlabUnit($slabUnit);
+        $refusals = new Refusals;
+        $name = $refusals->check('name', fn (): string => $this->validName($name)) ?? '';
+        $slabUnit = $slabUnit === null ? $taxRate->slab_unit : ($refusals->check('slab_unit', fn (): string => $this->validSlabUnit($slabUnit)) ?? '');
+        $refusals->throwIfAny();
 
         if ($name === $taxRate->name && $slabUnit === $taxRate->slab_unit) {
             return $taxRate;
@@ -140,6 +148,32 @@ final readonly class TaxRateService
     }
 
     /**
+     * Brings an archived rate back, with its history as it was, unless a
+     * rate in use has its name now. A default rate comes back the same way.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function restore(User $actor, TaxRate $taxRate): TaxRate
+    {
+        $this->access->assertCanManage($actor, 'taxes.manage');
+
+        if (! $taxRate->isArchived()) {
+            throw new InvalidArgumentException((string) __('This tax rate is in use.'));
+        }
+
+        $this->assertNameFree($taxRate->name, $taxRate->id);
+
+        return $this->saving(function () use ($actor, $taxRate): TaxRate {
+            $taxRate->archived_at = null;
+            $taxRate->save();
+
+            $this->audit->recordChange('tax_rate.restored', $taxRate, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $taxRate;
+        });
+    }
+
+    /**
      * A rate change, such as a GST notification: from today or later, and
      * after the rate's latest version.
      *
@@ -150,10 +184,14 @@ final readonly class TaxRateService
         $this->access->assertCanManage($actor, 'taxes.manage');
         $this->assertInUse($taxRate);
         $this->assertTaxable($taxRate);
-        $rate = $this->validRate($rate);
-        $slab = $this->validSlab($rate, $slabThresholdPaise, $rateAbove);
-        $from = $this->validDate($effectiveFrom);
-        $this->assertNotPast($from);
+        $refusals = new Refusals;
+        [$rate, $slab, $from] = $this->versionFields(true, $rate, $slabThresholdPaise, $rateAbove, $effectiveFrom, $refusals);
+
+        if (! $refusals->has('effective_from')) {
+            $refusals->check('effective_from', fn () => $this->assertNotPast($from));
+        }
+
+        $refusals->throwIfAny();
 
         return $this->saving(function () use ($actor, $taxRate, $rate, $slab, $from): TaxRateVersion {
             // One change to a rate at a time: the latest version is read
@@ -186,9 +224,9 @@ final readonly class TaxRateService
     {
         $this->access->assertCanManage($actor, 'taxes.manage');
         $this->assertInUse($taxRate);
-        $rate = $taxRate->isTaxable() ? $this->validRate($rate) : '0';
-        $slab = $taxRate->isTaxable() ? $this->validSlab($rate, $slabThresholdPaise, $rateAbove) : [null, null];
-        $from = $this->validDate($effectiveFrom);
+        $refusals = new Refusals;
+        [$rate, $slab, $from] = $this->versionFields($taxRate->isTaxable(), $rate, $slabThresholdPaise, $rateAbove, $effectiveFrom, $refusals);
+        $refusals->throwIfAny();
 
         return $this->saving(fn (): TaxRateVersion => $this->prependVersion($taxRate, $rate, $from, $slab, $actor->id, Actor::user($actor->id), RequestContext::fromRequest(request())));
     }
@@ -249,21 +287,23 @@ final readonly class TaxRateService
         $this->access->assertCanManage($actor, 'taxes.manage');
         $taxRate = $version->taxRate;
         $this->assertInUse($taxRate);
-        $rate = $taxRate->isTaxable() ? $this->validRate($rate) : '0';
-        $slab = $taxRate->isTaxable() ? $this->validSlab($rate, $slabThresholdPaise, $rateAbove) : [null, null];
-        $from = $this->validDate($effectiveFrom);
         $today = TaxRates::today()->toDateString();
 
         if ($version->effective_from->toDateString() <= $today) {
             throw new InvalidArgumentException((string) __('This rate is already in effect and can’t be changed. Add a new rate from a later date instead.'));
         }
 
+        $refusals = new Refusals;
+        [$rate, $slab, $from] = $this->versionFields($taxRate->isTaxable(), $rate, $slabThresholdPaise, $rateAbove, $effectiveFrom, $refusals);
+
         // Every version in effect is dated today or earlier, so a later
         // date keeps the past as it was. Another scheduled change on the
         // same date is refused by the unique key.
-        if ($from <= $today) {
-            throw new InvalidArgumentException((string) __('A scheduled change can only move to a later date than today.'));
+        if (! $refusals->has('effective_from') && $from <= $today) {
+            $refusals->add('effective_from', (string) __('A scheduled change can only move to a later date than today.'));
         }
+
+        $refusals->throwIfAny();
 
         return $this->saving(function () use ($actor, $taxRate, $version, $rate, $slab, $from): TaxRateVersion {
             $old = $this->versionValues($version);
@@ -321,6 +361,22 @@ final readonly class TaxRateService
         TaxRate::query()->whereKey($taxRate->id)->lockForUpdate()->first();
     }
 
+    /**
+     * A version's rate, slab and date, each refusal filed under its field.
+     *
+     * @return array{0: string, 1: array{0: int|null, 1: string|null}, 2: string}
+     */
+    private function versionFields(bool $taxable, string $rate, ?int $thresholdPaise, ?string $rateAbove, string $effectiveFrom, Refusals $refusals): array
+    {
+        $rate = $taxable ? ($refusals->check('rate', fn (): string => $this->validRate($rate)) ?? '0') : '0';
+        $slab = $taxable && ! $refusals->has('rate')
+            ? ($refusals->check('slab_threshold', fn (): array => $this->validSlab($rate, $thresholdPaise, $rateAbove)) ?? [null, null])
+            : [null, null];
+        $from = $refusals->check('effective_from', fn (): string => $this->validDate($effectiveFrom)) ?? '';
+
+        return [$rate, $slab, $from];
+    }
+
     private function validRate(string $rate): string
     {
         $parsed = Decimal::parse(rtrim(trim($rate), '%'), 3, 4);
@@ -355,17 +411,21 @@ final readonly class TaxRateService
         }
 
         if ($thresholdPaise === null || $rateAbove === null) {
-            throw new InvalidArgumentException((string) __('Enter both the price and the rate above it, or neither.'));
+            throw FieldErrors::of($thresholdPaise === null ? 'slab_threshold' : 'rate_above', (string) __('Enter both the price and the rate above it, or neither.'));
         }
 
         if ($thresholdPaise <= 0) {
-            throw new InvalidArgumentException((string) __('Enter a price of at least ₹1.'));
+            throw FieldErrors::of('slab_threshold', (string) __('Enter a price of at least ₹1.'));
         }
 
-        $above = $this->validRate($rateAbove);
+        try {
+            $above = $this->validRate($rateAbove);
+        } catch (InvalidArgumentException $e) {
+            throw FieldErrors::of('rate_above', $e->getMessage());
+        }
 
         if (Decimal::compare($above, $rate) === 0) {
-            throw new InvalidArgumentException((string) __('The rate above the price must differ from the rate up to it.'));
+            throw FieldErrors::of('rate_above', (string) __('The rate above the price must differ from the rate up to it.'));
         }
 
         return [$thresholdPaise, $above];
@@ -427,7 +487,7 @@ final readonly class TaxRateService
             ->exists();
 
         if ($taken) {
-            throw new InvalidArgumentException((string) __('There is already a tax rate with that name.'));
+            throw FieldErrors::of('name', (string) __('There is already a tax rate with that name.'));
         }
     }
 

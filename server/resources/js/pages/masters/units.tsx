@@ -1,6 +1,8 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head, usePage } from '@inertiajs/react';
+import { Form, Head } from '@inertiajs/react';
 import { Ruler } from 'lucide-react';
+import { ActionButton, ConfirmAction } from '@/components/confirm-action';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import {
     archive as archiveUnit,
+    restore as restoreUnit,
     index as unitsIndex,
     store as storeUnit,
     update as updateUnit,
@@ -40,6 +43,7 @@ type Conversion = {
 
 type Props = {
     units: Unit[];
+    archivedUnits: { id: string; name: string; symbol: string }[];
     conversions: Conversion[];
     uqcCodes: { code: string; name: string }[];
     canManage: boolean;
@@ -55,12 +59,12 @@ const selectClass =
  */
 export default function UnitsIndex({
     units,
+    archivedUnits,
     conversions,
     uqcCodes,
     canManage,
 }: Props) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
 
     return (
         <>
@@ -72,15 +76,6 @@ export default function UnitsIndex({
                         'The units you sell and buy in, each with its GST unit code (UQC) for returns.',
                     )}
                 />
-
-                {errors?.units && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.units}
-                    </p>
-                )}
 
                 {canManage && <UnitForm uqcCodes={uqcCodes} />}
 
@@ -107,6 +102,32 @@ export default function UnitsIndex({
                                 />
                             ))}
                         </ul>
+                    )}
+                    {archivedUnits.length > 0 && (
+                        <div className="grid gap-2">
+                            <h3 className="text-sm font-semibold">
+                                {t('Archived units')}
+                            </h3>
+                            <ul className="grid gap-2">
+                                {archivedUnits.map((unit) => (
+                                    <li
+                                        key={unit.id}
+                                        className="flex flex-wrap items-center gap-3 text-sm"
+                                    >
+                                        <span id={`archived-unit-${unit.id}`}>
+                                            {unit.name} ({unit.symbol})
+                                        </span>
+                                        {canManage && (
+                                            <ActionButton
+                                                form={restoreUnit.form(unit.id)}
+                                                label={t('Restore')}
+                                                describedBy={`archived-unit-${unit.id}`}
+                                            />
+                                        )}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
                     )}
                 </section>
 
@@ -153,7 +174,7 @@ function UnitFields({
     idPrefix: string;
     unit?: Unit;
     uqcCodes: Props['uqcCodes'];
-    errors: Record<string, string>;
+    errors: Partial<Record<string, string>>;
 }) {
     const { t } = useTrans();
 
@@ -168,7 +189,10 @@ function UnitFields({
                     maxLength={50}
                     defaultValue={unit?.name}
                 />
-                <InputError message={errors.name} />
+                <InputError
+                    id={`${idPrefix}-name-error`}
+                    message={errors.name}
+                />
             </div>
             <div className="grid gap-2">
                 <Label htmlFor={`${idPrefix}-symbol`}>{t('Symbol')}</Label>
@@ -179,7 +203,10 @@ function UnitFields({
                     maxLength={10}
                     defaultValue={unit?.symbol}
                 />
-                <InputError message={errors.symbol} />
+                <InputError
+                    id={`${idPrefix}-symbol-error`}
+                    message={errors.symbol}
+                />
             </div>
             <div className="grid gap-2">
                 <Label htmlFor={`${idPrefix}-uqc`}>
@@ -201,7 +228,10 @@ function UnitFields({
                         </option>
                     ))}
                 </select>
-                <InputError message={errors.uqc_code} />
+                <InputError
+                    id={`${idPrefix}-uqc-error`}
+                    message={errors.uqc_code}
+                />
             </div>
             <div className="grid gap-2">
                 <Label htmlFor={`${idPrefix}-decimals`}>
@@ -219,7 +249,10 @@ function UnitFields({
                         </option>
                     ))}
                 </select>
-                <InputError message={errors.decimals} />
+                <InputError
+                    id={`${idPrefix}-decimals-error`}
+                    message={errors.decimals}
+                />
             </div>
         </div>
     );
@@ -240,6 +273,7 @@ function UnitForm({ uqcCodes }: { uqcCodes: Props['uqcCodes'] }) {
                     <legend className="text-base font-semibold">
                         {t('Add a unit')}
                     </legend>
+                    <FormErrors errors={errors} />
                     <UnitFields
                         idPrefix="new-unit"
                         uqcCodes={uqcCodes}
@@ -312,6 +346,7 @@ function UnitRow({
                         >
                             {({ processing, errors }) => (
                                 <>
+                                    <FormErrors errors={errors} />
                                     <UnitFields
                                         idPrefix={`unit-${unit.id}`}
                                         unit={unit}
@@ -331,22 +366,16 @@ function UnitRow({
                             )}
                         </Form>
                     </details>
-                    <Form
-                        {...archiveUnit.form(unit.id)}
-                        options={{ preserveScroll: true }}
-                    >
-                        {({ processing }) => (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="secondary"
-                                disabled={processing}
-                                aria-describedby={nameId}
-                            >
-                                {t('Archive')}
-                            </Button>
+                    <ConfirmAction
+                        form={archiveUnit.form(unit.id)}
+                        label={t('Archive')}
+                        describedBy={nameId}
+                        title={t('Archive “:name”?', { name: unit.name })}
+                        description={t(
+                            'Items counted in it keep it, but no new item or pack can use it until it’s restored.',
                         )}
-                    </Form>
+                        confirmLabel={t('Archive the unit')}
+                    />
                 </div>
             )}
         </li>
@@ -373,22 +402,16 @@ function ConversionRow({
                 })}
             </span>
             {canManage && (
-                <Form
-                    {...archiveConversion.form(conversion.id)}
-                    options={{ preserveScroll: true }}
-                >
-                    {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="secondary"
-                            disabled={processing}
-                            aria-describedby={textId}
-                        >
-                            {t('Archive')}
-                        </Button>
+                <ConfirmAction
+                    form={archiveConversion.form(conversion.id)}
+                    label={t('Archive')}
+                    describedBy={textId}
+                    title={t('Archive this conversion?')}
+                    description={t(
+                        'Packs already made keep their size. To change a conversion, archive it and add the right one.',
                     )}
-                </Form>
+                    confirmLabel={t('Archive the conversion')}
+                />
             )}
         </li>
     );
@@ -409,6 +432,7 @@ function ConversionForm({ units }: { units: Unit[] }) {
                     <legend className="text-base font-semibold">
                         {t('Add a conversion')}
                     </legend>
+                    <FormErrors errors={errors} />
                     <div className="grid gap-3 sm:grid-cols-3">
                         <div className="grid gap-2">
                             <Label htmlFor="conversion-from">
@@ -430,7 +454,10 @@ function ConversionForm({ units }: { units: Unit[] }) {
                                     </option>
                                 ))}
                             </select>
-                            <InputError message={errors.from_unit_id} />
+                            <InputError
+                                id="conversion-from-error"
+                                message={errors.from_unit_id}
+                            />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="conversion-factor">
@@ -444,7 +471,10 @@ function ConversionForm({ units }: { units: Unit[] }) {
                                 maxLength={20}
                                 className="font-mono"
                             />
-                            <InputError message={errors.factor} />
+                            <InputError
+                                id="conversion-factor-error"
+                                message={errors.factor}
+                            />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="conversion-to">
@@ -466,7 +496,10 @@ function ConversionForm({ units }: { units: Unit[] }) {
                                     </option>
                                 ))}
                             </select>
-                            <InputError message={errors.to_unit_id} />
+                            <InputError
+                                id="conversion-to-error"
+                                message={errors.to_unit_id}
+                            />
                         </div>
                     </div>
                     <div>

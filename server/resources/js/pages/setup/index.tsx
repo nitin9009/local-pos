@@ -1,5 +1,6 @@
-import { Form, Head, usePage } from '@inertiajs/react';
+import { Form, Head } from '@inertiajs/react';
 import { useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { SeriesProblem } from '@/components/series-problem';
@@ -43,7 +44,6 @@ export default function Setup({
     preview,
 }: Props) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
     const titles: Record<string, string> = {
         business: t('Business profile'),
         invoice: t('Invoice format'),
@@ -78,15 +78,6 @@ export default function Setup({
                         </li>
                     ))}
                 </ol>
-
-                {errors?.setup && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.setup}
-                    </p>
-                )}
 
                 <BusinessStep
                     company={company}
@@ -145,6 +136,7 @@ function BusinessStep({
                     <legend className="text-base font-semibold">
                         1. {title}
                     </legend>
+                    <FormErrors />
                     <Label htmlFor="company-name">{t('Business name')}</Label>
                     <Input
                         id="company-name"
@@ -153,7 +145,7 @@ function BusinessStep({
                         maxLength={150}
                         defaultValue={company?.name ?? ''}
                     />
-                    <InputError message={errors.name} />
+                    <InputError id="company-name-error" message={errors.name} />
                     <Label htmlFor="company-legal-name">
                         {t('Legal name (if different)')}
                     </Label>
@@ -162,6 +154,10 @@ function BusinessStep({
                         name="legal_name"
                         maxLength={200}
                         defaultValue={company?.legal_name ?? ''}
+                    />
+                    <InputError
+                        id="company-legal-name-error"
+                        message={errors.legal_name}
                     />
                     <Label htmlFor="company-state">{t('State')}</Label>
                     <select
@@ -180,6 +176,10 @@ function BusinessStep({
                             </option>
                         ))}
                     </select>
+                    <InputError
+                        id="company-state-error"
+                        message={errors.state_code}
+                    />
                     <Label htmlFor="company-gstin">
                         {t('GSTIN (leave empty if not registered)')}
                     </Label>
@@ -189,6 +189,10 @@ function BusinessStep({
                         maxLength={15}
                         className="font-mono uppercase"
                         defaultValue={company?.gstin ?? ''}
+                    />
+                    <InputError
+                        id="company-gstin-error"
+                        message={errors.gstin}
                     />
                     {!hasBranch && (
                         <>
@@ -201,6 +205,10 @@ function BusinessStep({
                                 required
                                 maxLength={150}
                             />
+                            <InputError
+                                id="branch-name-error"
+                                message={errors.branch_name}
+                            />
                             <Label htmlFor="branch-code">
                                 {t(
                                     'Short code for that branch (used in invoice numbers)',
@@ -212,6 +220,10 @@ function BusinessStep({
                                 required
                                 maxLength={10}
                                 className="max-w-32 font-mono uppercase"
+                            />
+                            <InputError
+                                id="branch-code-error"
+                                message={errors.branch_code}
                             />
                         </>
                     )}
@@ -248,11 +260,12 @@ function InvoiceStep({
             options={{ preserveScroll: true }}
             className="grid max-w-xl gap-2 rounded-xl border p-4"
         >
-            {({ processing }) => (
+            {({ processing, errors }) => (
                 <fieldset className="grid gap-2" disabled={disabled}>
                     <legend className="text-base font-semibold">
                         2. {title}
                     </legend>
+                    <FormErrors />
                     <p className="text-sm text-muted-foreground">
                         {t(
                             'GST invoice numbers are at most 16 characters: letters, digits, "-" and "/". {FY} is the financial year, {BR} the branch code, {CTR} the counter code, and {SEQ:5} a five-digit running number.',
@@ -269,6 +282,10 @@ function InvoiceStep({
                         value={value}
                         onChange={(event) => setValue(event.target.value)}
                         className="max-w-sm font-mono"
+                    />
+                    <InputError
+                        id="series-format-error"
+                        message={errors.format}
                     />
                     <p role="status" className="text-sm">
                         {t(
@@ -319,14 +336,17 @@ function PlaceholderStep({
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="secondary"
-                            disabled={processing}
-                        >
-                            {t('Mark :step as done', { step: title })}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                variant="secondary"
+                                disabled={processing}
+                            >
+                                {t('Mark :step as done', { step: title })}
+                            </Button>
+                        </>
                     )}
                 </Form>
             )}
