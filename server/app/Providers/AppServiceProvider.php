@@ -12,6 +12,7 @@ use App\Models\CashierPin;
 use App\Models\Company;
 use App\Models\Counter;
 use App\Models\CounterSession;
+use App\Models\CustomerGroup;
 use App\Models\Device;
 use App\Models\DeviceToken;
 use App\Models\EinvoiceCoverage;
@@ -25,6 +26,7 @@ use App\Models\ItemPack;
 use App\Models\ItemVariant;
 use App\Models\MemberInvitation;
 use App\Models\Membership;
+use App\Models\Party;
 use App\Models\Role;
 use App\Models\SupportElevation;
 use App\Models\SupportSession;
@@ -115,6 +117,8 @@ class AppServiceProvider extends ServiceProvider
             'item_variant' => ItemVariant::class,
             'item_pack' => ItemPack::class,
             'item_barcode' => ItemBarcode::class,
+            'customer_group' => CustomerGroup::class,
+            'party' => Party::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

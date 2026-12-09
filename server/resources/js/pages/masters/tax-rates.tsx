@@ -432,6 +432,7 @@ function RateForm({ today, nameMax }: { today: string; nameMax: number }) {
 
     return (
         <Form
+            noValidate
             {...storeRate.form()}
             options={{ preserveScroll: true }}
             resetOnSuccess
@@ -633,6 +634,7 @@ function RateRow({
                                 <span className="sr-only"> {rate.name}</span>
                             </summary>
                             <Form
+                                noValidate
                                 {...storeVersion.form(rate.id)}
                                 options={{ preserveScroll: true }}
                                 resetOnSuccess
@@ -691,6 +693,7 @@ function RateRow({
                                 )}
                             </p>
                             <Form
+                                noValidate
                                 {...storeHistory.form(rate.id)}
                                 options={{ preserveScroll: true }}
                                 resetOnSuccess
@@ -742,6 +745,7 @@ function RateRow({
                             <span className="sr-only"> {rate.name}</span>
                         </summary>
                         <Form
+                            noValidate
                             {...renameRate.form(rate.id)}
                             options={{ preserveScroll: true }}
                             className="mt-3 grid gap-3"
@@ -816,6 +820,7 @@ function VersionForm({
 
     return (
         <Form
+            noValidate
             {...updateVersion.form(version.id)}
             options={{ preserveScroll: true }}
             className="grid gap-3 rounded-md border p-3 sm:grid-cols-2"

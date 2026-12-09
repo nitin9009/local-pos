@@ -30,6 +30,8 @@ final class Navigation
         ['People and access', 'Invitations', 'people.invitations.index', 'mail', 'users.manage'],
         ['Masters', 'Items', 'items.index', 'package', 'items.view'],
         ['Masters', 'Categories and brands', 'item-categories.index', 'tags', 'items.view'],
+        ['Masters', 'Customers and suppliers', 'parties.index', 'contact', 'parties.view'],
+        ['Masters', 'Customer groups', 'customer-groups.index', 'users-round', 'parties.view'],
         ['Masters', 'Units', 'units.index', 'ruler', 'units.view'],
         ['Masters', 'Tax rates', 'tax-rates.index', 'percent', 'taxes.view'],
         ['Masters', 'E-invoicing', 'einvoicing.index', 'file-check', 'taxes.view'],

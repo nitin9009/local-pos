@@ -75,3 +75,11 @@ Rules:
 | brand | ब्रांड | ब्रांड-नाम, चिह्न |
 | goods, service | सामान, सर्विस | माल, सेवा |
 | sale price, MRP, cost | बिक्री कीमत, MRP, लागत | विक्रय मूल्य, अधिकतम खुदरा मूल्य |
+| party (a customer or supplier) | पार्टी | पक्षकार |
+| customer group | ग्राहक ग्रुप | ग्राहक समूह |
+| GST registration: regular, composition, unregistered, consumer | रेगुलर, कंपोज़िशन, अनरजिस्टर्ड, कंज़्यूमर | नियमित, संरचना, अपंजीकृत, उपभोक्ता |
+| SEZ unit, SEZ developer, overseas | SEZ यूनिट, SEZ डेवलपर, विदेशी | विशेष आर्थिक क्षेत्र इकाई |
+| place of supply | प्लेस ऑफ़ सप्लाई | आपूर्ति का स्थान |
+| credit limit, credit days | क्रेडिट लिमिट, क्रेडिट के दिन | उधार सीमा, साख अवधि |
+| anonymise (a party) | पहचान मिटाना | अनामीकरण, गुमनाम करना |
+| phone, email, address, PIN code | फ़ोन, ईमेल, पता, पिन कोड | दूरभाष, ई-डाक, डाक सूचक संख्या |

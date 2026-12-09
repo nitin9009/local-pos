@@ -70,6 +70,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | ASVS | Requirement | Status | Evidence |
 | --- | --- | --- | --- |
 | 7.1.1 | No credentials or session tokens in logs | Met | `AuthenticationAuditTest` (no password in entries) |
+| 7.1.2 | No sensitive personal data in logs | Met | Every log channel is tapped with `PersonalDataProcessor` (ADR 0029 §5): personal keys, phone numbers and email addresses are redacted, and an exception is logged as its class, redacted message, file and trace. Database errors never carry their bound values (`mask_bindings_in_exception_messages`), and PostgreSQL's DETAIL values are stripped. The audit log records phone, email, address and a person's name by field name only. `PersonalDataLoggingTest`, `PartiesTest` |
 | 7.1.3 | Security events logged (sign-in success and failure, lockouts) | Met | `AuthenticationAuditor`; `AuthenticationAuditTest`, `LoginThrottleTest` |
 | 7.2.2 | Access control failures logged | Partly met | In support mode, every refused request is recorded as `support.denied` (method, route, permission; never the body) in the business's chain (ADR 0024 amendment, `SupportAccessTest`). Refusals of a business's own users are not yet logged |
 | 7.3.1–7.3.3 | Logs protected from change | Met | Append-only, hash-chained audit log (ADR 0015). Issued GST document numbers are also immutable: no UPDATE or DELETE for the runtime user, plus table-owner triggers that hold while cPanel re-grants (ADR 0025 amendment) |
@@ -79,7 +80,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 
 | ASVS | Requirement | Status | Evidence |
 | --- | --- | --- | --- |
-| 8.3.4 | Personal data identified and protected | Partial | DPDP handling planned (architecture §9) |
+| 8.3.4 | Personal data identified and protected | Partly met | Customers' and suppliers' contact details are identified (`Party::PERSONAL`, ADR 0029 §5): kept out of logs, flashed input and queue payloads; masked to roles without `parties.manage`; anonymised for good by the owner. The rest of DPDP handling (notices, retention, export) is planned (architecture §9) |
 | 9.1.1 | TLS for all client connections | Met | Force HTTPS (cPanel), HSTS, `upgrade-insecure-requests` |
 
 ## V14 Configuration

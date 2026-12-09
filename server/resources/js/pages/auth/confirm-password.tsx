@@ -24,7 +24,7 @@ export default function ConfirmPassword({ status }: { status?: string }) {
                 </p>
             )}
 
-            <Form {...store.form()} resetOnSuccess={['password']}>
+            <Form noValidate {...store.form()} resetOnSuccess={['password']}>
                 {({ processing, errors }) => (
                     <div className="space-y-6">
                         <FormErrors />

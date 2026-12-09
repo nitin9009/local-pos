@@ -142,7 +142,12 @@ Nitin asked for these after testing 12a on staging. They are fixed before 12b (p
 3. **An archived item is read-only:** a status bar, its details, variants and packs, and Restore.
 4. **Errors by field.** Services refuse with `App\Support\FieldErrors` (field → reason), collected with `App\Support\Refusals`, so a form shows every refused field at once. Controllers send them through `AttemptsChanges`; a refusal that isn't about a field goes under the form's own key. On the page, `FormErrors` shows a summary that links to each field, marks the fields `aria-invalid`, and moves focus to the first one. This now applies to every form in the app (CLAUDE.md, Interface).
 5. **The first extra variant asks for the main variant's options** (for example Size: M), in the same change, audited as `item_variant.changed`. It is refused if they equal the new variant's options.
-6. **Packs follow the item's kind of unit.** An item counted in pieces (or any count UQC) takes count packs (box, dozen); an item measured in weight, volume, length or area takes measure packs. `App\Masters\UnitKinds` decides by UQC. A "bag of 25 kg" of rice counted in bags is set up with the bag as the item's unit, not as a pack of a kg item.
+6. **Packs follow the item's kind of unit** (revised 9 Dec 2026, after staging). `App\Masters\UnitKinds` gives each UQC a kind: count, weight, volume, length or area.
+   - An item counted in pieces (or any count UQC) takes count packs only (box, dozen): "1 kg = 1000 pcs" means nothing.
+   - A measured item also takes count packs, because buying in a count pack and selling loose is normal: rice in a 25 kg bag sold by the kg, oil in a 15 l tin.
+   - A pack in the same kind of measure must use the fixed conversion (1 kg = 1000 g).
+   - A pack in a different kind of measure is refused (no litre pack for an item sold by the kg).
+   - "Bag" (UQC BAG) is one of the default units.
 7. **A search that finds a variant or pack** by barcode or SKU shows that variant or pack in the list, with its own price.
 8. **Tax rates are ordered by kind, then today's rate as a number** (`App\Tax\TaxRateOrder`), and each version shows its end date. The item form leaves out "(5%)" when the rate's name already says it.
 9. **The HSN code** says "The HSN library hasn’t been loaded yet" while `hsn_codes` is empty.

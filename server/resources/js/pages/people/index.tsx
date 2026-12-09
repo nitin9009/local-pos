@@ -184,6 +184,7 @@ function MemberCard({
                             </span>
                             {manage && (
                                 <Form
+                                    noValidate
                                     {...remove.form({
                                         membership: member.id,
                                         assignment: assignment.id,
@@ -221,6 +222,7 @@ function MemberCard({
                 <div className="grid gap-4 md:grid-cols-2">
                     {member.active && roles.length > 0 && (
                         <Form
+                            noValidate
                             {...assign.form(member.id)}
                             options={{ preserveScroll: true }}
                             className="grid gap-2"
@@ -363,6 +365,7 @@ function MemberCard({
                     )}
 
                     <Form
+                        noValidate
                         {...(member.active
                             ? deactivate.form(member.id)
                             : reactivate.form(member.id))}
@@ -440,6 +443,7 @@ function PinControls({ member, pin }: { member: Member; pin: PinState }) {
             <p className="text-sm text-muted-foreground">{status}</p>
             <div className="flex flex-wrap gap-2">
                 <Form
+                    noValidate
                     {...issuePin.form(member.id)}
                     options={{ preserveScroll: true }}
                 >
@@ -465,6 +469,7 @@ function PinControls({ member, pin }: { member: Member; pin: PinState }) {
                 </Form>
                 {pin.state === 'locked' && (
                     <Form
+                        noValidate
                         {...unlockPin.form(member.id)}
                         options={{ preserveScroll: true }}
                     >
@@ -561,6 +566,7 @@ function ResetAllPins() {
 
     return (
         <Form
+            noValidate
             {...resetAllPins.form()}
             options={{ preserveScroll: true }}
             resetOnSuccess

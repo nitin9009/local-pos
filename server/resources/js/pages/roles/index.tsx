@@ -192,6 +192,7 @@ export default function RolesIndex({
                                         </Button>
                                         {role.kind === 'custom' && (
                                             <Form
+                                                noValidate
                                                 {...archive.form(role.id)}
                                                 options={{
                                                     preserveScroll: true,

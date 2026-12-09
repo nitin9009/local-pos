@@ -244,6 +244,7 @@ function PendingDevice({
             </p>
             <div className="grid gap-4 md:grid-cols-2">
                 <Form
+                    noValidate
                     {...approve.form(device.id)}
                     options={{ preserveScroll: true }}
                     className="grid gap-2"
@@ -396,6 +397,7 @@ function ReasonForm({
 
     return (
         <Form
+            noValidate
             {...action}
             options={{ preserveScroll: true }}
             resetOnSuccess
@@ -473,6 +475,7 @@ function CountersSection({
             })}
 
             <Form
+                noValidate
                 {...storeCounter.form()}
                 options={{ preserveScroll: true }}
                 resetOnSuccess
@@ -560,6 +563,7 @@ function CounterRow({ counter }: { counter: Counter }) {
             </div>
             <div className="flex flex-wrap items-end gap-3">
                 <Form
+                    noValidate
                     {...createCode.form(counter.id)}
                     options={{ preserveScroll: true }}
                 >
@@ -579,6 +583,7 @@ function CounterRow({ counter }: { counter: Counter }) {
                     )}
                 </Form>
                 <Form
+                    noValidate
                     {...renameCounter.form(counter.id)}
                     options={{ preserveScroll: true }}
                     className="flex flex-wrap items-end gap-2"
@@ -632,6 +637,7 @@ function CounterRow({ counter }: { counter: Counter }) {
                     )}
                 </Form>
                 <Form
+                    noValidate
                     {...archiveCounter.form(counter.id)}
                     options={{ preserveScroll: true }}
                 >

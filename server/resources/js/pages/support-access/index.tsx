@@ -197,6 +197,7 @@ function SessionCard({
             )}
             {(session.status === 'open' || session.status === 'requested') && (
                 <Form
+                    noValidate
                     {...end.form(session.id)}
                     options={{ preserveScroll: true }}
                 >
@@ -254,6 +255,7 @@ function SessionCard({
                             )}
                             {elevation.status === 'open' && (
                                 <Form
+                                    noValidate
                                     {...endWrite.form(elevation.id)}
                                     options={{ preserveScroll: true }}
                                 >
@@ -295,7 +297,11 @@ function Decide({
 
     return (
         <div className="grid gap-3 md:grid-cols-2">
-            <Form {...approveForm} options={{ preserveScroll: true }}>
+            <Form
+                noValidate
+                {...approveForm}
+                options={{ preserveScroll: true }}
+            >
                 {({ processing }) => (
                     <div className="grid gap-1">
                         <FormErrors />
@@ -315,6 +321,7 @@ function Decide({
                 )}
             </Form>
             <Form
+                noValidate
                 {...denyForm}
                 options={{ preserveScroll: true }}
                 resetOnSuccess

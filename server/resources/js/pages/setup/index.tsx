@@ -127,6 +127,7 @@ function BusinessStep({
 
     return (
         <Form
+            noValidate
             {...business.form()}
             options={{ preserveScroll: true }}
             className="grid max-w-xl gap-2 rounded-xl border p-4"
@@ -256,6 +257,7 @@ function InvoiceStep({
 
     return (
         <Form
+            noValidate
             {...invoice.form()}
             options={{ preserveScroll: true }}
             className="grid max-w-xl gap-2 rounded-xl border p-4"
@@ -332,6 +334,7 @@ function PlaceholderStep({
             <p className="text-sm text-muted-foreground">{text}</p>
             {!done && (
                 <Form
+                    noValidate
                     {...complete.form(step)}
                     options={{ preserveScroll: true }}
                 >

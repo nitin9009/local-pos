@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
     Building2,
+    Contact,
     FileCheck,
     LayoutGrid,
     LifeBuoy,
@@ -14,6 +15,7 @@ import {
     Shield,
     Tags,
     Users,
+    UsersRound,
 } from 'lucide-react';
 import {
     SidebarGroup,
@@ -36,6 +38,8 @@ export const navIcons: Record<string, LucideIcon> = {
     ruler: Ruler,
     package: Package,
     tags: Tags,
+    contact: Contact,
+    'users-round': UsersRound,
     percent: Percent,
     'file-check': FileCheck,
     'life-buoy': LifeBuoy,

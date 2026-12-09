@@ -92,8 +92,9 @@ type Unit = {
     name: string;
     symbol: string;
     decimals: number;
-    measure: boolean;
+    kind: UnitKind;
 };
+type UnitKind = 'count' | 'weight' | 'volume' | 'length' | 'area';
 type Item = {
     id: string;
     name: string;
@@ -487,6 +488,7 @@ function ItemDetails({
 
     return (
         <Form
+            noValidate
             {...form}
             // A new item opens at the top of its page; a refused one stays
             // where it was, and FormErrors moves to the first error.
@@ -1086,6 +1088,7 @@ function Variants({
             </ul>
             {canManage && (
                 <Form
+                    noValidate
                     {...storeVariant.form(item.id)}
                     options={{ preserveScroll: true }}
                     resetOnSuccess
@@ -1224,6 +1227,7 @@ function VariantCard({
 
             {canManage && (
                 <Form
+                    noValidate
                     {...updateVariant.form(variant.id)}
                     options={{ preserveScroll: true }}
                     className="grid gap-3"
@@ -1320,6 +1324,7 @@ function VariantCard({
                 )}
                 {canManage && (
                     <Form
+                        noValidate
                         {...storeBarcode.form(variant.id)}
                         options={{ preserveScroll: true }}
                         resetOnSuccess
@@ -1447,12 +1452,13 @@ function Packs({
         purchase: t('For buying'),
         both: t('For selling and buying'),
     };
-    // A count item packs in count units (box, dozen), a measured item in
-    // measures (g, kg): the server refuses the rest too.
+    // A counted item packs in count units (box, dozen). A measured item
+    // packs in count units too (bag, tin) or its own kind of measure (g for
+    // kg), never another kind: the server refuses the rest too.
     const packUnits = units.filter(
         (unit) =>
             unit.id !== item.base_unit.id &&
-            unit.measure === item.base_unit.measure,
+            (unit.kind === 'count' || unit.kind === item.base_unit.kind),
     );
 
     return (
@@ -1493,6 +1499,7 @@ function Packs({
                                 {canManageWholeBusiness ? (
                                     <div className="flex flex-wrap items-end gap-3">
                                         <Form
+                                            noValidate
                                             {...updatePack.form(pack.id)}
                                             options={{ preserveScroll: true }}
                                             className="grid gap-3"
@@ -1561,6 +1568,7 @@ function Packs({
             )}
             {canManage && (
                 <Form
+                    noValidate
                     {...storePack.form(item.id)}
                     options={{ preserveScroll: true }}
                     resetOnSuccess

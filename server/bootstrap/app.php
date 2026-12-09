@@ -75,6 +75,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        // A refused form's contact details aren't kept in the session
+        // (ADR 0029 §5); Inertia forms keep what was typed themselves.
+        $exceptions->dontFlash(['phone', 'email', 'address', 'city', 'pin_code']);
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );

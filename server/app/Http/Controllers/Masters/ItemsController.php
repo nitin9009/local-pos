@@ -190,7 +190,7 @@ final class ItemsController extends Controller
                     'name' => self::unitName($found->baseUnit),
                     'symbol' => $found->baseUnit->symbol,
                     'decimals' => $found->baseUnit->decimals,
-                    'measure' => UnitKinds::measures($found->baseUnit->uqc_code),
+                    'kind' => UnitKinds::kind($found->baseUnit->uqc_code),
                 ],
                 'prices_include_tax' => $found->prices_include_tax,
                 'archived' => $found->isArchived(),
@@ -381,8 +381,8 @@ final class ItemsController extends Controller
                 'name' => self::unitName($unit),
                 'symbol' => $unit->symbol,
                 'decimals' => $unit->decimals,
-                // Counts or measures: packs stay on the item's side.
-                'measure' => UnitKinds::measures($unit->uqc_code),
+                // What it counts or measures, for the pack units on offer.
+                'kind' => UnitKinds::kind($unit->uqc_code),
             ])->all(),
             // Until hsn:import has run, a code can't be checked.
             'hsnLibraryLoaded' => $this->hsn->isLoaded(),

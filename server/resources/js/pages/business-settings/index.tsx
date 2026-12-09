@@ -192,7 +192,7 @@ function SettingRow({
 
     return (
         <li className="rounded-xl border p-4">
-            <form onSubmit={save} className="grid gap-2">
+            <form noValidate onSubmit={save} className="grid gap-2">
                 <FormErrors errors={{ value: error }} />
                 <div className="flex flex-wrap items-center gap-2">
                     <Label htmlFor={id} className="text-base font-medium">

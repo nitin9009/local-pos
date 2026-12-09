@@ -40,6 +40,7 @@ export default function NoticesIndex({ notices }: { notices: Notice[] }) {
 
                 {unread && (
                     <Form
+                        noValidate
                         {...readAll.form()}
                         options={{ preserveScroll: true }}
                     >
@@ -94,6 +95,7 @@ function NoticeItem({ notice }: { notice: Notice }) {
             <NoticeText notice={notice} />
             {!notice.read && (
                 <Form
+                    noValidate
                     {...read.form(notice.id)}
                     options={{ preserveScroll: true }}
                 >

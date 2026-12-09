@@ -78,6 +78,7 @@ export default function PlatformTenants({
                         {t('Invite a new business')}
                     </h2>
                     <Form
+                        noValidate
                         {...store.form()}
                         resetOnSuccess
                         className="grid gap-4"
@@ -211,6 +212,7 @@ export default function PlatformTenants({
                                                 {invitation.open && (
                                                     <div className="flex gap-2">
                                                         <Form
+                                                            noValidate
                                                             {...resend.form(
                                                                 invitation.id,
                                                             )}
@@ -245,6 +247,7 @@ export default function PlatformTenants({
                                                             )}
                                                         </Form>
                                                         <Form
+                                                            noValidate
                                                             {...revoke.form(
                                                                 invitation.id,
                                                             )}

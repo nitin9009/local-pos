@@ -65,6 +65,8 @@ final class TableGuards
         'item_variants',
         'item_packs',
         'item_barcodes',
+        'customer_groups',
+        'parties',
     ];
 
     /**

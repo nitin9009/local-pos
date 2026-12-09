@@ -36,7 +36,11 @@ export function TwoFactorPrompt() {
                 <Button asChild size="sm">
                     <Link href={securityEdit()}>{t('Set it up')}</Link>
                 </Button>
-                <Form {...dismiss.form()} options={{ preserveScroll: true }}>
+                <Form
+                    noValidate
+                    {...dismiss.form()}
+                    options={{ preserveScroll: true }}
+                >
                     {({ processing }) => (
                         <>
                             <FormErrors />

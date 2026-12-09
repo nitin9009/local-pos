@@ -35,11 +35,11 @@ Dependabot proposes every new version. Two majors don't suit us yet, so `.github
 
 Closed on this basis: #20 (`@types/node` 24 → 26) and #5 (TypeScript 5.9 → 7.0).
 
-## Amendment (2026-12-09): a DOM for the front-end tests (awaiting approval)
+## Amendment (2026-12-09): a DOM for the front-end tests
 
 Vitest needs a browser-like DOM to render pages for Testing Library and axe-core. The PR that adds the first front-end tests (the masters UI fixes) adds, as development dependencies, pinned:
 
 - `vitest` 4.1.12, `@testing-library/react` 16.3.3, `@testing-library/dom` 10.4.2 and `axe-core` 4.14.1, as decided in point 3;
 - **`jsdom` 27.4.0**, which point 3 doesn't name. It is Vitest's standard DOM, maintained, and never shipped to users. Vitest 5 and the newest jsdom need Node 22 or later, so these stay on releases that run on Node 20 until local Node is upgraded (CI runs Node 24).
 
-Nitin is asked to approve jsdom in that PR. If he declines, the tests move to `happy-dom` or to a real browser in CI.
+Approved by Nitin on 9 Dec 2026, after #65: jsdom 27.4.0, for tests only. It stays a development dependency and is never part of the built assets.

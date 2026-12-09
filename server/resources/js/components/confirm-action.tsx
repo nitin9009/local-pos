@@ -69,6 +69,7 @@ export function ConfirmAction({
 
     return (
         <Form
+            noValidate
             {...form}
             options={{ preserveScroll: true }}
             onSuccess={() => setOpen(false)}
@@ -132,6 +133,7 @@ export function ActionButton({
 }) {
     return (
         <Form
+            noValidate
             {...form}
             options={{ preserveScroll: true }}
             className="grid gap-2"

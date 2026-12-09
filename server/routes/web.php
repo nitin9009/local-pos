@@ -6,9 +6,11 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
+use App\Http\Controllers\Masters\CustomerGroupsController;
 use App\Http\Controllers\Masters\EInvoicingController;
 use App\Http\Controllers\Masters\ItemCategoriesController;
 use App\Http\Controllers\Masters\ItemsController;
+use App\Http\Controllers\Masters\PartiesController;
 use App\Http\Controllers\Masters\TaxRatesController;
 use App\Http\Controllers\Masters\UnitsController;
 use App\Http\Controllers\NoticesController;
@@ -161,6 +163,27 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('brands/{brand}', [ItemCategoriesController::class, 'renameBrand'])->whereUuid('brand')->name('brands.update');
             Route::post('brands/{brand}/archive', [ItemCategoriesController::class, 'archiveBrand'])->whereUuid('brand')->name('brands.archive');
             Route::post('brands/{brand}/restore', [ItemCategoriesController::class, 'restoreBrand'])->whereUuid('brand')->name('brands.restore');
+        });
+
+        // Customers and suppliers (ADR 0029): see with parties.view; change
+        // with parties.manage, and PartyService asks for it for the whole
+        // business for credit and archiving, and for the owner to anonymise.
+        Route::middleware('can:parties.view')->group(function () {
+            Route::get('parties', [PartiesController::class, 'index'])->name('parties.index');
+            Route::get('parties/{party}', [PartiesController::class, 'edit'])->whereUuid('party')->name('parties.edit');
+            Route::get('customer-groups', [CustomerGroupsController::class, 'index'])->name('customer-groups.index');
+        });
+        Route::get('parties/new', [PartiesController::class, 'create'])->middleware('can:parties.manage')->name('parties.create');
+        Route::middleware(['can:parties.manage', 'throttle:60,1'])->group(function () {
+            Route::post('parties', [PartiesController::class, 'store'])->name('parties.store');
+            Route::put('parties/{party}', [PartiesController::class, 'update'])->whereUuid('party')->name('parties.update');
+            Route::post('parties/{party}/archive', [PartiesController::class, 'archive'])->whereUuid('party')->name('parties.archive');
+            Route::post('parties/{party}/restore', [PartiesController::class, 'restore'])->whereUuid('party')->name('parties.restore');
+            Route::post('parties/{party}/anonymise', [PartiesController::class, 'anonymise'])->whereUuid('party')->name('parties.anonymise');
+            Route::post('customer-groups', [CustomerGroupsController::class, 'store'])->name('customer-groups.store');
+            Route::put('customer-groups/{group}', [CustomerGroupsController::class, 'update'])->whereUuid('group')->name('customer-groups.update');
+            Route::post('customer-groups/{group}/archive', [CustomerGroupsController::class, 'archive'])->whereUuid('group')->name('customer-groups.archive');
+            Route::post('customer-groups/{group}/restore', [CustomerGroupsController::class, 'restore'])->whereUuid('group')->name('customer-groups.restore');
         });
 
         // E-invoicing coverage (ADR 0026 §6): see with taxes.view; declaring a

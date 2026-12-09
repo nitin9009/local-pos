@@ -47,6 +47,7 @@ export default function SelectTenant({ tenants, currentTenantId }: Props) {
                             return (
                                 <li key={tenant.id}>
                                     <Form
+                                        noValidate
                                         {...switchMethod.form(tenant.id)}
                                         className="flex items-center justify-between gap-4 rounded-lg border p-4"
                                     >

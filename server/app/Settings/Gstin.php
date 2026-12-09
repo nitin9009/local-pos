@@ -36,6 +36,23 @@ final class Gstin
         return null;
     }
 
+    /**
+     * The reason $gstin is malformed, or null: the format and the check
+     * character, for a party's GSTIN in any state (ADR 0029 §3).
+     */
+    public static function formatRefusal(string $gstin): ?string
+    {
+        if (preg_match(self::FORMAT, $gstin) !== 1) {
+            return (string) __('A GSTIN is 15 characters: the state code, the PAN, the entity number, Z and a check character.');
+        }
+
+        if ($gstin[14] !== self::checkCharacter(substr($gstin, 0, 14))) {
+            return (string) __('This GSTIN’s last character doesn’t match the rest. Check it for a typing mistake.');
+        }
+
+        return null;
+    }
+
     public static function isValid(string $gstin, string $stateCode): bool
     {
         return self::refusal($gstin, $stateCode) === null;

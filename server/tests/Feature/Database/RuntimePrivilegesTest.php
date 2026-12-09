@@ -58,6 +58,8 @@ it('pins the privilege matrix', function () {
             'item_variants' => ['SELECT', 'INSERT', 'UPDATE'],
             'item_packs' => ['SELECT', 'INSERT', 'UPDATE'],
             'item_barcodes' => ['SELECT', 'INSERT', 'UPDATE'],
+            'customer_groups' => ['SELECT', 'INSERT', 'UPDATE'],
+            'parties' => ['SELECT', 'INSERT', 'UPDATE'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
         ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])

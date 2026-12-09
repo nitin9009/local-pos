@@ -71,12 +71,14 @@ export function Form({
     method,
     className,
     id,
+    noValidate,
 }: {
     children: ReactNode | ((state: ReturnType<typeof slot>) => ReactNode);
     action?: Href;
     method?: string;
     className?: string;
     id?: string;
+    noValidate?: boolean;
     [other: string]: unknown;
 }) {
     const state = slot();
@@ -88,6 +90,7 @@ export function Form({
                 method={method === 'get' ? 'get' : 'post'}
                 className={className}
                 id={id}
+                noValidate={noValidate}
                 onSubmit={(event) => event.preventDefault()}
             >
                 {typeof children === 'function' ? children(state) : children}

@@ -37,10 +37,10 @@ it('gives a new business the default units, conversions and tax rates', function
             ->toBe(['apparel', 'exempt', 'footwear', 'gst_0', 'gst_0_25', 'gst_18', 'gst_3', 'gst_40', 'gst_5', 'nil_rated', 'non_gst']);
 
         // Pinned, so a change to the defaults is deliberate: 11 rates, and
-        // 14 units + 4 conversions + 12 rate versions = 30 audit entries
+        // 15 units + 4 conversions + 12 rate versions = 31 audit entries
         // (apparel's older version is a tax_rate.history_extended entry).
         expect(count(DefaultMasters::TAX_RATES))->toBe(11)
-            ->and(DefaultMasters::auditEntries())->toBe(30);
+            ->and(DefaultMasters::auditEntries())->toBe(31);
 
         $rates = app(TaxRates::class);
         $gst40 = TaxRate::query()->where('system_key', 'gst_40')->sole();

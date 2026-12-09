@@ -130,6 +130,13 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Send or accept a cost only where `see_cost_and_margin` allows it.
   - Barcodes go through `Barcodes::normalise()` (check digits; UPC-A stored as EAN-13). Barcode and SKU lookups use `=` only. Lists page on `id` (keyset), never OFFSET.
   - Prices are typed as rupees and paise (`App\Support\Rupees`, `formatRupees` in `@/lib/money`). Pack factors are `numeric(15,3)` and must equal a fixed unit conversion where one applies.
+- Customers and suppliers (ADR 0029):
+  - Change parties only through `App\Parties\PartyService` and customer groups only through `CustomerGroupService`; read lists through `PartyList`.
+  - One `parties` table with customer and supplier flags, shared by every company. Credit limit and days, archiving and restoring need `parties.manage` for the whole business; only the owner anonymises.
+  - The place of supply (`state_code`) comes from the GSTIN for a registered party, the address (or the business's own state) for an unregistered party or a consumer, and is 96 for an overseas one. Never set it any other way.
+  - Phones are E.164 (`Phone::normalise`), compared with `=`, and not unique. One active party per GSTIN.
+  - Personal fields (`Party::PERSONAL`, and the name of a party without a GSTIN) are audited by name only, never by value. Mask the phone for roles without `parties.manage`.
+  - Never log, report or queue a party's contact details. Every log channel has the `RedactPersonalData` tap; a queued job takes a party's ID, never its data.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 ## Interface (ADR 0019)
 

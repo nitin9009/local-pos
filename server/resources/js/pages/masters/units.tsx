@@ -263,6 +263,7 @@ function UnitForm({ uqcCodes }: { uqcCodes: Props['uqcCodes'] }) {
 
     return (
         <Form
+            noValidate
             {...storeUnit.form()}
             options={{ preserveScroll: true }}
             resetOnSuccess
@@ -340,6 +341,7 @@ function UnitRow({
                             <span className="sr-only"> {unit.name}</span>
                         </summary>
                         <Form
+                            noValidate
                             {...updateUnit.form(unit.id)}
                             options={{ preserveScroll: true }}
                             className="mt-3 grid gap-3"
@@ -422,6 +424,7 @@ function ConversionForm({ units }: { units: Unit[] }) {
 
     return (
         <Form
+            noValidate
             {...storeConversion.form()}
             options={{ preserveScroll: true }}
             resetOnSuccess

@@ -4,6 +4,34 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-12b: customers and suppliers, ADR 0029)
+
+- **Masters → Customers and suppliers:** one record per party with a customer flag, a supplier flag or both, shared by every company in the business.
+  - GST registration: Regular, Composition, Unregistered, Consumer, SEZ unit, SEZ developer or Overseas.
+  - The place of supply comes from the GSTIN's first two digits for a registered party, from the address for an unregistered party or a consumer (the business's own state by default), and is 96 Foreign Country for an overseas party. The database enforces it.
+  - A GSTIN is checked for its format, check character and state, and only one active party may have it.
+  - Phone numbers are stored as +91 and 10 digits. Another party with the same number is a warning after saving, not a refusal; so is a PIN code that doesn't match the state.
+  - Credit limit and credit days are stored now (billing enforces them in Phase 2). Changing them, archiving and restoring need "Add and change customers and suppliers" for the whole business.
+  - Search by name, or exactly by phone or GSTIN; filter by customers, suppliers, group and archived; 50 at a time.
+- **Masters → Customer groups:** none to start with; a customer is in one group at most. Add, rename, archive and restore.
+- **Personal data (DPDP):**
+  - the audit log records a party's phone, email, address and a person's name by field name only, never the values;
+  - every log channel redacts phone numbers, email addresses and addresses, and database errors no longer carry the values bound to their queries;
+  - contact details aren't flashed into the session after a refused form, and no queued job carries them;
+  - without "Add and change customers and suppliers", phone numbers are shown masked (98xxxxxx21);
+  - the owner can **anonymise** a party for good: its name and contact details are blanked, the record and its GST details stay for documents, and it is archived. Refused while the party has a balance, once balances exist (PR-14).
+- Both tables are tenant tables under row-level security, never deleted, with `(tenant_id, updated_at)` for counter sync.
+
+### Fixed (after testing #65 on staging)
+
+- **The app's own field errors always show:** every form turns off the browser's validation (`noValidate`), so an empty field no longer brings up the browser's English popup. `required` stays on the controls for screen readers, and a Vitest guard fails if a form opens without `noValidate`.
+- **A measured item may have count packs again** (ADR 0028 point 6, revised): rice sold by the kg can be bought in a 25 kg bag, and oil sold by the litre in a 15 l tin.
+  - An item counted in pieces still takes count packs only.
+  - A pack in the same kind of measure follows the fixed conversion (1 kg = 1000 g).
+  - A pack in another kind of measure is refused (no litre pack for an item sold by the kg).
+- **"Bag" (UQC BAG) is a default unit,** added to existing businesses by the next `permissions:sync` unless they already have a unit called Bag.
+- **`jsdom` 27.4.0 is approved** for tests only (ADR 0008 amendment).
+
 ### Fixed (masters UI, after testing 12a on staging; ADR 0028 amendment of 9 Dec 2026)
 
 - **Archive asks first, and everything archived can be restored:**

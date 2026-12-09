@@ -87,6 +87,7 @@ export default function TwoFactorRecoveryCodes() {
                 )}
 
                 <Form
+                    noValidate
                     {...regenerateRecoveryCodes.form()}
                     options={{ preserveScroll: true }}
                 >
