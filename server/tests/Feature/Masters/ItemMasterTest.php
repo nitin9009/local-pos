@@ -234,9 +234,10 @@ it('makes packs follow a fixed conversion, in 3 decimal places', function () {
             ->toThrow(InvalidArgumentException::class, 'decimal places')
             ->and(fn () => $this->items->addPack($this->admin, $eggs, $unit('pcs'), '1', 'sale', null))
             ->toThrow(InvalidArgumentException::class, 'different unit')
-            ->and(fn () => $this->items->addPack($this->admin, $rice, $unit('g'), '1.2345', 'sale', null))
+            ->and(fn () => $this->items->addPack($this->admin, $rice, $unit('box'), '1.2345', 'sale', null))
             ->toThrow(InvalidArgumentException::class, 'up to 3 decimal places');
         $this->items->addPack($this->admin, $eggs, $unit('dozen'), '12', 'sale', null);
+        $this->items->addPack($this->admin, $rice, $unit('box'), '25.5', 'both', null);
         expect(fn () => $this->items->addPack($this->admin, $eggs, $unit('dozen'), '12', 'purchase', null))
             ->toThrow(InvalidArgumentException::class, 'already has that pack');
 
@@ -478,27 +479,48 @@ it('asks for the main variant’s options with the first extra variant, and sets
     });
 });
 
-it('keeps packs to the item’s kind of unit: counted for counted items, measured for measured ones', function () {
+it('packs a counted item in counts, and a measured one in counts or its own kind of measure', function () {
     $this->context->run($this->tenant, function () {
         $unit = fn (string $key): Unit => Unit::query()->where('system_key', $key)->sole();
         $rice = $this->items->create($this->admin, itemData(['name' => 'Rice', 'base_unit_id' => $unit('kg')->id]), variantData(['mrp_paise' => null]));
         $shirt = $this->items->create($this->admin, itemData(), variantData());
 
-        try {
-            $this->items->addPack($this->admin, $rice, $unit('box'), '25', 'both', null);
-            $this->fail('A box of a measured item was accepted.');
-        } catch (FieldErrors $e) {
-            expect(array_keys($e->errors))->toBe(['unit_id'])
-                ->and($e->getMessage())->toContain('so its packs are measures too');
-        }
-
+        // A counted item: count packs only.
         expect(fn () => $this->items->addPack($this->admin, $shirt, $unit('kg'), '1', 'both', null))
             ->toThrow(FieldErrors::class, 'so its packs are counted too');
 
-        // Each kind still takes its own.
+        // A measured item: bought in a 25 kg bag, sold loose by the kg.
+        $this->items->addPack($this->admin, $rice, $unit('bag'), '25', 'purchase', null);
         $this->items->addPack($this->admin, $rice, $unit('g'), '0.001', 'sale', null);
         $this->items->addPack($this->admin, $shirt, $unit('box'), '10', 'both', null);
-        expect(ItemPack::query()->count())->toBe(2);
+        expect(ItemPack::query()->count())->toBe(3);
+    });
+});
+
+it('never packs a measured item in another kind of measure', function () {
+    $this->context->run($this->tenant, function () {
+        $unit = fn (string $key): Unit => Unit::query()->where('system_key', $key)->sole();
+        $rice = $this->items->create($this->admin, itemData(['name' => 'Rice', 'base_unit_id' => $unit('kg')->id]), variantData(['mrp_paise' => null]));
+        $oil = $this->items->create($this->admin, itemData(['name' => 'Mustard oil', 'base_unit_id' => $unit('l')->id]), variantData(['mrp_paise' => null]));
+
+        try {
+            $this->items->addPack($this->admin, $rice, $unit('l'), '1', 'both', null);
+            $this->fail('A litre pack of an item sold by the kg was accepted.');
+        } catch (FieldErrors $e) {
+            expect(array_keys($e->errors))->toBe(['unit_id'])
+                ->and($e->getMessage())->toContain('This item is sold in Kilogram, so a pack is either counted')
+                ->and($e->getMessage())->toContain('Litre measures something else.');
+        }
+
+        expect(fn () => $this->items->addPack($this->admin, $oil, $unit('m'), '1', 'both', null))
+            ->toThrow(FieldErrors::class, 'Metre measures something else.')
+            ->and(fn () => $this->items->addPack($this->admin, $oil, $unit('g'), '1000', 'both', null))
+            ->toThrow(FieldErrors::class, 'Gram measures something else.')
+            ->and(ItemPack::query()->count())->toBe(0);
+
+        // A 15 l tin is a count pack, so it's fine.
+        $this->items->addPack($this->admin, $oil, $unit('pack'), '15', 'purchase', null);
+        expect(ItemPack::query()->count())->toBe(1);
     });
 });
 

@@ -42,21 +42,36 @@ const pcs = {
     name: 'Pieces',
     symbol: 'pcs',
     decimals: 0,
-    measure: false,
+    kind: 'count' as const,
 };
 const kg = {
     id: 'u-kg',
     name: 'Kilogram',
     symbol: 'kg',
     decimals: 3,
-    measure: true,
+    kind: 'weight' as const,
 };
 const box = {
     id: 'u-box',
     name: 'Box',
     symbol: 'box',
     decimals: 0,
-    measure: false,
+    kind: 'count' as const,
+};
+
+const gram = {
+    id: 'u-g',
+    name: 'Gram',
+    symbol: 'g',
+    decimals: 0,
+    kind: 'weight' as const,
+};
+const litre = {
+    id: 'u-l',
+    name: 'Litre',
+    symbol: 'l',
+    decimals: 3,
+    kind: 'volume' as const,
 };
 
 const itemProps: ComponentProps<typeof ItemPage> = {
@@ -72,7 +87,7 @@ const itemProps: ComponentProps<typeof ItemPage> = {
             rate_today: '5% / 18%',
         },
     ],
-    units: [pcs, kg, box],
+    units: [pcs, kg, box, gram, litre],
     hsnLibraryLoaded: false,
     canManage: true,
     canManageWholeBusiness: true,
@@ -234,6 +249,21 @@ describe('masters pages', () => {
         );
         expect(offered.some((text) => text?.includes('Box'))).toBe(true);
         expect(offered.some((text) => text?.includes('Kilogram'))).toBe(false);
+    });
+
+    it('A measured item packs in counts or its own kind of measure', () => {
+        render(<ItemPage {...itemProps} item={{ ...shirt, base_unit: kg }} />);
+        const packUnit = screen.getByRole('combobox', { name: 'Pack unit' });
+        const offered = Array.from(
+            packUnit.querySelectorAll('option'),
+            (option) => option.textContent ?? '',
+        );
+        // A 25 kg bag or a box, and grams by the fixed conversion; never a
+        // litre for an item sold by the kg.
+        expect(offered.some((text) => text.includes('Box'))).toBe(true);
+        expect(offered.some((text) => text.includes('Gram'))).toBe(true);
+        expect(offered.some((text) => text.includes('Litre'))).toBe(false);
+        expect(offered.some((text) => text.includes('Kilogram'))).toBe(false);
     });
 
     it('An archived item, read-only with Restore', async () => {

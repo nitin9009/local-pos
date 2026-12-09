@@ -39,6 +39,7 @@ final readonly class DefaultMasters
         'cm' => ['Centimetre', 'cm', 'CMS', 0],
         'dozen' => ['Dozen', 'doz', 'DOZ', 0],
         'box' => ['Box', 'box', 'BOX', 0],
+        'bag' => ['Bag', 'bag', 'BAG', 0],
         'pack' => ['Pack', 'pack', 'PAC', 0],
         'pair' => ['Pair', 'pair', 'PRS', 0],
         'set' => ['Set', 'set', 'SET', 0],

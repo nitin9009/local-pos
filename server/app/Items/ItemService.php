@@ -393,9 +393,11 @@ final readonly class ItemService
             $refusals->add('unit_id', (string) __('Choose a unit in use.'));
         } elseif ($unit->id === $item->base_unit_id) {
             $refusals->add('unit_id', (string) __('A pack is in a different unit from the item’s own unit.'));
-        } elseif (UnitKinds::measures($unit->uqc_code) !== UnitKinds::measures($base->uqc_code)) {
+        } elseif (! UnitKinds::mayPack($base->uqc_code, $unit->uqc_code)) {
+            // A measured item may pack in counts (1 bag = 25 kg) or its own
+            // kind of measure, never another kind; a counted item only in counts.
             $refusals->add('unit_id', UnitKinds::measures($base->uqc_code)
-                ? (string) __('This item is measured in :unit, so its packs are measures too, such as a kilogram or a litre.', ['unit' => self::unitName($base)])
+                ? (string) __('This item is sold in :unit, so a pack is either counted, such as a bag or a tin, or measured the same way as :unit. :pack measures something else.', ['unit' => self::unitName($base), 'pack' => self::unitName($unit)])
                 : (string) __('This item is counted in :unit, so its packs are counted too, such as a box or a dozen.', ['unit' => self::unitName($base)]));
         }
 

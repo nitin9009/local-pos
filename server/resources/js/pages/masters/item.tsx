@@ -92,8 +92,9 @@ type Unit = {
     name: string;
     symbol: string;
     decimals: number;
-    measure: boolean;
+    kind: UnitKind;
 };
+type UnitKind = 'count' | 'weight' | 'volume' | 'length' | 'area';
 type Item = {
     id: string;
     name: string;
@@ -1451,12 +1452,13 @@ function Packs({
         purchase: t('For buying'),
         both: t('For selling and buying'),
     };
-    // A count item packs in count units (box, dozen), a measured item in
-    // measures (g, kg): the server refuses the rest too.
+    // A counted item packs in count units (box, dozen). A measured item
+    // packs in count units too (bag, tin) or its own kind of measure (g for
+    // kg), never another kind: the server refuses the rest too.
     const packUnits = units.filter(
         (unit) =>
             unit.id !== item.base_unit.id &&
-            unit.measure === item.base_unit.measure,
+            (unit.kind === 'count' || unit.kind === item.base_unit.kind),
     );
 
     return (
