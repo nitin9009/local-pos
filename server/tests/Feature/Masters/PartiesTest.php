@@ -232,7 +232,8 @@ it('lets parties.manage anywhere add parties, but credit, archiving and restorin
             ->toThrow(FieldErrors::class, 'Changing credit needs');
 
         $changed = DB::table('audit_log')->where('subject_id', $party->id)->where('action', 'party.changed')->orderBy('seq')->get();
-        expect(json_decode((string) $changed[0]->new_values, true))->toBe(['credit_limit_paise' => 50_000_00, 'credit_days' => 30])
+        // jsonb orders keys its own way.
+        expect(json_decode((string) $changed[0]->new_values, true))->toEqual(['credit_limit_paise' => 50_000_00, 'credit_days' => 30])
             ->and(json_decode((string) $changed[1]->old_values, true))->toBe(['name' => 'Sharma Traders']);
 
         $this->parties->archive($this->admin, $party);

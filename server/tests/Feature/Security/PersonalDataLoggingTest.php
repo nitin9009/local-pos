@@ -35,7 +35,7 @@ it('taps every log channel with the redaction', function () {
             continue;
         }
 
-        expect($channel['tap'] ?? [])->toContain(RedactPersonalData::class, "The {$name} channel doesn't redact personal data.");
+        expect(in_array(RedactPersonalData::class, $channel['tap'] ?? [], true))->toBeTrue("The {$name} channel doesn't redact personal data.");
     }
 
     $monolog = Log::channel('single')->getLogger();
@@ -99,7 +99,8 @@ it('reports a database error without the values bound to it or repeated in its d
     expect($logged)->not->toContain('9812345621')
         ->and($logged)->not->toContain('ravi@example.com')
         ->and($logged)->not->toContain('27AAPFU0939F1Z')
-        ->and($record->context['exception']['class'])->toBe(QueryException::class)
+        // A duplicate key is Laravel's UniqueConstraintViolationException, a QueryException.
+        ->and(is_a($record->context['exception']['class'], QueryException::class, true))->toBeTrue()
         ->and($record->context['exception']['message'])->toContain('insert into "parties"');
 });
 
