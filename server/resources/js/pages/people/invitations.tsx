@@ -2,6 +2,7 @@ import { EmptyState } from '@local-pos/ui';
 import { Form, Head, usePage } from '@inertiajs/react';
 import { Mail } from 'lucide-react';
 import { useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import {
@@ -93,6 +94,7 @@ export default function PeopleInvitations({
                         >
                             {({ processing, errors }) => (
                                 <>
+                                    <FormErrors />
                                     <div className="grid gap-2">
                                         <Label htmlFor="email">
                                             {t('Email address')}
@@ -104,7 +106,10 @@ export default function PeopleInvitations({
                                             required
                                             autoComplete="off"
                                         />
-                                        <InputError message={errors.email} />
+                                        <InputError
+                                            id="email-error"
+                                            message={errors.email}
+                                        />
                                     </div>
 
                                     <div className="grid gap-2">
@@ -129,7 +134,10 @@ export default function PeopleInvitations({
                                                 </option>
                                             ))}
                                         </select>
-                                        <InputError message={errors.role_id} />
+                                        <InputError
+                                            id="role_id-error"
+                                            message={errors.role_id}
+                                        />
                                     </div>
 
                                     {scopeType === 'company' && (
@@ -153,6 +161,7 @@ export default function PeopleInvitations({
                                                 ))}
                                             </select>
                                             <InputError
+                                                id="company_id-error"
                                                 message={errors.company_id}
                                             />
                                         </div>
@@ -180,6 +189,7 @@ export default function PeopleInvitations({
                                                 ))}
                                             </select>
                                             <InputError
+                                                id="branch_id-error"
                                                 message={errors.branch_id}
                                             />
                                         </div>
@@ -302,24 +312,27 @@ export default function PeopleInvitations({
                                                             {({
                                                                 processing,
                                                             }) => (
-                                                                <Button
-                                                                    type="submit"
-                                                                    size="sm"
-                                                                    variant="outline"
-                                                                    disabled={
-                                                                        processing
-                                                                    }
-                                                                    aria-label={t(
-                                                                        'Send again to :email',
-                                                                        {
-                                                                            email: invitation.email,
-                                                                        },
-                                                                    )}
-                                                                >
-                                                                    {t(
-                                                                        'Send again',
-                                                                    )}
-                                                                </Button>
+                                                                <>
+                                                                    <FormErrors />
+                                                                    <Button
+                                                                        type="submit"
+                                                                        size="sm"
+                                                                        variant="outline"
+                                                                        disabled={
+                                                                            processing
+                                                                        }
+                                                                        aria-label={t(
+                                                                            'Send again to :email',
+                                                                            {
+                                                                                email: invitation.email,
+                                                                            },
+                                                                        )}
+                                                                    >
+                                                                        {t(
+                                                                            'Send again',
+                                                                        )}
+                                                                    </Button>
+                                                                </>
                                                             )}
                                                         </Form>
                                                         <Form
@@ -333,24 +346,27 @@ export default function PeopleInvitations({
                                                             {({
                                                                 processing,
                                                             }) => (
-                                                                <Button
-                                                                    type="submit"
-                                                                    size="sm"
-                                                                    variant="destructive"
-                                                                    disabled={
-                                                                        processing
-                                                                    }
-                                                                    aria-label={t(
-                                                                        'Revoke the invitation for :email',
-                                                                        {
-                                                                            email: invitation.email,
-                                                                        },
-                                                                    )}
-                                                                >
-                                                                    {t(
-                                                                        'Revoke',
-                                                                    )}
-                                                                </Button>
+                                                                <>
+                                                                    <FormErrors />
+                                                                    <Button
+                                                                        type="submit"
+                                                                        size="sm"
+                                                                        variant="destructive"
+                                                                        disabled={
+                                                                            processing
+                                                                        }
+                                                                        aria-label={t(
+                                                                            'Revoke the invitation for :email',
+                                                                            {
+                                                                                email: invitation.email,
+                                                                            },
+                                                                        )}
+                                                                    >
+                                                                        {t(
+                                                                            'Revoke',
+                                                                        )}
+                                                                    </Button>
+                                                                </>
                                                             )}
                                                         </Form>
                                                     </div>

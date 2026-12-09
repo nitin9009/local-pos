@@ -34,3 +34,12 @@ Dependabot proposes every new version. Two majors don't suit us yet, so `.github
 | `typescript` | 5.x | TypeScript 7.0 (the native port) ships no compiler API; one is expected in 7.1. typescript-eslint, which our ESLint uses, supports TypeScript `>=4.8.4 <6.1.0`. Our `tsconfig` uses none of the options 7.0 removes, so the move should be small. | typescript-eslint's supported range (typescript-eslint.io/users/dependency-versions) includes 7.x. |
 
 Closed on this basis: #20 (`@types/node` 24 → 26) and #5 (TypeScript 5.9 → 7.0).
+
+## Amendment (2026-12-09): a DOM for the front-end tests (awaiting approval)
+
+Vitest needs a browser-like DOM to render pages for Testing Library and axe-core. The PR that adds the first front-end tests (the masters UI fixes) adds, as development dependencies, pinned:
+
+- `vitest` 4.1.12, `@testing-library/react` 16.3.3, `@testing-library/dom` 10.4.2 and `axe-core` 4.14.1, as decided in point 3;
+- **`jsdom` 27.4.0**, which point 3 doesn't name. It is Vitest's standard DOM, maintained, and never shipped to users. Vitest 5 and the newest jsdom need Node 22 or later, so these stay on releases that run on Node 20 until local Node is upgraded (CI runs Node 24).
+
+Nitin is asked to approve jsdom in that PR. If he declines, the tests move to `happy-dom` or to a real browser in CI.

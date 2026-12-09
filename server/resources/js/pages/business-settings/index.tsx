@@ -1,6 +1,8 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, router } from '@inertiajs/react';
 import { useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
+import InputError from '@/components/input-error';
 import { SeriesProblem } from '@/components/series-problem';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -52,7 +54,6 @@ export default function BusinessSettings({
     seriesProblem,
 }: Props) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
     const groups = [...new Set(settings.map((setting) => setting.group))];
 
     return (
@@ -89,15 +90,6 @@ export default function BusinessSettings({
                         ))}
                     </select>
                 </div>
-
-                {errors?.settings && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.settings}
-                    </p>
-                )}
 
                 {seriesProblem && (
                     <p
@@ -156,6 +148,9 @@ function SettingRow({
             : setting.value,
     );
     const [saving, setSaving] = useState(false);
+    // A refusal belongs to this setting's value: it shows in the row, next to
+    // the field, with the summary that moves focus to it.
+    const [error, setError] = useState<string | undefined>();
     const sample = {
         year: currentYear(),
         branch: codes.branch,
@@ -175,78 +170,92 @@ function SettingRow({
         counter: t('Set for the counter'),
     }[setting.source];
 
-    const save = () => {
+    const answer = {
+        preserveScroll: true,
+        onSuccess: () => setError(undefined),
+        onError: (errors: Record<string, string>) =>
+            setError(Object.values(errors)[0]),
+        onFinish: () => setSaving(false),
+    };
+
+    const save = (event: React.FormEvent) => {
+        event.preventDefault();
         const sent =
             setting.type === 'paise' ? rupeesToPaise(String(value)) : value;
         setSaving(true);
         router.put(
             updateSetting().url,
             { key: setting.key, level, value: sent },
-            { preserveScroll: true, onFinish: () => setSaving(false) },
+            answer,
         );
     };
 
     return (
-        <li className="grid gap-2 rounded-xl border p-4">
-            <div className="flex flex-wrap items-center gap-2">
-                <Label htmlFor={id} className="text-base font-medium">
-                    {setting.label}
-                </Label>
-                <Badge variant={setting.set_here ? 'default' : 'secondary'}>
-                    {setting.set_here ? t('Set here') : source}
-                </Badge>
-            </div>
-
-            <SettingInput
-                id={id}
-                setting={setting}
-                value={value}
-                onChange={setValue}
-                disabled={!setting.can_change}
-            />
-
-            {setting.type === 'series_format' && (
-                <>
-                    <p className="text-sm text-muted-foreground">
-                        {t('First number this year: :example', {
-                            example: seriesPreview(String(value), sample),
-                        })}
-                    </p>
-                    <SeriesProblem problem={problem} />
-                </>
-            )}
-
-            {setting.can_change && (
-                <div className="flex flex-wrap gap-2">
-                    <Button
-                        type="button"
-                        size="sm"
-                        onClick={save}
-                        disabled={saving || problem !== null}
-                    >
-                        {t('Save :setting', { setting: setting.label })}
-                    </Button>
-                    {setting.set_here && (
-                        <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            disabled={saving}
-                            onClick={() =>
-                                router.post(
-                                    resetSetting().url,
-                                    { key: setting.key, level },
-                                    { preserveScroll: true },
-                                )
-                            }
-                        >
-                            {t('Reset :setting to the level above', {
-                                setting: setting.label,
-                            })}
-                        </Button>
-                    )}
+        <li className="rounded-xl border p-4">
+            <form onSubmit={save} className="grid gap-2">
+                <FormErrors errors={{ value: error }} />
+                <div className="flex flex-wrap items-center gap-2">
+                    <Label htmlFor={id} className="text-base font-medium">
+                        {setting.label}
+                    </Label>
+                    <Badge variant={setting.set_here ? 'default' : 'secondary'}>
+                        {setting.set_here ? t('Set here') : source}
+                    </Badge>
                 </div>
-            )}
+
+                <SettingInput
+                    id={id}
+                    setting={setting}
+                    value={value}
+                    onChange={setValue}
+                    disabled={!setting.can_change}
+                />
+
+                <InputError id={`${id}-error`} message={error} />
+
+                {setting.type === 'series_format' && (
+                    <>
+                        <p className="text-sm text-muted-foreground">
+                            {t('First number this year: :example', {
+                                example: seriesPreview(String(value), sample),
+                            })}
+                        </p>
+                        <SeriesProblem problem={problem} />
+                    </>
+                )}
+
+                {setting.can_change && (
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            type="submit"
+                            size="sm"
+                            disabled={saving || problem !== null}
+                        >
+                            {t('Save :setting', { setting: setting.label })}
+                        </Button>
+                        {setting.set_here && (
+                            <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                disabled={saving}
+                                onClick={() => {
+                                    setSaving(true);
+                                    router.post(
+                                        resetSetting().url,
+                                        { key: setting.key, level },
+                                        answer,
+                                    );
+                                }}
+                            >
+                                {t('Reset :setting to the level above', {
+                                    setting: setting.label,
+                                })}
+                            </Button>
+                        )}
+                    </div>
+                )}
+            </form>
         </li>
     );
 }
@@ -268,6 +277,7 @@ function SettingInput({
         return (
             <input
                 id={id}
+                data-field="value"
                 type="checkbox"
                 checked={Boolean(value)}
                 disabled={disabled}
@@ -280,6 +290,7 @@ function SettingInput({
         return (
             <select
                 id={id}
+                data-field="value"
                 className={selectClass}
                 value={String(value)}
                 disabled={disabled}
@@ -327,6 +338,7 @@ function SettingInput({
     return (
         <Input
             id={id}
+            data-field="value"
             value={String(value)}
             disabled={disabled}
             inputMode={

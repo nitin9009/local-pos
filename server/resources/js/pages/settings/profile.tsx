@@ -1,5 +1,6 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -45,6 +46,7 @@ export default function Profile({
                 >
                     {({ processing, errors }) => (
                         <>
+                            <FormErrors />
                             <div className="grid gap-2">
                                 <Label htmlFor="name">{t('Name')}</Label>
 
@@ -59,6 +61,7 @@ export default function Profile({
                                 />
 
                                 <InputError
+                                    id="name-error"
                                     className="mt-2"
                                     message={errors.name}
                                 />
@@ -81,6 +84,7 @@ export default function Profile({
                                 />
 
                                 <InputError
+                                    id="email-error"
                                     className="mt-2"
                                     message={errors.email}
                                 />

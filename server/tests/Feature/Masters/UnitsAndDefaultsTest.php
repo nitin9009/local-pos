@@ -197,3 +197,29 @@ it('adds and archives units through the page', function () {
     $this->context->run($this->tenant, fn () => expect($tin->fresh()?->isArchived())->toBeTrue()
         ->and($tin->fresh()?->name)->toBe('Tin can'));
 });
+
+it('restores an archived unit, audited, unless its name is taken', function () {
+    $tin = $this->context->run($this->tenant, function () {
+        $service = app(UnitService::class);
+        $tin = $service->create($this->admin, ['name' => 'Tin', 'symbol' => 'tin', 'uqc_code' => 'OTH', 'decimals' => 0]);
+        $service->archive($this->admin, $tin);
+        $other = $service->create($this->admin, ['name' => 'tin', 'symbol' => 'tn', 'uqc_code' => 'OTH', 'decimals' => 0]);
+
+        expect(fn () => $service->restore($this->admin, $tin->fresh() ?? $tin))
+            ->toThrow(InvalidArgumentException::class, 'There is already a unit with that name.');
+
+        $service->archive($this->admin, $other);
+
+        return $tin;
+    });
+
+    $this->actingAs($this->admin)->get(route('units.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('archivedUnits', 2));
+    $this->actingAs($this->admin)->post(route('units.restore', $tin->id))->assertSessionHasNoErrors();
+
+    $this->context->run($this->tenant, fn () => expect($tin->fresh()?->archived_at)->toBeNull()
+        ->and(DB::table('audit_log')->where('subject_id', $tin->id)->orderBy('seq')->pluck('action')->all())
+        ->toBe(['unit.created', 'unit.archived', 'unit.restored'])
+        ->and(fn () => app(UnitService::class)->restore($this->admin, $tin->fresh() ?? $tin))
+        ->toThrow(InvalidArgumentException::class, 'This unit is in use.'));
+});

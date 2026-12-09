@@ -317,7 +317,7 @@ it('lists rates with their history in two queries, defaults in the reader\'s lan
             return $rates->count() === count(DefaultMasters::TAX_RATES) + 1
                 && $rates->contains('name', 'GST 18%')
                 && $rates->contains('name', 'टैक्स-मुक्त')
-                && $garments['current'] === ['id' => $garments['versions'][1]['id'], 'rate' => '5', 'slab_threshold_paise' => null, 'rate_above' => null, 'effective_from' => indiaDay(0), 'in_effect' => true]
+                && $garments['current'] === ['id' => $garments['versions'][1]['id'], 'rate' => '5', 'slab_threshold_paise' => null, 'rate_above' => null, 'effective_from' => indiaDay(0), 'until' => indiaDay(29), 'in_effect' => true]
                 && $garments['versions'][2]['in_effect'] === false
                 && $garments['versions'][2]['rate'] === '18';
         }));
@@ -331,7 +331,7 @@ it('adds, renames, schedules and archives rates through the page, with every cha
     $this->actingAs($this->admin)->put(route('tax-rates.rename', $id), ['name' => 'Garments up to ₹2,500'])->assertSessionHasNoErrors();
     $this->actingAs($this->admin)->post(route('tax-rates.versions.store', $id), ['rate' => '5', 'effective_from' => indiaDay(3)])->assertSessionHasNoErrors();
     $this->actingAs($this->admin)->post(route('tax-rates.versions.store', $id), ['rate' => '5', 'effective_from' => '2025-09-22'])
-        ->assertSessionHasErrors('taxRates');
+        ->assertSessionHasErrors('effective_from');
     $this->actingAs($this->admin)->post(route('tax-rates.archive', $id))->assertSessionHasNoErrors();
 
     $this->context->run($this->tenant, function () use ($id) {
@@ -349,5 +349,55 @@ it('keeps one business\'s rates from another', function () {
     $this->context->run($other, function () {
         expect(TaxRate::query()->where('name', 'Ours only')->exists())->toBeFalse()
             ->and(DB::table('tax_rates')->count())->toBe(count(DefaultMasters::TAX_RATES));
+    });
+});
+
+it('lists rates by kind, then today’s rate as a number, and shows when each version ended', function () {
+    $this->actingAs($this->admin)->get(route('tax-rates.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('rates', function ($rates): bool {
+            $rates = collect($rates);
+            $apparel = $rates->firstWhere('name', 'Apparel (5% up to ₹2,500 a piece, 18% above)');
+
+            expect($rates->pluck('name')->all())->toBe([
+                'GST 0%',
+                'GST 0.25%',
+                'GST 3%',
+                'Apparel (5% up to ₹2,500 a piece, 18% above)',
+                'Footwear (5% up to ₹2,500 a pair, 18% above)',
+                'GST 5%',
+                'GST 18%',
+                'GST 40%',
+                'Exempt',
+                'Nil-rated',
+                'Non-GST',
+            ])
+                ->and(array_column($apparel['versions'], 'until'))->toBe(['2025-09-21', null]);
+
+            return true;
+        }));
+});
+
+it('restores an archived rate, such as the default Non-GST, audited, unless its name is taken', function () {
+    $nonGst = $this->context->run($this->tenant, fn () => TaxRate::query()->where('system_key', 'non_gst')->sole());
+
+    $this->actingAs($this->admin)->post(route('tax-rates.archive', $nonGst->id))->assertSessionHasNoErrors();
+    $this->actingAs($this->admin)->get(route('tax-rates.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('rates.10.name', 'Non-GST')->where('rates.10.archived', true));
+    $this->actingAs($this->admin)->post(route('tax-rates.restore', $nonGst->id))->assertSessionHasNoErrors();
+
+    $this->context->run($this->tenant, function () use ($nonGst) {
+        expect($nonGst->fresh()?->archived_at)->toBeNull()
+            ->and(array_slice(DB::table('audit_log')->where('subject_id', $nonGst->id)->orderBy('seq')->pluck('action')->all(), -2))
+            ->toBe(['tax_rate.archived', 'tax_rate.restored']);
+
+        $service = app(TaxRateService::class);
+        $garments = $service->create($this->admin, 'Garments', 'taxable', '12', '2017-07-01');
+        $service->archive($this->admin, $garments);
+        $service->create($this->admin, 'garments', 'taxable', '5', '2017-07-01');
+
+        expect(fn () => $service->restore($this->admin, $garments->fresh() ?? $garments))
+            ->toThrow(InvalidArgumentException::class, 'There is already a tax rate with that name.')
+            ->and(fn () => $service->restore($this->admin, $nonGst->fresh() ?? $nonGst))
+            ->toThrow(InvalidArgumentException::class, 'This tax rate is in use.');
     });
 });

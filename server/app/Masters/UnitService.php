@@ -12,6 +12,8 @@ use App\Models\UnitConversion;
 use App\Models\UqcCode;
 use App\Models\User;
 use App\Support\Decimal;
+use App\Support\FieldErrors;
+use App\Support\Refusals;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\QueryException;
@@ -107,6 +109,32 @@ final readonly class UnitService
     }
 
     /**
+     * Brings a unit back, unless a unit in use has its name now. Its
+     * conversions stay archived: add them again if they still hold.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function restore(User $actor, Unit $unit): Unit
+    {
+        $this->access->assertCanManage($actor, 'units.manage');
+
+        if (! $unit->isArchived()) {
+            throw new InvalidArgumentException((string) __('This unit is in use.'));
+        }
+
+        $this->assertNameFree($unit->name, $unit->id);
+
+        return $this->saving(function () use ($actor, $unit): Unit {
+            $unit->archived_at = null;
+            $unit->save();
+
+            $this->audit->recordChange('unit.restored', $unit, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $unit;
+        });
+    }
+
+    /**
      * 1 $from = $factor $to, for example 1 kg = 1000 g.
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
@@ -118,13 +146,13 @@ final readonly class UnitService
         $this->assertInUse($to);
 
         if ($from->id === $to->id) {
-            throw new InvalidArgumentException((string) __('A conversion needs two different units.'));
+            throw FieldErrors::of('to_unit_id', (string) __('A conversion needs two different units.'));
         }
 
         $factor = Decimal::parse($factor, 12, 6);
 
         if ($factor === null || Decimal::isZero($factor)) {
-            throw new InvalidArgumentException((string) __('Enter how many of the second unit make one of the first, for example 1000.'));
+            throw FieldErrors::of('factor', (string) __('Enter how many of the second unit make one of the first, for example 1000.'));
         }
 
         $taken = UnitConversion::query()
@@ -182,22 +210,25 @@ final readonly class UnitService
         $name = trim($data['name']);
         $symbol = trim($data['symbol']);
         $uqc = strtoupper(trim($data['uqc_code']));
+        $refusals = new Refusals;
 
         if ($name === '' || mb_strlen($name) > 50) {
-            throw new InvalidArgumentException((string) __('Give the unit a name of up to 50 characters.'));
+            $refusals->add('name', (string) __('Give the unit a name of up to 50 characters.'));
         }
 
         if ($symbol === '' || mb_strlen($symbol) > 10) {
-            throw new InvalidArgumentException((string) __('Give the unit a short symbol of up to 10 characters.'));
+            $refusals->add('symbol', (string) __('Give the unit a short symbol of up to 10 characters.'));
         }
 
         if (! UqcCode::query()->whereKey($uqc)->exists()) {
-            throw new InvalidArgumentException((string) __('Choose the GST unit code (UQC) for this unit.'));
+            $refusals->add('uqc_code', (string) __('Choose the GST unit code (UQC) for this unit.'));
         }
 
         if ($data['decimals'] < 0 || $data['decimals'] > 3) {
-            throw new InvalidArgumentException((string) __('A quantity can have 0 to 3 decimal places.'));
+            $refusals->add('decimals', (string) __('A quantity can have 0 to 3 decimal places.'));
         }
+
+        $refusals->throwIfAny();
 
         return ['name' => $name, 'symbol' => $symbol, 'uqc_code' => $uqc, 'decimals' => $data['decimals']];
     }
@@ -218,7 +249,7 @@ final readonly class UnitService
             ->exists();
 
         if ($taken) {
-            throw new InvalidArgumentException((string) __('There is already a unit with that name.'));
+            throw FieldErrors::of('name', (string) __('There is already a unit with that name.'));
         }
     }
 

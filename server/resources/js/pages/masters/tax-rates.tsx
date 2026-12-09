@@ -1,7 +1,9 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head, usePage } from '@inertiajs/react';
+import { Form, Head } from '@inertiajs/react';
 import { Percent } from 'lucide-react';
 import { useState } from 'react';
+import { ActionButton, ConfirmAction } from '@/components/confirm-action';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -15,6 +17,7 @@ import {
     archive as archiveRate,
     index as taxRatesIndex,
     rename as renameRate,
+    restore as restoreRate,
     store as storeRate,
 } from '@/routes/tax-rates';
 import { store as storeHistory } from '@/routes/tax-rates/history';
@@ -33,6 +36,8 @@ type Version = {
     slab_threshold_paise: number | null;
     rate_above: string | null;
     effective_from: string;
+    /** The day before the next version starts; null for the latest. */
+    until: string | null;
     in_effect: boolean;
 };
 
@@ -88,7 +93,6 @@ export default function TaxRatesIndex({
     canManage,
 }: Props) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
     const active = rates.filter((rate) => !rate.archived);
     const archived = rates.filter((rate) => rate.archived);
 
@@ -102,15 +106,6 @@ export default function TaxRatesIndex({
                         'Each rate keeps its history. A change takes effect from a date, and documents dated before it keep the rate they had.',
                     )}
                 />
-
-                {errors?.taxRates && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.taxRates}
-                    </p>
-                )}
 
                 {canManage && <RateForm today={today} nameMax={nameMax} />}
 
@@ -165,6 +160,7 @@ export default function TaxRatesIndex({
                                     today={today}
                                     nameMax={nameMax}
                                     canManage={false}
+                                    canRestore={canManage}
                                 />
                             ))}
                         </ul>
@@ -276,7 +272,7 @@ function SlabFields({
                     type="checkbox"
                     checked={on}
                     onChange={(event) => setOn(event.target.checked)}
-                    aria-controls={`${id}-slab`}
+                    aria-controls={on ? `${id}-slab` : undefined}
                 />
                 {t('A different rate above a price per piece or pair')}
             </label>
@@ -323,7 +319,10 @@ function SlabFields({
                                 'Whole rupees, after discount. The rate above applies to anything dearer.',
                             )}
                         </p>
-                        <InputError message={errors.slab_threshold} />
+                        <InputError
+                            id={`${id}-threshold-error`}
+                            message={errors.slab_threshold}
+                        />
                     </div>
                     <div className="grid gap-2">
                         <Label htmlFor={`${id}-above`}>
@@ -338,7 +337,10 @@ function SlabFields({
                             defaultValue={version?.rate_above ?? undefined}
                             className="font-mono"
                         />
-                        <InputError message={errors.rate_above} />
+                        <InputError
+                            id={`${id}-above-error`}
+                            message={errors.rate_above}
+                        />
                     </div>
                 </div>
             )}
@@ -389,7 +391,7 @@ function DateField({
                           date: formatCalendarDate(value, locale),
                       })}
             </p>
-            <InputError message={error} />
+            <InputError id={`${id}-error`} message={error} />
         </div>
     );
 }
@@ -417,7 +419,7 @@ function RateInput({
                 defaultValue={defaultValue}
                 className="font-mono"
             />
-            <InputError message={error} />
+            <InputError id={`${id}-error`} message={error} />
         </div>
     );
 }
@@ -440,6 +442,7 @@ function RateForm({ today, nameMax }: { today: string; nameMax: number }) {
                     <legend className="text-base font-semibold">
                         {t('Add a tax rate')}
                     </legend>
+                    <FormErrors errors={errors} />
                     <div className="grid gap-3 sm:grid-cols-2">
                         <div className="grid gap-2">
                             <Label htmlFor="new-rate-name">{t('Name')}</Label>
@@ -449,7 +452,10 @@ function RateForm({ today, nameMax }: { today: string; nameMax: number }) {
                                 required
                                 maxLength={nameMax}
                             />
-                            <InputError message={errors.name} />
+                            <InputError
+                                id="new-rate-name-error"
+                                message={errors.name}
+                            />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="new-rate-kind">{t('Kind')}</Label>
@@ -475,7 +481,10 @@ function RateForm({ today, nameMax }: { today: string; nameMax: number }) {
                                     </option>
                                 ))}
                             </select>
-                            <InputError message={errors.kind} />
+                            <InputError
+                                id="new-rate-kind-error"
+                                message={errors.kind}
+                            />
                         </div>
                         {kind === 'taxable' && (
                             <RateInput id="new-rate-rate" error={errors.rate} />
@@ -512,11 +521,13 @@ function RateRow({
     today,
     nameMax,
     canManage,
+    canRestore = false,
 }: {
     rate: TaxRate;
     today: string;
     nameMax: number;
     canManage: boolean;
+    canRestore?: boolean;
 }) {
     const { t, locale } = useTrans();
     const kindLabel = useKindLabel();
@@ -558,13 +569,31 @@ function RateRow({
                     {rate.versions.map((version) => (
                         <li key={version.id} className="grid gap-2">
                             <span>
-                                {t(':rate from :date', {
-                                    rate: rateText(version, rate.slab_unit),
-                                    date: formatCalendarDate(
-                                        version.effective_from,
-                                        locale,
-                                    ),
-                                })}{' '}
+                                {version.until === null
+                                    ? t(':rate from :date', {
+                                          rate: rateText(
+                                              version,
+                                              rate.slab_unit,
+                                          ),
+                                          date: formatCalendarDate(
+                                              version.effective_from,
+                                              locale,
+                                          ),
+                                      })
+                                    : t(':rate, :from – :until', {
+                                          rate: rateText(
+                                              version,
+                                              rate.slab_unit,
+                                          ),
+                                          from: formatCalendarDate(
+                                              version.effective_from,
+                                              locale,
+                                          ),
+                                          until: formatCalendarDate(
+                                              version.until,
+                                              locale,
+                                          ),
+                                      })}{' '}
                                 {!version.in_effect && (
                                     <Badge variant="secondary">
                                         {t('Scheduled')}
@@ -585,6 +614,16 @@ function RateRow({
                 </ol>
             </details>
 
+            {canRestore && (
+                <div>
+                    <ActionButton
+                        form={restoreRate.form(rate.id)}
+                        label={t('Restore')}
+                        describedBy={nameId}
+                    />
+                </div>
+            )}
+
             {canManage && (
                 <div className="flex flex-wrap items-start gap-3">
                     {rate.kind === 'taxable' && scheduled.length === 0 && (
@@ -601,6 +640,9 @@ function RateRow({
                             >
                                 {({ processing, errors }) => (
                                     <>
+                                        <div className="sm:col-span-2">
+                                            <FormErrors errors={errors} />
+                                        </div>
                                         <RateInput
                                             id={`rate-${rate.id}-new`}
                                             error={errors.rate}
@@ -656,6 +698,9 @@ function RateRow({
                             >
                                 {({ processing, errors }) => (
                                     <>
+                                        <div className="sm:col-span-2">
+                                            <FormErrors errors={errors} />
+                                        </div>
                                         {rate.kind === 'taxable' && (
                                             <RateInput
                                                 id={`rate-${rate.id}-earlier`}
@@ -703,6 +748,7 @@ function RateRow({
                         >
                             {({ processing, errors }) => (
                                 <>
+                                    <FormErrors errors={errors} />
                                     <div className="grid gap-2">
                                         <Label
                                             htmlFor={`rate-${rate.id}-rename`}
@@ -716,7 +762,10 @@ function RateRow({
                                             maxLength={nameMax}
                                             defaultValue={rate.name}
                                         />
-                                        <InputError message={errors.name} />
+                                        <InputError
+                                            id={`rate-${rate.id}-rename-error`}
+                                            message={errors.name}
+                                        />
                                     </div>
                                     {rate.kind === 'taxable' && (
                                         <SlabUnitSelect
@@ -738,22 +787,16 @@ function RateRow({
                             )}
                         </Form>
                     </details>
-                    <Form
-                        {...archiveRate.form(rate.id)}
-                        options={{ preserveScroll: true }}
-                    >
-                        {({ processing }) => (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="secondary"
-                                disabled={processing}
-                                aria-describedby={nameId}
-                            >
-                                {t('Archive')}
-                            </Button>
+                    <ConfirmAction
+                        form={archiveRate.form(rate.id)}
+                        label={t('Archive')}
+                        describedBy={nameId}
+                        title={t('Archive “:name”?', { name: rate.name })}
+                        description={t(
+                            'It isn’t offered for new items until it’s restored. Items and older documents that use it keep it.',
                         )}
-                    </Form>
+                        confirmLabel={t('Archive the tax rate')}
+                    />
                 </div>
             )}
         </li>
@@ -779,6 +822,9 @@ function VersionForm({
         >
             {({ processing, errors }) => (
                 <>
+                    <div className="sm:col-span-2">
+                        <FormErrors errors={errors} />
+                    </div>
                     <RateInput
                         id={`version-${version.id}-rate`}
                         defaultValue={version.rate}

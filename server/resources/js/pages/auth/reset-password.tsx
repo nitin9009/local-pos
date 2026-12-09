@@ -1,4 +1,5 @@
 import { Form, Head } from '@inertiajs/react';
+import FormErrors from '@/components/form-errors';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
             >
                 {({ processing, errors }) => (
                     <div className="grid gap-6">
+                        <FormErrors />
                         <div className="grid gap-2">
                             <Label htmlFor="email">{t('Email')}</Label>
                             <Input
@@ -40,6 +42,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 readOnly
                             />
                             <InputError
+                                id="email-error"
                                 message={errors.email}
                                 className="mt-2"
                             />
@@ -56,7 +59,10 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 placeholder={t('Password')}
                                 passwordrules={passwordRules}
                             />
-                            <InputError message={errors.password} />
+                            <InputError
+                                id="password-error"
+                                message={errors.password}
+                            />
                         </div>
 
                         <div className="grid gap-2">
@@ -72,6 +78,7 @@ export default function ResetPassword({ token, email, passwordRules }: Props) {
                                 passwordrules={passwordRules}
                             />
                             <InputError
+                                id="password_confirmation-error"
                                 message={errors.password_confirmation}
                                 className="mt-2"
                             />

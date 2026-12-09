@@ -374,6 +374,7 @@ it('adds an earlier rate with a slab through the page, typed in whole rupees', f
                     'slab_threshold_paise' => 100_000,
                     'rate_above' => '12',
                     'effective_from' => '2017-07-01',
+                    'until' => '2025-09-21',
                     'in_effect' => true,
                 ])));
 });

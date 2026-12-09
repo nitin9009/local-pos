@@ -126,6 +126,15 @@ final readonly class HsnCodes
         return array_values(array_map(strval(...), $this->table()->whereIn('code', $codes)->whereNotNull('retired_at')->pluck('code')->all()));
     }
 
+    /**
+     * Whether hsn:import has loaded the library yet. Until it has, an item
+     * can't take a code, and the form says why (runbook hsn-import.md).
+     */
+    public function isLoaded(): bool
+    {
+        return $this->table()->exists();
+    }
+
     private function table(): Builder
     {
         return $this->db->connection($this->connection)->table('hsn_codes');

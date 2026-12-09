@@ -1,19 +1,24 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head, usePage } from '@inertiajs/react';
+import { Form, Head } from '@inertiajs/react';
 import { Tags } from 'lucide-react';
+import { ActionButton, ConfirmAction } from '@/components/confirm-action';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { useTrans } from '@/lib/i18n';
+import { tk, useTrans } from '@/lib/i18n';
 import {
     archive as archiveBrand,
+    restore as restoreBrand,
     store as storeBrand,
     update as updateBrand,
 } from '@/routes/brands';
 import {
     archive as archiveCategory,
+    index as categoriesIndex,
+    restore as restoreCategory,
     store as storeCategory,
     update as updateCategory,
 } from '@/routes/item-categories';
@@ -27,9 +32,13 @@ type Category = {
 
 type Brand = { id: string; name: string; items: number };
 
+type Archived = { id: string; name: string };
+
 type Props = {
     categories: Category[];
+    archivedCategories: Archived[];
     brands: Brand[];
+    archivedBrands: Archived[];
     nameMax: number;
     canManage: boolean;
     canManageWholeBusiness: boolean;
@@ -45,13 +54,14 @@ const selectClass =
  */
 export default function ItemCategories({
     categories,
+    archivedCategories,
     brands,
+    archivedBrands,
     nameMax,
     canManage,
     canManageWholeBusiness,
 }: Props) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
     const top = categories.filter((category) => category.parent_id === null);
 
     return (
@@ -64,15 +74,6 @@ export default function ItemCategories({
                         'Group items for finding them and for reports. A category can have sub-categories, one level down.',
                     )}
                 />
-
-                {errors?.catalogue && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.catalogue}
-                    </p>
-                )}
 
                 <section
                     aria-labelledby="categories-heading"
@@ -147,6 +148,9 @@ export default function ItemCategories({
                         >
                             {({ processing, errors: fieldErrors }) => (
                                 <>
+                                    <div className="sm:col-span-3">
+                                        <FormErrors errors={fieldErrors} />
+                                    </div>
                                     <div className="grid gap-2">
                                         <Label htmlFor="new-category-name">
                                             {t('New category')}
@@ -158,6 +162,7 @@ export default function ItemCategories({
                                             maxLength={nameMax}
                                         />
                                         <InputError
+                                            id="new-category-name-error"
                                             message={fieldErrors.name}
                                         />
                                     </div>
@@ -183,6 +188,10 @@ export default function ItemCategories({
                                                 </option>
                                             ))}
                                         </select>
+                                        <InputError
+                                            id="new-category-parent-error"
+                                            message={fieldErrors.parent_id}
+                                        />
                                     </div>
                                     <Button type="submit" disabled={processing}>
                                         {t('Add category')}
@@ -191,6 +200,12 @@ export default function ItemCategories({
                             )}
                         </Form>
                     )}
+                    <ArchivedList
+                        heading={t('Archived categories')}
+                        rows={archivedCategories}
+                        kind="category"
+                        canRestore={canManageWholeBusiness}
+                    />
                 </section>
 
                 <section
@@ -232,6 +247,9 @@ export default function ItemCategories({
                         >
                             {({ processing, errors: fieldErrors }) => (
                                 <>
+                                    <div className="basis-full">
+                                        <FormErrors errors={fieldErrors} />
+                                    </div>
                                     <div className="grid gap-2">
                                         <Label htmlFor="new-brand-name">
                                             {t('New brand')}
@@ -243,6 +261,7 @@ export default function ItemCategories({
                                             maxLength={nameMax}
                                         />
                                         <InputError
+                                            id="new-brand-name-error"
                                             message={fieldErrors.name}
                                         />
                                     </div>
@@ -253,6 +272,12 @@ export default function ItemCategories({
                             )}
                         </Form>
                     )}
+                    <ArchivedList
+                        heading={t('Archived brands')}
+                        rows={archivedBrands}
+                        kind="brand"
+                        canRestore={canManageWholeBusiness}
+                    />
                 </section>
             </div>
         </>
@@ -299,49 +324,119 @@ function NameRow({
                         <Form
                             {...rename}
                             options={{ preserveScroll: true }}
-                            className="mt-2 flex flex-wrap items-end gap-3"
+                            className="mt-2 grid gap-3"
                         >
                             {({ processing, errors }) => (
                                 <>
-                                    <div className="grid gap-2">
-                                        <Label htmlFor={`${nameId}-new`}>
-                                            {t('Name')}
-                                        </Label>
-                                        <Input
-                                            id={`${nameId}-new`}
-                                            name="name"
-                                            required
-                                            maxLength={nameMax}
-                                            defaultValue={name}
-                                        />
-                                        <InputError message={errors.name} />
+                                    <FormErrors errors={errors} />
+                                    <div className="flex flex-wrap items-end gap-3">
+                                        <div className="grid gap-2">
+                                            <Label htmlFor={`${nameId}-new`}>
+                                                {t('Name')}
+                                            </Label>
+                                            <Input
+                                                id={`${nameId}-new`}
+                                                name="name"
+                                                required
+                                                maxLength={nameMax}
+                                                defaultValue={name}
+                                            />
+                                            <InputError
+                                                id={`${nameId}-new-error`}
+                                                message={errors.name}
+                                            />
+                                        </div>
+                                        <Button
+                                            type="submit"
+                                            size="sm"
+                                            disabled={processing}
+                                        >
+                                            {t('Save')}
+                                        </Button>
                                     </div>
-                                    <Button
-                                        type="submit"
-                                        size="sm"
-                                        disabled={processing}
-                                    >
-                                        {t('Save')}
-                                    </Button>
                                 </>
                             )}
                         </Form>
                     </details>
-                    <Form {...archive} options={{ preserveScroll: true }}>
-                        {({ processing }) => (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="secondary"
-                                disabled={processing}
-                                aria-describedby={nameId}
-                            >
-                                {t('Archive')}
-                            </Button>
-                        )}
-                    </Form>
+                    <ConfirmAction
+                        form={archive}
+                        label={t('Archive')}
+                        describedBy={nameId}
+                        title={t('Archive “:name”?', { name })}
+                        description={
+                            kind === 'category'
+                                ? t(
+                                      'Items in it keep it, but no new item can go in it until it’s restored.',
+                                  )
+                                : t(
+                                      'Items of this brand keep it, but no new item can take it until it’s restored.',
+                                  )
+                        }
+                        confirmLabel={
+                            kind === 'category'
+                                ? t('Archive the category')
+                                : t('Archive the brand')
+                        }
+                    />
                 </>
             )}
         </div>
     );
 }
+
+/** Archived categories or brands, each with Restore for those who may. */
+function ArchivedList({
+    heading,
+    rows,
+    kind,
+    canRestore,
+}: {
+    heading: string;
+    rows: Archived[];
+    kind: 'category' | 'brand';
+    canRestore: boolean;
+}) {
+    const { t } = useTrans();
+
+    if (rows.length === 0) {
+        return null;
+    }
+
+    return (
+        <div className="grid gap-2">
+            <h3 className="text-sm font-semibold">{heading}</h3>
+            <ul className="grid gap-2">
+                {rows.map((row) => (
+                    <li
+                        key={row.id}
+                        className="flex flex-wrap items-center gap-3 text-sm"
+                    >
+                        <span id={`archived-${kind}-${row.id}`}>
+                            {row.name}
+                        </span>
+                        {canRestore && (
+                            <ActionButton
+                                form={
+                                    kind === 'category'
+                                        ? restoreCategory.form(row.id)
+                                        : restoreBrand.form(row.id)
+                                }
+                                label={t('Restore')}
+                                describedBy={`archived-${kind}-${row.id}`}
+                            />
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    );
+}
+
+ItemCategories.layout = {
+    breadcrumbs: [
+        {
+            title: tk('Categories and brands'),
+            href: categoriesIndex(),
+        },
+    ],
+};

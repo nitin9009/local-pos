@@ -39,7 +39,7 @@ final class TranslationKeys
         $base = dirname(__DIR__, 2);
         $keys = [];
 
-        foreach (self::files($base.'/resources/js', ['ts', 'tsx'], ['/resources/js/routes/', '/resources/js/actions/', '/resources/js/wayfinder/']) as $path) {
+        foreach (self::files($base.'/resources/js', ['ts', 'tsx'], self::NOT_INTERFACE) as $path) {
             preg_match_all(self::JS_CALL, (string) file_get_contents($path), $matches);
             foreach ($matches[1] as $key) {
                 $keys[self::unescape($key)] = true;
@@ -111,6 +111,19 @@ final class TranslationKeys
     private const LITERAL_ALLOWED = ['email@example.com'];
 
     /**
+     * Front-end files no user reads: generated route helpers, and the
+     * Vitest tests and their fixtures (labelled markup made up to test
+     * components, not interface text).
+     */
+    private const NOT_INTERFACE = [
+        '/resources/js/routes/',
+        '/resources/js/actions/',
+        '/resources/js/wayfinder/',
+        '/resources/js/test/',
+        '.test.ts',
+    ];
+
+    /**
      * Places where a screen reader or a tooltip would read untranslated
      * text: a literal aria-label, title, placeholder or alt; literal text
      * inside an sr-only element; literal dialog or sheet titles and
@@ -128,7 +141,7 @@ final class TranslationKeys
         ];
 
         $found = [];
-        foreach (self::files($base.'/resources/js', ['ts', 'tsx'], ['/resources/js/routes/', '/resources/js/actions/', '/resources/js/wayfinder/']) as $path) {
+        foreach (self::files($base.'/resources/js', ['ts', 'tsx'], self::NOT_INTERFACE) as $path) {
             $source = (string) file_get_contents($path);
 
             foreach ($patterns as $pattern) {

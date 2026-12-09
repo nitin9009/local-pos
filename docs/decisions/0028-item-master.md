@@ -124,3 +124,29 @@ The migration writes no rows, so it writes no audit entries.
 - **Revisit:**
   - when the counter app syncs (Phase 2), for deletions-as-archives in the sync feed;
   - when a business has more than about 50,000 items, for name search (`pg_trgm` is unavailable, ADR 0014).
+
+## Amendment (2026-12-09, after #64): restore, errors by field, packs by kind of unit, and what a search found
+
+Nitin asked for these after testing 12a on staging. They are fixed before 12b (parties).
+
+1. **Restore.** Archiving is reversible: an item, variant, pack, category, brand, unit or tax rate can be restored. Restoring needs the same rights as archiving: `items.manage` for the whole business for the item master, and `units.manage` or `taxes.manage` for the whole business for units and rates (`MasterAccess`). Each restore is audited in the same transaction: `item.restored`, `item_variant.restored`, `item_pack.restored`, `item_barcode.restored`, `item_category.restored`, `brand.restored`, `unit.restored`, `tax_rate.restored`. The rules:
+   - Archiving an item, variant or pack stamps it and its barcodes with one time. Restoring brings back the barcodes stamped with that time (or up to 5 seconds after, for rows archived before this change), unless:
+     - another item has the code now: the barcode stays archived, and the page lists it ("Barcode 96385074 is now on “Linen shirt”.");
+     - its pack is still archived.
+   - A variant whose SKU another variant has taken comes back without the SKU, and the page says so.
+   - A pack is refused while the item has the same pack (unit and factor) in use again.
+   - A sub-category is refused while its top-level category is archived. Any restore is refused if the name is in use again.
+   - A unit comes back without its conversions. They stay archived, because one may have been replaced.
+   - A variant or pack can't be restored while its item is archived.
+2. **Archiving asks first,** in the page (no browser dialog), and says what happens to the barcodes and how to restore.
+3. **An archived item is read-only:** a status bar, its details, variants and packs, and Restore.
+4. **Errors by field.** Services refuse with `App\Support\FieldErrors` (field → reason), collected with `App\Support\Refusals`, so a form shows every refused field at once. Controllers send them through `AttemptsChanges`; a refusal that isn't about a field goes under the form's own key. On the page, `FormErrors` shows a summary that links to each field, marks the fields `aria-invalid`, and moves focus to the first one. This now applies to every form in the app (CLAUDE.md, Interface).
+5. **The first extra variant asks for the main variant's options** (for example Size: M), in the same change, audited as `item_variant.changed`. It is refused if they equal the new variant's options.
+6. **Packs follow the item's kind of unit.** An item counted in pieces (or any count UQC) takes count packs (box, dozen); an item measured in weight, volume, length or area takes measure packs. `App\Masters\UnitKinds` decides by UQC. A "bag of 25 kg" of rice counted in bags is set up with the bag as the item's unit, not as a pack of a kg item.
+7. **A search that finds a variant or pack** by barcode or SKU shows that variant or pack in the list, with its own price.
+8. **Tax rates are ordered by kind, then today's rate as a number** (`App\Tax\TaxRateOrder`), and each version shows its end date. The item form leaves out "(5%)" when the rate's name already says it.
+9. **The HSN code** says "The HSN library hasn’t been loaded yet" while `hsn_codes` is empty.
+
+**Later (noted, not built):**
+- a compact table view of the items list, for businesses with hundreds of items;
+- a search picker for HSN/SAC codes by code and description, once the library is loaded.

@@ -1,4 +1,5 @@
 import { Form, Head } from '@inertiajs/react';
+import FormErrors from '@/components/form-errors';
 import TextLink from '@/components/text-link';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
@@ -27,6 +28,7 @@ export default function VerifyEmail({ status }: { status?: string }) {
             <Form {...send.form()} className="space-y-6 text-center">
                 {({ processing }) => (
                     <>
+                        <FormErrors />
                         <Button disabled={processing} variant="secondary">
                             {processing && <Spinner />}
                             {t('Resend verification email')}

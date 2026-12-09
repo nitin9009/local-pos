@@ -1,6 +1,7 @@
 import { EmptyState } from '@local-pos/ui';
 import { Form, Head, usePage } from '@inertiajs/react';
 import { Monitor } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -78,7 +79,6 @@ export default function DevicesIndex({
 }: Props) {
     const { t } = useTrans();
     const page = usePage();
-    const { errors } = page.props as { errors?: Record<string, string> };
     const enrolment = page.flash?.enrolment as Enrolment | undefined;
     const pending = devices.filter((device) => device.status === 'pending');
     const active = devices.filter((device) => device.status === 'active');
@@ -96,15 +96,6 @@ export default function DevicesIndex({
                         'Counter PCs sign up with a one-time code and work only after you approve them. Revoke a lost or replaced PC here.',
                     )}
                 />
-
-                {errors?.devices && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.devices}
-                    </p>
-                )}
 
                 {enrolment && <SignUpCode enrolment={enrolment} />}
 
@@ -262,6 +253,7 @@ function PendingDevice({
                             <legend className="text-sm font-medium">
                                 {t('Approve')}
                             </legend>
+                            <FormErrors />
                             <Label htmlFor={`confirm-${device.id}`}>
                                 {t(
                                     'First :count characters of the key code shown on the PC',
@@ -276,7 +268,10 @@ function PendingDevice({
                                 maxLength={confirmLength + 2}
                                 className="font-mono uppercase"
                             />
-                            <InputError message={errors.fingerprint_start} />
+                            <InputError
+                                id={`confirm-${device.id}-error`}
+                                message={errors.fingerprint_start}
+                            />
                             <div>
                                 <Button
                                     type="submit"
@@ -409,11 +404,12 @@ function ReasonForm({
             {({ processing, errors }) => (
                 <fieldset className="grid gap-2">
                     <legend className="text-sm font-medium">{legend}</legend>
+                    <FormErrors />
                     <Label htmlFor={id}>
                         {t('Reason (kept in the audit log)')}
                     </Label>
                     <Input id={id} name="reason" required maxLength={500} />
-                    <InputError message={errors.reason} />
+                    <InputError id={`${id}-error`} message={errors.reason} />
                     <div>
                         <Button
                             type="submit"
@@ -487,6 +483,7 @@ function CountersSection({
                         <legend className="text-sm font-medium">
                             {t('Add a counter')}
                         </legend>
+                        <FormErrors />
                         <Label htmlFor="counter-branch">{t('Branch')}</Label>
                         <select
                             id="counter-branch"
@@ -510,7 +507,10 @@ function CountersSection({
                             maxLength={100}
                             placeholder={t('For example, Counter 1')}
                         />
-                        <InputError message={errors.name} />
+                        <InputError
+                            id="counter-name-error"
+                            message={errors.name}
+                        />
                         <Label htmlFor="counter-code">
                             {t(
                                 'Counter code for invoice numbers (optional, up to 4 letters or digits)',
@@ -522,7 +522,10 @@ function CountersSection({
                             maxLength={4}
                             className="max-w-24 font-mono uppercase"
                         />
-                        <InputError message={errors.code} />
+                        <InputError
+                            id="counter-code-error"
+                            message={errors.code}
+                        />
                         <div>
                             <Button
                                 type="submit"
@@ -561,20 +564,28 @@ function CounterRow({ counter }: { counter: Counter }) {
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (
-                        <Button type="submit" size="sm" disabled={processing}>
-                            {t('Create sign-up code for :counter', {
-                                counter: counter.name,
-                            })}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                disabled={processing}
+                            >
+                                {t('Create sign-up code for :counter', {
+                                    counter: counter.name,
+                                })}
+                            </Button>
+                        </>
                     )}
                 </Form>
                 <Form
                     {...renameCounter.form(counter.id)}
                     options={{ preserveScroll: true }}
-                    className="flex items-end gap-2"
+                    className="flex flex-wrap items-end gap-2"
                 >
                     {({ processing, errors }) => (
                         <>
+                            <FormErrors className="basis-full" />
                             <div className="grid gap-1">
                                 <Label htmlFor={`rename-${counter.id}`}>
                                     {t('New name')}
@@ -586,7 +597,10 @@ function CounterRow({ counter }: { counter: Counter }) {
                                     maxLength={100}
                                     defaultValue={counter.name}
                                 />
-                                <InputError message={errors.name} />
+                                <InputError
+                                    id={`rename-${counter.id}-error`}
+                                    message={errors.name}
+                                />
                             </div>
                             <div className="grid gap-1">
                                 <Label htmlFor={`code-${counter.id}`}>
@@ -598,6 +612,10 @@ function CounterRow({ counter }: { counter: Counter }) {
                                     maxLength={4}
                                     defaultValue={counter.code ?? ''}
                                     className="w-20 font-mono uppercase"
+                                />
+                                <InputError
+                                    id={`code-${counter.id}-error`}
+                                    message={errors.code}
                                 />
                             </div>
                             <Button
@@ -618,14 +636,19 @@ function CounterRow({ counter }: { counter: Counter }) {
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="ghost"
-                            disabled={processing}
-                        >
-                            {t('Archive :counter', { counter: counter.name })}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                variant="ghost"
+                                disabled={processing}
+                            >
+                                {t('Archive :counter', {
+                                    counter: counter.name,
+                                })}
+                            </Button>
+                        </>
                     )}
                 </Form>
             </div>

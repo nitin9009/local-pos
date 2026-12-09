@@ -4,6 +4,31 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (masters UI, after testing 12a on staging; ADR 0028 amendment of 9 Dec 2026)
+
+- **Archive asks first, and everything archived can be restored:**
+  - items, variants, packs, barcodes, categories, brands, units and tax rates (the default Non-GST rate included) ask in the page before archiving;
+  - Restore needs the same business-wide rights as archiving, and is audited (`item.restored`, `item_variant.restored`, `item_pack.restored`, `item_barcode.restored`, `item_category.restored`, `brand.restored`, `unit.restored`, `tax_rate.restored`);
+  - an item, variant or pack comes back with its barcodes that are still free, and the page lists any taken since. A SKU taken since is left off.
+- **Form errors show next to their fields, all at once, in every form in the app.** A summary at the top links to each field, and focus and scroll move to the first. The page-level error banners are gone. A form that is refused for no particular field shows the reason in its own summary.
+- **The top bar shows the page title** on Items, Add an item, the item page, and Categories and brands.
+- **An archived item is read-only,** with a "This item is archived" bar and Restore.
+- **The items list says "No active items"** when every item is archived, and links to them.
+- **A barcode or SKU search shows the variant or pack it found,** with its own price.
+- **Tax rates are sorted by kind, then rate as a number,** and each version shows its end date ("1 Jul 2017 – 21 Sep 2025"). The item form's tax list no longer repeats a rate the name already says.
+- **Dates use one style everywhere** ("22 Sep 2025", never "Sept"), with a test.
+- **Adding the first extra variant asks for the main variant's options too** (such as Size: M).
+- **Pack units follow the item:** count units for an item counted in pieces, measures for a measured item.
+- **The HSN field says the library hasn't been loaded yet** instead of "not in the code library", while it is empty.
+- **Hindi:** pack and unit sentences use the translated unit names, not unit codes or English names.
+- **Accessibility:** "Prices include tax" and "Show archived items" have names; the tax-rate slab checkbox no longer points at a hidden region.
+- **After creating an item,** its page opens at the top.
+- **The sidebar, sign-in pages and favicon** show a plain Local POS receipt mark instead of the Laravel logo.
+
+### Added (front-end tests)
+
+- **Vitest with Testing Library and axe-core in jsdom** (`npm test`, and a CI step): `FormErrors`, the date formatter, the tax-rate labels, and axe on every masters page. `jsdom` 27.4.0 awaits approval (ADR 0008 amendment).
+
 ### Added (the item master, ADR 0028)
 
 - **Masters → Items:**

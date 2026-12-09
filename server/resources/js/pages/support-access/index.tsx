@@ -1,6 +1,7 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head, Link, usePage } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { LifeBuoy } from 'lucide-react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -69,7 +70,6 @@ export default function SupportAccessIndex({
     isOwner: boolean;
 }) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
 
     return (
         <>
@@ -81,15 +81,6 @@ export default function SupportAccessIndex({
                         'Our support team can see your business only after the owner approves, for a limited time. Every page they open is recorded.',
                     )}
                 />
-
-                {errors?.support && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.support}
-                    </p>
-                )}
 
                 {sessions.length === 0 ? (
                     <EmptyState
@@ -210,16 +201,19 @@ function SessionCard({
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="destructive"
-                            disabled={processing}
-                        >
-                            {session.status === 'open'
-                                ? t('End now')
-                                : t('Cancel the request')}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                variant="destructive"
+                                disabled={processing}
+                            >
+                                {session.status === 'open'
+                                    ? t('End now')
+                                    : t('Cancel the request')}
+                            </Button>
+                        </>
                     )}
                 </Form>
             )}
@@ -264,14 +258,17 @@ function SessionCard({
                                     options={{ preserveScroll: true }}
                                 >
                                     {({ processing }) => (
-                                        <Button
-                                            type="submit"
-                                            size="sm"
-                                            variant="destructive"
-                                            disabled={processing}
-                                        >
-                                            {t('End write access')}
-                                        </Button>
+                                        <>
+                                            <FormErrors />
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                variant="destructive"
+                                                disabled={processing}
+                                            >
+                                                {t('End write access')}
+                                            </Button>
+                                        </>
                                     )}
                                 </Form>
                             )}
@@ -301,6 +298,7 @@ function Decide({
             <Form {...approveForm} options={{ preserveScroll: true }}>
                 {({ processing }) => (
                     <div className="grid gap-1">
+                        <FormErrors />
                         <p className="text-sm text-muted-foreground">
                             {t('You’ll be asked for your password first.')}
                         </p>
@@ -324,6 +322,7 @@ function Decide({
             >
                 {({ processing, errors }) => (
                     <>
+                        <FormErrors />
                         <Label htmlFor={`deny-${id}`}>
                             {t('Reason for denying')}
                         </Label>
@@ -333,7 +332,10 @@ function Decide({
                             required
                             maxLength={500}
                         />
-                        <InputError message={errors.reason} />
+                        <InputError
+                            id={`deny-${id}-error`}
+                            message={errors.reason}
+                        />
                         <div>
                             <Button
                                 type="submit"

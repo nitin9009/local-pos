@@ -1,5 +1,6 @@
 import { Head, Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
@@ -161,14 +162,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                     )}
                 />
 
-                {errors.role && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.role}
-                    </p>
-                )}
+                <FormErrors errors={errors} />
 
                 {isNew && (
                     <fieldset className="grid gap-4 sm:grid-cols-3">
@@ -177,6 +171,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             <Label htmlFor="name">{t('Name')}</Label>
                             <Input
                                 id="name"
+                                data-field="name"
                                 required
                                 maxLength={100}
                                 value={form.data.name}
@@ -184,12 +179,13 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                                     form.setData('name', event.target.value)
                                 }
                             />
-                            <InputError message={errors.name} />
+                            <InputError id="name-error" message={errors.name} />
                         </div>
                         <div className="grid gap-2">
                             <Label htmlFor="level">{t('Level')}</Label>
                             <select
                                 id="level"
+                                data-field="level"
                                 className={selectClass}
                                 value={form.data.level}
                                 onChange={(event) =>
@@ -213,6 +209,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             </Label>
                             <select
                                 id="scope_type"
+                                data-field="scope_type"
                                 className={selectClass}
                                 value={form.data.scope_type}
                                 onChange={(event) =>
@@ -307,6 +304,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                         </Label>
                         <Input
                             id="discount"
+                            data-field="limits.max_discount_basis_points"
                             inputMode="decimal"
                             aria-describedby="discount-help"
                             value={form.data.discount_percent}
@@ -326,6 +324,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             })}
                         </p>
                         <InputError
+                            id="discount-error"
                             message={
                                 discount === null
                                     ? t('Enter a percentage, like 12.5.')
@@ -343,6 +342,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                         </Label>
                         <Input
                             id="minutes"
+                            data-field="limits.bill_edit_window_minutes"
                             inputMode="numeric"
                             aria-describedby="minutes-help"
                             value={form.data.bill_edit_window_minutes}
@@ -362,6 +362,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             })}
                         </p>
                         <InputError
+                            id="minutes-error"
                             message={
                                 minutes === null
                                     ? t('Enter a whole number of minutes.')
@@ -377,6 +378,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                         </Label>
                         <Input
                             id="returns"
+                            data-field="limits.max_return_paise"
                             inputMode="decimal"
                             aria-describedby="returns-help"
                             value={form.data.return_rupees}
@@ -396,6 +398,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             })}
                         </p>
                         <InputError
+                            id="returns-error"
                             message={
                                 returns === null
                                     ? t(

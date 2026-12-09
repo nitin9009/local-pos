@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Masters;
 
+use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
 use App\Masters\DefaultMasters;
 use App\Masters\MasterAccess;
@@ -11,10 +12,10 @@ use App\Models\TaxRate;
 use App\Models\TaxRateVersion;
 use App\Models\User;
 use App\Support\Decimal;
+use App\Tax\TaxRateOrder;
 use App\Tax\TaxRates;
 use App\Tax\TaxRateService;
 use Closure;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,6 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
-use InvalidArgumentException;
 
 /**
  * Tax rates and their dated versions (ADR 0026 §3). The page needs
@@ -31,6 +31,8 @@ use InvalidArgumentException;
  */
 final class TaxRatesController extends Controller
 {
+    use AttemptsChanges;
+
     public function __construct(
         private readonly TaxRateService $rates,
         private readonly MasterAccess $access,
@@ -44,34 +46,43 @@ final class TaxRatesController extends Controller
         $today = TaxRates::today()->toDateString();
         $rates = TaxRate::query()
             ->with('versions:id,tax_rate_id,effective_from,rate,slab_threshold_paise,rate_above')
-            ->orderByRaw('archived_at IS NOT NULL')
-            ->orderBy('name')
             ->get(['id', 'name', 'kind', 'slab_unit', 'system_key', 'archived_at']);
 
-        return Inertia::render('masters/tax-rates', [
-            'rates' => $rates->map(function (TaxRate $rate) use ($today): array {
-                $versions = $rate->versions->map(fn (TaxRateVersion $version): array => [
-                    'id' => $version->id,
-                    'rate' => Decimal::trim($version->rate),
-                    'slab_threshold_paise' => $version->slab_threshold_paise,
-                    'rate_above' => $version->rate_above === null ? null : Decimal::trim($version->rate_above),
-                    'effective_from' => $version->effective_from->toDateString(),
-                    'in_effect' => $version->effective_from->toDateString() <= $today,
-                ])->values();
-                $current = $versions->where('in_effect', true)->last();
-                $default = DefaultMasters::defaultName('tax_rates', $rate->system_key);
+        $shown = $rates->map(function (TaxRate $rate) use ($today): array {
+            $all = $rate->versions->values();
+            // Each version runs until the day before the next one starts.
+            $versions = $all->map(fn (TaxRateVersion $version, int $index): array => [
+                'id' => $version->id,
+                'rate' => Decimal::trim($version->rate),
+                'slab_threshold_paise' => $version->slab_threshold_paise,
+                'rate_above' => $version->rate_above === null ? null : Decimal::trim($version->rate_above),
+                'effective_from' => $version->effective_from->toDateString(),
+                'until' => $all->get($index + 1)?->effective_from->subDay()->toDateString(),
+                'in_effect' => $version->effective_from->toDateString() <= $today,
+            ]);
+            $current = $versions->where('in_effect', true)->last();
+            $default = DefaultMasters::defaultName('tax_rates', $rate->system_key);
 
-                return [
-                    'id' => $rate->id,
-                    'name' => $default !== null && $default === $rate->name ? (string) __($default) : $rate->name,
-                    'kind' => $rate->kind,
-                    'slab_unit' => $rate->slab_unit,
-                    'is_default' => $rate->system_key !== null,
-                    'archived' => $rate->isArchived(),
-                    'current' => $current,
-                    'versions' => $versions->all(),
-                ];
-            })->values()->all(),
+            return [
+                'id' => $rate->id,
+                'name' => $default !== null && $default === $rate->name ? (string) __($default) : $rate->name,
+                'kind' => $rate->kind,
+                'slab_unit' => $rate->slab_unit,
+                'is_default' => $rate->system_key !== null,
+                'archived' => $rate->isArchived(),
+                'current' => $current,
+                'versions' => $versions->all(),
+            ];
+        })->all();
+
+        // In use first, then by kind and today's rate as a number.
+        usort($shown, fn (array $a, array $b): int => $a['archived'] <=> $b['archived'] ?: TaxRateOrder::compare(
+            ['kind' => $a['kind'], 'rate' => $a['current']['rate'] ?? null, 'name' => $a['name']],
+            ['kind' => $b['kind'], 'rate' => $b['current']['rate'] ?? null, 'name' => $b['name']],
+        ));
+
+        return Inertia::render('masters/tax-rates', [
+            'rates' => $shown,
             'today' => $today,
             'nameMax' => TaxRate::NAME_MAX,
             'canManage' => $this->access->canManage($user, 'taxes.manage'),
@@ -119,6 +130,13 @@ final class TaxRatesController extends Controller
         $found = TaxRate::query()->findOrFail($taxRate);
 
         return $this->attempt(fn () => $this->rates->archive($user, $found), __('Tax rate archived.'));
+    }
+
+    public function restore(#[CurrentUser] User $user, string $taxRate): RedirectResponse
+    {
+        $found = TaxRate::query()->findOrFail($taxRate);
+
+        return $this->attempt(fn () => $this->rates->restore($user, $found), __('Tax rate restored.'));
     }
 
     public function storeVersion(Request $request, #[CurrentUser] User $user, string $taxRate): RedirectResponse
@@ -203,15 +221,6 @@ final class TaxRatesController extends Controller
      */
     private function attempt(Closure $change, string $done): RedirectResponse
     {
-        try {
-            $change();
-        } catch (AuthorizationException|InvalidArgumentException $e) {
-            // The services give translated reasons (ADR 0019).
-            return back()->withErrors(['taxRates' => $e->getMessage()]);
-        }
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => $done]);
-
-        return back();
+        return $this->attemptChange($change, $done, 'taxRates');
     }
 }

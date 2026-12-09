@@ -1,6 +1,7 @@
 import { Form, Head, setLayoutProps } from '@inertiajs/react';
 import { REGEXP_ONLY_DIGITS } from 'input-otp';
 import { useMemo, useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,9 +68,11 @@ export default function TwoFactorChallenge() {
                 >
                     {({ errors, processing, clearErrors }) => (
                         <>
+                            <FormErrors />
                             {showRecoveryInput ? (
                                 <>
                                     <Input
+                                        id="recovery-code"
                                         name="recovery_code"
                                         type="text"
                                         aria-label={t('Recovery code')}
@@ -78,6 +81,7 @@ export default function TwoFactorChallenge() {
                                         required
                                     />
                                     <InputError
+                                        id="recovery-code-error"
                                         message={errors.recovery_code}
                                     />
                                 </>
@@ -85,6 +89,7 @@ export default function TwoFactorChallenge() {
                                 <div className="flex flex-col items-center justify-center space-y-3 text-center">
                                     <div className="flex w-full items-center justify-center">
                                         <InputOTP
+                                            id="two-factor-code"
                                             name="code"
                                             aria-label={t(
                                                 'Authentication code',
@@ -109,7 +114,10 @@ export default function TwoFactorChallenge() {
                                             </InputOTPGroup>
                                         </InputOTP>
                                     </div>
-                                    <InputError message={errors.code} />
+                                    <InputError
+                                        id="two-factor-code-error"
+                                        message={errors.code}
+                                    />
                                 </div>
                             )}
 

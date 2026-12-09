@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Masters;
 
+use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
 use App\Masters\DefaultMasters;
 use App\Masters\MasterAccess;
@@ -14,13 +15,11 @@ use App\Models\UqcCode;
 use App\Models\User;
 use App\Support\Decimal;
 use Closure;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
-use InvalidArgumentException;
 
 /**
  * Units and their fixed conversions (ADR 0026 §2). The page needs
@@ -29,20 +28,25 @@ use InvalidArgumentException;
  */
 final class UnitsController extends Controller
 {
+    use AttemptsChanges;
+
     public function __construct(
         private readonly UnitService $units,
         private readonly MasterAccess $access,
     ) {}
 
     /**
-     * Three queries, however many units: units, conversions, UQC codes.
+     * Three queries, however many units: units (in use and archived),
+     * conversions, UQC codes.
      */
     public function index(#[CurrentUser] User $user): Response
     {
-        $units = Unit::query()
-            ->whereNull('archived_at')
+        // In use and archived in one query; archived ones are listed to be
+        // restored.
+        $all = Unit::query()
             ->orderBy('name')
-            ->get(['id', 'name', 'symbol', 'uqc_code', 'decimals', 'system_key']);
+            ->get(['id', 'name', 'symbol', 'uqc_code', 'decimals', 'system_key', 'archived_at']);
+        $units = $all->whereNull('archived_at');
         $byId = $units->keyBy('id');
 
         // A unit with conversions in use can't be archived, so both ends
@@ -71,6 +75,11 @@ final class UnitsController extends Controller
                 'to' => self::unitLabel($byId->get($conversion->to_unit_id)),
                 'factor' => Decimal::trim($conversion->factor),
             ])->values()->all(),
+            'archivedUnits' => $all->whereNotNull('archived_at')->map(fn (Unit $unit): array => [
+                'id' => $unit->id,
+                'name' => self::shownName($unit),
+                'symbol' => $unit->symbol,
+            ])->values()->all(),
             'uqcCodes' => $codes->map(fn (UqcCode $code): array => ['code' => $code->code, 'name' => __($code->name)])->values()->all(),
             'canManage' => $this->access->canManage($user, 'units.manage'),
         ]);
@@ -96,6 +105,13 @@ final class UnitsController extends Controller
         $found = Unit::query()->findOrFail($unit);
 
         return $this->attempt(fn () => $this->units->archive($user, $found), __('Unit archived.'));
+    }
+
+    public function restore(#[CurrentUser] User $user, string $unit): RedirectResponse
+    {
+        $found = Unit::query()->findOrFail($unit);
+
+        return $this->attempt(fn () => $this->units->restore($user, $found), __('Unit restored.'));
     }
 
     public function storeConversion(Request $request, #[CurrentUser] User $user): RedirectResponse
@@ -162,15 +178,6 @@ final class UnitsController extends Controller
      */
     private function attempt(Closure $change, string $done): RedirectResponse
     {
-        try {
-            $change();
-        } catch (AuthorizationException|InvalidArgumentException $e) {
-            // The services give translated reasons (ADR 0019).
-            return back()->withErrors(['units' => $e->getMessage()]);
-        }
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => $done]);
-
-        return back();
+        return $this->attemptChange($change, $done, 'units');
     }
 }

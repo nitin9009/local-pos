@@ -2,6 +2,7 @@ import { EmptyState } from '@local-pos/ui';
 import { Form, Head, usePage } from '@inertiajs/react';
 import { Users } from 'lucide-react';
 import { useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { Badge } from '@/components/ui/badge';
@@ -72,7 +73,6 @@ export default function PeopleIndex({
 }: Props) {
     const { t } = useTrans();
     const page = usePage();
-    const { errors } = page.props as { errors?: Record<string, string> };
     const temporaryPins = Array.isArray(page.flash?.temporaryPins)
         ? (page.flash.temporaryPins as TemporaryPin[])
         : [];
@@ -88,15 +88,6 @@ export default function PeopleIndex({
                         'Who works in this business, their roles, and where each role applies.',
                     )}
                 />
-
-                {errors?.people && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.people}
-                    </p>
-                )}
 
                 {temporaryPins.length > 0 && (
                     <TemporaryPins pins={temporaryPins} />
@@ -181,7 +172,7 @@ function MemberCard({
                     {member.roles.map((assignment) => (
                         <li
                             key={assignment.id}
-                            className="flex items-center gap-2 rounded-md border px-2 py-1 text-sm"
+                            className="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1 text-sm"
                         >
                             <span>
                                 {assignment.where
@@ -200,21 +191,24 @@ function MemberCard({
                                     options={{ preserveScroll: true }}
                                 >
                                     {({ processing }) => (
-                                        <Button
-                                            type="submit"
-                                            size="sm"
-                                            variant="ghost"
-                                            disabled={processing}
-                                            aria-label={t(
-                                                'Remove :role from :name',
-                                                {
-                                                    role: assignment.role,
-                                                    name: member.name,
-                                                },
-                                            )}
-                                        >
-                                            {t('Remove')}
-                                        </Button>
+                                        <>
+                                            <FormErrors />
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                variant="ghost"
+                                                disabled={processing}
+                                                aria-label={t(
+                                                    'Remove :role from :name',
+                                                    {
+                                                        role: assignment.role,
+                                                        name: member.name,
+                                                    },
+                                                )}
+                                            >
+                                                {t('Remove')}
+                                            </Button>
+                                        </>
                                     )}
                                 </Form>
                             )}
@@ -236,6 +230,7 @@ function MemberCard({
                                     <legend className="text-sm font-medium">
                                         {t('Give a role')}
                                     </legend>
+                                    <FormErrors />
                                     <Label
                                         htmlFor={`role-${member.id}`}
                                         className="sr-only"
@@ -345,7 +340,10 @@ function MemberCard({
                                             </select>
                                         </>
                                     )}
-                                    <InputError message={errors.role_id} />
+                                    <InputError
+                                        id={`role-${member.id}-error`}
+                                        message={errors.role_id}
+                                    />
                                     <div>
                                         <Button
                                             type="submit"
@@ -379,6 +377,7 @@ function MemberCard({
                                         ? t('Remove access')
                                         : t('Restore access')}
                                 </legend>
+                                <FormErrors />
                                 <Label htmlFor={`reason-${member.id}`}>
                                     {t('Reason (kept in the audit log)')}
                                 </Label>
@@ -388,7 +387,10 @@ function MemberCard({
                                     required
                                     maxLength={500}
                                 />
-                                <InputError message={errors.reason} />
+                                <InputError
+                                    id={`reason-${member.id}-error`}
+                                    message={errors.reason}
+                                />
                                 <div>
                                     <Button
                                         type="submit"
@@ -442,20 +444,23 @@ function PinControls({ member, pin }: { member: Member; pin: PinState }) {
                     options={{ preserveScroll: true }}
                 >
                     {({ processing }) => (
-                        <Button
-                            type="submit"
-                            size="sm"
-                            variant="secondary"
-                            disabled={processing}
-                        >
-                            {pin.state === 'none'
-                                ? t('Set a PIN for :name', {
-                                      name: member.name,
-                                  })
-                                : t('Reset the PIN of :name', {
-                                      name: member.name,
-                                  })}
-                        </Button>
+                        <>
+                            <FormErrors />
+                            <Button
+                                type="submit"
+                                size="sm"
+                                variant="secondary"
+                                disabled={processing}
+                            >
+                                {pin.state === 'none'
+                                    ? t('Set a PIN for :name', {
+                                          name: member.name,
+                                      })
+                                    : t('Reset the PIN of :name', {
+                                          name: member.name,
+                                      })}
+                            </Button>
+                        </>
                     )}
                 </Form>
                 {pin.state === 'locked' && (
@@ -464,16 +469,19 @@ function PinControls({ member, pin }: { member: Member; pin: PinState }) {
                         options={{ preserveScroll: true }}
                     >
                         {({ processing }) => (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="secondary"
-                                disabled={processing}
-                            >
-                                {t('Unlock the PIN of :name', {
-                                    name: member.name,
-                                })}
-                            </Button>
+                            <>
+                                <FormErrors />
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={processing}
+                                >
+                                    {t('Unlock the PIN of :name', {
+                                        name: member.name,
+                                    })}
+                                </Button>
+                            </>
                         )}
                     </Form>
                 )}
@@ -563,6 +571,7 @@ function ResetAllPins() {
                     <legend className="text-base font-semibold">
                         {t('Reset all PINs')}
                     </legend>
+                    <FormErrors />
                     <p className="text-sm text-muted-foreground">
                         {t(
                             'Gives every cashier you manage a new temporary PIN and signs everyone out of the counters. Use it only if PINs can no longer be trusted.',
@@ -577,7 +586,10 @@ function ResetAllPins() {
                         required
                         maxLength={500}
                     />
-                    <InputError message={errors.reason} />
+                    <InputError
+                        id="reset-all-reason-error"
+                        message={errors.reason}
+                    />
                     <div>
                         <Button
                             type="submit"

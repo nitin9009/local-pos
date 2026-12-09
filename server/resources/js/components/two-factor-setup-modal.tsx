@@ -3,6 +3,7 @@ import { REGEXP_ONLY_DIGITS } from 'input-otp';
 import { Check, Copy, ScanLine } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AlertError from '@/components/alert-error';
+import FormErrors from '@/components/form-errors';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import {
@@ -174,6 +175,11 @@ function TwoFactorVerificationStep({
                 errors?: { confirmTwoFactorAuthentication?: { code?: string } };
             }) => (
                 <>
+                    <FormErrors
+                        errors={{
+                            code: errors?.confirmTwoFactorAuthentication?.code,
+                        }}
+                    />
                     <div
                         ref={pinInputContainerRef}
                         className="relative w-full space-y-3"
@@ -201,6 +207,7 @@ function TwoFactorVerificationStep({
                                 </InputOTPGroup>
                             </InputOTP>
                             <InputError
+                                id="otp-error"
                                 message={
                                     errors?.confirmTwoFactorAuthentication?.code
                                 }

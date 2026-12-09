@@ -1,4 +1,5 @@
-import { Form, Head, usePage } from '@inertiajs/react';
+import { Form, Head } from '@inertiajs/react';
+import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
 import { StepUpForm } from '@/components/support-banner';
@@ -44,7 +45,6 @@ export default function PlatformSupport({
     inSupportHere: boolean;
 }) {
     const { t, locale } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
     const format = (iso: string | null) => formatDateTime(iso, locale);
     const open = sessions.find((session) => session.status === 'open');
     const waiting = sessions.some((session) => session.status === 'requested');
@@ -75,15 +75,6 @@ export default function PlatformSupport({
                     </p>
                 )}
 
-                {errors?.support && (
-                    <p
-                        role="alert"
-                        className="rounded-md border border-destructive-foreground/40 px-4 py-3 text-sm text-destructive-foreground"
-                    >
-                        {errors.support}
-                    </p>
-                )}
-
                 {open && !inSupportHere && (
                     <section className="grid gap-3 rounded-xl border p-4">
                         <h2 className="text-base font-semibold">
@@ -99,11 +90,17 @@ export default function PlatformSupport({
                                 })}
                             >
                                 {({ processing }) => (
-                                    <Button type="submit" disabled={processing}>
-                                        {t('Enter :name in support mode', {
-                                            name: business.name,
-                                        })}
-                                    </Button>
+                                    <>
+                                        <FormErrors />
+                                        <Button
+                                            type="submit"
+                                            disabled={processing}
+                                        >
+                                            {t('Enter :name in support mode', {
+                                                name: business.name,
+                                            })}
+                                        </Button>
+                                    </>
                                 )}
                             </Form>
                         ) : (
@@ -123,6 +120,7 @@ export default function PlatformSupport({
                                 <legend className="text-base font-semibold">
                                     {t('Ask the owner for access')}
                                 </legend>
+                                <FormErrors />
                                 <Label htmlFor="support-reason">
                                     {t('Reason (the owner sees it)')}
                                 </Label>
@@ -133,7 +131,10 @@ export default function PlatformSupport({
                                     minLength={20}
                                     maxLength={500}
                                 />
-                                <InputError message={formErrors.reason} />
+                                <InputError
+                                    id="support-reason-error"
+                                    message={formErrors.reason}
+                                />
                                 <Label htmlFor="support-minutes">
                                     {t('Minutes')}
                                 </Label>
@@ -146,6 +147,10 @@ export default function PlatformSupport({
                                     defaultValue={minutes.default}
                                     required
                                     className="w-28"
+                                />
+                                <InputError
+                                    id="support-minutes-error"
+                                    message={formErrors.minutes}
                                 />
                                 <div>
                                     <Button type="submit" disabled={processing}>

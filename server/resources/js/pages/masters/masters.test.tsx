@@ -1,0 +1,412 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ComponentProps, ReactElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import ItemCategories from '@/pages/masters/item-categories';
+import ItemPage, { rateOption } from '@/pages/masters/item';
+import ItemsIndex from '@/pages/masters/items';
+import TaxRates from '@/pages/masters/tax-rates';
+import Units from '@/pages/masters/units';
+import { formState, page } from '@/test/inertia';
+
+vi.mock('@inertiajs/react', () => import('@/test/inertia'));
+
+/*
+ * The masters pages with axe (ADR 0008, ADR 0019): every control labelled,
+ * ids unique, ARIA valid. Landmarks come from the layout, which isn't
+ * rendered here, and jsdom has no colours (DesignTokensContrastTest checks
+ * those), so "region" and "color-contrast" are left out.
+ */
+async function violations(ui: ReactElement): Promise<string[]> {
+    const { container } = render(ui);
+    const result = await axe.run(container, {
+        rules: {
+            region: { enabled: false },
+            'color-contrast': { enabled: false },
+        },
+    });
+
+    return result.violations.map(
+        (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+    );
+}
+
+afterEach(() => {
+    formState.errors = {};
+    page.flash = {};
+});
+
+const pcs = {
+    id: 'u-pcs',
+    name: 'Pieces',
+    symbol: 'pcs',
+    decimals: 0,
+    measure: false,
+};
+const kg = {
+    id: 'u-kg',
+    name: 'Kilogram',
+    symbol: 'kg',
+    decimals: 3,
+    measure: true,
+};
+const box = {
+    id: 'u-box',
+    name: 'Box',
+    symbol: 'box',
+    decimals: 0,
+    measure: false,
+};
+
+const itemProps: ComponentProps<typeof ItemPage> = {
+    item: null,
+    pricesIncludeTax: true,
+    categories: [{ id: 'c-1', name: 'Clothing' }],
+    brands: [{ id: 'b-1', name: 'Acme' }],
+    taxRates: [
+        { id: 't-5', name: 'GST 5%', rate_today: '5%' },
+        {
+            id: 't-app',
+            name: 'Apparel (5% up to ₹2,500 a piece, 18% above)',
+            rate_today: '5% / 18%',
+        },
+    ],
+    units: [pcs, kg, box],
+    hsnLibraryLoaded: false,
+    canManage: true,
+    canManageWholeBusiness: true,
+    canSeeCost: true,
+};
+
+const shirt = {
+    id: 'i-1',
+    name: 'Cotton shirt',
+    kind: 'goods' as const,
+    category_id: 'c-1',
+    brand_id: 'b-1',
+    category: 'Clothing',
+    brand: 'Acme',
+    tax_rate: 'GST 5%',
+    hsn_code: null,
+    hsn: null,
+    tax_rate_id: 't-5',
+    base_unit: pcs,
+    prices_include_tax: true,
+    archived: false,
+    main_needs_options: true,
+    archived_variants: [{ id: 'v-old', sku: 'CS-XL', options: { Size: 'XL' } }],
+    archived_packs: [{ id: 'p-old', unit: 'Box', factor: '6' }],
+    variants: [
+        {
+            id: 'v-1',
+            is_default: true,
+            sku: 'CS-01',
+            options: [] as [],
+            mrp: '799',
+            sale_price: '699',
+            cost: '400',
+            barcodes: [
+                {
+                    id: 'bc-1',
+                    barcode: '8901030865275',
+                    symbology: 'ean13',
+                    pack_id: null,
+                },
+            ],
+        },
+    ],
+    packs: [
+        {
+            id: 'p-1',
+            unit: 'Box',
+            factor: '10',
+            purpose: 'both' as const,
+            price: '6500',
+        },
+    ],
+};
+
+describe('masters pages', () => {
+    it('Items: a list with a barcode match, and the empty states', async () => {
+        const props: ComponentProps<typeof ItemsIndex> = {
+            items: [
+                {
+                    id: 'i-1',
+                    match: {
+                        is_default: false,
+                        options: { Size: 'L' },
+                        sku: 'CS-L',
+                        sale_price_paise: 74_900,
+                        mrp_paise: null,
+                        cost_paise: 40_000,
+                        pack: {
+                            unit: 'Box',
+                            factor: '10',
+                            base_unit: 'Pieces',
+                            price_paise: 650_000,
+                        },
+                    },
+                    name: 'Cotton shirt',
+                    kind: 'goods',
+                    category: 'Clothing',
+                    brand: 'Acme',
+                    hsn_code: '6205',
+                    hsn_retired: false,
+                    tax_rate: 'GST 5%',
+                    rate_today: '5%',
+                    unit: 'pcs',
+                    sku: 'CS-01',
+                    sale_price_paise: 69_900,
+                    mrp_paise: 79_900,
+                    cost_paise: 40_000,
+                    variants: 2,
+                    archived: false,
+                },
+            ],
+            next: null,
+            hasArchived: false,
+            filters: {
+                q: '8901030865275',
+                category: null,
+                brand: null,
+                archived: false,
+                after: null,
+            },
+            categories: [{ id: 'c-1', name: 'Clothing' }],
+            brands: [{ id: 'b-1', name: 'Acme' }],
+            canManage: true,
+            canSeeCost: true,
+        };
+
+        expect(await violations(<ItemsIndex {...props} />)).toEqual([]);
+
+        cleanup();
+        render(
+            <ItemsIndex
+                {...props}
+                items={[]}
+                hasArchived
+                filters={{ ...props.filters, q: '' }}
+            />,
+        );
+        expect(screen.getByText('No active items')).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'Show archived items' })
+                .getAttribute('href'),
+        ).toContain('archived=1');
+        // The filter checkbox has a name, not "on".
+        expect(
+            screen.getByRole('checkbox', { name: 'Show archived items' }),
+        ).toBeTruthy();
+    });
+
+    it('Add an item, with every error shown by its field', async () => {
+        formState.errors = {
+            name: 'Give the item a name.',
+            sale_price: 'Enter a price in rupees and paise.',
+        };
+
+        expect(await violations(<ItemPage {...itemProps} />)).toEqual([]);
+        expect(
+            screen.getByRole('checkbox', { name: 'Prices include tax' }),
+        ).toBeTruthy();
+        // The library isn't loaded yet: say so, don't look codes up.
+        expect(
+            screen.getByText(
+                'The HSN library hasn’t been loaded yet, so leave this blank for now.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('An item, with variants, packs, archived ones to restore, and the main variant’s options asked for', async () => {
+        expect(
+            await violations(<ItemPage {...itemProps} item={shirt} />),
+        ).toEqual([]);
+        expect(screen.getByText('Archived variants')).toBeTruthy();
+        expect(screen.getByText('Archived packs')).toBeTruthy();
+        // Pack units: an item counted in pieces offers counted units only.
+        const packUnit = screen.getByRole('combobox', { name: 'Pack unit' });
+        const offered = Array.from(
+            packUnit.querySelectorAll('option'),
+            (option) => option.textContent,
+        );
+        expect(offered.some((text) => text?.includes('Box'))).toBe(true);
+        expect(offered.some((text) => text?.includes('Kilogram'))).toBe(false);
+    });
+
+    it('An archived item, read-only with Restore', async () => {
+        expect(
+            await violations(
+                <ItemPage {...itemProps} item={{ ...shirt, archived: true }} />,
+            ),
+        ).toEqual([]);
+        expect(screen.getByText('This item is archived.')).toBeTruthy();
+        expect(
+            screen.getByRole('button', { name: 'Restore this item' }),
+        ).toBeTruthy();
+        expect(screen.queryByRole('textbox')).toBeNull();
+        expect(screen.queryByRole('combobox')).toBeNull();
+    });
+
+    it('Categories and brands, with archived ones to restore', async () => {
+        expect(
+            await violations(
+                <ItemCategories
+                    categories={[
+                        {
+                            id: 'c-1',
+                            name: 'Clothing',
+                            parent_id: null,
+                            items: 3,
+                        },
+                        {
+                            id: 'c-2',
+                            name: 'Shirts',
+                            parent_id: 'c-1',
+                            items: 1,
+                        },
+                    ]}
+                    archivedCategories={[{ id: 'c-3', name: 'Shoes' }]}
+                    brands={[{ id: 'b-1', name: 'Acme', items: 2 }]}
+                    archivedBrands={[{ id: 'b-2', name: 'Old brand' }]}
+                    nameMax={60}
+                    canManage
+                    canManageWholeBusiness
+                />,
+            ),
+        ).toEqual([]);
+    });
+
+    it('Units, with archived ones to restore', async () => {
+        expect(
+            await violations(
+                <Units
+                    units={[
+                        {
+                            id: 'u-kg',
+                            name: 'Kilogram',
+                            symbol: 'kg',
+                            uqc_code: 'KGS',
+                            uqc_name: 'Kilograms',
+                            decimals: 3,
+                            is_default: true,
+                        },
+                        {
+                            id: 'u-g',
+                            name: 'Gram',
+                            symbol: 'g',
+                            uqc_code: 'GMS',
+                            uqc_name: 'Grammes',
+                            decimals: 0,
+                            is_default: true,
+                        },
+                    ]}
+                    archivedUnits={[
+                        { id: 'u-tin', name: 'Tin', symbol: 'tin' },
+                    ]}
+                    conversions={[
+                        {
+                            id: 'x-1',
+                            from: {
+                                id: 'u-kg',
+                                name: 'Kilogram',
+                                symbol: 'kg',
+                            },
+                            to: { id: 'u-g', name: 'Gram', symbol: 'g' },
+                            factor: '1000',
+                        },
+                    ]}
+                    uqcCodes={[
+                        { code: 'KGS', name: 'Kilograms' },
+                        { code: 'GMS', name: 'Grammes' },
+                    ]}
+                    canManage
+                />,
+            ),
+        ).toEqual([]);
+    });
+
+    it('Tax rates, with each version’s end date and an archived rate to restore', async () => {
+        const version = (
+            id: string,
+            rate: string,
+            from: string,
+            until: string | null,
+        ) => ({
+            id,
+            rate,
+            slab_threshold_paise: null,
+            rate_above: null,
+            effective_from: from,
+            until,
+            in_effect: true,
+        });
+
+        expect(
+            await violations(
+                <TaxRates
+                    rates={[
+                        {
+                            id: 't-gar',
+                            name: 'Garments',
+                            kind: 'taxable',
+                            slab_unit: 'piece',
+                            is_default: false,
+                            archived: false,
+                            current: version('v-2', '5', '2025-09-22', null),
+                            versions: [
+                                version(
+                                    'v-1',
+                                    '12',
+                                    '2017-07-01',
+                                    '2025-09-21',
+                                ),
+                                version('v-2', '5', '2025-09-22', null),
+                            ],
+                        },
+                        {
+                            id: 't-non',
+                            name: 'Non-GST',
+                            kind: 'non_gst',
+                            slab_unit: 'piece',
+                            is_default: true,
+                            archived: true,
+                            current: version('v-3', '0', '2017-07-01', null),
+                            versions: [version('v-3', '0', '2017-07-01', null)],
+                        },
+                    ]}
+                    today="2026-12-09"
+                    nameMax={60}
+                    canManage
+                />,
+            ),
+        ).toEqual([]);
+        expect(
+            screen.getByText('12%, 1 Jul 2017 – 21 Sep 2025', { exact: false }),
+        ).toBeTruthy();
+        expect(screen.getAllByRole('button', { name: /Restore/ })).toHaveLength(
+            1,
+        );
+    });
+});
+
+describe('rateOption', () => {
+    it('leaves out a rate the name already says', () => {
+        expect(rateOption('GST 5%', '5%')).toBe('GST 5%');
+        expect(rateOption('GST 0.25%', '0.25%')).toBe('GST 0.25%');
+        expect(
+            rateOption(
+                'Apparel (5% up to ₹2,500 a piece, 18% above)',
+                '5% / 18%',
+            ),
+        ).toBe('Apparel (5% up to ₹2,500 a piece, 18% above)');
+    });
+
+    it('adds the rate when the name doesn’t say it', () => {
+        expect(rateOption('Garments', '5%')).toBe('Garments (5%)');
+        expect(rateOption('GST 25%', '5%')).toBe('GST 25% (5%)');
+        expect(rateOption('Exempt', null)).toBe('Exempt');
+    });
+});

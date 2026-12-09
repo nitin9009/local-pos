@@ -6,6 +6,7 @@ namespace App\Items;
 
 use App\Models\Item;
 use App\Models\ItemBarcode;
+use App\Models\ItemPack;
 use App\Models\ItemVariant;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -24,7 +25,10 @@ final class ItemList
     public const PAGE = 50;
 
     /**
-     * @return array{items: Collection<int, Item>, next: string|null}
+     * A barcode or SKU that matched is returned too, per item: the variant
+     * it found and, for a pack's barcode, the pack.
+     *
+     * @return array{items: Collection<int, Item>, next: string|null, matches: array<string, Matched>}
      */
     public function page(?string $search, ?string $categoryId, ?string $brandId, bool $archived, ?string $after, int $size = self::PAGE): array
     {
@@ -35,11 +39,12 @@ final class ItemList
             ->when($after !== null, fn (Builder $query) => $query->where('id', '<', $after));
 
         $search = $search === null ? '' : trim($search);
+        $matches = [];
 
         if ($search !== '') {
-            $exact = $this->exactMatches($search);
+            $matches = $this->exactMatches($search);
             $query->where(fn (Builder $query) => $query
-                ->whereIn('id', $exact)
+                ->whereIn('id', array_keys($matches))
                 ->orWhere('name', 'ILIKE', '%'.self::escapeLike($search).'%'));
         }
 
@@ -47,7 +52,7 @@ final class ItemList
             ->with([
                 'category:id,name',
                 'brand:id,name',
-                'baseUnit:id,symbol',
+                'baseUnit:id,name,symbol,system_key',
                 'taxRate:id,name,system_key',
                 'defaultVariant:id,item_id,sku,mrp_paise,sale_price_paise,cost_paise',
             ])
@@ -63,7 +68,7 @@ final class ItemList
             $next = $items->last()?->id;
         }
 
-        return ['items' => $items->values(), 'next' => $next];
+        return ['items' => $items->values(), 'next' => $next, 'matches' => $matches];
     }
 
     /**
@@ -88,9 +93,10 @@ final class ItemList
     }
 
     /**
-     * Items whose barcode or SKU is exactly $search: two = lookups.
+     * Items whose barcode or SKU is exactly $search, with the variant and
+     * pack it found: three = lookups at most.
      *
-     * @return list<string>
+     * @return array<string, Matched> by item id
      */
     private function exactMatches(string $search): array
     {
@@ -98,19 +104,30 @@ final class ItemList
             return [];
         }
 
-        $variantIds = ItemBarcode::query()
+        $barcodes = ItemBarcode::query()
             ->where('barcode', Barcodes::lookupForm($search))
             ->whereNull('archived_at')
-            ->pluck('variant_id')
-            ->all();
+            ->get(['variant_id', 'pack_id']);
+        $packs = $barcodes->pluck('pack_id', 'variant_id');
 
-        return array_values(array_map(strval(...), ItemVariant::query()
+        $variants = ItemVariant::query()
             ->where(fn (Builder $query) => $query
-                ->whereIn('id', $variantIds)
+                ->whereIn('id', $barcodes->pluck('variant_id')->all())
                 ->orWhere('sku', strtoupper($search)))
-            ->pluck('item_id')
-            ->unique()
-            ->all()));
+            ->whereNull('archived_at')
+            ->get();
+
+        $packIds = array_values(array_filter($packs->all()));
+        $packRows = $packIds === [] ? collect() : ItemPack::query()->whereKey($packIds)->with('unit:id,name,symbol,system_key')->get()->keyBy('id');
+        $matches = [];
+
+        foreach ($variants as $variant) {
+            $packId = $packs->get($variant->id);
+            $pack = is_string($packId) ? $packRows->get($packId) : null;
+            $matches[$variant->item_id] ??= new Matched($variant, $pack instanceof ItemPack ? $pack : null);
+        }
+
+        return $matches;
     }
 
     private static function escapeLike(string $text): string

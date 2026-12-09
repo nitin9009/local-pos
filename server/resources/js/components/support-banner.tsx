@@ -1,5 +1,6 @@
 import { Form, Link, usePage } from '@inertiajs/react';
 import { useState } from 'react';
+import FormErrors from '@/components/form-errors';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -80,26 +81,32 @@ export function SupportBanner() {
                     )}
                     <Form {...leave.form()}>
                         {({ processing }) => (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="secondary"
-                                disabled={processing}
-                            >
-                                {t('Leave support mode')}
-                            </Button>
+                            <>
+                                <FormErrors />
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="secondary"
+                                    disabled={processing}
+                                >
+                                    {t('Leave support mode')}
+                                </Button>
+                            </>
                         )}
                     </Form>
                     <Form {...end.form()}>
                         {({ processing }) => (
-                            <Button
-                                type="submit"
-                                size="sm"
-                                variant="destructive"
-                                disabled={processing}
-                            >
-                                {t('End support session')}
-                            </Button>
+                            <>
+                                <FormErrors />
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    variant="destructive"
+                                    disabled={processing}
+                                >
+                                    {t('End support session')}
+                                </Button>
+                            </>
                         )}
                     </Form>
                 </span>
@@ -127,6 +134,7 @@ function RequestWriteAccess({ support }: { support: SupportBannerProps }) {
                     <legend className="font-medium">
                         {t('Request write access')}
                     </legend>
+                    <FormErrors />
                     {support.write_options.map((option) => (
                         <label
                             key={option.key}
@@ -140,9 +148,7 @@ function RequestWriteAccess({ support }: { support: SupportBannerProps }) {
                             {option.description}
                         </label>
                     ))}
-                    <InputError
-                        message={errors.permissions ?? errors.support}
-                    />
+                    <InputError message={errors.permissions} />
                     <Label htmlFor="write-reason">
                         {t('Reason (the owner sees it)')}
                     </Label>
@@ -154,6 +160,10 @@ function RequestWriteAccess({ support }: { support: SupportBannerProps }) {
                         maxLength={500}
                         className="bg-background text-foreground"
                     />
+                    <InputError
+                        id="write-reason-error"
+                        message={errors.reason}
+                    />
                     <Label htmlFor="write-minutes">{t('Minutes')}</Label>
                     <Input
                         id="write-minutes"
@@ -164,6 +174,10 @@ function RequestWriteAccess({ support }: { support: SupportBannerProps }) {
                         defaultValue={support.write_minutes.default}
                         required
                         className="w-28 bg-background text-foreground"
+                    />
+                    <InputError
+                        id="write-minutes-error"
+                        message={errors.minutes}
                     />
                     <div>
                         <Button type="submit" size="sm" disabled={processing}>
@@ -194,6 +208,7 @@ export function StepUpForm() {
                     <legend className="font-medium">
                         {t('Confirm it’s you')}
                     </legend>
+                    <FormErrors />
                     <Label htmlFor="step-up-password">{t('Password')}</Label>
                     <Input
                         id="step-up-password"
@@ -202,6 +217,10 @@ export function StepUpForm() {
                         autoComplete="current-password"
                         required
                         className="bg-background text-foreground"
+                    />
+                    <InputError
+                        id="step-up-password-error"
+                        message={errors.password}
                     />
                     <Label htmlFor="step-up-code">
                         {t('Code from your authenticator app')}
@@ -215,7 +234,7 @@ export function StepUpForm() {
                         maxLength={10}
                         className="bg-background text-foreground"
                     />
-                    <InputError message={errors.code} />
+                    <InputError id="step-up-code-error" message={errors.code} />
                     <div>
                         <Button type="submit" size="sm" disabled={processing}>
                             {t('Confirm for 5 minutes')}

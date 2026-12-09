@@ -1,4 +1,5 @@
-import { Form, Head, Link, usePage } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
+import FormErrors from '@/components/form-errors';
 import InputError from '@/components/input-error';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
@@ -32,7 +33,6 @@ export default function AcceptInvitation({
     passwordRules,
 }: Props) {
     const { t } = useTrans();
-    const { errors } = usePage().props as { errors?: Record<string, string> };
 
     if (mode === 'invalid' || !invitation) {
         return (
@@ -66,15 +66,6 @@ export default function AcceptInvitation({
                     {t('For :email', { email: invitation.email })}
                 </p>
 
-                {errors?.invitation && (
-                    <p
-                        role="alert"
-                        className="text-center text-sm text-destructive-foreground"
-                    >
-                        {errors.invitation}
-                    </p>
-                )}
-
                 {mode === 'wrong-user' && (
                     <div className="space-y-4 text-center text-sm">
                         <p role="alert">
@@ -106,15 +97,18 @@ export default function AcceptInvitation({
                 {mode === 'accept' && (
                     <Form action={acceptUrl} method="post">
                         {({ processing }) => (
-                            <Button
-                                type="submit"
-                                className="w-full"
-                                disabled={processing}
-                                data-test="accept-invitation-button"
-                            >
-                                {processing && <Spinner />}
-                                {t('Accept the invitation')}
-                            </Button>
+                            <>
+                                <FormErrors />
+                                <Button
+                                    type="submit"
+                                    className="w-full"
+                                    disabled={processing}
+                                    data-test="accept-invitation-button"
+                                >
+                                    {processing && <Spinner />}
+                                    {t('Accept the invitation')}
+                                </Button>
+                            </>
                         )}
                     </Form>
                 )}
@@ -128,6 +122,7 @@ export default function AcceptInvitation({
                     >
                         {({ processing, errors: formErrors }) => (
                             <>
+                                <FormErrors />
                                 <div className="grid gap-2">
                                     <Label htmlFor="name">{t('Name')}</Label>
                                     <Input
@@ -138,7 +133,10 @@ export default function AcceptInvitation({
                                         autoComplete="name"
                                         placeholder={t('Full name')}
                                     />
-                                    <InputError message={formErrors.name} />
+                                    <InputError
+                                        id="name-error"
+                                        message={formErrors.name}
+                                    />
                                 </div>
 
                                 <div className="grid gap-2">
@@ -153,7 +151,10 @@ export default function AcceptInvitation({
                                         placeholder={t('Password')}
                                         passwordrules={passwordRules}
                                     />
-                                    <InputError message={formErrors.password} />
+                                    <InputError
+                                        id="password-error"
+                                        message={formErrors.password}
+                                    />
                                 </div>
 
                                 <div className="grid gap-2">
@@ -169,6 +170,7 @@ export default function AcceptInvitation({
                                         passwordrules={passwordRules}
                                     />
                                     <InputError
+                                        id="password_confirmation-error"
                                         message={
                                             formErrors.password_confirmation
                                         }
