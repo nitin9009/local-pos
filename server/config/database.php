@@ -130,6 +130,10 @@ return [
             // first in PostgreSQL's default search path (ADR 0006).
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            // A database error never writes the values bound to its query
+            // into its message: they may be someone's phone or address
+            // (ADR 0029 §5). PersonalDataProcessor strips the rest.
+            'mask_bindings_in_exception_messages' => true,
             // Applied per connection by ConfigurePostgresSession (milliseconds).
             'session' => [
                 'statement_timeout' => (int) env('DB_STATEMENT_TIMEOUT', 30000),
@@ -152,6 +156,7 @@ return [
             'prefix_indexes' => true,
             'search_path' => 'public',
             'sslmode' => env('DB_SSLMODE', 'prefer'),
+            'mask_bindings_in_exception_messages' => true,
             'session' => [
                 'statement_timeout' => 0,
                 'idle_in_transaction_session_timeout' => (int) env('DB_IDLE_IN_TRANSACTION_TIMEOUT', 60000),

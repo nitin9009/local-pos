@@ -78,6 +78,9 @@ class PrivilegeGuard
         'item_variants' => ['SELECT', 'INSERT', 'UPDATE'],
         'item_packs' => ['SELECT', 'INSERT', 'UPDATE'],
         'item_barcodes' => ['SELECT', 'INSERT', 'UPDATE'],
+        // Customers and suppliers: archived or anonymised, never deleted (ADR 0029).
+        'customer_groups' => ['SELECT', 'INSERT', 'UPDATE'],
+        'parties' => ['SELECT', 'INSERT', 'UPDATE'],
     ];
 
     public const SEQUENCE_DEFAULT = ['USAGE', 'SELECT'];
