@@ -152,6 +152,7 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
         <>
             <Head title={isNew ? t('New role') : role.name} />
             <form
+                noValidate
                 onSubmit={submit}
                 className="flex max-w-3xl flex-1 flex-col gap-8 p-4 md:p-6"
             >

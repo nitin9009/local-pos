@@ -487,6 +487,7 @@ function ItemDetails({
 
     return (
         <Form
+            noValidate
             {...form}
             // A new item opens at the top of its page; a refused one stays
             // where it was, and FormErrors moves to the first error.
@@ -1086,6 +1087,7 @@ function Variants({
             </ul>
             {canManage && (
                 <Form
+                    noValidate
                     {...storeVariant.form(item.id)}
                     options={{ preserveScroll: true }}
                     resetOnSuccess
@@ -1224,6 +1226,7 @@ function VariantCard({
 
             {canManage && (
                 <Form
+                    noValidate
                     {...updateVariant.form(variant.id)}
                     options={{ preserveScroll: true }}
                     className="grid gap-3"
@@ -1320,6 +1323,7 @@ function VariantCard({
                 )}
                 {canManage && (
                     <Form
+                        noValidate
                         {...storeBarcode.form(variant.id)}
                         options={{ preserveScroll: true }}
                         resetOnSuccess
@@ -1493,6 +1497,7 @@ function Packs({
                                 {canManageWholeBusiness ? (
                                     <div className="flex flex-wrap items-end gap-3">
                                         <Form
+                                            noValidate
                                             {...updatePack.form(pack.id)}
                                             options={{ preserveScroll: true }}
                                             className="grid gap-3"
@@ -1561,6 +1566,7 @@ function Packs({
             )}
             {canManage && (
                 <Form
+                    noValidate
                     {...storePack.form(item.id)}
                     options={{ preserveScroll: true }}
                     resetOnSuccess

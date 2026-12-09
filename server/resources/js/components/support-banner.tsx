@@ -79,7 +79,7 @@ export function SupportBanner() {
                             {t('Request write access')}
                         </Button>
                     )}
-                    <Form {...leave.form()}>
+                    <Form noValidate {...leave.form()}>
                         {({ processing }) => (
                             <>
                                 <FormErrors />
@@ -94,7 +94,7 @@ export function SupportBanner() {
                             </>
                         )}
                     </Form>
-                    <Form {...end.form()}>
+                    <Form noValidate {...end.form()}>
                         {({ processing }) => (
                             <>
                                 <FormErrors />
@@ -125,6 +125,7 @@ function RequestWriteAccess({ support }: { support: SupportBannerProps }) {
 
     return (
         <Form
+            noValidate
             {...requestWrite.form()}
             resetOnSuccess
             className="mt-2 grid max-w-xl gap-2"
@@ -199,6 +200,7 @@ export function StepUpForm() {
 
     return (
         <Form
+            noValidate
             {...stepUp.form()}
             resetOnSuccess
             className="mt-2 grid max-w-sm gap-2"

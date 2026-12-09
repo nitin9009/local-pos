@@ -84,6 +84,7 @@ export default function PlatformSupport({
                         </h2>
                         {steppedUp ? (
                             <Form
+                                noValidate
                                 {...enter.form({
                                     tenant: business.id,
                                     session: open.id,
@@ -111,6 +112,7 @@ export default function PlatformSupport({
 
                 {!open && !waiting && business.active && (
                     <Form
+                        noValidate
                         {...store.form(business.id)}
                         resetOnSuccess
                         className="grid max-w-xl gap-2 rounded-xl border p-4"

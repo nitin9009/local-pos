@@ -85,7 +85,7 @@ function PlatformRow({ setting }: { setting: Setting }) {
 
     return (
         <li className="rounded-xl border p-4">
-            <form onSubmit={save} className="grid gap-2">
+            <form noValidate onSubmit={save} className="grid gap-2">
                 <FormErrors errors={{ value: error }} />
                 <Label htmlFor={id} id={`${id}-label`}>
                     {setting.label}

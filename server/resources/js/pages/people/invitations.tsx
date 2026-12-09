@@ -88,6 +88,7 @@ export default function PeopleInvitations({
                         </p>
                     ) : (
                         <Form
+                            noValidate
                             {...store.form()}
                             resetOnSuccess={['email']}
                             className="grid gap-4"
@@ -302,6 +303,7 @@ export default function PeopleInvitations({
                                                 {invitation.open && (
                                                     <div className="flex gap-2">
                                                         <Form
+                                                            noValidate
                                                             {...resend.form(
                                                                 invitation.id,
                                                             )}
@@ -336,6 +338,7 @@ export default function PeopleInvitations({
                                                             )}
                                                         </Form>
                                                         <Form
+                                                            noValidate
                                                             {...revoke.form(
                                                                 invitation.id,
                                                             )}

@@ -261,6 +261,7 @@ function DeclareForm({ pan, years }: { pan: Pan; years: Props['years'] }) {
 
     return (
         <Form
+            noValidate
             {...declare.form()}
             options={{ preserveScroll: true }}
             resetOnSuccess

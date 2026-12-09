@@ -109,6 +109,7 @@ export default function ItemsIndex({
                 </div>
 
                 <Form
+                    noValidate
                     {...index.form()}
                     className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr_auto_auto] lg:items-end"
                     role="search"

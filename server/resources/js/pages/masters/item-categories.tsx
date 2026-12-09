@@ -141,6 +141,7 @@ export default function ItemCategories({
                     )}
                     {canManage && (
                         <Form
+                            noValidate
                             {...storeCategory.form()}
                             options={{ preserveScroll: true }}
                             resetOnSuccess
@@ -240,6 +241,7 @@ export default function ItemCategories({
                     )}
                     {canManage && (
                         <Form
+                            noValidate
                             {...storeBrand.form()}
                             options={{ preserveScroll: true }}
                             resetOnSuccess
@@ -322,6 +324,7 @@ function NameRow({
                             <span className="sr-only"> {name}</span>
                         </summary>
                         <Form
+                            noValidate
                             {...rename}
                             options={{ preserveScroll: true }}
                             className="mt-2 grid gap-3"

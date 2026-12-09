@@ -95,7 +95,7 @@ export default function AcceptInvitation({
                 )}
 
                 {mode === 'accept' && (
-                    <Form action={acceptUrl} method="post">
+                    <Form noValidate action={acceptUrl} method="post">
                         {({ processing }) => (
                             <>
                                 <FormErrors />
@@ -115,6 +115,7 @@ export default function AcceptInvitation({
 
                 {mode === 'register' && (
                     <Form
+                        noValidate
                         action={acceptUrl}
                         method="post"
                         resetOnError={['password', 'password_confirmation']}
