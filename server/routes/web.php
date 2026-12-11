@@ -11,6 +11,7 @@ use App\Http\Controllers\Masters\EInvoicingController;
 use App\Http\Controllers\Masters\ItemCategoriesController;
 use App\Http\Controllers\Masters\ItemsController;
 use App\Http\Controllers\Masters\PartiesController;
+use App\Http\Controllers\Masters\PriceListsController;
 use App\Http\Controllers\Masters\TaxRatesController;
 use App\Http\Controllers\Masters\UnitsController;
 use App\Http\Controllers\NoticesController;
@@ -187,6 +188,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('customer-groups/{group}', [CustomerGroupsController::class, 'update'])->whereUuid('group')->name('customer-groups.update');
             Route::post('customer-groups/{group}/archive', [CustomerGroupsController::class, 'archive'])->whereUuid('group')->name('customer-groups.archive');
             Route::post('customer-groups/{group}/restore', [CustomerGroupsController::class, 'restore'])->whereUuid('group')->name('customer-groups.restore');
+        });
+
+        // Price lists (ADR 0030): see with price_lists.view; every change
+        // needs price_lists.manage, which PriceListService asks for for the
+        // whole business.
+        Route::middleware('can:price_lists.view')->group(function () {
+            Route::get('price-lists', [PriceListsController::class, 'index'])->name('price-lists.index');
+            Route::get('price-lists/{list}', [PriceListsController::class, 'show'])->whereUuid('list')->name('price-lists.show');
+        });
+        Route::middleware(['can:price_lists.manage', 'throttle:60,1'])->group(function () {
+            Route::post('price-lists', [PriceListsController::class, 'store'])->name('price-lists.store');
+            Route::put('price-lists/{list}', [PriceListsController::class, 'update'])->whereUuid('list')->name('price-lists.update');
+            Route::post('price-lists/{list}/archive', [PriceListsController::class, 'archive'])->whereUuid('list')->name('price-lists.archive');
+            Route::post('price-lists/{list}/restore', [PriceListsController::class, 'restore'])->whereUuid('list')->name('price-lists.restore');
+            Route::put('price-lists/{list}/items/{item}', [PriceListsController::class, 'updatePrices'])->whereUuid(['list', 'item'])->name('price-lists.prices.update');
+            Route::post('price-lists/{list}/groups', [PriceListsController::class, 'storeGroup'])->whereUuid('list')->name('price-lists.groups.store');
+            Route::post('price-lists/{list}/groups/{group}/remove', [PriceListsController::class, 'removeGroup'])->whereUuid(['list', 'group'])->name('price-lists.groups.remove');
         });
 
         // E-invoicing coverage (ADR 0026 §6): see with taxes.view; declaring a

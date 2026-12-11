@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-12c: price lists by customer group, ADR 0030)
+
+- **Masters → Price lists:** a list, such as Wholesale, takes an optional percentage off the normal price, and can fix the price of chosen items, variants and packs. Customer groups are put on a list; everyone else pays the normal price.
+  - A pack's price is the list's own pack price, else the list's item price × the pack, else the normal pack price less the percentage.
+  - Worked-out prices round half up to the paisa, or to the nearest ₹1 if the list says so. Fixed prices are charged as typed.
+  - Each price is shown with and without tax, with the normal price, the MRP and where it came from. Cost and margin are shown only to those who may see cost; a price below cost is marked.
+  - A price that includes tax can't be above the MRP. Lowering an MRP below a list's price saves it, and names the lists affected, with links.
+  - A list can't be archived while a customer group is on it.
+- **Each item's page** shows its price on every list; each customer group shows its list.
+- **New permission "See price lists"** for Managers, Accountants and Inventory staff, given to existing businesses by a migration. Changing a list needs "Add and change price lists" for the whole business.
+- **For billing and the offline counter:** one price resolver, with no database queries, whose result says where a price came from in values that never change. Its rules are in a file of test cases both will run.
+
 ### Changed (after testing #67 on staging)
 
 - **Validation messages say what to do,** in English and Hindi, in every form: "Choose a pack unit.", "Enter how many kg are in one pack." instead of "The unit id field is required." `ValidationMessagesTest` fails on any field without a name, any rule without Hindi, or any message showing a raw field name.

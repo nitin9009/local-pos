@@ -75,6 +75,9 @@ Rules:
 | brand | ब्रांड | ब्रांड-नाम, चिह्न |
 | goods, service | सामान, सर्विस | माल, सेवा |
 | sale price, MRP, cost | बिक्री कीमत, MRP, लागत | विक्रय मूल्य, अधिकतम खुदरा मूल्य |
+| normal price, fixed price (on a price list) | सामान्य कीमत, तय कीमत | नियमित मूल्य, निर्धारित मूल्य |
+| margin | मार्जिन | लाभांश |
+| round (a price) | राउंड करना | पूर्णांकित करना |
 | party (a customer or supplier) | पार्टी | पक्षकार |
 | customer group | ग्राहक ग्रुप | ग्राहक समूह |
 | GST registration: regular, composition, unregistered, consumer | रेगुलर, कंपोज़िशन, अनरजिस्टर्ड, कंज़्यूमर | नियमित, संरचना, अपंजीकृत, उपभोक्ता |

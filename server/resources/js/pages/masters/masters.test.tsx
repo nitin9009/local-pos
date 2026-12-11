@@ -252,6 +252,66 @@ describe('masters pages', () => {
         expect(offered.some((text) => text?.includes('Kilogram'))).toBe(false);
     });
 
+    it('An item on price lists, and the lists a lower MRP left above it', async () => {
+        const row = {
+            variant_id: 'v-1',
+            pack_id: null,
+            is_default: true,
+            options: [] as [],
+            sku: null,
+            pack: null,
+            normal_paise: 69_900,
+            mrp_paise: 60_000,
+            fixed: '650',
+            price_paise: 65_000,
+            source: 'list_item_price' as const,
+            from_list: true,
+            with_tax_paise: 65_000,
+            without_tax_paise: 61_905,
+            above_mrp: true,
+        };
+        page.flash = {
+            aboveMrp: [
+                {
+                    list_id: 'l-1',
+                    list: 'Wholesale',
+                    is_default: true,
+                    options: [],
+                    pack: null,
+                    price_paise: 65_000,
+                    mrp_paise: 60_000,
+                },
+            ],
+        };
+
+        expect(
+            await violations(
+                <ItemPage
+                    {...itemProps}
+                    item={shirt}
+                    priceLists={[
+                        {
+                            id: 'l-1',
+                            name: 'Wholesale',
+                            discount: '',
+                            rows: [row],
+                        },
+                    ]}
+                />,
+            ),
+        ).toEqual([]);
+        const warning = screen.getByRole('status');
+        expect(warning.textContent).toContain(
+            'Wholesale: Main variant, ₹650 (MRP ₹600)',
+        );
+        expect(warning.querySelector('a')?.getAttribute('href')).toContain(
+            'item=i-1',
+        );
+        expect(
+            screen.getByRole('heading', { name: 'Price lists' }),
+        ).toBeTruthy();
+    });
+
     it('A measured item packs in counts or its own kind of measure', () => {
         render(
             <ItemPage

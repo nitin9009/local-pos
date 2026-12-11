@@ -137,7 +137,14 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Phones are E.164 (`Phone::normalise`), compared with `=`, and not unique. One active party per GSTIN.
   - Personal fields (`Party::PERSONAL`, and the name of a party without a GSTIN) are audited by name only, never by value. Mask the phone for roles without `parties.manage`.
   - Never log, report or queue a party's contact details. Every log channel has the `RedactPersonalData` tap; a queued job takes a party's ID, never its data.
+- Price lists (ADR 0030):
+  - Change lists, their prices and a group's list only through `App\Pricing\PriceListService`; every change needs `price_lists.manage` for the whole business and is audited with old and new prices.
+  - Find a price only through `PriceResolver`, with the list loaded by `PriceListReader`. The resolver stays pure (no queries): the offline counter runs the same rules. A rule changes only with its cases in `tests/Fixtures/price-rules.json`.
+  - Never rename or remove a `PriceSource` value: invoice lines and counters store them.
+  - A fixed price is never rounded. Other list prices round half up, once, to the paisa or the list's ₹1 (`App\Support\Ratio`).
+  - Show a list price both with and without tax (`TaxedPrice`, for display only; billing uses the document's date). Send margin, like cost, only where `see_cost_and_margin` allows it.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
+
 ## Interface (ADR 0019)
 
 - Every string a user can read is translated, in the same PR:

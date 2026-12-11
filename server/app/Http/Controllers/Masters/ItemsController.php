@@ -18,10 +18,14 @@ use App\Models\ItemBarcode;
 use App\Models\ItemCategory;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
+use App\Models\PriceList;
 use App\Models\TaxRate;
 use App\Models\TaxRateVersion;
 use App\Models\Unit;
 use App\Models\User;
+use App\Pricing\PriceListAccess;
+use App\Pricing\PriceListReader;
+use App\Pricing\PriceRows;
 use App\Settings\Settings;
 use App\Support\Decimal;
 use App\Support\Rupees;
@@ -53,6 +57,8 @@ final class ItemsController extends Controller
         private readonly ItemAccess $access,
         private readonly HsnCodes $hsn,
         private readonly TaxRates $rates,
+        private readonly PriceListReader $priceLists,
+        private readonly PriceListAccess $priceListAccess,
     ) {}
 
     /**
@@ -233,6 +239,7 @@ final class ItemsController extends Controller
                 ])->all(),
             ],
             'pricesIncludeTax' => $found->prices_include_tax,
+            'priceLists' => $this->priceListAccess->canView($user) && ! $found->isArchived() ? $this->priceListRows($found, $seeCost) : null,
             ...$this->formOptions($request, $user),
         ]);
     }
@@ -242,7 +249,15 @@ final class ItemsController extends Controller
         $input = $request->validate(self::itemRules());
         $found = Item::query()->findOrFail($item);
 
-        return $this->attempt(fn () => $this->items->update($user, $found, self::itemData($input)), __('Item saved.'));
+        $includedTax = $found->prices_include_tax;
+
+        return $this->attempt(function () use ($user, $found, $input, $includedTax): void {
+            $this->items->update($user, $found, self::itemData($input));
+
+            if ($found->prices_include_tax !== $includedTax) {
+                $this->warnAboveMrp($found);
+            }
+        }, __('Item saved.'));
     }
 
     public function archive(#[CurrentUser] User $user, string $item): RedirectResponse
@@ -281,7 +296,15 @@ final class ItemsController extends Controller
         $input = $request->validate(self::variantRules());
         $found = ItemVariant::query()->with('item')->findOrFail($variant);
 
-        return $this->attempt(fn () => $this->items->updateVariant($user, $found, self::variantData($input, $request)), __('Variant saved.'));
+        $mrp = $found->mrp_paise;
+
+        return $this->attempt(function () use ($user, $found, $input, $request, $mrp): void {
+            $this->items->updateVariant($user, $found, self::variantData($input, $request));
+
+            if ($found->mrp_paise !== null && $found->mrp_paise !== $mrp) {
+                $this->warnAboveMrp($found->item, $found->id);
+            }
+        }, __('Variant saved.'));
     }
 
     public function archiveVariant(#[CurrentUser] User $user, string $variant): RedirectResponse
@@ -436,6 +459,39 @@ final class ItemsController extends Controller
             'under' => strlen($code) < 8 && strlen($code) % 2 === 0 ? $this->hsn->under($code, 20) : [],
             'suggestion' => $suggestion === null ? null : [...$suggestion, 'tax_rate' => $match],
         ];
+    }
+
+    /**
+     * What the item costs on each price list in use (ADR 0030): two
+     * queries, and the item's rate today.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function priceListRows(Item $item, bool $seeCost): array
+    {
+        $lists = $this->priceLists->inUse();
+        $loaded = $this->priceLists->load($lists, array_values($item->variants->map(fn (ItemVariant $variant): string => $variant->id)->all()));
+        $today = $loaded === [] ? null : $this->rates->on($item->tax_rate_id, TaxRates::today());
+
+        return array_values($lists->map(fn (PriceList $list): array => [
+            'id' => $list->id,
+            'name' => $list->name,
+            'discount' => $list->percentOff(),
+            'rows' => PriceRows::of($item, $loaded[$list->id], $today, $seeCost),
+        ])->all());
+    }
+
+    /**
+     * The change is saved; the page names the price lists now above the
+     * MRP, with links (ADR 0030 §5). Billing charges the MRP at most.
+     */
+    private function warnAboveMrp(Item $item, ?string $variantId = null): void
+    {
+        $above = $this->priceLists->aboveMrp($item, $variantId);
+
+        if ($above !== []) {
+            Inertia::flash('aboveMrp', $above);
+        }
     }
 
     /** "Clothing › Shirts" for a sub-category. */

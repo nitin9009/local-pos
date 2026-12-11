@@ -37,6 +37,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0027](0027-optional-two-factor.md) | Two-factor sign-in is each user's choice, except for Super Admins | Accepted |
 | [0028](0028-item-master.md) | Item master: items, variants, packs and barcodes | Accepted |
 | [0029](0029-parties-and-personal-data.md) | Customers and suppliers, and their personal data | Accepted |
+| [0030](0030-price-lists.md) | Price lists by customer group | Accepted |
 
 ## Template
 

@@ -48,6 +48,7 @@ return [
         'items.manage' => 'Add and change items, variants and barcodes',
         'parties.view' => 'See customers and suppliers',
         'parties.manage' => 'Add and change customers and suppliers',
+        'price_lists.view' => 'See price lists',
         'price_lists.manage' => 'Add and change price lists',
         'taxes.view' => 'See tax rates and their history',
         'taxes.manage' => 'Change tax rates and HSN/SAC codes',
@@ -155,7 +156,7 @@ return [
             'scope_type' => 'branch',
             'permissions' => [
                 'users.view', 'roles.view', 'companies.view', 'settings.view',
-                'items.view', 'parties.view', 'parties.manage', 'taxes.view', 'units.view',
+                'items.view', 'parties.view', 'parties.manage', 'price_lists.view', 'taxes.view', 'units.view',
                 'sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve',
                 'purchases.manage', 'stock.view', 'stock.adjust',
                 'reports.sales', 'reports.stock',
@@ -172,7 +173,7 @@ return [
             'level' => 3,
             'scope_type' => 'company',
             'permissions' => [
-                'companies.view', 'settings.view', 'items.view', 'parties.view', 'parties.manage', 'taxes.view', 'taxes.manage', 'units.view',
+                'companies.view', 'settings.view', 'items.view', 'parties.view', 'parties.manage', 'price_lists.view', 'taxes.view', 'taxes.manage', 'units.view',
                 'stock.view', 'accounts.view', 'accounts.manage', 'vouchers.post', 'vouchers.reverse',
                 'reports.sales', 'reports.stock', 'reports.accounts', 'reports.gst',
             ],
@@ -188,7 +189,7 @@ return [
             'level' => 3,
             'scope_type' => 'branch',
             'permissions' => [
-                'items.view', 'items.manage', 'taxes.view', 'units.view', 'units.manage', 'purchases.manage', 'stock.view', 'stock.adjust', 'reports.stock',
+                'items.view', 'items.manage', 'price_lists.view', 'taxes.view', 'units.view', 'units.manage', 'purchases.manage', 'stock.view', 'stock.adjust', 'reports.stock',
             ],
             'limits' => [
                 'max_discount_basis_points' => 0,

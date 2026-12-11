@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use InvalidArgumentException;
+
 /**
  * Non-negative decimals as strings, for PostgreSQL numeric columns: rates,
  * factors, quantities. Never floats (CLAUDE.md). Canonical form has no
@@ -63,5 +65,18 @@ final class Decimal
     public static function isZero(string $value): bool
     {
         return self::trim($value) === '0';
+    }
+
+    /**
+     * A decimal as a whole number of its last place: "0.5" at 3 places is
+     * 500. For integer arithmetic; it refuses to lose digits.
+     */
+    public static function scaled(string $value, int $places): int
+    {
+        $canonical = self::parse($value, 18 - $places, $places)
+            ?? throw new InvalidArgumentException("Not a decimal with up to {$places} places: [{$value}].");
+        [$integer, $fraction] = array_pad(explode('.', $canonical, 2), 2, '');
+
+        return (int) ($integer.str_pad($fraction, $places, '0'));
     }
 }

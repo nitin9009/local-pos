@@ -1,0 +1,316 @@
+{
+    "about": "The price rules of ADR 0030. App\\Pricing\\PriceResolver passes every case; the offline counter's version must too. Paise are integers; a factor is a decimal string; 'list' null means the customer is on no list.",
+    "cases": [
+        {
+            "name": "no list: the item's own price",
+            "sale": 50000,
+            "pack": null,
+            "list": null,
+            "price": 50000,
+            "source": "item_price",
+            "from_list": false,
+            "normal": 50000
+        },
+        {
+            "name": "no list: the pack's own price",
+            "sale": 50000,
+            "pack": { "factor": "10", "price": 480000 },
+            "list": null,
+            "price": 480000,
+            "source": "pack_price",
+            "from_list": false,
+            "normal": 480000
+        },
+        {
+            "name": "no list: a pack without a price is the item's price × its factor",
+            "sale": 50000,
+            "pack": { "factor": "10", "price": null },
+            "list": null,
+            "price": 500000,
+            "source": "item_price_times_pack",
+            "from_list": false,
+            "normal": 500000
+        },
+        {
+            "name": "no list: a worked-out pack price rounds half up to the paisa",
+            "sale": 3333,
+            "pack": { "factor": "0.5", "price": null },
+            "list": null,
+            "price": 1667,
+            "source": "item_price_times_pack",
+            "from_list": false,
+            "normal": 1667
+        },
+
+        {
+            "name": "a list with nothing for the item leaves the normal price",
+            "sale": 50000,
+            "pack": null,
+            "list": { "discount": null, "rupee": true },
+            "price": 50000,
+            "source": "item_price",
+            "from_list": false,
+            "normal": 50000
+        },
+        {
+            "name": "a list with nothing for the item leaves the normal pack price, unrounded",
+            "sale": 3333,
+            "pack": { "factor": "0.5", "price": null },
+            "list": { "discount": null, "rupee": true },
+            "price": 1667,
+            "source": "item_price_times_pack",
+            "from_list": false,
+            "normal": 1667
+        },
+
+        {
+            "name": "10% off",
+            "sale": 50000,
+            "pack": null,
+            "list": { "discount": 1000, "rupee": false },
+            "price": 45000,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 50000
+        },
+        {
+            "name": "a fixed price overrides the percentage",
+            "sale": 50000,
+            "pack": null,
+            "list": { "discount": 1000, "rupee": false, "item": 44000 },
+            "price": 44000,
+            "source": "list_item_price",
+            "from_list": true,
+            "normal": 50000
+        },
+        {
+            "name": "a fixed price may be above the normal price",
+            "sale": 50000,
+            "pack": null,
+            "list": { "discount": 1000, "rupee": false, "item": 52000 },
+            "price": 52000,
+            "source": "list_item_price",
+            "from_list": true,
+            "normal": 50000
+        },
+        {
+            "name": "a fixed price is never rounded",
+            "sale": 50000,
+            "pack": null,
+            "list": { "discount": null, "rupee": true, "item": 44049 },
+            "price": 44049,
+            "source": "list_item_price",
+            "from_list": true,
+            "normal": 50000
+        },
+        {
+            "name": "a fixed price of nothing is a price",
+            "sale": 50000,
+            "pack": null,
+            "list": { "discount": 1000, "rupee": false, "item": 0 },
+            "price": 0,
+            "source": "list_item_price",
+            "from_list": true,
+            "normal": 50000
+        },
+
+        {
+            "name": "the shirt: ₹450 on the list makes a box of 10 ₹4,500, whatever the box's own price",
+            "sale": 50000,
+            "pack": { "factor": "10", "price": 480000 },
+            "list": { "discount": null, "rupee": false, "item": 45000 },
+            "price": 450000,
+            "source": "list_item_price_times_pack",
+            "from_list": true,
+            "normal": 480000
+        },
+        {
+            "name": "the shirt: the list's own box price comes first",
+            "sale": 50000,
+            "pack": { "factor": "10", "price": 480000 },
+            "list": {
+                "discount": 1000,
+                "rupee": false,
+                "item": 45000,
+                "pack": 440000
+            },
+            "price": 440000,
+            "source": "list_pack_price",
+            "from_list": true,
+            "normal": 480000
+        },
+        {
+            "name": "the shirt: the list's item price × the pack comes before the percentage",
+            "sale": 50000,
+            "pack": { "factor": "10", "price": 480000 },
+            "list": { "discount": 2000, "rupee": false, "item": 45000 },
+            "price": 450000,
+            "source": "list_item_price_times_pack",
+            "from_list": true,
+            "normal": 480000
+        },
+        {
+            "name": "the shirt: with no item price, the box's own price less the percentage",
+            "sale": 50000,
+            "pack": { "factor": "10", "price": 480000 },
+            "list": { "discount": 1000, "rupee": false },
+            "price": 432000,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 480000
+        },
+        {
+            "name": "the shirt: with no box price either, the item's price × the pack less the percentage",
+            "sale": 50000,
+            "pack": { "factor": "10", "price": null },
+            "list": { "discount": 1000, "rupee": false },
+            "price": 450000,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 500000
+        },
+        {
+            "name": "the list's price for a box says nothing about one shirt",
+            "sale": 50000,
+            "pack": null,
+            "list": { "discount": 1000, "rupee": false, "pack": 440000 },
+            "price": 45000,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 50000
+        },
+        {
+            "name": "a fractional pack: half a kg of a ₹99.99 list price",
+            "sale": 12000,
+            "pack": { "factor": "0.5", "price": null },
+            "list": { "discount": null, "rupee": false, "item": 9999 },
+            "price": 5000,
+            "source": "list_item_price_times_pack",
+            "from_list": true,
+            "normal": 6000
+        },
+
+        {
+            "name": "paisa: half rounds up (10% off ₹9.95 is 895.5 paise)",
+            "sale": 995,
+            "pack": null,
+            "list": { "discount": 1000, "rupee": false },
+            "price": 896,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 995
+        },
+        {
+            "name": "paisa: below half rounds down (40% off ₹0.04 is 2.4 paise)",
+            "sale": 4,
+            "pack": null,
+            "list": { "discount": 4000, "rupee": false },
+            "price": 2,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 4
+        },
+        {
+            "name": "paisa: two decimal places of a percentage count (0.01% off ₹50 is ₹49.995)",
+            "sale": 5000,
+            "pack": null,
+            "list": { "discount": 1, "rupee": false },
+            "price": 5000,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 5000
+        },
+
+        {
+            "name": "rupee: ₹449.50 rounds up to ₹450",
+            "sale": 89900,
+            "pack": null,
+            "list": { "discount": 5000, "rupee": true },
+            "price": 45000,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 89900
+        },
+        {
+            "name": "rupee: ₹449.49 rounds down to ₹449",
+            "sale": 89898,
+            "pack": null,
+            "list": { "discount": 5000, "rupee": true },
+            "price": 44900,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 89898
+        },
+        {
+            "name": "rupee: rounds once, from the exact amount (₹10.495 is ₹10, not ₹10.50 and then ₹11)",
+            "sale": 2099,
+            "pack": null,
+            "list": { "discount": 5000, "rupee": true },
+            "price": 1000,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 2099
+        },
+        {
+            "name": "rupee: never rounds a price down to nothing",
+            "sale": 60,
+            "pack": null,
+            "list": { "discount": 5000, "rupee": true },
+            "price": 30,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 60
+        },
+        {
+            "name": "rupee: ₹0.50 rounds up to ₹1",
+            "sale": 100,
+            "pack": null,
+            "list": { "discount": 5000, "rupee": true },
+            "price": 100,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 100
+        },
+        {
+            "name": "rupee: a percentage off never ends above the normal price (₹10.60 less 0.5% is ₹10.547)",
+            "sale": 1060,
+            "pack": null,
+            "list": { "discount": 50, "rupee": true },
+            "price": 1060,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 1060
+        },
+        {
+            "name": "rupee: applies to the list's item price × the pack too (₹49.95 × 5 is ₹249.75)",
+            "sale": 6000,
+            "pack": { "factor": "5", "price": null },
+            "list": { "discount": null, "rupee": true, "item": 4995 },
+            "price": 25000,
+            "source": "list_item_price_times_pack",
+            "from_list": true,
+            "normal": 30000
+        },
+
+        {
+            "name": "a normal pack price is rounded to the paisa before the percentage, so a calculator agrees",
+            "sale": 3333,
+            "pack": { "factor": "0.5", "price": null },
+            "list": { "discount": 5000, "rupee": false },
+            "price": 834,
+            "source": "list_percentage",
+            "from_list": true,
+            "normal": 1667
+        },
+        {
+            "name": "no price passes the largest an item may have, in whole rupees if the list rounds",
+            "sale": 9999999999999,
+            "pack": { "factor": "999999999999.999", "price": null },
+            "list": { "discount": 1000, "rupee": true, "item": 9999999999999 },
+            "price": 9999999999900,
+            "source": "list_item_price_times_pack",
+            "from_list": true,
+            "normal": 9999999999999
+        }
+    ]
+}

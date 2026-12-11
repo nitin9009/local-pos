@@ -10,6 +10,7 @@ use App\Models\CustomerGroup;
 use App\Models\User;
 use App\Parties\CustomerGroupService;
 use App\Parties\PartyAccess;
+use App\Pricing\PriceListAccess;
 use Closure;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
@@ -31,17 +32,18 @@ final class CustomerGroupsController extends Controller
         private readonly PartyAccess $access,
     ) {}
 
-    /** Two queries: the groups, and their customer counts. */
-    public function index(#[CurrentUser] User $user): Response
+    /** Three queries: the groups, their customer counts and their price lists. */
+    public function index(#[CurrentUser] User $user, PriceListAccess $priceLists): Response
     {
         $counts = $this->groups->customerCounts();
-        $all = CustomerGroup::query()->orderBy('name')->get(['id', 'name', 'archived_at']);
+        $all = CustomerGroup::query()->with('priceList:id,name')->orderBy('name')->get(['id', 'name', 'price_list_id', 'archived_at']);
 
         return Inertia::render('masters/customer-groups', [
             'groups' => $all->whereNull('archived_at')->map(fn (CustomerGroup $group): array => [
                 'id' => $group->id,
                 'name' => $group->name,
                 'customers' => $counts[$group->id] ?? 0,
+                'price_list' => $group->priceList === null ? null : ['id' => $group->priceList->id, 'name' => $group->priceList->name],
             ])->values()->all(),
             'archivedGroups' => $all->whereNotNull('archived_at')->map(fn (CustomerGroup $group): array => [
                 'id' => $group->id,
@@ -50,6 +52,7 @@ final class CustomerGroupsController extends Controller
             'nameMax' => CustomerGroupService::NAME_MAX,
             'canManage' => $this->access->canManage($user),
             'canManageWholeBusiness' => $this->access->canManageWholeBusiness($user),
+            'canSeePriceLists' => $priceLists->canView($user),
         ]);
     }
 
