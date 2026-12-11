@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\FinancialYear;
+use App\Models\Godown;
 use App\Models\Tenant;
 use App\Tenancy\TenantContext;
 use App\Tenancy\TenantSession;
