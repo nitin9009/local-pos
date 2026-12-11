@@ -112,3 +112,9 @@ Context: on #58, CI's Vite build failed once with "fetch failed / ETIMEDOUT". `l
    - The release smoke test checks that the URL resolves and that the file ships.
 
 **To update a font:** replace the woff2 files and `OFL.txt` in the same PR, and keep the file names in `app.css` and `FontPreload::FONTS` in step.
+
+## Amendment (2026-12-11): validation messages
+
+Validation messages are sentences for a shopkeeper ("Choose a pack unit."), never Laravel's defaults with a field name in them ("The unit id field is required."). `lang/en/validation.php` and `lang/hi/validation.php` hold the rules' wording, every field's name (`attributes`), and the wording for fields that are chosen rather than typed (`custom`). A message that depends on the record, such as the item's unit, is passed to `validate()`.
+
+`ValidationMessagesTest` reads the fields and rules from the source. It fails on a field without a name, on a rule without Hindi, and on any message with a raw field name (snake_case, or "id").

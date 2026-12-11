@@ -83,7 +83,9 @@ export default function PartiesIndex({
                     />
                     {canManage && (
                         <Button asChild>
-                            <Link href={create.url()}>{t('Add a party')}</Link>
+                            <Link href={create.url()}>
+                                {t('Add a customer or supplier')}
+                            </Link>
                         </Button>
                     )}
                 </div>

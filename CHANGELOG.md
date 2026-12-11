@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (after testing #67 on staging)
+
+- **Validation messages say what to do,** in English and Hindi, in every form: "Choose a pack unit.", "Enter how many kg are in one pack." instead of "The unit id field is required." `ValidationMessagesTest` fails on any field without a name, any rule without Hindi, or any message showing a raw field name.
+- **Anonymising a party asks for the password first** (the same rule as turning off two-factor sign-in), and the confirmation box says it can't be undone.
+- **Customers and suppliers:**
+  - a new customer starts as Consumer, and a new supplier as Regular. Typing a valid GSTIN switches Consumer or Unregistered to Regular;
+  - "Add a party" and "All parties" are now "Add a customer or supplier" and "All customers and suppliers".
+- **Units read naturally:** "1 bag = 25 kg" and "Kilograms in one pack" (the symbol after a number, the plural in a sentence), in English and Hindi.
+- **ADR 0015 records** why staff IP addresses and user agents are in the audit log, and for how long (DPDP). No code change.
+
 ### Added (PR-12b: customers and suppliers, ADR 0029)
 
 - **Masters → Customers and suppliers:** one record per party with a customer flag, a supplier flag or both, shared by every company in the business.

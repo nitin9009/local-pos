@@ -155,3 +155,7 @@ Nitin asked for these after testing 12a on staging. They are fixed before 12b (p
 **Later (noted, not built):**
 - a compact table view of the items list, for businesses with hundreds of items;
 - a search picker for HSN/SAC codes by code and description, once the library is loaded.
+
+## Amendment (2026-12-11, after #67): how units read
+
+After a number, a unit is shown by its symbol ("1 bag = 25 kg"); in a sentence, by its plural name ("Kilograms in one pack"). `DefaultMasters::shownSymbol()` and `shownPlural()` give both in the reader's language for the default units. A unit the business named or renamed is shown as it wrote it, because only the defaults have a plural.

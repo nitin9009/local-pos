@@ -23,6 +23,7 @@ use App\Http\Controllers\Settings\BusinessSettingsController;
 use App\Http\Controllers\Settings\SetupController;
 use App\Http\Controllers\Support\SupportAccessController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
+use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route;
 
@@ -179,7 +180,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('parties/{party}', [PartiesController::class, 'update'])->whereUuid('party')->name('parties.update');
             Route::post('parties/{party}/archive', [PartiesController::class, 'archive'])->whereUuid('party')->name('parties.archive');
             Route::post('parties/{party}/restore', [PartiesController::class, 'restore'])->whereUuid('party')->name('parties.restore');
-            Route::post('parties/{party}/anonymise', [PartiesController::class, 'anonymise'])->whereUuid('party')->name('parties.anonymise');
+            // It can't be undone, so it asks for the password again, as
+            // turning off two-factor sign-in does.
+            Route::post('parties/{party}/anonymise', [PartiesController::class, 'anonymise'])->whereUuid('party')->middleware(RequirePassword::class)->name('parties.anonymise');
             Route::post('customer-groups', [CustomerGroupsController::class, 'store'])->name('customer-groups.store');
             Route::put('customer-groups/{group}', [CustomerGroupsController::class, 'update'])->whereUuid('group')->name('customer-groups.update');
             Route::post('customer-groups/{group}/archive', [CustomerGroupsController::class, 'archive'])->whereUuid('group')->name('customer-groups.archive');

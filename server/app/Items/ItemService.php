@@ -397,8 +397,8 @@ final readonly class ItemService
             // A measured item may pack in counts (1 bag = 25 kg) or its own
             // kind of measure, never another kind; a counted item only in counts.
             $refusals->add('unit_id', UnitKinds::measures($base->uqc_code)
-                ? (string) __('This item is sold in :unit, so a pack is either counted, such as a bag or a tin, or measured the same way as :unit. :pack measures something else.', ['unit' => self::unitName($base), 'pack' => self::unitName($unit)])
-                : (string) __('This item is counted in :unit, so its packs are counted too, such as a box or a dozen.', ['unit' => self::unitName($base)]));
+                ? (string) __('This item is sold in :unit, so a pack is either counted, such as a bag or a tin, or measured the same way as :unit. :pack measures something else.', ['unit' => self::unitPlural($base), 'pack' => self::unitName($unit)])
+                : (string) __('This item is counted in :unit, so its packs are counted too, such as a box or a dozen.', ['unit' => self::unitPlural($base)]));
         }
 
         if (! in_array($purpose, ItemPack::PURPOSES, true)) {
@@ -408,14 +408,14 @@ final readonly class ItemService
         $factor = Decimal::parse($factor, 12, 3);
 
         if ($factor === null || Decimal::isZero($factor)) {
-            $refusals->add('factor', (string) __('Enter how many of the item’s unit are in one pack, with up to 3 decimal places.'));
+            $refusals->add('factor', (string) __('Enter how many :unit are in one pack, with up to 3 decimal places.', ['unit' => DefaultMasters::shownSymbol($base->system_key, $base->symbol)]));
         } elseif (! $refusals->has('unit_id')) {
             $refusals->check('factor', fn () => $this->assertConversionFactor($item, $base, $unit, $factor));
             $places = str_contains($factor, '.') ? strlen($factor) - (int) strpos($factor, '.') - 1 : 0;
 
             if ($places > $base->decimals) {
-                $refusals->add('factor', (string) __(':unit is counted to :places decimal places, so a pack can’t hold :factor.', [
-                    'unit' => self::unitName($base),
+                $refusals->add('factor', (string) __('A quantity in :unit can have up to :places decimal places, so a pack can’t hold :factor.', [
+                    'unit' => self::unitPlural($base),
                     'places' => $base->decimals,
                     'factor' => $factor,
                 ]));
@@ -683,7 +683,13 @@ final readonly class ItemService
         return $archivedAt ?? throw new InvalidArgumentException($inUse);
     }
 
-    /** A unit by its name in the reader's language: "Pieces", "टुकड़े". */
+    /** A unit's plural in the middle of a sentence: "kilograms". */
+    private static function unitPlural(Unit $unit): string
+    {
+        return mb_strtolower(DefaultMasters::shownPlural($unit->system_key, $unit->name));
+    }
+
+    /** A unit by its name in the reader's language: "Pieces", "पीस". */
     private static function unitName(Unit $unit): string
     {
         return DefaultMasters::shownName('units', $unit->system_key, $unit->name);
@@ -852,16 +858,16 @@ final readonly class ItemService
 
         if ($required === null) {
             throw new InvalidArgumentException((string) __('A pack in :unit can’t be made for this item: the fixed conversion between :unit and :base needs more than 3 decimal places.', [
-                'unit' => $unit->symbol,
-                'base' => $base->symbol,
+                'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
+                'base' => DefaultMasters::shownSymbol($base->system_key, $base->symbol),
             ]));
         }
 
         if (Decimal::compare($required, $factor) !== 0) {
             throw new InvalidArgumentException((string) __('1 :unit is :factor :base by the fixed conversion, so enter :factor.', [
-                'unit' => $unit->symbol,
+                'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
                 'factor' => $required,
-                'base' => $base->symbol,
+                'base' => DefaultMasters::shownSymbol($base->system_key, $base->symbol),
             ]));
         }
     }

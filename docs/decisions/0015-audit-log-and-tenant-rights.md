@@ -84,3 +84,27 @@ Before this PR, `adaptiv1_posapp` had SELECT, INSERT, UPDATE and DELETE on `tena
   - Protecting against a fully compromised application needs an external anchor, such as exporting anchors off the host. That's a candidate for production.
 - **The owner (`posown`) can drop the trigger and rewrite rows.** It would then also have to rewrite every later hash and every anchor in the platform chain, and the next verification of any anchored chain would fail. Production should keep anchors off the database host, too.
 - **Tenant creation is audited by application code.** `RuntimePrivilegesTest` guarantees that the database allows nothing but the two functions.
+
+## Amendment (2026-12-11, after #67): staff IP addresses and user agents
+
+`RequestContext::fromRequest()` records the IP address and browser user agent of a web or API request in the audit entry's `context`. They belong to the people who use the product (owners, staff, Super Admins, and whoever tries to sign in), not to a business's customers, who never sign in. Under the Digital Personal Data Protection Act (DPDP) they are personal data, so this records why they are kept and for how long.
+
+**Why: security only.** They show which network and browser a sign-in, a PIN reset, a price change or a cancelled bill came from, so that misuse of an account can be noticed and investigated. They are not used for anything else, such as tracking attendance or location.
+
+**How long: as long as the audit entry they are part of.** An entry is never edited or deleted, and its hash covers `context`, so the two can't be removed without breaking the chain. No entry expires today. The law sets the least time:
+
+| Rule | At least |
+| --- | --- |
+| DPDP Rules 2025, rule 6(1)(e): logs for detecting and investigating unauthorised access (in force from May 2027) | 1 year |
+| CGST Act, section 36: books and records | 72 months from the due date of the year's annual return |
+| Companies Act, section 128(5): books of account, with their audit trail (companies only) | 8 financial years |
+
+So the audit log is kept for at least 8 financial years. A CA or lawyer should confirm these periods before production.
+
+**Who sees them.** The audit log has no page yet. When one is built, IP addresses and user agents are shown only to people who may read the audit log.
+
+**Other copies, which don't last:** the `sessions` row of a signed-in user (removed after it expires), `devices.last_seen_ip` (overwritten at the device's next request), and the application log's "Device request refused" lines.
+
+**Consequences:**
+- A request to erase these from the audit log is answered with the reason above: the law requires the record. The notice staff see (ADR 0029, DPDP work still to do) must mention it.
+- Keeping them for less time than the rest of the entry, for example one year, needs a design change: the entry would hold a reference, and the values would sit in a separate table outside the hash, with its own expiry. It can apply only to entries written after the change. No code changes now.

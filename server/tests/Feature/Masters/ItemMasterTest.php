@@ -508,7 +508,7 @@ it('never packs a measured item in another kind of measure', function () {
             $this->fail('A litre pack of an item sold by the kg was accepted.');
         } catch (FieldErrors $e) {
             expect(array_keys($e->errors))->toBe(['unit_id'])
-                ->and($e->getMessage())->toContain('This item is sold in Kilogram, so a pack is either counted')
+                ->and($e->getMessage())->toContain('This item is sold in kilograms, so a pack is either counted')
                 ->and($e->getMessage())->toContain('Litre measures something else.');
         }
 

@@ -106,12 +106,12 @@ const shirt = {
     hsn_code: null,
     hsn: null,
     tax_rate_id: 't-5',
-    base_unit: pcs,
+    base_unit: { ...pcs, plural: 'Pieces' },
     prices_include_tax: true,
     archived: false,
     main_needs_options: true,
     archived_variants: [{ id: 'v-old', sku: 'CS-XL', options: { Size: 'XL' } }],
-    archived_packs: [{ id: 'p-old', unit: 'Box', factor: '6' }],
+    archived_packs: [{ id: 'p-old', symbol: 'box', factor: '6' }],
     variants: [
         {
             id: 'v-1',
@@ -135,6 +135,7 @@ const shirt = {
         {
             id: 'p-1',
             unit: 'Box',
+            symbol: 'box',
             factor: '10',
             purpose: 'both' as const,
             price: '6500',
@@ -158,7 +159,7 @@ describe('masters pages', () => {
                         pack: {
                             unit: 'Box',
                             factor: '10',
-                            base_unit: 'Pieces',
+                            base_unit: 'pcs',
                             price_paise: 650_000,
                         },
                     },
@@ -252,7 +253,19 @@ describe('masters pages', () => {
     });
 
     it('A measured item packs in counts or its own kind of measure', () => {
-        render(<ItemPage {...itemProps} item={{ ...shirt, base_unit: kg }} />);
+        render(
+            <ItemPage
+                {...itemProps}
+                item={{ ...shirt, base_unit: { ...kg, plural: 'Kilograms' } }}
+            />,
+        );
+
+        // Symbols after numbers; the plural in sentences.
+        expect(screen.getByText('1 box = 10 kg')).toBeTruthy();
+        expect(screen.getByText('1 box = 6 kg')).toBeTruthy();
+        expect(screen.getByLabelText('Kilograms in one pack')).toBeTruthy();
+        expect(screen.getByText(/how many kilograms it holds/)).toBeTruthy();
+
         const packUnit = screen.getByRole('combobox', { name: 'Pack unit' });
         const offered = Array.from(
             packUnit.querySelectorAll('option'),

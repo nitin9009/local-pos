@@ -90,6 +90,13 @@ final class TranslationKeys
         foreach ([...DefaultMasters::UNITS, ...DefaultMasters::TAX_RATES] as [$name]) {
             $keys[$name] = true;
         }
+        // Their symbols (after a number) and plurals (in sentences).
+        foreach (DefaultMasters::UNITS as [, $symbol]) {
+            $keys[$symbol] = true;
+        }
+        foreach (DefaultMasters::UNIT_PLURALS as $plural) {
+            $keys[$plural] = true;
+        }
 
         $navigation = new ReflectionClass(Navigation::class);
         foreach (['TENANT', 'PLATFORM'] as $constant) {

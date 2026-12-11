@@ -297,7 +297,9 @@ final readonly class PartyService
             $state = $this->checkGstin($refusals, $gstin, $party->exists ? $party->id : null);
         } else {
             if ($gstin !== null) {
-                $refusals->add('gstin', (string) __('Leave the GSTIN blank for a party that isn’t registered under GST, or choose how it is registered.'));
+                // A mistyped GSTIN is told so first: correcting it makes the
+                // party Regular on the form.
+                $refusals->add('gstin', Gstin::formatRefusal($gstin) ?? (string) __('Leave the GSTIN blank for a party that isn’t registered under GST, or choose how it is registered.'));
             }
 
             $state = $type === 'overseas'

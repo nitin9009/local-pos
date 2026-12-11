@@ -36,6 +36,9 @@ it('gives a new business the default units, conversions and tax rates', function
             ->and(TaxRate::query()->orderBy('system_key')->pluck('system_key')->all())
             ->toBe(['apparel', 'exempt', 'footwear', 'gst_0', 'gst_0_25', 'gst_18', 'gst_3', 'gst_40', 'gst_5', 'nil_rated', 'non_gst']);
 
+        // Every default unit has a plural, for sentences.
+        expect(array_keys(DefaultMasters::UNIT_PLURALS))->toBe(array_keys(DefaultMasters::UNITS));
+
         // Pinned, so a change to the defaults is deliberate: 11 rates, and
         // 15 units + 4 conversions + 12 rate versions = 31 audit entries
         // (apparel's older version is a tax_rate.history_extended entry).
