@@ -1,5 +1,5 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { UsersRound } from 'lucide-react';
 import { ActionButton, ConfirmAction } from '@/components/confirm-action';
 import FormErrors from '@/components/form-errors';
@@ -15,8 +15,14 @@ import {
     store,
     update,
 } from '@/routes/customer-groups';
+import { show as showPriceList } from '@/routes/price-lists';
 
-type Group = { id: string; name: string; customers: number };
+type Group = {
+    id: string;
+    name: string;
+    customers: number;
+    price_list: { id: string; name: string } | null;
+};
 
 type Archived = { id: string; name: string };
 
@@ -26,6 +32,7 @@ type Props = {
     nameMax: number;
     canManage: boolean;
     canManageWholeBusiness: boolean;
+    canSeePriceLists: boolean;
 };
 
 /**
@@ -40,6 +47,7 @@ export default function CustomerGroups({
     nameMax,
     canManage,
     canManageWholeBusiness,
+    canSeePriceLists,
 }: Props) {
     const { t } = useTrans();
 
@@ -76,6 +84,7 @@ export default function CustomerGroups({
                                     group={group}
                                     nameMax={nameMax}
                                     canChange={canManageWholeBusiness}
+                                    canSeePriceLists={canSeePriceLists}
                                 />
                             </li>
                         ))}
@@ -156,10 +165,12 @@ function GroupRow({
     group,
     nameMax,
     canChange,
+    canSeePriceLists,
 }: {
     group: Group;
     nameMax: number;
     canChange: boolean;
+    canSeePriceLists: boolean;
 }) {
     const { t } = useTrans();
     const nameId = `group-${group.id}-name`;
@@ -172,6 +183,21 @@ function GroupRow({
             <span className="text-sm text-muted-foreground">
                 {t(':count customers', { count: group.customers })}
             </span>
+            {group.price_list !== null && (
+                <span className="text-sm text-muted-foreground">
+                    {t('Price list')}:{' '}
+                    {canSeePriceLists ? (
+                        <Link
+                            href={showPriceList.url(group.price_list.id)}
+                            className="text-foreground underline underline-offset-4"
+                        >
+                            {group.price_list.name}
+                        </Link>
+                    ) : (
+                        group.price_list.name
+                    )}
+                </span>
+            )}
             {canChange && (
                 <>
                     <details className="grow">

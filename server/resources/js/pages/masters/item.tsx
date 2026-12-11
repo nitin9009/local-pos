@@ -9,6 +9,7 @@ import {
 import { useEffect, useState } from 'react';
 import { ActionButton, ConfirmAction } from '@/components/confirm-action';
 import FormErrors from '@/components/form-errors';
+import PriceDetails from '@/components/price-details';
 import FormField from '@/components/form-field';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
@@ -18,6 +19,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
+import type { PriceRow } from '@/lib/price-lists';
+import { rowLabel, rupees } from '@/lib/price-lists';
 import {
     archive as archiveItem,
     create as createItem,
@@ -43,6 +46,7 @@ import {
     store as storeVariant,
     update as updateVariant,
 } from '@/routes/items/variants';
+import { show as showPriceList } from '@/routes/price-lists';
 
 type Option = { id: string; name: string };
 type HsnRow = {
@@ -117,9 +121,25 @@ type Item = {
     variants: Variant[];
     packs: Pack[];
 };
+/** A price list with what this item costs on it. */
+type ItemPriceList = {
+    id: string;
+    name: string;
+    discount: string;
+    rows: PriceRow[];
+};
+/** A list's price above the MRP, after the MRP changed (flash). */
+type AboveMrp = Pick<PriceRow, 'is_default' | 'options' | 'pack'> & {
+    list_id: string;
+    list: string;
+    price_paise: number;
+    mrp_paise: number;
+};
 type Props = {
     item: Item | null;
     pricesIncludeTax: boolean;
+    /** Null without "See price lists". */
+    priceLists?: ItemPriceList[] | null;
     categories: Option[];
     brands: Option[];
     taxRates: (Option & { rate_today: string | null })[];
@@ -181,6 +201,10 @@ export default function ItemPage(props: Props) {
           )
         : [];
 
+    const aboveMrp = Array.isArray(flash?.aboveMrp)
+        ? (flash.aboveMrp as AboveMrp[])
+        : [];
+
     setLayoutProps({
         breadcrumbs: [
             { title: tk('Items'), href: itemsIndex() },
@@ -230,6 +254,48 @@ export default function ItemPage(props: Props) {
                     </div>
                 )}
 
+                {item !== null && aboveMrp.length > 0 && (
+                    <div
+                        role="status"
+                        className="grid gap-2 rounded-md border px-4 py-3 text-sm"
+                    >
+                        <p className="font-semibold">
+                            {t(
+                                'Saved. These price lists are now above the MRP, so billing will charge the MRP:',
+                            )}
+                        </p>
+                        <ul className="list-inside list-disc">
+                            {aboveMrp.map((row, number) => (
+                                <li key={number}>
+                                    {props.priceLists ? (
+                                        <Link
+                                            href={showPriceList.url(
+                                                row.list_id,
+                                                { query: { item: item.id } },
+                                            )}
+                                            className="underline underline-offset-4"
+                                        >
+                                            {row.list}
+                                        </Link>
+                                    ) : (
+                                        row.list
+                                    )}
+                                    {': '}
+                                    {t(':what, :price (MRP :mrp)', {
+                                        what: rowLabel(
+                                            row,
+                                            item.base_unit.symbol,
+                                            t,
+                                        ),
+                                        price: rupees(row.price_paise),
+                                        mrp: rupees(row.mrp_paise),
+                                    })}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
+
                 {item?.archived ? (
                     <ArchivedItem
                         item={item}
@@ -260,6 +326,13 @@ export default function ItemPage(props: Props) {
                                         }
                                     />
                                 )}
+                                {props.priceLists &&
+                                    props.priceLists.length > 0 && (
+                                        <ItemPriceLists
+                                            item={item}
+                                            lists={props.priceLists}
+                                        />
+                                    )}
                                 {canManageWholeBusiness && (
                                     <div>
                                         <ConfirmAction
@@ -293,6 +366,67 @@ ItemPage.layout = {
         },
     ],
 };
+
+/**
+ * What customers on each price list pay for the item (ADR 0030), with a
+ * link to set it there.
+ */
+function ItemPriceLists({
+    item,
+    lists,
+}: {
+    item: Item;
+    lists: ItemPriceList[];
+}) {
+    const { t } = useTrans();
+
+    return (
+        <section aria-labelledby="price-lists-heading" className="grid gap-3">
+            <h2 id="price-lists-heading" className="text-lg font-semibold">
+                {t('Price lists')}
+            </h2>
+            <ul className="grid gap-3">
+                {lists.map((list) => (
+                    <li
+                        key={list.id}
+                        className="grid gap-3 rounded-xl border p-4"
+                    >
+                        <h3 className="font-medium">
+                            <Link
+                                href={showPriceList.url(list.id, {
+                                    query: { item: item.id },
+                                })}
+                                className="underline underline-offset-4"
+                            >
+                                {list.name}
+                            </Link>
+                        </h3>
+                        <ul className="grid gap-3">
+                            {list.rows.map((row) => (
+                                <li
+                                    key={`${row.variant_id}-${row.pack_id}`}
+                                    className="grid gap-1 border-t pt-3"
+                                >
+                                    <p className="text-sm font-medium">
+                                        {rowLabel(
+                                            row,
+                                            item.base_unit.symbol,
+                                            t,
+                                        )}
+                                    </p>
+                                    <PriceDetails
+                                        row={row}
+                                        discount={list.discount}
+                                    />
+                                </li>
+                            ))}
+                        </ul>
+                    </li>
+                ))}
+            </ul>
+        </section>
+    );
+}
 
 /**
  * An archived item, read-only: what it was, with Restore for someone who

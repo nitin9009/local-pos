@@ -27,6 +27,8 @@ use App\Models\ItemVariant;
 use App\Models\MemberInvitation;
 use App\Models\Membership;
 use App\Models\Party;
+use App\Models\PriceList;
+use App\Models\PriceListPrice;
 use App\Models\Role;
 use App\Models\SupportElevation;
 use App\Models\SupportSession;
@@ -119,6 +121,8 @@ class AppServiceProvider extends ServiceProvider
             'item_barcode' => ItemBarcode::class,
             'customer_group' => CustomerGroup::class,
             'party' => Party::class,
+            'price_list' => PriceList::class,
+            'price_list_price' => PriceListPrice::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

@@ -32,6 +32,7 @@ final class Navigation
         ['Masters', 'Categories and brands', 'item-categories.index', 'tags', 'items.view'],
         ['Masters', 'Customers and suppliers', 'parties.index', 'contact', 'parties.view'],
         ['Masters', 'Customer groups', 'customer-groups.index', 'users-round', 'parties.view'],
+        ['Masters', 'Price lists', 'price-lists.index', 'indian-rupee', 'price_lists.view'],
         ['Masters', 'Units', 'units.index', 'ruler', 'units.view'],
         ['Masters', 'Tax rates', 'tax-rates.index', 'percent', 'taxes.view'],
         ['Masters', 'E-invoicing', 'einvoicing.index', 'file-check', 'taxes.view'],

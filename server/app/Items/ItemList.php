@@ -8,6 +8,7 @@ use App\Models\Item;
 use App\Models\ItemBarcode;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -28,15 +29,20 @@ final class ItemList
      * A barcode or SKU that matched is returned too, per item: the variant
      * it found and, for a pack's barcode, the pack.
      *
+     * @param  Closure(Builder<Item>): mixed|null  $narrow  narrows the list further, such as to one price list's items
      * @return array{items: Collection<int, Item>, next: string|null, matches: array<string, Matched>}
      */
-    public function page(?string $search, ?string $categoryId, ?string $brandId, bool $archived, ?string $after, int $size = self::PAGE): array
+    public function page(?string $search, ?string $categoryId, ?string $brandId, bool $archived, ?string $after, int $size = self::PAGE, ?Closure $narrow = null): array
     {
         $query = Item::query()
             ->when($archived, fn (Builder $query) => $query->whereNotNull('archived_at'), fn (Builder $query) => $query->whereNull('archived_at'))
             ->when($categoryId !== null, fn (Builder $query) => $query->where('category_id', $categoryId))
             ->when($brandId !== null, fn (Builder $query) => $query->where('brand_id', $brandId))
             ->when($after !== null, fn (Builder $query) => $query->where('id', '<', $after));
+
+        if ($narrow !== null) {
+            $narrow($query);
+        }
 
         $search = $search === null ? '' : trim($search);
         $matches = [];

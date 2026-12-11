@@ -339,15 +339,24 @@ describe('customers and suppliers pages', () => {
         expect(
             await violations(
                 <CustomerGroups
-                    groups={[{ id: 'g-1', name: 'Wholesale', customers: 3 }]}
+                    groups={[
+                        {
+                            id: 'g-1',
+                            name: 'Wholesale',
+                            customers: 3,
+                            price_list: { id: 'l-1', name: 'Trade prices' },
+                        },
+                    ]}
                     archivedGroups={[{ id: 'g-2', name: 'Staff' }]}
                     nameMax={60}
                     canManage
                     canManageWholeBusiness
+                    canSeePriceLists
                 />,
             ),
         ).toEqual([]);
         expect(screen.getByText('3 customers')).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Trade prices' })).toBeTruthy();
         expect(screen.getByRole('button', { name: /Restore/ })).toBeTruthy();
     });
 });
