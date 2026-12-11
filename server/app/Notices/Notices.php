@@ -32,6 +32,9 @@ final class Notices
 
     public const SUPPORT_ENDED = 'support.ended';
 
+    /** The books were unlocked (ADR 0031): told to the owner. */
+    public const BOOKS_UNLOCKED = 'books.unlocked';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -40,6 +43,7 @@ final class Notices
         self::SUPPORT_ELEVATION_APPROVED,
         self::SUPPORT_ELEVATION_USED,
         self::SUPPORT_ENDED,
+        self::BOOKS_UNLOCKED,
     ];
 
     /**

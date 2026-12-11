@@ -20,6 +20,10 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * year's start, or later for a business that starts mid-year. Nothing may
  * be posted before it.
  *
+ * locked_at is set on a year the books now begin after. Locking a year up
+ * to a day is companies.books_locked_through (ADR 0031). Change years only
+ * through App\Accounting\FinancialYears.
+ *
  * @property string $id
  * @property string $tenant_id
  * @property string $company_id
@@ -81,7 +85,8 @@ class FinancialYear extends Model
     /**
      * Whether a document dated $date may be posted into this year: the year
      * is open, and the date is on or after books_begin_on and on or before
-     * ends_on. The Posting Service (PR-14) must reject anything else.
+     * ends_on. The Posting Service (PR-13b) must reject anything else, and
+     * anything up to the company's books_locked_through.
      */
     public function acceptsPostingsOn(CarbonInterface $date): bool
     {

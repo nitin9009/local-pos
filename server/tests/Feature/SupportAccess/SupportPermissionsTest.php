@@ -16,13 +16,13 @@ it('reads every .view and reports permission, except support itself', function (
         ->not->toContain('support.view', 'users.manage', 'sales.bill', 'devices.manage');
 });
 
-it('writes nothing until the allowlist names it, and never people, roles, devices or support', function () {
+it('writes nothing until the allowlist names it, and never people, roles, devices, support or the books', function () {
     expect(app(SupportPermissions::class)->writable())->toBe([]);
 
     config(['support.write_permissions' => ['settings.manage', 'items.manage']]);
     expect(app(SupportPermissions::class)->writable())->toBe(['settings.manage', 'items.manage']);
 
-    foreach (['users.manage', 'roles.manage', 'devices.manage', 'support.view'] as $dangerous) {
+    foreach (['users.manage', 'roles.manage', 'devices.manage', 'support.view', 'accounts.manage', 'vouchers.post', 'vouchers.reverse', 'financial_years.lock'] as $dangerous) {
         config(['support.write_permissions' => [$dangerous]]);
 
         expect(fn () => SupportPermissions::assertSafeConfiguration())->toThrow(LogicException::class)

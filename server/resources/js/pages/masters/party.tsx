@@ -1,9 +1,10 @@
-import { Form, Head, Link, setLayoutProps, usePage } from '@inertiajs/react';
+import { Form, Head, Link, setLayoutProps } from '@inertiajs/react';
 import { useState } from 'react';
 import { ActionButton, ConfirmAction } from '@/components/confirm-action';
 import FormErrors from '@/components/form-errors';
 import FormField from '@/components/form-field';
 import Heading from '@/components/heading';
+import SaveWarnings from '@/components/save-warnings';
 import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -84,13 +85,7 @@ const FOREIGN = '96';
 export default function PartyPage(props: Props) {
     const { t } = useTrans();
     const { party, canManageWholeBusiness, canAnonymise } = props;
-    const { flash } = usePage();
     const title = party === null ? t('Add a customer or supplier') : party.name;
-    const warnings = Array.isArray(flash?.partyWarnings)
-        ? (flash.partyWarnings as unknown[]).filter(
-              (line): line is string => typeof line === 'string',
-          )
-        : [];
 
     setLayoutProps({
         breadcrumbs: [
@@ -125,21 +120,12 @@ export default function PartyPage(props: Props) {
                     </Link>
                 </div>
 
-                {warnings.length > 0 && (
-                    <div
-                        role="status"
-                        className="grid gap-2 rounded-md border px-4 py-3 text-sm"
-                    >
-                        <p className="font-semibold">
-                            {t('Saved. Please check:')}
-                        </p>
-                        <ul className="list-inside list-disc">
-                            {warnings.map((line) => (
-                                <li key={line}>{line}</li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
+                <SaveWarnings<string>
+                    from="partyWarnings"
+                    title={t('Saved. Please check:')}
+                >
+                    {(line) => line}
+                </SaveWarnings>
 
                 {party?.archived ? (
                     <ArchivedParty

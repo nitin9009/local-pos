@@ -1,14 +1,8 @@
-import {
-    Form,
-    Head,
-    Link,
-    router,
-    setLayoutProps,
-    usePage,
-} from '@inertiajs/react';
+import { Form, Head, Link, router, setLayoutProps } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { ActionButton, ConfirmAction } from '@/components/confirm-action';
 import FormErrors from '@/components/form-errors';
+import SaveWarnings from '@/components/save-warnings';
 import PriceDetails from '@/components/price-details';
 import FormField from '@/components/form-field';
 import Heading from '@/components/heading';
@@ -193,18 +187,7 @@ export function rateOption(name: string, rateToday: string | null): string {
 export default function ItemPage(props: Props) {
     const { t } = useTrans();
     const { item, canManageWholeBusiness } = props;
-    const { flash } = usePage();
     const title = item === null ? t('Add an item') : item.name;
-    const notRestored = Array.isArray(flash?.notRestored)
-        ? (flash.notRestored as unknown[]).filter(
-              (line): line is string => typeof line === 'string',
-          )
-        : [];
-
-    const aboveMrp = Array.isArray(flash?.aboveMrp)
-        ? (flash.aboveMrp as AboveMrp[])
-        : [];
-
     setLayoutProps({
         breadcrumbs: [
             { title: tk('Items'), href: itemsIndex() },
@@ -238,62 +221,47 @@ export default function ItemPage(props: Props) {
                     </Link>
                 </div>
 
-                {notRestored.length > 0 && (
-                    <div
-                        role="status"
-                        className="grid gap-2 rounded-md border px-4 py-3 text-sm"
-                    >
-                        <p className="font-semibold">
-                            {t('Restored, except:')}
-                        </p>
-                        <ul className="list-inside list-disc">
-                            {notRestored.map((line) => (
-                                <li key={line}>{line}</li>
-                            ))}
-                        </ul>
-                    </div>
-                )}
+                <SaveWarnings<string>
+                    from="notRestored"
+                    title={t('Restored, except:')}
+                >
+                    {(line) => line}
+                </SaveWarnings>
 
-                {item !== null && aboveMrp.length > 0 && (
-                    <div
-                        role="status"
-                        className="grid gap-2 rounded-md border px-4 py-3 text-sm"
+                {item !== null && (
+                    <SaveWarnings<AboveMrp>
+                        from="aboveMrp"
+                        title={t(
+                            'Saved. These price lists are now above the MRP, so billing will charge the MRP:',
+                        )}
                     >
-                        <p className="font-semibold">
-                            {t(
-                                'Saved. These price lists are now above the MRP, so billing will charge the MRP:',
-                            )}
-                        </p>
-                        <ul className="list-inside list-disc">
-                            {aboveMrp.map((row, number) => (
-                                <li key={number}>
-                                    {props.priceLists ? (
-                                        <Link
-                                            href={showPriceList.url(
-                                                row.list_id,
-                                                { query: { item: item.id } },
-                                            )}
-                                            className="underline underline-offset-4"
-                                        >
-                                            {row.list}
-                                        </Link>
-                                    ) : (
-                                        row.list
-                                    )}
-                                    {': '}
-                                    {t(':what, :price (MRP :mrp)', {
-                                        what: rowLabel(
-                                            row,
-                                            item.base_unit.symbol,
-                                            t,
-                                        ),
-                                        price: rupees(row.price_paise),
-                                        mrp: rupees(row.mrp_paise),
-                                    })}
-                                </li>
-                            ))}
-                        </ul>
-                    </div>
+                        {(row) => (
+                            <>
+                                {props.priceLists ? (
+                                    <Link
+                                        href={showPriceList.url(row.list_id, {
+                                            query: { item: item.id },
+                                        })}
+                                        className="underline underline-offset-4"
+                                    >
+                                        {row.list}
+                                    </Link>
+                                ) : (
+                                    row.list
+                                )}
+                                {': '}
+                                {t(':what, :price (MRP :mrp)', {
+                                    what: rowLabel(
+                                        row,
+                                        item.base_unit.symbol,
+                                        t,
+                                    ),
+                                    price: rupees(row.price_paise),
+                                    mrp: rupees(row.mrp_paise),
+                                })}
+                            </>
+                        )}
+                    </SaveWarnings>
                 )}
 
                 {item?.archived ? (

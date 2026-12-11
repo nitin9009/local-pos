@@ -13,14 +13,15 @@ use LogicException;
  *  - Read: tenant permissions ending in `.view`, and `reports.*`; never
  *    `support.*`, and never the excluded permissions.
  *  - Write: only what config('support.write_permissions') lists, and never
- *    anything about people, roles, devices, PINs, support or the platform.
+ *    anything about people, roles, devices, PINs, support or the platform,
+ *    and never the books: accounts, vouchers, financial years (ADR 0031).
  *  - Excluded entirely: config('support.excluded_permissions'), exports,
  *    downloads and other bulk data, listed by name.
  */
 final readonly class SupportPermissions
 {
     /** Never writable by support, whatever the configuration says. */
-    public const FORBIDDEN_PREFIXES = ['users.', 'roles.', 'devices.', 'support.', 'pins.', 'platform.'];
+    public const FORBIDDEN_PREFIXES = ['users.', 'roles.', 'devices.', 'support.', 'pins.', 'platform.', 'accounts.', 'vouchers.', 'financial_years.'];
 
     /** Words that mark a bulk-data permission, which must be excluded by name. */
     public const BULK_WORDS = ['export', 'download', 'backup', 'bulk', 'print'];

@@ -89,6 +89,11 @@ final class RoleEditorController extends Controller
     {
         $groups = [];
         foreach ($this->catalogue->tenantPermissions() as $key => $description) {
+            // Not on offer to any other role (ADR 0031).
+            if ($this->catalogue->isAdminOnly($key) && $role?->isAdmin() !== true) {
+                continue;
+            }
+
             $group = explode('.', $key)[0];
             $groups[$group][] = [
                 'key' => $key,
@@ -110,7 +115,7 @@ final class RoleEditorController extends Controller
                 'kind' => $role->isAdmin() ? 'locked' : ($role->isSystem() ? 'system' : 'custom'),
                 'level' => $role->level,
                 'scope_type' => $role->scope_type,
-                'permissions' => $role->permissionKeys(),
+                'permissions' => array_values(array_filter($role->permissionKeys(), fn (string $key): bool => $role->isAdmin() || ! $this->catalogue->isAdminOnly($key))),
                 'limits' => $role->limits,
             ],
             'groups' => array_map(fn (string $group, array $permissions): array => ['group' => $this->catalogue->groupLabel($group), 'permissions' => $permissions], array_keys($groups), $groups),

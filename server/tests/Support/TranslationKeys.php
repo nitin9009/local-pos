@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Accounting\ChartOfAccounts;
 use App\Authorization\PermissionCatalogue;
 use App\Http\Navigation;
 use App\Masters\DefaultMasters;
@@ -20,6 +21,7 @@ use ReflectionClass;
  *  - the permission descriptions and system role names in config;
  *  - the settings labels, groups and options (config/settings.php);
  *  - the navigation groups and titles;
+ *  - the built-in chart of accounts (ADR 0031);
  *  - the GST unit codes' names and the default units and tax rates (ADR 0026).
  * Framework keys such as auth.failed live in lang/hi/*.php instead.
  */
@@ -96,6 +98,19 @@ final class TranslationKeys
         }
         foreach (DefaultMasters::UNIT_PLURALS as $plural) {
             $keys[$plural] = true;
+        }
+
+        // The built-in chart of accounts (ADR 0031), while a business hasn't
+        // renamed it: names, and each group's plain words.
+        foreach (ChartOfAccounts::GROUPS as [$name, , , , $plainly]) {
+            $keys[$name] = true;
+            $keys[$plainly] = true;
+        }
+        foreach (ChartOfAccounts::accounts() as [$name]) {
+            $keys[$name] = true;
+        }
+        foreach (ChartOfAccounts::UTGST_NAMES as $name) {
+            $keys[$name] = true;
         }
 
         $navigation = new ReflectionClass(Navigation::class);

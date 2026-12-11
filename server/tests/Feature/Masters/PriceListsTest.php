@@ -444,6 +444,34 @@ it('adds a list and sets prices through the page, refusing by field', function (
         ->assertInertia(fn (Assert $page) => $page->component('masters/price-lists')->has('lists', 0)->where('archivedLists.0.name', 'Wholesale'));
 });
 
+it('warns about prices just saved below cost, to those who may see it', function () {
+    $bookkeeper = User::factory()->create();
+    [$list, $variant] = $this->context->run($this->tenant, function () use ($bookkeeper) {
+        giveRole($bookkeeper, priceListRole('Price keeper', ['price_lists.view', 'price_lists.manage']));
+
+        return [$this->lists->create($this->admin, 'Wholesale', null, false), mainVariant($this->shirt)];
+    });
+    // The shirt costs ₹400. ₹410 with 5% tax leaves ₹390.48.
+    $save = function (User $user, string $price) use ($list, $variant): mixed {
+        $this->actingAs($user)
+            ->put(route('price-lists.prices.update', [$list->id, $this->shirt->id]), ['prices' => [['variant_id' => $variant->id, 'pack_id' => '', 'price' => $price]]])
+            ->assertSessionHasNoErrors();
+        $warnings = data_get(session('inertia.flash_data'), 'priceWarnings');
+        // As the browser does next, which takes the flash.
+        $this->actingAs($user)->get(route('price-lists.show', $list->id))->assertOk();
+
+        return $warnings;
+    };
+
+    $warnings = $save($this->admin, '410');
+    expect($warnings)->toHaveCount(1)
+        ->and($warnings[0])->toMatchArray(['item' => 'Shirt', 'pack' => null, 'price_paise' => 41_000, 'above_mrp' => false])
+        // Saving it again changes nothing, so there is nothing to say.
+        ->and($save($this->admin, '410'))->toBeNull()
+        ->and($save($bookkeeper, '405'))->toBeNull()
+        ->and($save($this->admin, '450'))->toBeNull();
+});
+
 it('never lets the runtime user delete a list or a price, and keeps one business’s lists from another', function () {
     $other = tenantWithRoles('Other shop');
     $list = $this->context->run($this->tenant, function () {
@@ -508,4 +536,5 @@ it('names billing’s acceptance tests for price lists', function () {})->with([
     'a price above the MRP, tax included, is charged at the MRP, and the cashier sees “Price capped at MRP”',
     'the cashier’s discount limit counts only what is taken off the list price, not the list’s own saving',
     'an invoice line keeps its price’s source and list, whatever the list says later',
+    'apparel priced above ₹2,625 and up to and including ₹2,950, tax included, is taxed at 18%; at ₹2,625 at 5% (Nitin’s CA to confirm)',
 ])->skip('the billing PR');

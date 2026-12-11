@@ -37,11 +37,11 @@ it('connects as a role that owns no tables, views or sequences', function () {
 
 it('can read and write the tables the owner creates', function () {
     $rights = DB::selectOne(<<<'SQL'
-        SELECT has_table_privilege('public.companies', 'SELECT') AS can_select,
-               has_table_privilege('public.companies', 'INSERT') AS can_insert,
-               has_table_privilege('public.companies', 'UPDATE') AS can_update,
-               has_table_privilege('public.companies', 'DELETE') AS can_delete,
-               has_table_privilege('public.companies', 'TRUNCATE') AS can_truncate
+        SELECT has_table_privilege('public.godowns', 'SELECT') AS can_select,
+               has_table_privilege('public.godowns', 'INSERT') AS can_insert,
+               has_table_privilege('public.godowns', 'UPDATE') AS can_update,
+               has_table_privilege('public.godowns', 'DELETE') AS can_delete,
+               has_table_privilege('public.godowns', 'TRUNCATE') AS can_truncate
         SQL);
 
     expect((array) $rights)->toBe([

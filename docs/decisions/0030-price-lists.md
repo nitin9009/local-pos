@@ -81,7 +81,7 @@ Prices the list works out are rounded **half up**, once, from the exact amount: 
 
 - **Tax.** A list price is typed with or without tax, whichever way its item is. Every place that shows one shows both, using the rate in force today (`TaxedPrice`). It is for reading and quoting: billing works out an invoice's tax from its date.
   - A price slab (ADR 0026) goes by the value of one piece before tax, so a box's price is divided by its factor.
-  - Some prices that include tax fit neither side of a slab: ₹2,800 is ₹2,667 before tax at 5% (over ₹2,500) and ₹2,373 at 18% (under it). The lower rate is tried first, so these show at the higher rate. The billing PR decides this for invoices, with Nitin's CA.
+  - Some prices that include tax fit neither side of a slab: ₹2,800 is ₹2,667 before tax at 5% (over ₹2,500) and ₹2,373 at 18% (under it). The lower rate is tried first, so these show at the higher rate, and invoices will charge it (§7, point 4).
 - **MRP.** For an item whose prices include tax, a fixed price above the MRP is refused, and a pack's above the MRP of what it holds. For one whose prices don't, the page marks a price that passes the MRP once tax is added.
 - **An MRP that falls below a list price** is saved. The item's page then names each list affected, with a link, and the list's page marks the price until it is corrected.
 - **Cost and margin** go only to those who may see cost (ADR 0028 §4). The margin is the price before tax less the cost as entered. A price below cost is marked, never refused.
@@ -99,6 +99,7 @@ Prices the list works out are rounded **half up**, once, from the exact amount: 
 1. **The MRP is a ceiling.** A line whose price, tax included, is above the MRP is charged at the MRP, and the cashier sees "Price capped at MRP".
 2. **The cashier's discount limit counts only what is taken off the list price.** A list that saves 20% uses up none of a 5% limit.
 3. **An invoice line keeps its price's source and list,** whatever the list says later.
+4. **A tax-inclusive price that fits neither side of a price slab takes the higher rate.** For apparel, that is above ₹2,625 and up to and including ₹2,950. (Nitin, 11 December 2026; his CA confirms it when the test is written.)
 
 ## Consequences
 

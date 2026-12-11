@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Access\RoleEditorController;
 use App\Http\Controllers\Access\RoleIndexController;
+use App\Http\Controllers\Accounting\AccountsController;
+use App\Http\Controllers\Accounting\FinancialYearsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
@@ -205,6 +207,31 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::put('price-lists/{list}/items/{item}', [PriceListsController::class, 'updatePrices'])->whereUuid(['list', 'item'])->name('price-lists.prices.update');
             Route::post('price-lists/{list}/groups', [PriceListsController::class, 'storeGroup'])->whereUuid('list')->name('price-lists.groups.store');
             Route::post('price-lists/{list}/groups/{group}/remove', [PriceListsController::class, 'removeGroup'])->whereUuid(['list', 'group'])->name('price-lists.groups.remove');
+        });
+
+        // The books (ADR 0031): see with accounts.view; each change is
+        // checked again at the company. Locking is for Admins only.
+        Route::middleware('can:accounts.view')->group(function () {
+            Route::get('accounts', [AccountsController::class, 'index'])->name('accounts.index');
+            Route::get('financial-years', [FinancialYearsController::class, 'index'])->name('financial-years.index');
+        });
+        Route::middleware(['can:accounts.manage', 'throttle:60,1'])->group(function () {
+            Route::post('accounts', [AccountsController::class, 'store'])->name('accounts.store');
+            Route::put('accounts/{account}', [AccountsController::class, 'update'])->whereUuid('account')->name('accounts.update');
+            Route::post('accounts/{account}/archive', [AccountsController::class, 'archive'])->whereUuid('account')->name('accounts.archive');
+            Route::post('accounts/{account}/restore', [AccountsController::class, 'restore'])->whereUuid('account')->name('accounts.restore');
+            Route::post('account-groups', [AccountsController::class, 'storeGroup'])->name('account-groups.store');
+            Route::put('account-groups/{group}', [AccountsController::class, 'renameGroup'])->whereUuid('group')->name('account-groups.update');
+            Route::post('account-groups/{group}/archive', [AccountsController::class, 'archiveGroup'])->whereUuid('group')->name('account-groups.archive');
+            Route::post('account-groups/{group}/restore', [AccountsController::class, 'restoreGroup'])->whereUuid('group')->name('account-groups.restore');
+        });
+        Route::middleware(['can:financial_years.manage', 'throttle:20,1'])->prefix('financial-years')->name('financial-years.')->group(function () {
+            Route::post('open', [FinancialYearsController::class, 'open'])->name('open');
+            Route::post('begin', [FinancialYearsController::class, 'changeBegin'])->name('begin');
+        });
+        Route::middleware(['can:financial_years.lock', 'throttle:20,1'])->prefix('financial-years')->name('financial-years.')->group(function () {
+            Route::post('lock', [FinancialYearsController::class, 'lock'])->name('lock');
+            Route::post('unlock', [FinancialYearsController::class, 'unlock'])->name('unlock');
         });
 
         // E-invoicing coverage (ADR 0026 §6): see with taxes.view; declaring a

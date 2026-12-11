@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Business;
 
+use App\Accounting\ChartInstaller;
+use App\Accounting\FinancialYears;
 use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
@@ -25,7 +27,8 @@ use InvalidArgumentException;
 /**
  * Creates and changes companies and their branches (ADR 0025 §7, for the
  * setup wizard): companies.manage and branches.manage, checked where they
- * apply, GSTIN with its check character, and every change audited.
+ * apply, GSTIN with its check character, and every change audited. A new
+ * company gets its chart of accounts and financial years (ADR 0031).
  */
 final readonly class CompanyService
 {
@@ -34,24 +37,30 @@ final readonly class CompanyService
         private PermissionCatalogue $permissions,
         private Gate $gate,
         private AuditLogger $audit,
+        private ChartInstaller $chart,
+        private FinancialYears $years,
         private DatabaseManager $db,
     ) {}
 
     /**
      * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
+     * @param  string|null  $booksBeginOn  1 April of this financial year if left out
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function create(User $actor, array $data): Company
+    public function create(User $actor, array $data, ?string $booksBeginOn = null): Company
     {
         $this->assertTenantWide($actor, 'companies.manage');
         $data = $this->valid($data);
 
-        return $this->saving(function () use ($actor, $data): Company {
+        return $this->saving(function () use ($actor, $data, $booksBeginOn): Company {
             $company = new Company($data);
             $company->save();
 
-            $this->audit->record('company.created', $company, null, $data, RequestContext::fromRequest(request()), Actor::user($actor->id));
+            $by = Actor::user($actor->id);
+            $this->audit->record('company.created', $company, null, $data, RequestContext::fromRequest(request()), $by);
+            $this->chart->install($company, $by);
+            $this->years->ensureOpen($company, $by, $booksBeginOn);
 
             return $company;
         });
@@ -86,11 +95,20 @@ final readonly class CompanyService
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function setUpMain(User $actor, array $data, ?string $branchName, ?string $branchCode): Company
+    public function setUpMain(User $actor, array $data, ?string $branchName, ?string $branchCode, ?string $booksBeginOn = null): Company
     {
-        return $this->db->connection()->transaction(function () use ($actor, $data, $branchName, $branchCode): Company {
+        return $this->db->connection()->transaction(function () use ($actor, $data, $branchName, $branchCode, $booksBeginOn): Company {
             $company = Company::query()->whereNull('archived_at')->orderBy('created_at')->first();
-            $company = $company === null ? $this->create($actor, $data) : $this->update($actor, $company, $data);
+
+            if ($company === null) {
+                $company = $this->create($actor, $data, $booksBeginOn);
+            } else {
+                $company = $this->update($actor, $company, $data);
+
+                if ($booksBeginOn !== null && $booksBeginOn !== $this->years->beginOf($this->years->years($company))) {
+                    $this->years->changeBegin($actor, $company, $booksBeginOn);
+                }
+            }
 
             if (! Branch::query()->where('company_id', $company->id)->exists()) {
                 if ($branchName === null || $branchCode === null || trim($branchName) === '' || trim($branchCode) === '') {

@@ -162,6 +162,11 @@ final class TenantAccess
      */
     private function grants(MembershipRole $assignment, string $permission): bool
     {
+        // Whatever a role stores (ADR 0031).
+        if ($this->catalogue->isAdminOnly($permission) && ! $assignment->role->isAdmin()) {
+            return false;
+        }
+
         $held = $assignment->role->permissionKeys();
 
         if (in_array($permission, $held, true)) {

@@ -114,3 +114,20 @@ Schedule::command('support:expire')
     ->everyMinute()
     ->withoutOverlapping(5)
     ->runInBackground();
+
+/*
+|--------------------------------------------------------------------------
+| Financial years (ADR 0031)
+|--------------------------------------------------------------------------
+|
+| Just after midnight in India, open the financial year that has begun, in
+| every company that lacks it. On most nights there is nothing to do.
+|
+*/
+
+Schedule::command('financial-years:open')
+    ->dailyAt('00:05')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping(30)
+    ->runInBackground()
+    ->onFailure(fn () => Log::error('financial-years:open failed for at least one business. Its bills can\'t be posted on 1 April without a year.'));

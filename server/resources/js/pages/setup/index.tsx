@@ -1,5 +1,6 @@
 import { Form, Head } from '@inertiajs/react';
 import { useState } from 'react';
+import DateField from '@/components/date-field';
 import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
@@ -21,6 +22,9 @@ type Props = {
         gstin: string | null;
         state_code: string;
     } | null;
+    /** The day the books begin, or will if this is saved as it is. */
+    booksBeginOn: string;
+    booksEarliest: string;
     hasBranch: boolean;
     states: { code: string; name: string }[];
     format: string | null;
@@ -38,6 +42,8 @@ export default function Setup({
     steps,
     done,
     company,
+    booksBeginOn,
+    booksEarliest,
     hasBranch,
     states,
     format,
@@ -81,6 +87,8 @@ export default function Setup({
 
                 <BusinessStep
                     company={company}
+                    booksBeginOn={booksBeginOn}
+                    booksEarliest={booksEarliest}
                     hasBranch={hasBranch}
                     states={states}
                     title={titles.business}
@@ -114,11 +122,15 @@ export default function Setup({
 
 function BusinessStep({
     company,
+    booksBeginOn,
+    booksEarliest,
     hasBranch,
     states,
     title,
 }: {
     company: Props['company'];
+    booksBeginOn: string;
+    booksEarliest: string;
     hasBranch: boolean;
     states: Props['states'];
     title: string;
@@ -195,6 +207,20 @@ function BusinessStep({
                         id="company-gstin-error"
                         message={errors.gstin}
                     />
+                    <DateField
+                        id="books-begin-on"
+                        name="books_begin_on"
+                        label={t('Books begin on')}
+                        min={booksEarliest}
+                        defaultValue={booksBeginOn}
+                        shown={(date) => t('From :date', { date })}
+                        error={errors.books_begin_on}
+                    />
+                    <p className="text-sm text-muted-foreground">
+                        {t(
+                            'The day you start keeping accounts here, usually 1 April. You’ll enter what you owned and owed on it as opening balances.',
+                        )}
+                    </p>
                     {!hasBranch && (
                         <>
                             <Label htmlFor="branch-name">

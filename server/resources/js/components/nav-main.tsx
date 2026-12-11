@@ -1,7 +1,9 @@
 import { Link, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
+    BookOpen,
     Building2,
+    CalendarDays,
     Contact,
     FileCheck,
     IndianRupee,
@@ -43,6 +45,8 @@ export const navIcons: Record<string, LucideIcon> = {
     'users-round': UsersRound,
     'indian-rupee': IndianRupee,
     percent: Percent,
+    'book-open': BookOpen,
+    calendar: CalendarDays,
     'file-check': FileCheck,
     'life-buoy': LifeBuoy,
     settings: Settings,
