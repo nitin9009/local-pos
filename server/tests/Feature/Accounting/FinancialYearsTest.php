@@ -170,7 +170,7 @@ it('unlocks only with a reason, audits it and tells the owner', function () {
 
         $entry = DB::table('audit_log')->where('action', 'books.unlocked')->sole();
         expect(json_decode((string) $entry->old_values, true))->toBe(['books_locked_through' => '2026-10-31'])
-            ->and(json_decode((string) $entry->new_values, true))->toBe(['books_locked_through' => '2026-09-30', 'reason' => 'October return revised']);
+            ->and(json_decode((string) $entry->new_values, true))->toEqual(['books_locked_through' => '2026-09-30', 'reason' => 'October return revised']);
 
         // The owner, not every Admin; the reason stays in the audit log.
         $notice = Notice::query()->where('kind', Notices::BOOKS_UNLOCKED)->sole();

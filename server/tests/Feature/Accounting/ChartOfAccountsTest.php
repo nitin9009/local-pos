@@ -296,6 +296,8 @@ it('loads the page in the same number of queries however many accounts there are
         return $queries;
     };
 
+    // The first request of a test signs the user in.
+    $count();
     $few = assertMaxQueries(30, $count);
 
     $this->context->run($this->tenant, function () {

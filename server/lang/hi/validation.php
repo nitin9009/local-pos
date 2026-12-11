@@ -146,6 +146,7 @@ return [
         'category_id' => 'कैटेगरी',
         'city' => 'शहर',
         'code' => 'कोड',
+        'company' => 'कंपनी',
         'company_id' => 'कंपनी',
         'cost' => 'लागत',
         'counter_id' => 'काउंटर',

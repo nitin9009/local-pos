@@ -151,6 +151,7 @@ return [
         'category_id' => 'category',
         'city' => 'city',
         'code' => 'code',
+        'company' => 'company',
         'company_id' => 'company',
         'cost' => 'cost',
         'counter_id' => 'counter',
