@@ -17,7 +17,9 @@ use App\Settings\Gstin;
 use App\Support\FieldErrors;
 use App\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -138,6 +140,8 @@ it('checks a party’s GSTIN: required when registered, blank otherwise, well-fo
             ->and($refusal(['gstin' => partyGstin('96AAPFU0939F1Z')]))->toContain('which isn’t a GST state code')
             ->and($refusal(['gstin' => partyGstin('99AAPFU0939F1Z')]))->toContain('which isn’t a GST state code')
             ->and($refusal(['registration_type' => 'unregistered']))->toContain('Leave the GSTIN blank')
+            // A mistyped one is told so, whatever the registration says.
+            ->and($refusal(['registration_type' => 'consumer', 'gstin' => '27AAPFU0939F1ZA']))->toContain('doesn’t match the rest')
             ->and($refusal(['registration_type' => 'overseas']))->toContain('Leave the GSTIN blank');
 
         foreach (['sez_unit' => '08', 'sez_developer' => '33', 'composition' => '24'] as $type => $state) {
@@ -279,6 +283,35 @@ it('lets only the owner anonymise a party: personal fields blanked for good, the
         $this->parties->anonymise($this->admin, $registered);
         expect($registered->fresh()?->gstin)->toBe(partyGstin('27AAPFU0939F1Z'));
     });
+});
+
+it('asks for the password before anonymising, as turning off two-factor sign-in does', function () {
+    $party = $this->context->run($this->tenant, fn () => $this->parties->create($this->admin, partyData()));
+
+    // Not confirmed, or confirmed too long ago: nothing changes, and the
+    // password page leads back to the party.
+    foreach ([[], ['auth.password_confirmed_at' => time() - (int) config('auth.password_timeout') - 1]] as $session) {
+        $this->actingAs($this->admin)->withSession($session)->from(route('parties.edit', $party->id))
+            ->post(route('parties.anonymise', $party->id))
+            ->assertRedirect(route('password.confirm'))
+            ->assertSessionHas('url.intended', route('parties.edit', $party->id));
+        expect($this->context->run($this->tenant, fn () => $party->fresh()?->isAnonymised()))->toBeFalse();
+    }
+
+    $this->actingAs($this->admin)->withSession(['auth.password_confirmed_at' => time()])
+        ->from(route('parties.edit', $party->id))
+        ->post(route('parties.anonymise', $party->id))
+        ->assertRedirect(route('parties.edit', $party->id))
+        ->assertSessionHasNoErrors();
+    expect($this->context->run($this->tenant, fn () => $party->fresh()?->isAnonymised()))->toBeTrue();
+
+    // The same rule as two-factor sign-in, so the two can't drift apart.
+    $middleware = fn (string $route): array => Route::getRoutes()->getByName($route)?->gatherMiddleware() ?? [];
+    $aliases = Route::getMiddleware();
+    $confirms = fn (string $route): bool => collect($middleware($route))
+        ->contains(fn (mixed $name): bool => is_string($name) && ($aliases[$name] ?? $name) === RequirePassword::class);
+    expect($confirms('two-factor.disable'))->toBeTrue()
+        ->and($confirms('parties.anonymise'))->toBeTrue();
 });
 
 it('refuses to anonymise a party with a balance', function () {

@@ -8,6 +8,7 @@ import InputError from '@/components/input-error';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { isValidGstin } from '@/lib/gstin';
 import { tk, useTrans } from '@/lib/i18n';
 import {
     anonymise as anonymiseParty,
@@ -84,7 +85,7 @@ export default function PartyPage(props: Props) {
     const { t } = useTrans();
     const { party, canManageWholeBusiness, canAnonymise } = props;
     const { flash } = usePage();
-    const title = party === null ? t('Add a party') : party.name;
+    const title = party === null ? t('Add a customer or supplier') : party.name;
     const warnings = Array.isArray(flash?.partyWarnings)
         ? (flash.partyWarnings as unknown[]).filter(
               (line): line is string => typeof line === 'string',
@@ -120,7 +121,7 @@ export default function PartyPage(props: Props) {
                         href={partiesIndex.url()}
                         className="text-sm underline-offset-4 hover:underline"
                     >
-                        {t('All parties')}
+                        {t('All customers and suppliers')}
                     </Link>
                 </div>
 
@@ -193,7 +194,7 @@ export default function PartyPage(props: Props) {
                                     name: party.name,
                                 })}
                                 description={t(
-                                    'The name and contact details are removed for good and can’t be brought back. The party is archived.',
+                                    'The name and contact details are removed for good and can’t be brought back, and the party is archived. Because this can’t be undone, you may be asked for your password first; then choose Anonymise again.',
                                 )}
                                 confirmLabel={t('Anonymise the party')}
                             />
@@ -334,9 +335,21 @@ function PartyForm({
 }: Props) {
     const { t } = useTrans();
     const creating = party === null;
-    const [type, setType] = useState(party?.registration_type ?? 'regular');
     const [gstin, setGstin] = useState(party?.gstin ?? '');
     const [isCustomer, setIsCustomer] = useState(party?.is_customer ?? true);
+    const [isSupplier, setIsSupplier] = useState(party?.is_supplier ?? false);
+    // The registration someone chose, or the party already has. Until then
+    // a new party follows the boxes ticked (most customers are consumers,
+    // most suppliers registered), and is Regular once its GSTIN is typed.
+    const [chosenType, setChosenType] = useState(
+        party?.registration_type ?? null,
+    );
+    const [switched, setSwitched] = useState(false);
+    const type =
+        chosenType ??
+        (isCustomer && !isSupplier && !isValidGstin(gstin)
+            ? 'consumer'
+            : 'regular');
     const registered =
         registrationTypes.find((option) => option.value === type)?.registered ??
         false;
@@ -345,6 +358,21 @@ function PartyForm({
         (state) => state.code === gstin.trim().slice(0, 2),
     );
     const form = creating ? storeParty.form() : updateParty.form(party.id);
+
+    const typeGstin = (text: string) => {
+        setGstin(text);
+
+        // A valid GSTIN means a registered party: unregistered and
+        // consumer become Regular; composition and SEZ stay.
+        if (isValidGstin(text)) {
+            if (!registered) {
+                setChosenType(creating ? null : 'regular');
+                setSwitched(true);
+            }
+        } else {
+            setSwitched(false);
+        }
+    };
 
     return (
         <Form
@@ -405,8 +433,9 @@ function PartyForm({
                                         type="checkbox"
                                         name="is_supplier"
                                         value="1"
-                                        defaultChecked={
-                                            party?.is_supplier ?? false
+                                        checked={isSupplier}
+                                        onChange={(event) =>
+                                            setIsSupplier(event.target.checked)
                                         }
                                     />
                                     <Label htmlFor="party-supplier">
@@ -437,9 +466,10 @@ function PartyForm({
                                     required
                                     className={selectClass}
                                     value={type}
-                                    onChange={(event) =>
-                                        setType(event.target.value)
-                                    }
+                                    onChange={(event) => {
+                                        setChosenType(event.target.value);
+                                        setSwitched(false);
+                                    }}
                                 >
                                     {registrationTypes.map((option) => (
                                         <option
@@ -450,23 +480,36 @@ function PartyForm({
                                         </option>
                                     ))}
                                 </select>
+                                <p
+                                    aria-live="polite"
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    {switched &&
+                                        t(
+                                            'Changed to Regular, because the party has a GSTIN.',
+                                        )}
+                                </p>
                             </FormField>
 
-                            {registered && (
+                            {type !== 'overseas' && (
                                 <FormField
                                     id="party-gstin"
-                                    label={t('GSTIN')}
+                                    label={
+                                        registered
+                                            ? t('GSTIN')
+                                            : t('GSTIN (if registered)')
+                                    }
                                     error={errors.gstin}
                                 >
                                     <Input
                                         id="party-gstin"
                                         name="gstin"
-                                        required
+                                        required={registered}
                                         maxLength={15}
                                         className="font-mono uppercase"
                                         value={gstin}
                                         onChange={(event) =>
-                                            setGstin(event.target.value)
+                                            typeGstin(event.target.value)
                                         }
                                         autoComplete="off"
                                     />

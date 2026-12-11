@@ -45,7 +45,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 3.4.4 | `__Host-` cookie prefix | Met (staging/production) | `SESSION_COOKIE=__Host-local_pos_session` (deploy runbook) |
 | 3.5.1 | Users can revoke sessions and tokens | Met (devices) | Revoking a device deletes its tokens in the same transaction; its next request is refused (`DeviceApiTest`, `DevicesPageTest`, ADR 0022) |
 | 3.5.2 / 3.5.3 | Static API secrets avoided; tokens resist tampering | Met (devices) | Device tokens last an hour and are issued only for a challenge signed with the device's non-exportable ECDSA P-256 key; one-use 60-second nonces bound to tenant and device; tokens stored as SHA-256 (ADR 0022) |
-| 3.7.1 | Re-authentication before sensitive changes | Met | Fortify password confirmation before two-factor changes |
+| 3.7.1 | Re-authentication before sensitive changes | Met | Fortify password confirmation before two-factor changes; `RequirePassword` before anonymising a party (`PartiesTest`) |
 | — | No "remember me" that outlasts the session limits | Met | `IgnoreRememberMe`; `SessionSecurityTest` |
 
 ## V4 Access control
@@ -80,7 +80,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 
 | ASVS | Requirement | Status | Evidence |
 | --- | --- | --- | --- |
-| 8.3.4 | Personal data identified and protected | Partly met | Customers' and suppliers' contact details are identified (`Party::PERSONAL`, ADR 0029 §5): kept out of logs, flashed input and queue payloads; masked to roles without `parties.manage`; anonymised for good by the owner. The rest of DPDP handling (notices, retention, export) is planned (architecture §9) |
+| 8.3.4 | Personal data identified and protected | Partly met | Customers' and suppliers' contact details are identified (`Party::PERSONAL`, ADR 0029 §5): kept out of logs, flashed input and queue payloads; masked to roles without `parties.manage`; anonymised for good by the owner, after confirming the password. Why staff IP addresses and user agents are in the audit log, and for how long, is in the ADR 0015 amendment of 11 Dec 2026. The rest of DPDP handling (notices, retention, export) is planned (architecture §9) |
 | 9.1.1 | TLS for all client connections | Met | Force HTTPS (cPanel), HSTS, `upgrade-insecure-requests` |
 
 ## V14 Configuration

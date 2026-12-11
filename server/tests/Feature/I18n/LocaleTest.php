@@ -58,7 +58,7 @@ it('gives validation and sign-in errors in Hindi', function () {
     expect(sessionError('email'))->toBe('ये विवरण हमारे रिकॉर्ड से मेल नहीं खाते।');
 
     $this->withSession(['locale' => 'hi'])->post(route('login.store'), []);
-    expect(sessionError('email'))->toBe('ईमेल आवश्यक है।');
+    expect(sessionError('email'))->toBe('ईमेल पता लिखें।');
 });
 
 it('renders every page in both languages', function (string $locale) {

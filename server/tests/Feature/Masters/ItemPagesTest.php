@@ -300,7 +300,9 @@ it('shows what a barcode found: the variant or pack it scans as, with its own pr
             ->where('items.0.match.is_default', false)
             ->where('items.0.match.options', ['Size' => 'L'])
             ->where('items.0.match.sale_price_paise', 550_00)
+            ->where('items.0.match.pack.unit', 'Box')
             ->where('items.0.match.pack.factor', '10')
+            ->where('items.0.match.pack.base_unit', 'pcs')
             ->where('items.0.match.pack.price_paise', 4_800_00));
 
     // A SKU finds the variant, with no pack; a name search matches nothing in particular.
@@ -310,6 +312,40 @@ it('shows what a barcode found: the variant or pack it scans as, with its own pr
             ->where('items.0.match.pack', null));
     $this->actingAs($this->admin)->get(route('items.index', ['q' => 'round']))
         ->assertInertia(fn (Assert $page) => $page->where('items.0.match', null));
+});
+
+it('shows pack sizes by symbol and the item’s unit in the plural, in the reader’s language', function () {
+    $item = $this->context->run($this->tenant, function () {
+        $items = app(ItemService::class);
+        $unit = fn (string $key): Unit => Unit::query()->where('system_key', $key)->sole();
+        $rice = $items->create($this->admin, [
+            'name' => 'Rice',
+            'kind' => 'goods',
+            'category_id' => null,
+            'brand_id' => null,
+            'hsn_code' => null,
+            'tax_rate_id' => TaxRate::query()->where('system_key', 'gst_5')->sole()->id,
+            'base_unit_id' => $unit('kg')->id,
+            'prices_include_tax' => true,
+        ], ['sku' => null, 'options' => [], 'mrp_paise' => null, 'sale_price_paise' => 60_00]);
+        $items->addPack($this->admin, $rice, $unit('bag'), '25', 'both', null);
+
+        return $rice;
+    });
+
+    $this->actingAs($this->admin)->get(route('items.edit', $item->id))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('item.base_unit.symbol', 'kg')
+            ->where('item.base_unit.plural', 'Kilograms')
+            ->where('item.packs.0.symbol', 'bag')
+            ->where('item.packs.0.factor', '25'));
+
+    $this->admin->forceFill(['locale' => 'hi'])->save();
+    $this->actingAs($this->admin)->get(route('items.edit', $item->id))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('item.base_unit.symbol', 'kg')
+            ->where('item.base_unit.plural', 'किलोग्राम')
+            ->where('item.packs.0.symbol', 'बैग'));
 });
 
 it('says there are no active items, and links to the archived ones, only when every item is archived', function () {

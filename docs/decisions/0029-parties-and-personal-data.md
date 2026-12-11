@@ -119,6 +119,13 @@ A business starts with no groups. A customer is in at most one group; a supplier
 
 - **Billing (Phase 2)** chooses parties that are not archived, takes the place of supply from `state_code`, and enforces `credit_limit_paise` and `credit_days`. Each document keeps its own copy of the party's name, GSTIN and address at the time, so anonymising later doesn't change what an issued invoice says.
 - **PR-14** implements `PartyBalances::hasOpenBalance` from the party's ledger. Anonymising is then refused while a balance is open.
-- **DPDP work still to do:** a notice at collection, retention periods, and an export of a person's data. Anonymise covers erasure. Until production moves to India, the interim host holds test data only (ADR 0001).
+- **DPDP work still to do:** a notice at collection, retention periods, and an export of a person's data. Anonymise covers erasure. Staff IP addresses and user agents in the audit log are covered by the ADR 0015 amendment of 11 Dec 2026. Until production moves to India, the interim host holds test data only (ADR 0001).
 - **Foreign phone numbers** need a wider check and E.164 for other country codes; until then an overseas party's phone is blank.
 - A new log channel must have the `RedactPersonalData` tap (`PersonalDataLoggingTest` fails otherwise). A new queued job must not carry personal data, and must be added to that test's list.
+
+## Amendment (2026-12-11, after #67): confirming, and the form's defaults
+
+1. **Anonymising asks for the password.** `parties.anonymise` has the `RequirePassword` middleware, as turning off two-factor sign-in does, because it can't be undone. A password confirmed in this session within `auth.password_timeout` (3 hours by default) counts. The confirmation box says so.
+2. **A new party's GST registration follows its boxes** until someone chooses one: Consumer when only Customer is ticked, Regular otherwise. Typing a valid GSTIN (format and check character) changes Consumer or Unregistered to Regular; Composition and SEZ stay. The GSTIN field therefore shows for every type except Overseas. The server still decides (§3), and tells of a mistyped GSTIN first.
+3. **On screen, "customer or supplier"** replaces "party" in the list's button, the page title and the link back, to match the menu.
+4. **The interim decisions of #67 are approved** (Nitin, 11 Dec 2026): a party without a GSTIN counts as a person; anonymising keeps the GSTIN; phone numbers outside India are refused for now; archiving and restoring need whole-business rights.

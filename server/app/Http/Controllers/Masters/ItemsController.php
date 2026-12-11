@@ -94,7 +94,7 @@ final class ItemsController extends Controller
                 'hsn_retired' => $item->hsn_code !== null && isset($retired[$item->hsn_code]),
                 'tax_rate' => DefaultMasters::shownName('tax_rates', $item->taxRate->system_key, $item->taxRate->name),
                 'rate_today' => isset($today[$item->tax_rate_id]) ? self::rateText($today[$item->tax_rate_id]) : null,
-                'unit' => $item->baseUnit->symbol,
+                'unit' => self::unitSymbol($item->baseUnit),
                 'sku' => $item->defaultVariant?->sku,
                 'sale_price_paise' => $item->defaultVariant?->sale_price_paise,
                 'mrp_paise' => $item->defaultVariant?->mrp_paise,
@@ -188,7 +188,9 @@ final class ItemsController extends Controller
                 'base_unit' => [
                     'id' => $found->baseUnit->id,
                     'name' => self::unitName($found->baseUnit),
-                    'symbol' => $found->baseUnit->symbol,
+                    // For sentences: "Kilograms in one pack".
+                    'plural' => DefaultMasters::shownPlural($found->baseUnit->system_key, $found->baseUnit->name),
+                    'symbol' => self::unitSymbol($found->baseUnit),
                     'decimals' => $found->baseUnit->decimals,
                     'kind' => UnitKinds::kind($found->baseUnit->uqc_code),
                 ],
@@ -203,7 +205,7 @@ final class ItemsController extends Controller
                 ])->values()->all(),
                 'archived_packs' => $found->packs->whereNotNull('archived_at')->map(fn (ItemPack $pack): array => [
                     'id' => $pack->id,
-                    'unit' => self::unitName($pack->unit),
+                    'symbol' => self::unitSymbol($pack->unit),
                     'factor' => Decimal::trim($pack->factor),
                 ])->values()->all(),
                 'variants' => $variants->values()->map(fn (ItemVariant $variant): array => [
@@ -224,6 +226,7 @@ final class ItemsController extends Controller
                 'packs' => $packs->values()->map(fn (ItemPack $pack): array => [
                     'id' => $pack->id,
                     'unit' => self::unitName($pack->unit),
+                    'symbol' => self::unitSymbol($pack->unit),
                     'factor' => Decimal::trim($pack->factor),
                     'purpose' => $pack->purpose,
                     'price' => $pack->price_paise === null ? '' : Rupees::fromPaise($pack->price_paise),
@@ -297,13 +300,15 @@ final class ItemsController extends Controller
 
     public function storePack(Request $request, #[CurrentUser] User $user, string $item): RedirectResponse
     {
+        $found = Item::query()->with('baseUnit')->findOrFail($item);
         $input = $request->validate([
             'unit_id' => ['required', 'uuid'],
             'factor' => ['required', 'string', 'max:20'],
             'purpose' => ['required', 'string', Rule::in(ItemPack::PURPOSES)],
             'price' => ['nullable', 'string', 'max:20'],
+        ], [
+            'factor.required' => __('Enter how many :unit are in one pack.', ['unit' => self::unitSymbol($found->baseUnit)]),
         ]);
-        $found = Item::query()->with('baseUnit')->findOrFail($item);
         $unit = Unit::query()->findOrFail((string) $input['unit_id']);
         $price = self::paiseOrNull($input, 'price');
 
@@ -379,7 +384,7 @@ final class ItemsController extends Controller
             'units' => Unit::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'symbol', 'decimals', 'uqc_code', 'system_key'])->map(fn (Unit $unit): array => [
                 'id' => $unit->id,
                 'name' => self::unitName($unit),
-                'symbol' => $unit->symbol,
+                'symbol' => self::unitSymbol($unit),
                 'decimals' => $unit->decimals,
                 // What it counts or measures, for the pack units on offer.
                 'kind' => UnitKinds::kind($unit->uqc_code),
@@ -483,13 +488,19 @@ final class ItemsController extends Controller
             'pack' => $pack === null ? null : [
                 'unit' => self::unitName($pack->unit),
                 'factor' => Decimal::trim($pack->factor),
-                'base_unit' => self::unitName($item->baseUnit),
+                'base_unit' => self::unitSymbol($item->baseUnit),
                 'price_paise' => $pack->price_paise,
             ],
         ];
     }
 
-    /** A unit by its name in the reader's language, for sentences. */
+    /** A unit's symbol, for after a number: "25 kg". */
+    private static function unitSymbol(Unit $unit): string
+    {
+        return DefaultMasters::shownSymbol($unit->system_key, $unit->symbol);
+    }
+
+    /** A unit by its name in the reader's language. */
     private static function unitName(Unit $unit): string
     {
         return DefaultMasters::shownName('units', $unit->system_key, $unit->name);

@@ -83,6 +83,7 @@ type Variant = {
 type Pack = {
     id: string;
     unit: string;
+    symbol: string;
     factor: string;
     purpose: 'sale' | 'purchase' | 'both';
     price: string;
@@ -107,12 +108,12 @@ type Item = {
     hsn_code: string | null;
     hsn: HsnRow | null;
     tax_rate_id: string;
-    base_unit: Unit;
+    base_unit: Unit & { plural: string };
     prices_include_tax: boolean;
     archived: boolean;
     main_needs_options: boolean;
     archived_variants: { id: string; sku: string | null; options: Options }[];
-    archived_packs: { id: string; unit: string; factor: string }[];
+    archived_packs: { id: string; symbol: string; factor: string }[];
     variants: Variant[];
     packs: Pack[];
 };
@@ -411,13 +412,7 @@ function ArchivedItem({
                     </h2>
                     <ul className="grid gap-2 text-sm">
                         {item.packs.map((pack) => (
-                            <li key={pack.id}>
-                                {t('1 :pack = :factor :unit', {
-                                    pack: pack.unit,
-                                    factor: pack.factor,
-                                    unit: item.base_unit.name,
-                                })}
-                            </li>
+                            <li key={pack.id}>{packSize(item, pack, t)}</li>
                         ))}
                     </ul>
                 </section>
@@ -1418,7 +1413,20 @@ function VariantCard({
     );
 }
 
-/** "Box of 10 Pieces", in the reader's language. */
+/** "1 bag = 25 kg", in the reader's language: symbols after numbers. */
+function packSize(
+    item: Item,
+    pack: { symbol: string; factor: string },
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    return t('1 :pack = :factor :unit', {
+        pack: pack.symbol,
+        factor: pack.factor,
+        unit: item.base_unit.symbol,
+    });
+}
+
+/** "Box of 10 pcs", in the reader's language. */
 function packLabel(
     item: Item,
     packId: string,
@@ -1431,7 +1439,7 @@ function packLabel(
         : t(':pack of :factor :unit', {
               pack: pack.unit,
               factor: pack.factor,
-              unit: item.base_unit.name,
+              unit: item.base_unit.symbol,
           });
 }
 
@@ -1469,7 +1477,7 @@ function Packs({
             <p className="text-sm text-muted-foreground">
                 {t(
                     'A box, carton or other pack, and how many :unit it holds. Between units with a fixed conversion, such as kg and g, the conversion decides.',
-                    { unit: item.base_unit.name },
+                    { unit: item.base_unit.plural.toLocaleLowerCase() },
                 )}
             </p>
             {item.packs.length === 0 ? (
@@ -1487,11 +1495,7 @@ function Packs({
                                 className="grid gap-3 rounded-xl border p-4"
                             >
                                 <p id={nameId} className="font-medium">
-                                    {t('1 :pack = :factor :unit', {
-                                        pack: pack.unit,
-                                        factor: pack.factor,
-                                        unit: item.base_unit.name,
-                                    })}
+                                    {packSize(item, pack, t)}
                                     <span className="ml-2 text-sm text-muted-foreground">
                                         {purposes[pack.purpose]}
                                     </span>
@@ -1609,7 +1613,7 @@ function Packs({
                                 <FormField
                                     id="new-pack-factor"
                                     label={t(':unit in one pack', {
-                                        unit: item.base_unit.name,
+                                        unit: item.base_unit.plural,
                                     })}
                                     error={errors.factor}
                                 >
@@ -1680,11 +1684,7 @@ function Packs({
                                 className="flex flex-wrap items-center gap-3 text-sm"
                             >
                                 <span id={`archived-pack-${pack.id}`}>
-                                    {t('1 :pack = :factor :unit', {
-                                        pack: pack.unit,
-                                        factor: pack.factor,
-                                        unit: item.base_unit.name,
-                                    })}
+                                    {packSize(item, pack, t)}
                                 </span>
                                 {canManageWholeBusiness && (
                                     <ActionButton

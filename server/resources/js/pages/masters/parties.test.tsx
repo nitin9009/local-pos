@@ -126,7 +126,9 @@ describe('customers and suppliers pages', () => {
         expect(await violations(<PartiesIndex {...props} />)).toEqual([]);
         expect(screen.getByText('98xxxxxx21')).toBeTruthy();
         expect(screen.getByText('Anonymised')).toBeTruthy();
-        expect(screen.queryByRole('link', { name: 'Add a party' })).toBeNull();
+        expect(
+            screen.queryByRole('link', { name: 'Add a customer or supplier' }),
+        ).toBeNull();
 
         cleanup();
         render(<PartiesIndex {...props} parties={[]} hasArchived />);
@@ -138,21 +140,26 @@ describe('customers and suppliers pages', () => {
         ).toContain('archived=1');
     });
 
-    it('Add a party: the place of supply follows the registration', async () => {
+    it('Add a customer or supplier: the place of supply follows the registration', async () => {
         expect(
             await violations(<PartyPage {...options} party={null} />),
         ).toEqual([]);
 
         // Registered: a GSTIN, and the state from its first two digits.
+        const registration = screen.getByLabelText('GST registration');
+        fireEvent.change(registration, { target: { value: 'regular' } });
         const gstin = screen.getByLabelText('GSTIN');
-        fireEvent.change(gstin, { target: { value: '07AAPFU0939F1ZV' } });
+        fireEvent.change(gstin, { target: { value: '07AAPFU0939F' } });
         expect(screen.getByText('07 Delhi')).toBeTruthy();
         expect(screen.queryByLabelText('State (place of supply)')).toBeNull();
 
-        // A consumer: no GSTIN, the business's own state to start with.
-        const registration = screen.getByLabelText('GST registration');
+        // A consumer: the business's own state to start with.
         fireEvent.change(registration, { target: { value: 'consumer' } });
-        expect(screen.queryByLabelText('GSTIN')).toBeNull();
+        expect(
+            screen
+                .getByLabelText('GSTIN (if registered)')
+                .hasAttribute('required'),
+        ).toBe(false);
         expect(
             (
                 screen.getByLabelText(
@@ -161,14 +168,84 @@ describe('customers and suppliers pages', () => {
             ).value,
         ).toBe('27');
 
-        // Overseas: 96 Foreign Country, and no PIN code.
+        // Overseas: 96 Foreign Country, no GSTIN and no PIN code.
         fireEvent.change(registration, { target: { value: 'overseas' } });
+        expect(screen.queryByLabelText(/^GSTIN/)).toBeNull();
         expect(screen.getByText('96 Foreign Country')).toBeTruthy();
         expect(screen.queryByLabelText('PIN code')).toBeNull();
 
         // A supplier only has no customer group.
         fireEvent.click(screen.getByRole('checkbox', { name: 'Customer' }));
         expect(screen.queryByLabelText('Customer group')).toBeNull();
+    });
+
+    it('Defaults a customer to Consumer, and switches to Regular once a valid GSTIN is typed', () => {
+        render(<PartyPage {...options} party={null} />);
+        const registration = screen.getByLabelText(
+            'GST registration',
+        ) as HTMLSelectElement;
+        const supplier = screen.getByRole('checkbox', { name: 'Supplier' });
+
+        // Only Customer is ticked; a supplier is usually registered.
+        expect(registration.value).toBe('consumer');
+        fireEvent.click(supplier);
+        expect(registration.value).toBe('regular');
+        fireEvent.click(supplier);
+        expect(registration.value).toBe('consumer');
+
+        // A wrong check character isn't a GSTIN yet; typed in small
+        // letters, the right one is. The field stays where it was.
+        const gstin = screen.getByLabelText('GSTIN (if registered)');
+        fireEvent.change(gstin, { target: { value: '27AAPFU0939F1ZA' } });
+        expect(registration.value).toBe('consumer');
+        fireEvent.change(gstin, { target: { value: '27aapfu0939f1zv' } });
+        expect(registration.value).toBe('regular');
+        expect(
+            screen.getByText(
+                'Changed to Regular, because the party has a GSTIN.',
+            ),
+        ).toBeTruthy();
+        expect(screen.getByLabelText('GSTIN')).toBe(gstin);
+        expect(screen.getByText('27 Maharashtra')).toBeTruthy();
+
+        // Someone's own choice stands, whatever is ticked.
+        fireEvent.change(registration, { target: { value: 'composition' } });
+        fireEvent.click(supplier);
+        fireEvent.change(gstin, { target: { value: '27AAPFU0939F1ZV' } });
+        expect(registration.value).toBe('composition');
+    });
+
+    it('Keeps a saved party’s registration, until a GSTIN is typed', () => {
+        render(
+            <PartyPage
+                {...options}
+                party={{
+                    ...sharma,
+                    registration_type: 'unregistered',
+                    gstin: null,
+                }}
+            />,
+        );
+        const registration = screen.getByLabelText(
+            'GST registration',
+        ) as HTMLSelectElement;
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Supplier' }));
+        expect(registration.value).toBe('unregistered');
+        fireEvent.change(screen.getByLabelText('GSTIN (if registered)'), {
+            target: { value: '29AAPFU0939F1ZR' },
+        });
+        expect(registration.value).toBe('regular');
+    });
+
+    it('Warns that anonymising can’t be undone and asks for the password', () => {
+        render(<PartyPage {...options} party={sharma} />);
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Anonymise this party' }),
+        );
+        expect(
+            screen.getByText(/can’t be undone.*asked for your password/),
+        ).toBeTruthy();
     });
 
     it('A party, with every error by its field and the warnings after saving', async () => {

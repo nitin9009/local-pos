@@ -46,6 +46,25 @@ final readonly class DefaultMasters
         'bottle' => ['Bottle', 'btl', 'BTL', 0],
     ];
 
+    /** system_key => the plural, for sentences: "Kilograms in one pack". */
+    public const UNIT_PLURALS = [
+        'pcs' => 'Pieces',
+        'nos' => 'Numbers',
+        'kg' => 'Kilograms',
+        'g' => 'Grams',
+        'l' => 'Litres',
+        'ml' => 'Millilitres',
+        'm' => 'Metres',
+        'cm' => 'Centimetres',
+        'dozen' => 'Dozens',
+        'box' => 'Boxes',
+        'bag' => 'Bags',
+        'pack' => 'Packs',
+        'pair' => 'Pairs',
+        'set' => 'Sets',
+        'bottle' => 'Bottles',
+    ];
+
     /** system_key => [from unit, to unit, factor]: 1 from = factor to. */
     public const CONVERSIONS = [
         'kg_g' => ['kg', 'g', '1000'],
@@ -122,6 +141,32 @@ final readonly class DefaultMasters
         $default = self::defaultName($table, $systemKey);
 
         return $default !== null && $default === $name ? (string) __($default) : $name;
+    }
+
+    /**
+     * A unit's plural for sentences ("Kilograms in one pack"), in the
+     * reader's language. A unit the business named is as it wrote it: only
+     * the defaults have a plural.
+     */
+    public static function shownPlural(?string $systemKey, string $name): string
+    {
+        $default = self::defaultName('units', $systemKey);
+
+        return $default !== null && $default === $name && isset(self::UNIT_PLURALS[$systemKey])
+            ? (string) __(self::UNIT_PLURALS[$systemKey])
+            : $name;
+    }
+
+    /**
+     * A unit's symbol for after a number ("25 kg"), in the reader's
+     * language while it is the default's; otherwise as the business wrote
+     * it. Never send it to a form that saves the symbol.
+     */
+    public static function shownSymbol(?string $systemKey, string $symbol): string
+    {
+        $default = $systemKey === null ? null : (self::UNITS[$systemKey][1] ?? null);
+
+        return $default !== null && $default === $symbol ? (string) __($default) : $symbol;
     }
 
     /**
