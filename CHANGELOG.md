@@ -22,6 +22,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - the owner can **anonymise** a party for good: its name and contact details are blanked, the record and its GST details stay for documents, and it is archived. Refused while the party has a balance, once balances exist (PR-14).
 - Both tables are tenant tables under row-level security, never deleted, with `(tenant_id, updated_at)` for counter sync.
 
+### Security (advisories published 1–9 December 2026)
+
+- Lock file only: laravel/framework 13.44.1 → 13.46.0, guzzlehttp/guzzle 8.6.0 → 8.7.0, nesbot/carbon 3.15.1 → 3.15.2, and guzzlehttp/psr7 3.6.0 → 3.6.1 (Guzzle needs it). Clears the 14 advisories in issue #68 and after it, which blocked CI and deploys.
+
 ### Fixed (after testing #65 on staging)
 
 - **The app's own field errors always show:** every form turns off the browser's validation (`noValidate`), so an empty field no longer brings up the browser's English popup. `required` stays on the controls for screen readers, and a Vitest guard fails if a form opens without `noValidate`.
