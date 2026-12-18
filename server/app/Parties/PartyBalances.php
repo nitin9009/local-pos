@@ -23,6 +23,7 @@ class PartyBalances
     {
         return VoucherLine::query()
             ->where('party_id', $party->id)
+            ->select('company_id')
             ->groupBy('company_id')
             ->havingRaw('sum(debit_paise) <> sum(credit_paise)')
             ->toBase()
