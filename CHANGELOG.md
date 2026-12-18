@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (advisories published 16–17 December 2026)
+
+- Lock file only, patch releases within the current minors: symfony/serializer, http-foundation, http-kernel, error-handler, mailer, mime and routing 8.2.0 → 8.2.2 (with event-dispatcher and var-dumper 8.2.1, and the mbstring and deepclone polyfills 1.44.1), and guzzlehttp/guzzle 8.7.0 → 8.8.1 with guzzlehttp/psr7 3.7.0. Clears the 35 advisories that failed CI on `main` and the scheduled security audit, and so blocked the deploy of 13a.
+- Guzzle moves up a minor version: its fix was released only in 8.8.1.
+- Our code doesn't use the Symfony Serializer. It comes in through Fortify → laravel/passkeys → web-auth/webauthn-lib, and passkeys are not turned on.
+
 ### Added (PR-13a: chart of accounts and financial years, ADR 0031)
 
 - **Accounts → Chart of accounts,** one per company: Tally's 28 groups with plain words beside them, and built-in accounts for cash, sales, purchases, GST (with reverse charge) and common expenses. Add, rename, move, archive and restore your own. Existing companies get theirs with this deploy.
