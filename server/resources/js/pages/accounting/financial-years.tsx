@@ -30,6 +30,7 @@ type Books = {
     latest: string;
     yesterday: string;
     last_month_end: string;
+    has_postings: boolean;
     canManage: boolean;
     canLock: boolean;
 };
@@ -187,46 +188,55 @@ function Begin({ books }: { books: Books }) {
                     { date: formatCalendarDate(books.begin_on, locale) },
                 )}
             </p>
-            {books.canManage && books.locked_through !== null && (
+            {books.has_postings && (
                 <p className="text-sm text-muted-foreground">
-                    {t('To change the day, unlock the books first.')}
+                    {t('Fixed: entries have been posted.')}
                 </p>
             )}
-            {books.canManage && books.locked_through === null && (
-                <Form
-                    noValidate
-                    {...begin.form()}
-                    options={{ preserveScroll: true }}
-                    className="grid gap-3"
-                >
-                    {({ processing, errors }) => (
-                        <>
-                            <FormErrors errors={errors} />
-                            <CompanyField books={books} />
-                            <DateField
-                                id="books-begin-on"
-                                name="books_begin_on"
-                                label={t('Books begin on')}
-                                min={books.earliest}
-                                max={books.latest}
-                                defaultValue={books.begin_on ?? ''}
-                                shown={(date) => t('From :date', { date })}
-                                error={errors.books_begin_on}
-                            />
-                            <div>
-                                <Button
-                                    type="submit"
-                                    size="sm"
-                                    variant="secondary"
-                                    disabled={processing}
-                                >
-                                    {t('Change the day')}
-                                </Button>
-                            </div>
-                        </>
-                    )}
-                </Form>
-            )}
+            {!books.has_postings &&
+                books.canManage &&
+                books.locked_through !== null && (
+                    <p className="text-sm text-muted-foreground">
+                        {t('To change the day, unlock the books first.')}
+                    </p>
+                )}
+            {!books.has_postings &&
+                books.canManage &&
+                books.locked_through === null && (
+                    <Form
+                        noValidate
+                        {...begin.form()}
+                        options={{ preserveScroll: true }}
+                        className="grid gap-3"
+                    >
+                        {({ processing, errors }) => (
+                            <>
+                                <FormErrors errors={errors} />
+                                <CompanyField books={books} />
+                                <DateField
+                                    id="books-begin-on"
+                                    name="books_begin_on"
+                                    label={t('Books begin on')}
+                                    min={books.earliest}
+                                    max={books.latest}
+                                    defaultValue={books.begin_on ?? ''}
+                                    shown={(date) => t('From :date', { date })}
+                                    error={errors.books_begin_on}
+                                />
+                                <div>
+                                    <Button
+                                        type="submit"
+                                        size="sm"
+                                        variant="secondary"
+                                        disabled={processing}
+                                    >
+                                        {t('Change the day')}
+                                    </Button>
+                                </div>
+                            </>
+                        )}
+                    </Form>
+                )}
         </section>
     );
 }

@@ -112,7 +112,7 @@ export default function VouchersPage({ companies, book }: Props) {
                                 <tr>
                                     <th
                                         scope="col"
-                                        className="px-3 py-2 font-medium"
+                                        className="px-3 py-2 font-medium whitespace-nowrap"
                                     >
                                         {t('Number')}
                                     </th>
@@ -145,7 +145,7 @@ export default function VouchersPage({ companies, book }: Props) {
                             <tbody>
                                 {book.vouchers.map((voucher) => (
                                     <tr key={voucher.id} className="border-t">
-                                        <td className="px-3 py-2 font-medium">
+                                        <td className="px-3 py-2 font-medium whitespace-nowrap">
                                             <Link
                                                 href={show.url(voucher.id)}
                                                 className="underline-offset-4 hover:underline"

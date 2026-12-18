@@ -391,11 +391,16 @@ final readonly class PostingService
             }
 
             if ($account->isArchived()) {
-                $refusals->add("lines.{$i}.account_id", (string) __('The account “:name” is archived. Restore it, or choose another.', ['name' => $account->name]));
+                $refusals->add("lines.{$i}.account_id", (string) __('The account “:name” is archived. Restore it, or choose another.', ['name' => $account->shownName()]));
             }
 
             if ($opening && ! in_array($account->group->nature, ['asset', 'liability'], true)) {
                 $refusals->add("lines.{$i}.account_id", (string) __('Opening balances are for assets and liabilities only: income and expenses start each year at zero.'));
+            }
+
+            // Opening stock comes from the stock ledger (PR-14), so the two can't disagree.
+            if ($opening && $account->system_key === 'stock') {
+                $refusals->add("lines.{$i}.account_id", (string) __('Opening stock is entered item by item with the stock, not here.'));
             }
 
             $wants = match ($account->system_key) {

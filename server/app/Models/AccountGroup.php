@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Accounting\ChartOfAccounts;
 use App\Models\Concerns\ArchivedNeverDeleted;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -37,6 +38,12 @@ class AccountGroup extends Model
     public function isBuiltIn(): bool
     {
         return $this->system_key !== null;
+    }
+
+    /** The name to show: a built-in group's in the reader's language. */
+    public function shownName(): string
+    {
+        return ChartOfAccounts::groupName($this->system_key, $this->name);
     }
 
     protected function casts(): array

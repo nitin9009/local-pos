@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after testing #79 on staging)
+
+- **Reversing a voucher** now dates the reversal in the original's period: the day it was posted, or the first open day (box ticked, reason shown) when that day is locked. It used to default to today.
+- **The owner's notice of an unlock** shows the reason.
+- **Financial years:** once anything is posted, the day the books begin shows as fixed, without the form or the unlock hint.
+- **Built-in account names in Hindi** on the voucher pages and forms, as on the chart of accounts.
+- **Voucher numbers** no longer wrap in the list.
+- **Opening balances** no longer take Stock-in-hand. Opening stock comes from the stock ledger (PR-14), so the two can't disagree.
+
 ### Added (PR-13b: vouchers and the Posting Service, ADR 0031)
 
 - **Accounts → Vouchers:** everything posted to a company's books, newest first, with each voucher's lines and both of its dates.

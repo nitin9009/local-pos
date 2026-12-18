@@ -124,6 +124,7 @@ const books = {
     latest: '2027-03-31',
     yesterday: '2026-12-09',
     last_month_end: '2026-11-30',
+    has_postings: false,
     canManage: true,
     canLock: true,
 };
@@ -268,5 +269,26 @@ describe('Financial years', () => {
         ).toBeTruthy();
         expect(screen.queryByRole('button')).toBeNull();
         expect(screen.queryByRole('navigation')).toBeNull();
+    });
+
+    it('Once something is posted, the day the books begin is fixed', () => {
+        render(
+            <FinancialYearsPage
+                companies={companies}
+                books={{
+                    ...books,
+                    has_postings: true,
+                    locked_through: '2026-11-30',
+                }}
+            />,
+        );
+
+        expect(
+            screen.getByText('Fixed: entries have been posted.'),
+        ).toBeTruthy();
+        expect(screen.queryByLabelText('Books begin on')).toBeNull();
+        expect(
+            screen.queryByText('To change the day, unlock the books first.'),
+        ).toBeNull();
     });
 });

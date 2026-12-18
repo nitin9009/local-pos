@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Accounting\DraftLine;
+use App\Accounting\FinancialYears;
 use App\Accounting\PostingService;
 use App\Accounting\VoucherDraft;
 use App\Business\CompanyService;
@@ -94,7 +95,9 @@ it('posts a journal from the page, shows it, lists it and reverses it', function
         ->where('voucher.posted_by', 'Kiran Accountant')
         ->where('voucher.lines.1.party', 'Ravi Kumar')
         ->where('voucher.lines.0.debit_paise', 125050)
-        ->where('canReverse', true));
+        ->where('canReverse', true)
+        // Reversed in its own period: the day it was posted, which is open.
+        ->where('reverseDefaults', ['date' => '2026-12-01', 'first_open_day' => false, 'locked_through' => null]));
 
     $this->get(route('vouchers.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('accounting/vouchers')
@@ -140,7 +143,8 @@ it('shows each refusal by its field', function () {
 it('posts opening balances from the page', function () {
     $this->actingAs($this->accountant)->get(route('opening-balances.create'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->where('kind', 'opening')
-        ->where('book.accounts', fn ($accounts) => ! collect($accounts)->contains(fn (array $account): bool => $account['id'] === pageAccount($this->company, 'sales'))));
+        // No income or expenses, and no stock: opening stock comes from the stock ledger.
+        ->where('book.accounts', fn ($accounts) => ! collect($accounts)->contains(fn (array $account): bool => in_array($account['id'], [pageAccount($this->company, 'sales'), pageAccount($this->company, 'stock')], true))));
 
     $this->from(route('opening-balances.create'))->post(route('opening-balances.store'), [
         'company_id' => $this->company->id,
@@ -238,4 +242,34 @@ it('never names a party in the audit log', function () {
     $values = $this->context->run($this->tenant, fn () => DB::table('audit_log')->where('action', 'voucher.posted')->value('new_values'));
     expect((string) $values)->not->toContain('Ravi')
         ->and((string) $values)->toContain($this->customer->id);
+});
+
+it('dates a reversal on the first open day, with the box ticked, when the voucher’s day is locked', function () {
+    $voucher = $this->context->run($this->tenant, function (): Voucher {
+        $voucher = app(PostingService::class)->post($this->accountant, $this->company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-01', [
+            new DraftLine(pageAccount($this->company, 'cash'), 100, 0),
+            new DraftLine(pageAccount($this->company, 'sales'), 0, 100),
+        ]));
+        app(FinancialYears::class)->lock($this->owner, $this->company, '2026-12-05');
+
+        return $voucher;
+    });
+
+    $this->actingAs($this->accountant)->get(route('vouchers.show', $voucher->id))->assertInertia(fn (Assert $page) => $page
+        ->where('reverseDefaults', ['date' => '2026-12-06', 'first_open_day' => true, 'locked_through' => '2026-12-05']));
+});
+
+it('shows built-in account and group names in the reader’s language', function () {
+    $this->accountant->forceFill(['locale' => 'hi'])->save();
+    $voucher = $this->context->run($this->tenant, fn (): Voucher => app(PostingService::class)->post($this->accountant, $this->company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-01', [
+        new DraftLine(pageAccount($this->company, 'cash'), 100, 0),
+        new DraftLine(pageAccount($this->company, 'sales'), 0, 100),
+    ])));
+    $hindi = json_decode((string) file_get_contents(lang_path('hi.json')), true);
+
+    $this->actingAs($this->accountant)->get(route('vouchers.show', $voucher->id))->assertInertia(fn (Assert $page) => $page
+        ->where('voucher.lines.0.account', $hindi['Cash'])
+        ->where('voucher.lines.1.account', $hindi['Sales']));
+    $this->get(route('journals.create'))->assertInertia(fn (Assert $page) => $page
+        ->where('book.accounts', fn ($accounts) => collect($accounts)->contains(fn (array $account): bool => $account['name'] === $hindi['Sales'] && $account['group'] === $hindi['Sales Accounts'])));
 });

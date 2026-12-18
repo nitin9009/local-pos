@@ -21,6 +21,7 @@ use App\Support\FieldErrors;
 use App\Support\Refusals;
 use App\Support\Rupees;
 use App\Tax\TaxRates;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -69,7 +70,7 @@ final class VouchersController extends Controller
         $company = Company::query()->findOrFail($voucher->company_id);
         abort_unless($this->access->can($user, 'accounts.view', $company), 403);
 
-        $voucher->load(['lines.account:id,name', 'lines.party:id,name', 'reverses:id,number', 'reversal:id,number,reverses_voucher_id', 'poster:id,name']);
+        $voucher->load(['lines.account:id,name,system_key', 'lines.party:id,name', 'reverses:id,number', 'reversal:id,number,reverses_voucher_id', 'poster:id,name']);
 
         return Inertia::render('accounting/voucher', [
             'voucher' => [
@@ -89,15 +90,38 @@ final class VouchersController extends Controller
                 'reversal' => $voucher->reversal === null ? null : ['id' => $voucher->reversal->id, 'number' => $voucher->reversal->number],
                 'lines' => $voucher->lines->map(fn (VoucherLine $line): array => [
                     'line_no' => $line->line_no,
-                    'account' => $line->account->name,
+                    'account' => $line->account->shownName(),
                     'party' => $line->party?->name,
                     'debit_paise' => $line->debit_paise,
                     'credit_paise' => $line->credit_paise,
                 ])->values()->all(),
             ],
             'canReverse' => ! $voucher->isReversal() && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
-            'today' => TaxRates::today()->toDateString(),
+            'reverseDefaults' => self::reverseDefaults($voucher, $company),
         ]);
+    }
+
+    /**
+     * A reversal belongs in the original's period: dated the day the
+     * original was posted when that day is open; otherwise the first open
+     * day, with "post on the first open day" ticked and the lock named.
+     *
+     * @return array{date: string, first_open_day: bool, locked_through: string|null}
+     */
+    private static function reverseDefaults(Voucher $voucher, Company $company): array
+    {
+        $posted = $voucher->posting_date->toDateString();
+        $locked = $company->books_locked_through?->toDateString();
+
+        if ($locked === null || $posted > $locked) {
+            return ['date' => $posted, 'first_open_day' => false, 'locked_through' => null];
+        }
+
+        return [
+            'date' => CarbonImmutable::parse($locked, TaxRates::TIMEZONE)->addDay()->toDateString(),
+            'first_open_day' => true,
+            'locked_through' => $locked,
+        ];
     }
 
     public function createJournal(Request $request, #[CurrentUser] User $user, PartyList $parties): Response
@@ -210,14 +234,15 @@ final class VouchersController extends Controller
     {
         $years = $this->years->years($company);
         $accounts = Account::query()
-            ->with('group:id,name,nature')
+            ->with('group:id,name,nature,system_key')
             ->where('company_id', $company->id)
             ->whereNull('archived_at')
             ->orderBy('name')
             ->get(['id', 'group_id', 'name', 'system_key']);
 
         if ($kind === 'opening') {
-            $accounts = $accounts->filter(fn (Account $account): bool => $account->system_key !== 'opening_difference'
+            // Opening stock comes from the stock ledger (PR-14), not from here.
+            $accounts = $accounts->filter(fn (Account $account): bool => ! in_array($account->system_key, ['opening_difference', 'stock'], true)
                 && in_array($account->group->nature, ['asset', 'liability'], true));
         }
 
@@ -229,14 +254,14 @@ final class VouchersController extends Controller
             'has_postings' => PostingService::hasPostings($company),
             'accounts' => $accounts->map(fn (Account $account): array => [
                 'id' => $account->id,
-                'name' => $account->name,
-                'group' => $account->group->name,
+                'name' => $account->shownName(),
+                'group' => $account->group->shownName(),
                 'party' => match ($account->system_key) {
                     'customers' => 'customer',
                     'suppliers' => 'supplier',
                     default => null,
                 },
-            ])->values()->all(),
+            ])->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)->values()->all(),
         ];
     }
 

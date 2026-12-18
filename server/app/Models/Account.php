@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Accounting\ChartOfAccounts;
 use App\Models\Concerns\ArchivedNeverDeleted;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -34,6 +35,16 @@ class Account extends Model
     use HasUuids;
 
     protected $fillable = ['company_id', 'group_id', 'name'];
+
+    /**
+     * The name to show: a built-in account in the reader's language until
+     * the business renames it (ChartOfAccounts::accountName). Never send it
+     * to a form that saves the name.
+     */
+    public function shownName(): string
+    {
+        return ChartOfAccounts::accountName($this->system_key, $this->name);
+    }
 
     /** @return BelongsTo<AccountGroup, $this> */
     public function group(): BelongsTo
