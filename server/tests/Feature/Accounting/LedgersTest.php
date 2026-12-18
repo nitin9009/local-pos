@@ -57,18 +57,18 @@ beforeEach(function () {
     });
 });
 
-function bookAccount(Company $company, string $key): Account
+function tbAccount(Company $company, string $key): Account
 {
     return Account::query()->where('company_id', $company->id)->where('system_key', $key)->firstOrFail();
 }
 
-function bookLine(Company $company, string $key, int $debit, int $credit, ?Party $party = null): DraftLine
+function tbLine(Company $company, string $key, int $debit, int $credit, ?Party $party = null): DraftLine
 {
-    return new DraftLine(bookAccount($company, $key)->id, $debit, $credit, $party?->id);
+    return new DraftLine(tbAccount($company, $key)->id, $debit, $credit, $party?->id);
 }
 
 /** Posts the vouchers in the comment at the top. */
-function postTheYearBooks(): void
+function tbPostTheBooks(): void
 {
     $test = test();
     $test->context->run($test->tenant, function () use ($test): void {
@@ -79,25 +79,25 @@ function postTheYearBooks(): void
             new VoucherDraft($kind, $kind === 'opening' ? 'opening_entry' : 'journal_entry', (string) Str::uuid7(), $date, $lines, $narration, false),
         );
 
-        $post('opening', '', [bookLine($company, 'cash', 5_000_000, 0), bookLine($company, 'capital', 0, 5_000_000)]);
-        $post('journal', '2025-06-15', [bookLine($company, 'customers', 1_000_000, 0, $test->customer), bookLine($company, 'sales', 0, 1_000_000)], 'Wholesale order');
-        $post('journal', '2025-09-01', [bookLine($company, 'rent', 200_000, 0), bookLine($company, 'cash', 0, 200_000)]);
-        $post('journal', '2026-05-10', [bookLine($company, 'cash', 300_000, 0), bookLine($company, 'customers', 0, 300_000, $test->customer)], 'Ravi paid in cash');
-        $post('journal', '2026-06-01', [bookLine($company, 'customers', 400_000, 0, $test->customer), bookLine($company, 'sales', 0, 400_000)]);
-        $post('journal', '2026-12-01', [bookLine($company, 'rent', 100_000, 0), bookLine($company, 'cash', 0, 100_000)]);
+        $post('opening', '', [tbLine($company, 'cash', 5_000_000, 0), tbLine($company, 'capital', 0, 5_000_000)]);
+        $post('journal', '2025-06-15', [tbLine($company, 'customers', 1_000_000, 0, $test->customer), tbLine($company, 'sales', 0, 1_000_000)], 'Wholesale order');
+        $post('journal', '2025-09-01', [tbLine($company, 'rent', 200_000, 0), tbLine($company, 'cash', 0, 200_000)]);
+        $post('journal', '2026-05-10', [tbLine($company, 'cash', 300_000, 0), tbLine($company, 'customers', 0, 300_000, $test->customer)], 'Ravi paid in cash');
+        $post('journal', '2026-06-01', [tbLine($company, 'customers', 400_000, 0, $test->customer), tbLine($company, 'sales', 0, 400_000)]);
+        $post('journal', '2026-12-01', [tbLine($company, 'rent', 100_000, 0), tbLine($company, 'cash', 0, 100_000)]);
     });
 }
 
-function ledgerAccountId(string $key): string
+function tbAccountId(string $key): string
 {
     $test = test();
 
-    return $test->context->run($test->tenant, fn (): string => bookAccount($test->company, $key)->id);
+    return $test->context->run($test->tenant, fn (): string => tbAccount($test->company, $key)->id);
 }
 
 it('shows an account’s ledger for the financial year so far: opening balance, running balance, totals', function () {
-    postTheYearBooks();
-    $cash = ledgerAccountId('cash');
+    tbPostTheBooks();
+    $cash = tbAccountId('cash');
 
     $response = assertMaxQueries(25, fn () => $this->actingAs($this->accountant)->get(route('ledgers.account', $cash)));
 
@@ -126,8 +126,8 @@ it('shows an account’s ledger for the financial year so far: opening balance, 
 });
 
 it('starts an income or expense account at nil each financial year', function () {
-    postTheYearBooks();
-    $sales = ledgerAccountId('sales');
+    tbPostTheBooks();
+    $sales = tbAccountId('sales');
 
     $this->actingAs($this->accountant)->get(route('ledgers.account', $sales))->assertInertia(fn (Assert $page) => $page
         ->where('subject.resets_yearly', true)
@@ -152,8 +152,8 @@ it('starts an income or expense account at nil each financial year', function ()
 });
 
 it('carries the balance to the next page of a ledger', function () {
-    postTheYearBooks();
-    $cash = ledgerAccountId('cash');
+    tbPostTheBooks();
+    $cash = tbAccountId('cash');
     $first = $this->context->run($this->tenant, fn () => app(Ledgers::class)->accountLines($this->company, $cash, '2026-04-01', '2026-12-10')->first());
 
     $this->actingAs($this->accountant)
@@ -168,9 +168,9 @@ it('carries the balance to the next page of a ledger', function () {
 });
 
 it('shows the party on each line of Customers, and a party’s own ledger in a company', function () {
-    postTheYearBooks();
+    tbPostTheBooks();
 
-    $this->actingAs($this->accountant)->get(route('ledgers.account', ledgerAccountId('customers')))->assertInertia(fn (Assert $page) => $page
+    $this->actingAs($this->accountant)->get(route('ledgers.account', tbAccountId('customers')))->assertInertia(fn (Assert $page) => $page
         ->where('statement.lines.0.own', 'Ravi Kumar')
         ->where('statement.lines.0.particulars.name', 'Cash'));
 
@@ -192,12 +192,12 @@ it('shows the party on each line of Customers, and a party’s own ledger in a c
 });
 
 it('names built-in accounts in the reader’s language on the ledger and the trial balance', function () {
-    postTheYearBooks();
+    tbPostTheBooks();
     $hindi = User::factory()->create(['locale' => 'hi']);
     $this->context->run($this->tenant, fn () => giveRole($hindi, 'accountant', $this->company));
     $words = json_decode((string) file_get_contents(lang_path('hi.json')), true);
 
-    $this->actingAs($hindi)->get(route('ledgers.account', ledgerAccountId('sales')))->assertInertia(fn (Assert $page) => $page
+    $this->actingAs($hindi)->get(route('ledgers.account', tbAccountId('sales')))->assertInertia(fn (Assert $page) => $page
         ->where('subject.name', $words['Sales'])
         ->where('subject.group', $words['Sales Accounts'])
         ->where('statement.lines.0.particulars.name', 'Ravi Kumar'));
@@ -209,7 +209,7 @@ it('names built-in accounts in the reader’s language on the ledger and the tri
 });
 
 it('refuses days the wrong way round, a day that isn’t one, and another company’s account', function () {
-    $cash = ledgerAccountId('cash');
+    $cash = tbAccountId('cash');
 
     $this->actingAs($this->accountant)->from(route('ledgers.account', $cash))
         ->get(route('ledgers.account', [$cash, 'from' => '2026-12-01', 'to' => '2026-11-01']))
@@ -235,7 +235,7 @@ it('refuses days the wrong way round, a day that isn’t one, and another compan
 });
 
 it('balances the trial balance, with last year’s profit as one row', function () {
-    postTheYearBooks();
+    tbPostTheBooks();
 
     $response = assertMaxQueries(25, fn () => $this->actingAs($this->accountant)->get(route('trial-balance.index')));
 
@@ -255,7 +255,7 @@ it('balances the trial balance, with last year’s profit as one row', function 
         expect($groups('asset')['Current Assets']['balance'])->toBe(6_100_000)
             ->and($groups('asset')['Current Assets']['depth'])->toBe(0)
             ->and($groups('asset')['Cash-in-hand']['depth'])->toBe(1)
-            ->and($groups('asset')['Cash-in-hand']['accounts'])->toBe([['id' => ledgerAccountId('cash'), 'name' => 'Cash', 'balance' => 5_000_000]])
+            ->and($groups('asset')['Cash-in-hand']['accounts'])->toBe([['id' => tbAccountId('cash'), 'name' => 'Cash', 'balance' => 5_000_000]])
             ->and($groups('asset')['Sundry Debtors']['balance'])->toBe(1_100_000)
             ->and($groups('liability')['Capital Account']['balance'])->toBe(-5_000_000)
             ->and($groups('income')['Sales Accounts']['balance'])->toBe(-400_000)
@@ -271,7 +271,7 @@ it('balances the trial balance, with last year’s profit as one row', function 
 });
 
 it('checks every trial balance at night, logging nothing when they balance', function () {
-    postTheYearBooks();
+    tbPostTheBooks();
     Log::spy();
 
     $this->artisan('books:check')->assertSuccessful();
@@ -281,7 +281,7 @@ it('checks every trial balance at night, logging nothing when they balance', fun
 });
 
 it('refuses to anonymise a party with a balance, until it is settled', function () {
-    postTheYearBooks();
+    tbPostTheBooks();
     $service = app(PartyService::class);
 
     $this->context->run($this->tenant, function () use ($service): void {
@@ -290,8 +290,8 @@ it('refuses to anonymise a party with a balance, until it is settled', function 
 
         // Ravi pays the 11,000 he owes.
         app(PostingService::class)->post($this->accountant, $this->company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-09', [
-            bookLine($this->company, 'cash', 1_100_000, 0),
-            bookLine($this->company, 'customers', 0, 1_100_000, $this->customer),
+            tbLine($this->company, 'cash', 1_100_000, 0),
+            tbLine($this->company, 'customers', 0, 1_100_000, $this->customer),
         ], null, false));
 
         expect(app(PartyBalances::class)->hasOpenBalance($this->customer))->toBeFalse()
@@ -301,7 +301,7 @@ it('refuses to anonymise a party with a balance, until it is settled', function 
 });
 
 it('counts each company’s balance with a party on its own', function () {
-    postTheYearBooks();
+    tbPostTheBooks();
 
     $this->context->run($this->tenant, function (): void {
         $second = app(CompanyService::class)->create($this->owner, ['name' => 'Asha Wholesale', 'state_code' => '27']);
@@ -309,12 +309,12 @@ it('counts each company’s balance with a party on its own', function () {
 
         // Settled here, owed there: still a balance.
         app(PostingService::class)->post($this->accountant, $this->company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-09', [
-            bookLine($this->company, 'cash', 1_100_000, 0),
-            bookLine($this->company, 'customers', 0, 1_100_000, $this->customer),
+            tbLine($this->company, 'cash', 1_100_000, 0),
+            tbLine($this->company, 'customers', 0, 1_100_000, $this->customer),
         ], null, false));
         app(PostingService::class)->post($this->accountant, $second, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-09', [
-            bookLine($second, 'customers', 50_000, 0, $this->customer),
-            bookLine($second, 'sales', 0, 50_000),
+            tbLine($second, 'customers', 50_000, 0, $this->customer),
+            tbLine($second, 'sales', 0, 50_000),
         ], null, false));
 
         expect(app(PartyBalances::class)->hasOpenBalance($this->customer))->toBeTrue();
