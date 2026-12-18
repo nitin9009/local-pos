@@ -6,10 +6,11 @@ import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { tk, useTrans } from '@/lib/i18n';
+import { index as financialYearsIndex } from '@/routes/financial-years';
 import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
 import { index as supportAccessIndex } from '@/routes/support-access';
-import { formatDateTime } from '@/lib/dates';
+import { formatCalendarDate, formatDateTime } from '@/lib/dates';
 
 type Notice = {
     id: string;
@@ -119,7 +120,36 @@ function NoticeItem({ notice }: { notice: Notice }) {
 }
 
 function NoticeText({ notice }: { notice: Notice }) {
-    const { t } = useTrans();
+    const { t, locale } = useTrans();
+
+    if (notice.kind === 'books.unlocked') {
+        const replace = {
+            name: String(notice.data.name ?? ''),
+            company: String(notice.data.company ?? ''),
+            from: formatCalendarDate(String(notice.data.from ?? ''), locale),
+            to: formatCalendarDate(String(notice.data.to ?? ''), locale),
+        };
+
+        return (
+            <p className="text-sm">
+                {notice.data.to === null
+                    ? t(
+                          ':name unlocked the books of :company, which were locked up to :from.',
+                          replace,
+                      )
+                    : t(
+                          ':name unlocked the books of :company. They were locked up to :from, and are now locked up to :to.',
+                          replace,
+                      )}{' '}
+                <Link
+                    href={financialYearsIndex()}
+                    className="underline underline-offset-4"
+                >
+                    {t('See the financial years')}
+                </Link>
+            </p>
+        );
+    }
 
     if (notice.kind === 'cashier.pin_lockouts') {
         return (

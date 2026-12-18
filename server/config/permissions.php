@@ -37,7 +37,7 @@ return [
         'companies.manage' => 'Add and change companies and GSTINs',
         'branches.manage' => 'Add and change branches and godowns',
         'financial_years.manage' => 'Open financial years',
-        'financial_years.lock' => 'Lock and unlock financial years',
+        'financial_years.lock' => 'Lock and unlock the books',
         'devices.manage' => 'Register and revoke counters and devices',
         'support.view' => 'See and end support access to this business; the owner also approves it',
         'settings.view' => 'See business settings',
@@ -116,6 +116,12 @@ return [
         'platform.masters.manage' => 'Global masters: state codes, HSN library, default GST rates',
         'platform.settings.manage' => 'Change platform defaults for every business',
     ],
+
+    /*
+    | Permissions only the Admin role may hold, whatever an Admin would like
+    | to give: locking and unlocking the books (ADR 0031).
+    */
+    'admin_only' => ['financial_years.lock'],
 
     /*
     | Role limits (brief §3). Every role stores every limit. When a member has

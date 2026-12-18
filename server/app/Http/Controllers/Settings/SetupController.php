@@ -4,15 +4,18 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Settings;
 
+use App\Accounting\FinancialYears;
 use App\Business\CompanyService;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\FinancialYear;
 use App\Models\GstState;
 use App\Models\User;
 use App\Settings\SeriesFormat;
 use App\Settings\Settings;
 use App\Settings\SettingsService;
+use App\Support\FieldErrors;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -39,6 +42,7 @@ final class SetupController extends Controller
         private readonly Settings $settings,
         private readonly SettingsService $service,
         private readonly CompanyService $companies,
+        private readonly FinancialYears $years,
     ) {}
 
     public function show(): Response
@@ -57,6 +61,9 @@ final class SetupController extends Controller
                 'gstin' => $company->gstin,
                 'state_code' => $company->state_code,
             ],
+            'booksBeginOn' => ($company === null ? null : $this->years->beginOf($this->years->years($company)))
+                ?? FinancialYear::spanStarting(FinancialYears::currentStartYear())['starts_on'],
+            'booksEarliest' => FinancialYears::EARLIEST,
             'hasBranch' => $branch !== null,
             // In code order, as a list: an object keyed "01" … "97" would
             // be reordered by the browser. A legacy state stays on offer to
@@ -87,6 +94,7 @@ final class SetupController extends Controller
             'legal_name' => ['nullable', 'string', 'max:200'],
             'gstin' => ['nullable', 'string', 'max:15'],
             'state_code' => ['required', 'string', 'size:2'],
+            'books_begin_on' => ['nullable', 'string', 'max:10'],
             'branch_name' => ['nullable', 'string', 'max:150'],
             'branch_code' => ['nullable', 'string', 'max:10'],
         ]);
@@ -98,7 +106,7 @@ final class SetupController extends Controller
                 'legal_name' => isset($input['legal_name']) ? (string) $input['legal_name'] : null,
                 'gstin' => isset($input['gstin']) ? (string) $input['gstin'] : null,
                 'state_code' => (string) $input['state_code'],
-            ], isset($input['branch_name']) ? (string) $input['branch_name'] : null, isset($input['branch_code']) ? (string) $input['branch_code'] : null);
+            ], isset($input['branch_name']) ? (string) $input['branch_name'] : null, isset($input['branch_code']) ? (string) $input['branch_code'] : null, isset($input['books_begin_on']) ? (string) $input['books_begin_on'] : null);
 
             $this->markDone($user, 'business');
         }), __('Business profile saved.'));
@@ -167,6 +175,8 @@ final class SetupController extends Controller
     {
         try {
             $action();
+        } catch (FieldErrors $e) {
+            return back()->withErrors($e->errors)->withInput();
         } catch (AuthorizationException|InvalidArgumentException $e) {
             return back()->withErrors(['setup' => $e->getMessage()])->withInput();
         }

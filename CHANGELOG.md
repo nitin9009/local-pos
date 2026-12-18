@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-13a: chart of accounts and financial years, ADR 0031)
+
+- **Accounts → Chart of accounts,** one per company: Tally's 28 groups with plain words beside them, and built-in accounts for cash, sales, purchases, GST (with reverse charge) and common expenses. Add, rename, move, archive and restore your own. Existing companies get theirs with this deploy.
+  - Accounts that bills will post to can be renamed only. Customers and suppliers stay under Customers and suppliers.
+- **Accounts → Financial years:** the day the books begin, the open years, and a lock.
+  - Each year opens by itself on 1 April; the next can be opened early. The setup wizard asks when the books begin.
+  - **Locking:** nothing may be entered on or before the day the books are locked up to. Only Admins can lock and unlock. Unlocking needs a reason, is audited, and tells the owner.
+- **Rights:** Accountants see and change the accounts of their company. Locking the books can't be given to any other role. Support can never change the books, even with approved write access.
+- **Never deleted:** companies, branches and financial years join the never-delete list, as do accounts and their groups.
+
+### Fixed (after testing #71 on staging)
+
+- **Warnings after a save are seen:** the page scrolls to the list and focuses it, on items, customers and suppliers, and price lists. A price list's page now also lists prices just saved below cost, for those who may see it.
+- **Apparel between ₹2,625 and ₹2,950** (tax included) is recorded as taxed at the higher rate (ADR 0030), with a test named for billing.
+
 ### Added (PR-12c: price lists by customer group, ADR 0030)
 
 - **Masters → Price lists:** a list, such as Wholesale, takes an optional percentage off the normal price, and can fix the price of chosen items, variants and packs. Customer groups are put on a list; everyone else pays the normal price.
@@ -41,7 +56,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - every log channel redacts phone numbers, email addresses and addresses, and database errors no longer carry the values bound to their queries;
   - contact details aren't flashed into the session after a refused form, and no queued job carries them;
   - without "Add and change customers and suppliers", phone numbers are shown masked (98xxxxxx21);
-  - the owner can **anonymise** a party for good: its name and contact details are blanked, the record and its GST details stay for documents, and it is archived. Refused while the party has a balance, once balances exist (PR-14).
+  - the owner can **anonymise** a party for good: its name and contact details are blanked, the record and its GST details stay for documents, and it is archived. Refused while the party has a balance, once balances exist (PR-13c).
 - Both tables are tenant tables under row-level security, never deleted, with `(tenant_id, updated_at)` for counter sync.
 
 ### Security (advisories published 1–9 December 2026)

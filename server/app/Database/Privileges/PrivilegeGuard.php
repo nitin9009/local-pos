@@ -51,6 +51,13 @@ class PrivilegeGuard
         // Ended or expired, kept for the record (ADR 0024).
         'support_sessions' => ['SELECT', 'INSERT', 'UPDATE'],
         'support_elevations' => ['SELECT', 'INSERT', 'UPDATE'],
+        // The books hang off them (ADR 0031).
+        'companies' => ['SELECT', 'INSERT', 'UPDATE'],
+        'branches' => ['SELECT', 'INSERT', 'UPDATE'],
+        'financial_years' => ['SELECT', 'INSERT', 'UPDATE'],
+        // Accounts and their groups: archived, never deleted (ADR 0031).
+        'account_groups' => ['SELECT', 'INSERT', 'UPDATE'],
+        'accounts' => ['SELECT', 'INSERT', 'UPDATE'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the

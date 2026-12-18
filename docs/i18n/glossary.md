@@ -86,3 +86,8 @@ Rules:
 | credit limit, credit days | क्रेडिट लिमिट, क्रेडिट के दिन | उधार सीमा, साख अवधि |
 | anonymise (a party) | पहचान मिटाना | अनामीकरण, गुमनाम करना |
 | phone, email, address, PIN code | फ़ोन, ईमेल, पता, पिन कोड | दूरभाष, ई-डाक, डाक सूचक संख्या |
+| account, chart of accounts | खाता, खातों का चार्ट | लेखा, लेखा-सूची |
+| the books (of account) | हिसाब | बही-खाता, लेखा-पुस्तक |
+| asset, liability, income, expense | एसेट, लायबिलिटी, इनकम, ख़र्च | परिसंपत्ति, देयता, आय, व्यय |
+| group of accounts (Tally's names) | फ़िक्स्ड एसेट, संड्री डेटर्स, … | स्थायी संपत्ति, विविध देनदार |
+| round-off | राउंड-ऑफ़ | पूर्णांकन |

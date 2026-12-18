@@ -36,6 +36,8 @@ final class Navigation
         ['Masters', 'Units', 'units.index', 'ruler', 'units.view'],
         ['Masters', 'Tax rates', 'tax-rates.index', 'percent', 'taxes.view'],
         ['Masters', 'E-invoicing', 'einvoicing.index', 'file-check', 'taxes.view'],
+        ['Accounts', 'Chart of accounts', 'accounts.index', 'book-open', 'accounts.view'],
+        ['Accounts', 'Financial years', 'financial-years.index', 'calendar', 'accounts.view'],
         ['Counters and devices', 'Devices', 'devices.index', 'monitor', 'devices.manage'],
         ['People and access', 'Support access', 'support-access.index', 'life-buoy', 'support.view'],
     ];

@@ -69,6 +69,11 @@ final class TableGuards
         'parties',
         'price_lists',
         'price_list_prices',
+        'companies',
+        'branches',
+        'financial_years',
+        'account_groups',
+        'accounts',
     ];
 
     /**

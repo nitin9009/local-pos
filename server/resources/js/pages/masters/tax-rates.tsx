@@ -3,6 +3,7 @@ import { Form, Head } from '@inertiajs/react';
 import { Percent } from 'lucide-react';
 import { useState } from 'react';
 import { ActionButton, ConfirmAction } from '@/components/confirm-action';
+import DateField from '@/components/date-field';
 import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
@@ -348,54 +349,6 @@ function SlabFields({
     );
 }
 
-/**
- * A date field that also shows the chosen date with the month as a word,
- * so it can't be misread as day-month or month-day.
- */
-function DateField({
-    id,
-    label,
-    min,
-    max,
-    defaultValue,
-    error,
-}: {
-    id: string;
-    label: string;
-    min: string;
-    max?: string;
-    defaultValue: string;
-    error?: string;
-}) {
-    const { t, locale } = useTrans();
-    const [value, setValue] = useState(defaultValue);
-
-    return (
-        <div className="grid gap-2">
-            <Label htmlFor={id}>{label}</Label>
-            <Input
-                id={id}
-                type="date"
-                name="effective_from"
-                required
-                min={min}
-                max={max}
-                value={value}
-                aria-describedby={`${id}-shown`}
-                onChange={(event) => setValue(event.target.value)}
-            />
-            <p id={`${id}-shown`} className="text-sm text-muted-foreground">
-                {value === ''
-                    ? t('No date chosen')
-                    : t('From :date', {
-                          date: formatCalendarDate(value, locale),
-                      })}
-            </p>
-            <InputError id={`${id}-error`} message={error} />
-        </div>
-    );
-}
-
 function RateInput({
     id,
     defaultValue,
@@ -491,6 +444,8 @@ function RateForm({ today, nameMax }: { today: string; nameMax: number }) {
                             <RateInput id="new-rate-rate" error={errors.rate} />
                         )}
                         <DateField
+                            name="effective_from"
+                            shown={(date) => t('From :date', { date })}
                             id="new-rate-from"
                             label={t('Takes effect from')}
                             min={GST_START}
@@ -650,6 +605,10 @@ function RateRow({
                                             error={errors.rate}
                                         />
                                         <DateField
+                                            name="effective_from"
+                                            shown={(date) =>
+                                                t('From :date', { date })
+                                            }
                                             id={`rate-${rate.id}-new-from`}
                                             label={t('Takes effect from')}
                                             min={today}
@@ -711,6 +670,10 @@ function RateRow({
                                             />
                                         )}
                                         <DateField
+                                            name="effective_from"
+                                            shown={(date) =>
+                                                t('From :date', { date })
+                                            }
                                             id={`rate-${rate.id}-earlier-from`}
                                             label={t('Takes effect from')}
                                             min={GST_START}
@@ -836,6 +799,8 @@ function VersionForm({
                         error={errors.rate}
                     />
                     <DateField
+                        name="effective_from"
+                        shown={(date) => t('From :date', { date })}
                         id={`version-${version.id}-from`}
                         label={t('Takes effect from')}
                         min={nextDay(today)}

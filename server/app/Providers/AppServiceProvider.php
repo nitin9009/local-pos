@@ -6,6 +6,8 @@ use App\Audit\AuthenticationAuditor;
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
 use App\Invitations\OwnerInvitations;
+use App\Models\Account;
+use App\Models\AccountGroup;
 use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\CashierPin;
@@ -123,6 +125,8 @@ class AppServiceProvider extends ServiceProvider
             'party' => Party::class,
             'price_list' => PriceList::class,
             'price_list_price' => PriceListPrice::class,
+            'account_group' => AccountGroup::class,
+            'account' => Account::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

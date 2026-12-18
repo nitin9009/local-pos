@@ -7,13 +7,14 @@ import FormField from '@/components/form-field';
 import Heading from '@/components/heading';
 import PriceDetails from '@/components/price-details';
 import PriceListFields from '@/components/price-list-fields';
+import SaveWarnings from '@/components/save-warnings';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import type { PriceRow } from '@/lib/price-lists';
-import { rowLabel } from '@/lib/price-lists';
+import { rowLabel, rupees } from '@/lib/price-lists';
 import { edit as editItem } from '@/routes/items';
 import { archive, index, restore, show, update } from '@/routes/price-lists';
 import {
@@ -38,6 +39,14 @@ type PricedItem = {
     unit: string;
     prices_include_tax: boolean;
     rows: PriceRow[];
+};
+
+/** A price just saved that is above the MRP, or below cost (flash). */
+type PriceWarning = Pick<PriceRow, 'is_default' | 'options' | 'pack'> & {
+    item: string;
+    unit: string;
+    price_paise: number;
+    above_mrp: boolean;
 };
 
 type Props = {
@@ -120,6 +129,21 @@ export default function PriceListPage({
                         )}
                     </div>
                 )}
+
+                <SaveWarnings<PriceWarning>
+                    from="priceWarnings"
+                    title={t('Saved. Please check these prices:')}
+                >
+                    {(row) => (
+                        <>
+                            {row.item}: {rowLabel(row, row.unit, t)},{' '}
+                            {rupees(row.price_paise)} ·{' '}
+                            {row.above_mrp
+                                ? t('Above the MRP')
+                                : t('Below cost')}
+                        </>
+                    )}
+                </SaveWarnings>
 
                 <Terms list={list} nameMax={nameMax} canChange={canChange} />
                 <Groups

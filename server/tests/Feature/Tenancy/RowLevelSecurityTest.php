@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\FinancialYear;
+use App\Models\Godown;
 use App\Models\Tenant;
 use App\Tenancy\TenantContext;
 use App\Tenancy\TenantSession;
@@ -78,13 +79,17 @@ it('rejects moving a row to another tenant', function () {
 });
 
 it('cannot change or delete another tenant\'s rows', function () {
-    $this->tenantA->run(function () {
+    // Godowns: companies are never deleted, by anyone (ADR 0031).
+    $godown = $this->tenantB->run(fn () => Godown::factory()->create());
+
+    $this->tenantA->run(function () use ($godown) {
         expect(DB::update('UPDATE public.companies SET name = ? WHERE id = ?', ['Hacked', $this->companyB->id]))->toBe(0)
-            ->and(DB::delete('DELETE FROM public.companies WHERE id = ?', [$this->companyB->id]))->toBe(0);
+            ->and(DB::delete('DELETE FROM public.godowns WHERE id = ?', [$godown->id]))->toBe(0);
     });
 
-    $this->tenantB->run(function () {
-        expect(Company::query()->findOrFail($this->companyB->id)->name)->toBe('B Stores');
+    $this->tenantB->run(function () use ($godown) {
+        expect(Company::query()->findOrFail($this->companyB->id)->name)->toBe('B Stores')
+            ->and(Godown::query()->whereKey($godown->id)->exists())->toBeTrue();
     });
 });
 

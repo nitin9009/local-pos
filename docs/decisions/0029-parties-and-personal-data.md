@@ -96,7 +96,7 @@ These fields are personal data (`Party::PERSONAL`): phone, email, address, city 
   - archives the party, if it isn't already;
   - keeps the row, its ID and its GST details (registration type, GSTIN, state) for the documents and returns that refer to it.
 
-  It can't be undone, and an anonymised party can never be restored. It is refused while the party has a balance. `PartyBalances` answers "no balance" until PR-14 posts to party ledgers, and the refusal applies from then.
+  It can't be undone, and an anonymised party can never be restored. It is refused while the party has a balance. `PartyBalances` answers "no balance" until PR-13c reads the party ledgers (ADR 0031), and the refusal applies from then.
 
 ### 6. PIN codes
 
@@ -118,7 +118,7 @@ A business starts with no groups. A customer is in at most one group; a supplier
 ## Consequences
 
 - **Billing (Phase 2)** chooses parties that are not archived, takes the place of supply from `state_code`, and enforces `credit_limit_paise` and `credit_days`. Each document keeps its own copy of the party's name, GSTIN and address at the time, so anonymising later doesn't change what an issued invoice says.
-- **PR-14** implements `PartyBalances::hasOpenBalance` from the party's ledger. Anonymising is then refused while a balance is open.
+- **PR-13c** implements `PartyBalances::hasOpenBalance` from the party's ledger. Anonymising is then refused while a balance is open.
 - **DPDP work still to do:** a notice at collection, retention periods, and an export of a person's data. Anonymise covers erasure. Staff IP addresses and user agents in the audit log are covered by the ADR 0015 amendment of 11 Dec 2026. Until production moves to India, the interim host holds test data only (ADR 0001).
 - **Foreign phone numbers** need a wider check and E.164 for other country codes; until then an overseas party's phone is blank.
 - A new log channel must have the `RedactPersonalData` tap (`PersonalDataLoggingTest` fails otherwise). A new queued job must not carry personal data, and must be added to that test's list.

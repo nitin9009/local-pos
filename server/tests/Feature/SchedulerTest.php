@@ -78,3 +78,14 @@ it('expires support access every minute', function () {
         ->and($expire->expression)->toBe('* * * * *')
         ->and($expire->withoutOverlapping)->toBeTrue();
 });
+
+it('opens each new financial year just after midnight in India', function () {
+    /** @var Event|null $open */
+    $open = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'financial-years:open'));
+
+    expect($open)->not->toBeNull()
+        ->and($open->expression)->toBe('5 0 * * *')
+        ->and($open->timezone)->toBe('Asia/Kolkata')
+        ->and($open->withoutOverlapping)->toBeTrue();
+});

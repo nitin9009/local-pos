@@ -38,6 +38,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0028](0028-item-master.md) | Item master: items, variants, packs and barcodes | Accepted |
 | [0029](0029-parties-and-personal-data.md) | Customers and suppliers, and their personal data | Accepted |
 | [0030](0030-price-lists.md) | Price lists by customer group | Accepted |
+| [0031](0031-accounting-and-posting.md) | Accounts, financial years and the Posting Service | Accepted |
 
 ## Template
 

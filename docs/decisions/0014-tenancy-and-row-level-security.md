@@ -53,7 +53,7 @@ Reading stancl/tenancy v3.10.1 showed four things that shape this design:
      - Exactly **1 April to 31 March**: Income Tax, GST and the Companies Act s.2(41).
      - Unique per company and start date, which also rules out overlaps.
      - `books_begin_on`, NOT NULL: the first date books are kept for in the year, for a business that starts mid-year. A `BEFORE INSERT` trigger defaults it to `starts_on`, because a column default can't refer to another column. A check keeps it within the year.
-     - **Postings dated before `books_begin_on` are rejected.** `FinancialYear::acceptsPostingsOn()` is the rule, and the Posting Service (PR-14) enforces it.
+     - **Postings dated before `books_begin_on` are rejected.** `FinancialYear::acceptsPostingsOn()` is the rule, and the Posting Service (PR-13b, ADR 0031) enforces it, with the company's `books_locked_through`.
      - **Out of scope:** the s.2(41) exceptions, namely a first year ending on the following 31 March (longer than twelve months), and a Tribunal-approved different year for a company with a foreign holding or subsidiary. If a customer needs one, a future migration relaxes the April–March check for that case.
 10. **Migrations touching tenant rows.** Migrations run as the owner, which FORCE also binds. A data migration over tenant rows therefore either runs per tenant inside `TenantContext::run()`, or switches `NO FORCE` and back to `FORCE` inside the same migration, explained in its pull request.
 

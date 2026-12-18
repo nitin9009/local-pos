@@ -10,8 +10,8 @@ use App\Models\Party;
  * Whether a party owes or is owed money, for refusing to anonymise it
  * while a balance is open (ADR 0029 §5).
  *
- * Nothing is posted to a party until the Posting Service (PR-14), so no
- * party has a balance yet. PR-14 answers this from the ledger, and the
+ * Nothing is posted to a party until the Posting Service (PR-13b), so no
+ * party has a balance yet. PR-13c answers this from the ledger, and the
  * refusal in PartyService::anonymise() then applies.
  */
 class PartyBalances

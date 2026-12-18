@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Authorization;
 
+use App\Models\Role;
 use Illuminate\Contracts\Config\Repository;
 use InvalidArgumentException;
 
@@ -86,6 +87,12 @@ final class PermissionCatalogue
         }
 
         return array_values(array_unique($keys));
+    }
+
+    /** Whether only the Admin role may hold $key (ADR 0031). */
+    public function isAdminOnly(string $key): bool
+    {
+        return in_array($key, (array) $this->config->get('permissions.admin_only', []), true);
     }
 
     public function isPlatform(string $key): bool
@@ -281,8 +288,18 @@ final class PermissionCatalogue
             }
         }
 
+        foreach ((array) $this->config->get('permissions.admin_only', []) as $key) {
+            if (! is_string($key) || ! $this->isTenant($key)) {
+                $problems[] = 'permissions.admin_only lists something that is not a tenant permission';
+            }
+        }
+
         foreach ($this->systemRoles() as $systemKey => $role) {
             foreach ($this->systemRolePermissions($systemKey) as $key) {
+                if ($systemKey !== Role::ADMIN && $this->isAdminOnly($key)) {
+                    $problems[] = "system role [{$systemKey}] lists [{$key}], which only Admins may hold";
+                }
+
                 if (! $this->isTenant($key)) {
                     $problems[] = "system role [{$systemKey}] lists [{$key}], which is not a tenant permission";
                 }

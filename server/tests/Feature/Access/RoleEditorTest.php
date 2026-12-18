@@ -164,3 +164,22 @@ it('needs roles.manage, and lists who may edit what', function () {
         ->where('roles.0.can_edit', false)
         ->where('roles.1.can_edit', true));
 });
+
+it('never offers or gives what only Admins may hold', function () {
+    $offered = fn (Assert $page) => $page->where('groups', fn ($groups) => collect($groups)
+        ->flatMap(fn ($group) => $group['permissions'])->pluck('key')->doesntContain('financial_years.lock'));
+
+    $this->actingAs($this->admin)->get(route('roles.create'))->assertOk()->assertInertia($offered);
+    $this->actingAs($this->admin)->get(route('roles.edit', $this->managerRole->id))->assertOk()->assertInertia($offered);
+
+    $this->actingAs($this->admin)
+        ->post(route('roles.store'), [
+            'name' => 'Locker',
+            'level' => 3,
+            'scope_type' => 'company',
+            'permissions' => ['accounts.view', 'financial_years.lock'],
+            'limits' => limitsPayload(),
+        ])
+        ->assertSessionHasErrors('role');
+    expect(sessionError('role'))->toBe('Only Admins can have the permission “Lock and unlock the books”.');
+});

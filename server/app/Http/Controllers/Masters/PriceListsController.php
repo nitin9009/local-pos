@@ -47,6 +47,8 @@ final class PriceListsController extends Controller
         private readonly PriceListService $lists,
         private readonly PriceListAccess $access,
         private readonly PriceListReader $reader,
+        private readonly ItemAccess $itemAccess,
+        private readonly TaxRates $rates,
     ) {}
 
     /** Two queries: the lists with how many prices each fixes, and their groups. */
@@ -80,7 +82,7 @@ final class PriceListsController extends Controller
      * A list's terms, groups and prices: a fixed number of queries, however
      * many items, variants and packs the page shows.
      */
-    public function show(Request $request, #[CurrentUser] User $user, ItemList $items, ItemAccess $itemAccess, TaxRates $rates, string $list): Response
+    public function show(Request $request, #[CurrentUser] User $user, ItemList $items, string $list): Response
     {
         $filters = $request->validate([
             'q' => ['nullable', 'string', 'max:100'],
@@ -112,8 +114,8 @@ final class PriceListsController extends Controller
         }
 
         $prices = $this->reader->load([$found], $variantIds)[$found->id];
-        $today = $rates->onMany(array_values($shown->pluck('tax_rate_id')->all()), TaxRates::today());
-        $seeCost = $itemAccess->canSeeCost($user);
+        $today = $this->rates->onMany(array_values($shown->pluck('tax_rate_id')->all()), TaxRates::today());
+        $seeCost = $this->itemAccess->canSeeCost($user);
         $groups = CustomerGroup::query()->with('priceList:id,name')->orderBy('name')->get(['id', 'name', 'price_list_id', 'archived_at']);
 
         return Inertia::render('masters/price-list', [
@@ -216,7 +218,45 @@ final class PriceListsController extends Controller
             throw ValidationException::withMessages($errors);
         }
 
-        return $this->attempt(fn () => $this->lists->setPrices($user, $found, $priced, $rows), __('Prices saved.'));
+        return $this->attempt(function () use ($user, $found, $priced, $rows): void {
+            if ($this->lists->setPrices($user, $found, $priced, $rows) > 0) {
+                $this->warnAboutPrices($user, $found, $priced, array_column($rows, 'variant_id'));
+            }
+        }, __('Prices saved.'));
+    }
+
+    /**
+     * The prices are saved; the page lists the item's fixed prices on this
+     * list that are above the MRP or, for those who may see cost, below it.
+     *
+     * @param  list<string>  $variantIds  those on the form
+     */
+    private function warnAboutPrices(User $user, PriceList $list, Item $item, array $variantIds): void
+    {
+        $item->load(['variants', 'packs.unit:id,name,symbol,system_key', 'baseUnit']);
+        $prices = $this->reader->load([$list], $variantIds)[$list->id];
+        $today = $this->rates->on($item->tax_rate_id, TaxRates::today());
+        $warnings = [];
+
+        foreach (PriceRows::of($item, $prices, $today, $this->itemAccess->canSeeCost($user)) as $row) {
+            $belowCost = ($row['margin_paise'] ?? 0) < 0;
+
+            if ($row['fixed'] !== '' && ($row['above_mrp'] || $belowCost)) {
+                $warnings[] = [
+                    'item' => $item->name,
+                    'unit' => DefaultMasters::shownSymbol($item->baseUnit->system_key, $item->baseUnit->symbol),
+                    'is_default' => $row['is_default'],
+                    'options' => $row['options'],
+                    'pack' => $row['pack'],
+                    'price_paise' => $row['price_paise'],
+                    'above_mrp' => $row['above_mrp'],
+                ];
+            }
+        }
+
+        if ($warnings !== []) {
+            Inertia::flash('priceWarnings', $warnings);
+        }
     }
 
     public function storeGroup(Request $request, #[CurrentUser] User $user, string $list): RedirectResponse

@@ -22,6 +22,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string|null $legal_name
  * @property string|null $gstin
  * @property string $state_code
+ * @property CarbonImmutable|null $books_locked_through nothing may be posted on or before it; changed only by App\Accounting\FinancialYears
  * @property CarbonImmutable|null $archived_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -69,6 +70,7 @@ class Company extends Model
     protected function casts(): array
     {
         return [
+            'books_locked_through' => 'immutable_date',
             'archived_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',

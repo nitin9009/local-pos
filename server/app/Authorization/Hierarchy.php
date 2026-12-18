@@ -138,6 +138,10 @@ final class Hierarchy
                 $this->deny(__('That is not a permission a business role can have.'));
             }
 
+            if ($this->catalogue->isAdminOnly($permission)) {
+                $this->deny(__('Only Admins can have the permission “:permission”.', ['permission' => $this->permissionName($permission)]));
+            }
+
             if (! $this->holdsTenantWide($actor, $permission)) {
                 $this->deny(__('You can\'t give the permission “:permission”: you don\'t have it for the whole business.', ['permission' => $this->permissionName($permission)]));
             }
