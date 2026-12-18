@@ -45,7 +45,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 3.4.4 | `__Host-` cookie prefix | Met (staging/production) | `SESSION_COOKIE=__Host-local_pos_session` (deploy runbook) |
 | 3.5.1 | Users can revoke sessions and tokens | Met (devices) | Revoking a device deletes its tokens in the same transaction; its next request is refused (`DeviceApiTest`, `DevicesPageTest`, ADR 0022) |
 | 3.5.2 / 3.5.3 | Static API secrets avoided; tokens resist tampering | Met (devices) | Device tokens last an hour and are issued only for a challenge signed with the device's non-exportable ECDSA P-256 key; one-use 60-second nonces bound to tenant and device; tokens stored as SHA-256 (ADR 0022) |
-| 3.7.1 | Re-authentication before sensitive changes | Met | Fortify password confirmation before two-factor changes; `RequirePassword` before anonymising a party (`PartiesTest`) |
+| 3.7.1 | Re-authentication before sensitive changes | Met | Fortify password confirmation before two-factor changes; `RequirePassword` before anonymising a party, after the refusals that need no password (owner only, no balance), so a password is never asked for in vain (`PartiesTest`) |
 | — | No "remember me" that outlasts the session limits | Met | `IgnoreRememberMe`; `SessionSecurityTest` |
 
 ## V4 Access control
@@ -87,7 +87,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 
 | ASVS | Requirement | Status | Evidence |
 | --- | --- | --- | --- |
-| 11.1.2–11.1.3 | Business limits enforced on the server | Met | The books, in the service and again in the database (ADR 0031 amendment): every voucher balances at commit, failing closed without a tenant; nothing is posted on a locked day or before the books begin; a party only on customer and supplier lines; a voucher reversed once at most (`PostingTest`); every company's trial balance is checked nightly by `books:check`, which logs a difference by ID only (`LedgersTest`, `SchedulerTest`) |
+| 11.1.2–11.1.3 | Business limits enforced on the server | Met | The books, in the service and again in the database (ADR 0031 amendment): every voucher balances at commit, failing closed without a tenant; nothing is posted on a locked day or before the books begin; a party only on customer and supplier lines; a voucher reversed once at most (`PostingTest`); every company's trial balance is checked nightly by `books:check`, which logs a difference by ID only, and fails at CRITICAL if a business isn't on the database session (`LedgersTest`, run as the runtime role under FORCE row-level security; `SchedulerTest`) |
 | 11.1.6 | No time-of-check to time-of-use races in business logic | Met | Posting holds the company row, its accounts and its parties `FOR SHARE`, so the books can't be locked, an account archived or a party anonymised between the check and the commit, and anonymising checks the party's balance under its row lock (`LedgersTest`); the idempotency key (company, document, post or reverse) is unique, so a document sent twice posts once (`PostingTest`, `VouchersPageTest`) |
 
 ## V14 Configuration

@@ -66,3 +66,18 @@ export function rupeesToPaise(text: string): number | null {
 
     return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
 }
+
+/**
+ * "1,250.50 Dr", "300 Cr" or "0": a balance, debits less credits, with Dr
+ * and Cr translated by the caller's t().
+ */
+export function balanceText(
+    paise: number,
+    t: (text: string) => string,
+): string {
+    if (paise === 0) {
+        return formatRupees(0);
+    }
+
+    return `${formatRupees(Math.abs(paise))} ${paise > 0 ? t('Dr') : t('Cr')}`;
+}

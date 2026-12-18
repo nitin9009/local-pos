@@ -182,6 +182,27 @@ final readonly class PartyService
     }
 
     /**
+     * Whether $actor may anonymise $party now: only the owner, not twice,
+     * and not while it has a balance in any company. The anonymise route
+     * asks this before the password, so nobody types a password only to
+     * be refused (CheckAnonymiseFirst).
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function assertMayAnonymise(User $actor, Party $party): void
+    {
+        $this->access->assertCanAnonymise($actor);
+
+        if ($party->isAnonymised()) {
+            throw new InvalidArgumentException((string) __('This party is already anonymised.'));
+        }
+
+        if ($this->balances->hasOpenBalance($party)) {
+            throw new InvalidArgumentException((string) __('This party has a balance. Settle it before anonymising the party.'));
+        }
+    }
+
+    /**
      * Blanks the party's name and contact details for good, keeping the
      * row, its ID and its GST details for the documents that refer to it
      * (ADR 0029 §5). Archived with it; never restored. Only the owner, and
@@ -191,18 +212,11 @@ final readonly class PartyService
      */
     public function anonymise(User $actor, Party $party): Party
     {
-        $this->access->assertCanAnonymise($actor);
-
-        if ($party->isAnonymised()) {
-            throw new InvalidArgumentException((string) __('This party is already anonymised.'));
-        }
-
         return $this->db->connection()->transaction(function () use ($actor, $party): Party {
+            // Again under the party's lock: a posting either committed
+            // first, or waits and finds the party archived.
             $party = Party::query()->lockForUpdate()->findOrFail($party->id);
-
-            if ($this->balances->hasOpenBalance($party)) {
-                throw new InvalidArgumentException((string) __('This party has a balance. Settle it before anonymising the party.'));
-            }
+            $this->assertMayAnonymise($actor, $party);
 
             $blanked = array_values(array_filter(Party::PERSONAL, fn (string $field): bool => $party->getAttribute($field) !== null));
             $now = now()->toImmutable();

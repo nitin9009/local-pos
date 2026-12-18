@@ -129,3 +129,13 @@ A business starts with no groups. A customer is in at most one group; a supplier
 2. **A new party's GST registration follows its boxes** until someone chooses one: Consumer when only Customer is ticked, Regular otherwise. Typing a valid GSTIN (format and check character) changes Consumer or Unregistered to Regular; Composition and SEZ stay. The GSTIN field therefore shows for every type except Overseas. The server still decides (§3), and tells of a mistyped GSTIN first.
 3. **On screen, "customer or supplier"** replaces "party" in the list's button, the page title and the link back, to match the menu.
 4. **The interim decisions of #67 are approved** (Nitin, 11 Dec 2026): a party without a GSTIN counts as a person; anonymising keeps the GSTIN; phone numbers outside India are refused for now; archiving and restoring need whole-business rights.
+
+## Amendment (2026-12-18, after #81): checking before the password
+
+1. **The refusal comes first.** `CheckAnonymiseFirst` runs before `RequirePassword` on `parties.anonymise` and asks `PartyService::assertMayAnonymise`:
+   - only the owner;
+   - not a party already anonymised;
+   - not a party with a balance in any company.
+
+   A refusal goes back to the party's page without asking for the password. The service asks again under the party's row lock when it anonymises.
+2. **Balances on the party's page.** The page shows the party's balance in each company where it has entries: every company to the owner, and otherwise only the companies whose books the user may see (`accounts.view`). Each links to the party ledger where the user may open it. While any balance is open, "Anonymise this party" is disabled, with the reason beside it: the company and the amount, or the number of companies.

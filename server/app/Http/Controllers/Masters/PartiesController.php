@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Masters;
 
+use App\Accounting\AccountingAccess;
 use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
@@ -12,6 +13,7 @@ use App\Models\GstState;
 use App\Models\Party;
 use App\Models\User;
 use App\Parties\PartyAccess;
+use App\Parties\PartyBalances;
 use App\Parties\PartyList;
 use App\Parties\PartyService;
 use App\Parties\Phone;
@@ -39,6 +41,8 @@ final class PartiesController extends Controller
     public function __construct(
         private readonly PartyService $parties,
         private readonly PartyAccess $access,
+        private readonly PartyBalances $balances,
+        private readonly AccountingAccess $accounting,
     ) {}
 
     /** Two queries for the page of parties, one for the groups. */
@@ -196,6 +200,7 @@ final class PartiesController extends Controller
     private function formOptions(User $user, ?Party $party): array
     {
         $types = self::registrationTypes();
+        $canAnonymise = $party !== null && $this->access->canAnonymise($user);
 
         return [
             'registrationTypes' => array_map(
@@ -218,10 +223,42 @@ final class PartiesController extends Controller
             ],
             'canManage' => $this->access->canManage($user),
             'canManageWholeBusiness' => $this->access->canManageWholeBusiness($user),
-            'canAnonymise' => $party !== null && $this->access->canAnonymise($user),
+            'canAnonymise' => $canAnonymise,
             // Held somewhere: the ledger shows only the companies where it is.
             'canSeeLedger' => $party !== null && $user->can('accounts.view'),
+            'balances' => $party === null ? [] : $this->balancesFor($user, $party, $canAnonymise),
         ];
+    }
+
+    /**
+     * The party's balance in each company where it has entries: those
+     * whose books $user may see, or all of them for the owner, who needs
+     * every balance to know why a party can't be anonymised (ADR 0029 §5).
+     * At most two queries, none when there is nothing to show.
+     *
+     * @return list<array{company_id: string, company: string, balance_paise: int, ledger: bool}>
+     */
+    private function balancesFor(User $user, Party $party, bool $canAnonymise): array
+    {
+        if (! $canAnonymise && ! $user->can('accounts.view')) {
+            return [];
+        }
+
+        $rows = $this->balances->byCompany($party);
+        if ($rows === []) {
+            return [];
+        }
+
+        $visible = array_map(fn (Company $company): string => $company->id, $this->accounting->companies($user));
+        $shown = [];
+        foreach ($rows as $row) {
+            $ledger = in_array($row['company_id'], $visible, true);
+            if ($ledger || $canAnonymise) {
+                $shown[] = [...$row, 'ledger' => $ledger];
+            }
+        }
+
+        return $shown;
     }
 
     /**

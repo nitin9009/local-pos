@@ -2,7 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Accounting\DraftLine;
+use App\Accounting\PostingService;
+use App\Accounting\VoucherDraft;
 use App\Authorization\RoleService;
+use App\Business\CompanyService;
+use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\CustomerGroup;
@@ -330,6 +335,71 @@ it('refuses to anonymise a party with a balance', function () {
             ->toThrow(InvalidArgumentException::class, 'This party has a balance.')
             ->and($party->fresh()?->isAnonymised())->toBeFalse();
     });
+});
+
+it('refuses before asking for the password: a balance, or anyone but the owner', function () {
+    app()->instance(PartyBalances::class, new class extends PartyBalances
+    {
+        public function hasOpenBalance(Party $party): bool
+        {
+            return true;
+        }
+    });
+    [$party, $otherAdmin] = $this->context->run($this->tenant, function (): array {
+        $otherAdmin = User::factory()->withTwoFactor()->create();
+        giveRole($otherAdmin, 'admin');
+
+        return [app(PartyService::class)->create($this->admin, partyData()), $otherAdmin];
+    });
+
+    // No password confirmed: the refusal comes back to the party, and the
+    // password page is never shown.
+    foreach ([
+        [$this->admin, 'This party has a balance. Settle it before anonymising the party.'],
+        [$otherAdmin, 'Only the business’s owner can anonymise a party.'],
+    ] as [$user, $reason]) {
+        $this->actingAs($user)->from(route('parties.edit', $party->id))
+            ->post(route('parties.anonymise', $party->id))
+            ->assertRedirect(route('parties.edit', $party->id))
+            ->assertSessionHasErrors(['party' => $reason])
+            ->assertSessionMissing('url.intended');
+    }
+
+    expect($this->context->run($this->tenant, fn () => $party->fresh()?->isAnonymised()))->toBeFalse();
+});
+
+it('shows the party’s balance in each company: every company to the owner, only their own to others', function () {
+    [$party, $second, $accountant] = $this->context->run($this->tenant, function (): array {
+        $first = app(CompanyService::class)->create($this->admin, ['name' => 'Asha Retail', 'state_code' => '27']);
+        $second = app(CompanyService::class)->create($this->admin, ['name' => 'Zed Wholesale', 'state_code' => '27']);
+        $accountant = User::factory()->create();
+        giveRole($accountant, 'accountant', $first);
+        $party = app(PartyService::class)->create($this->admin, partyData(['is_customer' => true]));
+
+        $post = fn (Company $company, int $paise) => app(PostingService::class)->post($this->admin, $company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), now()->toDateString(), [
+            new DraftLine(Account::query()->where('company_id', $company->id)->where('system_key', 'customers')->firstOrFail()->id, $paise, 0, $party->id),
+            new DraftLine(Account::query()->where('company_id', $company->id)->where('system_key', 'sales')->firstOrFail()->id, 0, $paise),
+        ], null, false));
+        $post($first, 500_000);
+        $post($second, 20_000);
+
+        return [$party, $second, $accountant];
+    });
+
+    $this->actingAs($this->admin)->get(route('parties.edit', $party->id))->assertInertia(fn (Assert $page) => $page
+        ->where('canAnonymise', true)
+        ->has('balances', 2)
+        ->where('balances.0.balance_paise', 500_000)
+        ->where('balances.0.ledger', true)
+        ->where('balances.1.company', 'Zed Wholesale')
+        ->where('balances.1.balance_paise', 20_000));
+
+    // Only the company whose books they may see.
+    $this->actingAs($accountant)->get(route('parties.edit', $party->id))->assertInertia(fn (Assert $page) => $page
+        ->where('canAnonymise', false)
+        ->has('balances', 1)
+        ->where('balances.0.balance_paise', 500_000)
+        ->where('balances', fn ($rows): bool => collect($rows)->doesntContain('company_id', $second->id)));
 });
 
 it('keeps customer groups: one per customer, in use, renamed and archived for the whole business', function () {
