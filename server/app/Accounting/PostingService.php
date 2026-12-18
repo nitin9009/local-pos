@@ -8,13 +8,18 @@ use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
 use App\Models\Account;
+use App\Models\Branch;
 use App\Models\Company;
 use App\Models\FinancialYear;
+use App\Models\Godown;
 use App\Models\Party;
+use App\Models\StockMove;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherLine;
 use App\Settings\DocumentNumbering;
+use App\Stock\StockAccess;
+use App\Support\Decimal;
 use App\Support\FieldErrors;
 use App\Support\Refusals;
 use App\Support\Rupees;
@@ -49,6 +54,9 @@ use LogicException;
  *    locked and the caller asked for the first open day (reported late).
  *  - A voucher is reversed at most once, by a mirror image dated on or
  *    after it; a reversal is never reversed.
+ *  - Stock moves (ADR 0032) are written with the voucher that values them,
+ *    and are worth exactly what it moves the Stock account by; the
+ *    database checks that too, at commit. Nothing else touches Stock.
  */
 final readonly class PostingService
 {
@@ -59,8 +67,8 @@ final readonly class PostingService
     /** ₹99,999,999,999.99: what Rupees::toPaise accepts. */
     public const MAX_PAISE = 9_999_999_999_999;
 
-    /** The deferred balance checks, run early so a refusal comes back here. */
-    private const BALANCE_CHECKS = 'public.vouchers_balanced, public.voucher_lines_balanced';
+    /** The deferred checks, run early so a refusal comes back here. */
+    private const BALANCE_CHECKS = 'public.vouchers_balanced, public.voucher_lines_balanced, public.vouchers_stock_value, public.stock_moves_stock_value';
 
     public function __construct(
         private AccountingAccess $access,
@@ -69,6 +77,7 @@ final readonly class PostingService
         private SupportContext $support,
         private AuditLogger $audit,
         private DatabaseManager $db,
+        private StockAccess $stock,
     ) {}
 
     /**
@@ -125,6 +134,79 @@ final readonly class PostingService
                 'action' => 'post',
                 'reverses_voucher_id' => null,
             ], $lines);
+        });
+
+        return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * Posts opening stock into $branch's godown (ADR 0032): dated the day
+     * the books begin, Stock Dr and Difference in opening balances Cr for
+     * the value of the moves. Refused, never posted late, when that day is
+     * locked. The draft carries only stock lines; the voucher's own lines
+     * are made here.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function postOpeningStock(User $actor, Branch $branch, VoucherDraft $draft): Voucher
+    {
+        $this->refuseSupport();
+        $this->stock->assertCanAdjust($actor, $branch);
+
+        if ($draft->kind !== 'opening_stock' || $draft->lines !== [] || $draft->postOnFirstOpenDay) {
+            throw new LogicException('Opening stock is a draft of kind [opening_stock] with stock lines only.');
+        }
+
+        $this->checkStockShape($draft);
+        $hash = $draft->hash();
+        $company = Company::query()->findOrFail($branch->company_id);
+
+        $result = $this->db->connection()->transaction(function () use ($actor, $branch, $company, $draft, $hash): Voucher|PostingConflict {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, $draft->sourceType, $draft->sourceId, 'post');
+
+            if ($existing !== null) {
+                return $this->sentAgain($existing, $hash, $actor);
+            }
+
+            $years = $this->years->years($locked);
+            $begin = $this->years->beginOf($years) ?? throw new InvalidArgumentException((string) __('Open a financial year first.'));
+            $lockedThrough = $locked->books_locked_through?->toDateString();
+
+            if ($lockedThrough !== null && $begin <= $lockedThrough) {
+                throw new InvalidArgumentException((string) __('The books are locked on the day they begin. Ask an Admin to unlock them to enter opening stock.'));
+            }
+
+            $godownIds = array_values(array_unique(array_map(fn (StockDraftLine $line): string => $line->godownId, $draft->stockLines)));
+            $godowns = Godown::query()->where('branch_id', $branch->id)->whereNull('archived_at')->whereIn('id', $godownIds)->count();
+
+            if ($godowns !== count($godownIds)) {
+                throw new LogicException('Opening stock goes into godowns of its own branch.');
+            }
+
+            $accounts = Account::query()->where('company_id', $locked->id)->whereIn('system_key', ['stock', 'opening_difference'])->pluck('id', 'system_key');
+            $total = array_sum(array_map(fn (StockDraftLine $line): int => $line->valuePaise, $draft->stockLines));
+
+            if ($total > self::MAX_PAISE) {
+                throw FieldErrors::of('lines', (string) __('The stock is worth more than one voucher can hold. Enter it in parts.'));
+            }
+
+            $lines = [
+                new DraftLine((string) ($accounts['stock'] ?? throw new LogicException('The Stock account is missing.')), $total, 0),
+                new DraftLine((string) ($accounts['opening_difference'] ?? throw new LogicException('The opening difference account is missing.')), 0, $total),
+            ];
+            [$postingDate, $year] = $this->postingDay($locked, $years, $begin, false);
+
+            return $this->write($locked, $year, $actor, $hash, [
+                'kind' => 'opening_stock',
+                'document_date' => $begin,
+                'posting_date' => $postingDate,
+                'narration' => $draft->narration,
+                'source_type' => $draft->sourceType,
+                'source_id' => $draft->sourceId,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines, null, $draft->stockLines);
         });
 
         return $result instanceof PostingConflict ? throw $result : $result;
@@ -198,7 +280,7 @@ final readonly class PostingService
                 'source_id' => $original->source_id,
                 'action' => 'reverse',
                 'reverses_voucher_id' => $original->id,
-            ], $lines, $original);
+            ], $lines, $original, $this->reversedMoves($original));
 
             return $reversal instanceof Voucher ? $reversal : throw $reversal;
         });
@@ -311,6 +393,54 @@ final readonly class PostingService
     }
 
     /**
+     * Opening stock's moves: in, with a value, into a godown; at most as
+     * many as a voucher's lines.
+     *
+     * @throws FieldErrors
+     */
+    private function checkStockShape(VoucherDraft $draft): void
+    {
+        if (preg_match('/^[a-z_]{1,30}$/', $draft->sourceType) !== 1 || ! Str::isUuid($draft->sourceId)) {
+            throw new LogicException('A voucher needs a source type and a UUID source ID.');
+        }
+
+        if ($draft->stockLines === [] || count($draft->stockLines) > self::MAX_LINES) {
+            throw FieldErrors::of('lines', (string) __('Enter at least one item, and at most 500.'));
+        }
+
+        if ($draft->narration !== null && mb_strlen($draft->narration) > self::NARRATION_MAX) {
+            throw FieldErrors::of('narration', (string) __('Keep the narration to 500 characters.'));
+        }
+
+        foreach ($draft->stockLines as $line) {
+            if (! Str::isUuid($line->godownId) || ! Str::isUuid($line->variantId)
+                || Decimal::parse($line->quantity, 12, 3) === null || Decimal::isZero($line->quantity)
+                || $line->valuePaise <= 0 || $line->valuePaise > self::MAX_PAISE) {
+                throw new LogicException('An opening stock move is a quantity above zero, with a value, into a godown.');
+            }
+        }
+    }
+
+    /**
+     * The original's stock moves, the other way.
+     *
+     * @return list<StockDraftLine>
+     */
+    private function reversedMoves(Voucher $original): array
+    {
+        return array_values(array_map(
+            fn (StockMove $move): StockDraftLine => (new StockDraftLine($move->godown_id, $move->variant_id, self::signed($move->quantity), $move->value_paise))->reversed(),
+            $original->stockMoves()->get()->all(),
+        ));
+    }
+
+    /** "12.500" or "-3.000" from the database, canonical with its sign. */
+    private static function signed(string $stored): string
+    {
+        return str_starts_with($stored, '-') ? '-'.Decimal::trim(substr($stored, 1)) : Decimal::trim($stored);
+    }
+
+    /**
      * Opening balances: assets and liabilities only, and never the opening
      * difference account itself, which takes whatever doesn't balance.
      *
@@ -399,9 +529,11 @@ final readonly class PostingService
                 $refusals->add("lines.{$i}.account_id", (string) __('Opening balances are for assets and liabilities only: income and expenses start each year at zero.'));
             }
 
-            // Opening stock comes from the stock ledger (PR-14), so the two can't disagree.
-            if ($opening && $account->system_key === 'stock') {
-                $refusals->add("lines.{$i}.account_id", (string) __('Opening stock is entered item by item with the stock, not here.'));
+            // Stock changes only with the stock ledger, so the two can't disagree (ADR 0032).
+            if ($account->system_key === 'stock') {
+                $refusals->add("lines.{$i}.account_id", $opening
+                    ? (string) __('Opening stock is entered item by item with the stock, not here.')
+                    : (string) __('Stock changes only with stock entries, such as opening stock, so the books and the stock agree. Choose another account.'));
             }
 
             $wants = match ($account->system_key) {
@@ -477,13 +609,14 @@ final readonly class PostingService
      *
      * @param  array{kind: string, document_date: string, posting_date: string, narration: string|null, source_type: string, source_id: string, action: string, reverses_voucher_id: string|null}  $values
      * @param  list<DraftLine>  $lines
+     * @param  list<StockDraftLine>  $stockLines
      */
-    private function write(Company $company, FinancialYear $year, User $actor, string $hash, array $values, array $lines, ?Voucher $reverses = null): Voucher|PostingConflict
+    private function write(Company $company, FinancialYear $year, User $actor, string $hash, array $values, array $lines, ?Voucher $reverses = null, array $stockLines = []): Voucher|PostingConflict
     {
         $connection = $this->db->connection();
 
         try {
-            return $connection->transaction(function () use ($connection, $company, $year, $actor, $hash, $values, $lines, $reverses): Voucher {
+            return $connection->transaction(function () use ($connection, $company, $year, $actor, $hash, $values, $lines, $reverses, $stockLines): Voucher {
                 $now = CarbonImmutable::now();
                 $total = array_sum(array_map(fn (DraftLine $line): int => $line->debitPaise, $lines));
 
@@ -526,6 +659,29 @@ final readonly class PostingService
 
                 VoucherLine::query()->insert($rows);
 
+                $moves = [];
+
+                foreach ($stockLines as $i => $line) {
+                    $moves[] = [
+                        'id' => (string) Str::uuid7(),
+                        'tenant_id' => $company->tenant_id,
+                        'company_id' => $company->id,
+                        'voucher_id' => $voucher->id,
+                        'line_no' => $i + 1,
+                        'posting_date' => $values['posting_date'],
+                        'godown_id' => $line->godownId,
+                        'variant_id' => $line->variantId,
+                        'quantity' => $line->quantity,
+                        'value_paise' => $line->valuePaise,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+
+                if ($moves !== []) {
+                    StockMove::query()->insert($moves);
+                }
+
                 // The database's own check, now rather than at commit.
                 $connection->statement('SET CONSTRAINTS '.self::BALANCE_CHECKS.' IMMEDIATE');
                 $connection->statement('SET CONSTRAINTS '.self::BALANCE_CHECKS.' DEFERRED');
@@ -553,6 +709,14 @@ final readonly class PostingService
                             'debit_paise' => $row['debit_paise'],
                             'credit_paise' => $row['credit_paise'],
                         ], $rows),
+                        // What was typed, and whether the rate was typed or the saved cost.
+                        ...($stockLines === [] ? [] : ['stock' => array_map(fn (StockDraftLine $line): array => [
+                            'godown_id' => $line->godownId,
+                            'variant_id' => $line->variantId,
+                            'quantity' => $line->quantity,
+                            'value_paise' => $line->valuePaise,
+                            ...($line->entered === null ? [] : ['entered' => $line->entered]),
+                        ], $stockLines)]),
                     ],
                     RequestContext::fromRequest(request()),
                     Actor::user($actor->id),

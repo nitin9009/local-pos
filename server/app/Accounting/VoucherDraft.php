@@ -14,11 +14,15 @@ namespace App\Accounting;
  *
  * postOnFirstOpenDay: when the document's day is locked, post it on the
  * first open day instead, marked as reported late, rather than refuse it.
+ *
+ * stockLines: the stock it moves (ADR 0032), worth exactly what its lines
+ * move the Stock account by.
  */
 final readonly class VoucherDraft
 {
     /**
      * @param  list<DraftLine>  $lines
+     * @param  list<StockDraftLine>  $stockLines
      */
     public function __construct(
         public string $kind,
@@ -28,9 +32,14 @@ final readonly class VoucherDraft
         public array $lines,
         public ?string $narration = null,
         public bool $postOnFirstOpenDay = false,
+        public array $stockLines = [],
     ) {}
 
-    /** A SHA-256 of everything that was sent, in a fixed order. */
+    /**
+     * A SHA-256 of everything that was sent, in a fixed order. Stock is
+     * included only when there is some, so a voucher without it hashes as
+     * it did before the stock ledger.
+     */
     public function hash(): string
     {
         return hash('sha256', (string) json_encode([
@@ -39,6 +48,9 @@ final readonly class VoucherDraft
             'narration' => $this->narration,
             'first_open_day' => $this->postOnFirstOpenDay,
             'lines' => array_map(fn (DraftLine $line): array => $line->canonical(), $this->lines),
+            ...($this->stockLines === [] ? [] : [
+                'stock' => array_map(fn (StockDraftLine $line): array => $line->canonical(), $this->stockLines),
+            ]),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 }

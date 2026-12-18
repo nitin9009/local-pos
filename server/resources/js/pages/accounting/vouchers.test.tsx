@@ -108,6 +108,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
                 credit_paise: 125050,
             },
         ],
+        stock: [],
     },
     canReverse: true,
     reverseDefaults: {
@@ -232,6 +233,49 @@ describe('One voucher', () => {
             screen.getByRole('link', { name: 'RV/26-27/00001' }),
         ).toBeTruthy();
         expect(screen.queryByText('Reverse this voucher')).toBeNull();
+    });
+
+    it('Shows the stock an opening stock entry moved, with its value only when costs may be seen', async () => {
+        const stockLine = {
+            line_no: 1,
+            item: 'Basmati rice',
+            variant: '5 kg bag',
+            godown: 'Main godown',
+            quantity: '12.5',
+            unit: 'kg',
+            value_paise: 125000,
+        };
+        const opening = {
+            ...voucher,
+            voucher: {
+                ...voucher.voucher,
+                kind: 'opening_stock' as const,
+                number: 'OB/26-27/00002',
+                stock: [stockLine],
+            },
+        };
+
+        expect(await violations(<VoucherPage {...opening} />)).toEqual([]);
+        expect(
+            screen.getByRole('heading', {
+                name: 'Opening stock OB/26-27/00002',
+            }),
+        ).toBeTruthy();
+        const row = screen.getByText('Basmati rice').closest('tr');
+        expect(row?.textContent).toContain('12.5 kg');
+        expect(row?.textContent).toContain('1,250');
+        cleanup();
+
+        render(
+            <VoucherPage
+                {...opening}
+                voucher={{
+                    ...opening.voucher,
+                    stock: [{ ...stockLine, value_paise: null }],
+                }}
+            />,
+        );
+        expect(screen.queryByText('Value (₹)')).toBeNull();
     });
 });
 

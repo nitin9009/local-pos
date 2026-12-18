@@ -13,7 +13,7 @@ import { create as createJournal } from '@/routes/journals';
 import { create as createOpening } from '@/routes/opening-balances';
 import { index, show } from '@/routes/vouchers';
 
-export type VoucherKind = 'opening' | 'journal' | 'reversal';
+export type VoucherKind = 'opening' | 'opening_stock' | 'journal' | 'reversal';
 
 type Book = {
     company_id: string;
@@ -40,6 +40,7 @@ type Props = {
 
 const KIND_LABELS: Record<VoucherKind, string> = {
     opening: tk('Opening balances'),
+    opening_stock: tk('Opening stock'),
     journal: tk('Journal'),
     reversal: tk('Reversal'),
 };

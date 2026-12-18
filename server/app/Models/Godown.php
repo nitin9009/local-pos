@@ -13,7 +13,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 /**
- * A stock location of a branch (architecture §7, INV-03).
+ * A stock location of a branch (architecture §7, INV-03). Every branch has
+ * a main godown, code MAIN, made with it (App\Stock\Godowns); more come
+ * with transfers in Phase 3 (ADR 0032).
  *
  * @property string $id
  * @property string $tenant_id
@@ -33,7 +35,18 @@ class Godown extends Model
 
     use HasUuids;
 
+    public const MAIN = 'MAIN';
+
+    /** Stored in English; shown translated while it is unchanged. */
+    public const MAIN_NAME = 'Main godown';
+
     protected $fillable = ['branch_id', 'name', 'code'];
+
+    /** The name in the reader's language for the main godown. */
+    public function shownName(): string
+    {
+        return $this->code === self::MAIN && $this->name === self::MAIN_NAME ? (string) __(self::MAIN_NAME) : $this->name;
+    }
 
     /** @return BelongsTo<Branch, $this> */
     public function branch(): BelongsTo

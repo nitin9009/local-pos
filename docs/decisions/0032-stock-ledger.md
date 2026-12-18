@@ -1,0 +1,85 @@
+# 0032. The stock ledger and opening stock
+
+- Status: Accepted
+- Date: 2026-12-18
+- Deciders: Nitin (product owner)
+- Relates to: architecture.md §4 (posting), §7 (data model); brief PR-14; ADRs 0014 (tenant tables), 0015 (audit log), 0018 (permissions), 0021 (guards), 0024 (support access), 0028 (item master), 0031 (accounts and the Posting Service)
+
+## Context
+
+PR-14 brings stock into the books. Every quantity that goes into or out of a godown must agree with what the Stock account says it is worth, and, like the books, it is never changed after it is posted. PR-14 comes in two steps:
+
+| PR | What |
+| --- | --- |
+| 14a | The `stock_moves` table and its checks, a main godown for every branch, opening stock, reversing it, and the trial balance flagging a difference in opening balances |
+| 14b | Reading the stock: on hand, an item's stock ledger, a stock summary with a "below zero" list, on hand on the item page |
+
+Nitin answered the plan's nine questions on 18 Dec 2026 (below).
+
+## Decision
+
+### 1. One table of moves, written only with a voucher
+
+`stock_moves` (a tenant table) holds one row for each item a voucher moves:
+
+| Column | Holds |
+| --- | --- |
+| `company_id`, `voucher_id`, `line_no`, `posting_date` | The voucher, with its posting date (a composite foreign key) |
+| `godown_id` | Where the stock went in or came out |
+| `variant_id` | The item variant: stock attaches to variants (ADR 0028) |
+| `quantity` | `numeric(15,3)` in the item's base unit; above 0 is in, below 0 is out, never 0 |
+| `value_paise` | `bigint`, its cost; 0 or more in, 0 or less out |
+
+- **Only `App\Accounting\PostingService` writes it**, in the same transaction as the voucher and its audit entry (`voucher.posted` / `voucher.reversed` list the moves and what was typed). The runtime user has SELECT and INSERT only.
+- **Posted means posted.** No UPDATE, DELETE or TRUNCATE for the runtime user, the `stock_moves_immutable` owner trigger refuses UPDATE for everyone, and `guard_delete` and `guard_truncate` hold while grants drift (ADR 0021). A mistake is reversed: the reversal moves the same quantities back at the same values.
+- **The database checks**, as the voucher balance check does (ADR 0031 §5):
+  - `vouchers_stock_value` and `stock_moves_stock_value`: deferred constraint triggers that make every voucher's moves worth exactly what its lines move the Stock account by (debits less credits). A voucher that touches neither passes. The function runs with the invoker's rights, so row-level security applies. With no business set it can't see the voucher and refuses it: it fails closed. The Posting Service sets both checks IMMEDIATE before it returns.
+  - `stock_moves_valid`: a move's godown is in its voucher's company, and its variant is goods, never a service.
+- **Journals can't touch the Stock account** any more, and neither can opening balances. Stock changes only with stock entries, so the books and the stock agree.
+
+### 2. Valuation: cost on incoming moves only, for now
+
+A move records its value when stock comes in. Opening stock is the only kind in 14a. How stock going out is valued is a company setting to come, weighted average or FIFO. **Weighted average will be the default**; *Nitin is confirming with his CA.* It is decided before the first outward move (sales or purchase returns).
+
+### 3. Negative stock is allowed and flagged
+
+Nothing checks the quantity on hand. A sale is never refused because stock entry is behind. 14b's stock summary lists everything below zero. The schema leaves room for a per-company setting that refuses negative stock later, but nothing more is built for it now.
+
+### 4. One main godown per branch
+
+Every branch has a godown with the code `MAIN` ("Main godown", shown in the reader's language until renamed), made by `App\Stock\Godowns`:
+
+- with the branch (`CompanyService::createBranch`);
+- for branches made before the stock ledger, by `CompanyBooks::prepareAll()`. `permissions:sync` runs it on every deploy, `financial-years:open` runs it nightly, and `TenantService::create` runs it for a new business.
+
+Each one made is audited (`godown.created`). Several godowns, and transfers between them, come in Phase 3.
+
+### 5. Opening stock
+
+Stock → Opening stock enters what each item had in a branch's main godown on the day the books begin.
+
+- **It posts Dr Stock, Cr Difference in opening balances**, kind `opening_stock`, numbered in the opening balances series, dated (document and posting date) the day the books begin. It goes through `App\Stock\OpeningStock` and `PostingService::postOpeningStock`, with the same idempotency as other postings (an entry ID sent twice posts once).
+- **The trial balance flags a non-zero Difference in opening balances**, more strongly once opening entry is finished. Opening entry is finished once the day the books begin is locked.
+- **If the day the books begin is locked, it is refused**, asking for an Admin to unlock it. Opening stock is never posted late on a later day.
+- **Quantities** are typed in the item's base unit or one of its packs, and converted to the base unit. A quantity must come to whole thousandths and keep to the unit's decimal places (a piece isn't split).
+- **Value:** someone whose role allows `see_cost_and_margin` may type a rate per unit entered. Otherwise the variant's saved cost is used. A typed rate from anyone else is refused, and so is a line with no saved cost and no rate. Each line is rounded half up, once.
+- **Goods only**, not archived, up to 500 lines.
+
+### 6. Rights
+
+- **`stock.adjust` at the branch** to enter opening stock. The page lists only those branches; another is not found.
+- **Costs and values are shown and accepted only where `see_cost_and_margin` allows.** That covers the page, the saved cost, the list of entries and a voucher's stock lines. No separate permission.
+- **Reversing** opening stock is reversing a voucher: `vouchers.reverse` at the company (ADR 0031).
+- **Support never changes the books**, so it never enters stock either: the Posting Service refuses any request in support mode.
+
+### 7. Later
+
+- **Import (after 14b, before the pilot):** one PR that imports items, parties and opening stock from CSV, with a dry-run preview and errors by row. Opening stock from a file goes through `OpeningStock` like the page.
+- **Batches, expiry and serial numbers:** Phase 7, expand-only, with expiry early in that phase.
+
+## Consequences
+
+- Every voucher, of any kind, is checked for its stock value at commit. That is one indexed query each on `voucher_lines` and `stock_moves`.
+- A future document that moves stock (a sale, a purchase, a transfer) passes its moves to the Posting Service with its voucher, and the database keeps them in step. Nothing else may write `stock_moves`.
+- Stock may go below zero until the per-company setting exists. 14b makes it visible.
+- The opening balances series now also numbers opening stock entries.

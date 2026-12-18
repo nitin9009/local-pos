@@ -4,6 +4,24 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-14a: the stock ledger and opening stock, ADR 0032)
+
+- **Stock → Opening stock:** what each item had in a branch's main godown on the day the books begin.
+  - Find items by name, barcode or SKU, and enter a quantity in the item's unit or one of its packs.
+  - Someone who can see costs may type a rate; otherwise the saved cost is used. An item with no saved cost needs someone who can see costs.
+  - It posts Dr Stock, Cr Difference in opening balances in the opening balances series, and can be reversed like any voucher, with its stock.
+  - It is refused once the day the books begin is locked, asking for an Admin to unlock it.
+- **The stock ledger:** `stock_moves` holds each quantity in or out of a godown, in the base unit, with its value.
+  - The database keeps every voucher's moves worth what it moves the Stock account by, checked at commit under row-level security, and refuses a move into another company's godown or of a service.
+  - Nothing posted changes or goes.
+- **A main godown for every branch,** made with the branch, and on deploy for existing branches.
+- **The trial balance flags a difference in opening balances,** in red once the day the books begin is locked.
+- **A voucher's page lists the stock it moved,** with values only for those who can see costs.
+
+### Changed
+
+- Journals can no longer post to the Stock account: stock changes only with stock entries, so the books and the stock agree.
+
 ### Fixed (after testing #81 on staging)
 
 - **`books:check` counted nothing.** It did check each business's companies as that business, but it passed its counts by reference through an arrow function (`fn`), which captures by value. So it printed "Checked 0", and it would have lost a real difference too and still exited 0, so the scheduler's failure alert never fired. The counts now come back as values.

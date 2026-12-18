@@ -41,6 +41,18 @@ type Voucher = {
         debit_paise: number;
         credit_paise: number;
     }[];
+    /** The stock it moved, in each item's base unit; value only with see_cost_and_margin. */
+    stock: StockLine[];
+};
+
+type StockLine = {
+    line_no: number;
+    item: string;
+    variant: string | null;
+    godown: string;
+    quantity: string;
+    unit: string;
+    value_paise: number | null;
 };
 
 type Props = {
@@ -233,11 +245,91 @@ export default function VoucherPage({
                     </table>
                 </div>
 
+                {voucher.stock.length > 0 && (
+                    <StockTable number={voucher.number} lines={voucher.stock} />
+                )}
+
                 {canReverse && (
                     <ReverseForm voucher={voucher} defaults={reverseDefaults} />
                 )}
             </div>
         </>
+    );
+}
+
+/** What the voucher put into (or took out of) stock (ADR 0032). */
+function StockTable({ number, lines }: { number: string; lines: StockLine[] }) {
+    const { t } = useTrans();
+    const showValue = lines.some((line) => line.value_paise !== null);
+
+    return (
+        <section className="grid gap-2">
+            <h2 className="text-base font-semibold">{t('Stock')}</h2>
+            <div className="overflow-x-auto rounded-xl border">
+                <table className="w-full text-left text-sm">
+                    <caption className="sr-only">
+                        {t('Stock moved by :number', { number })}
+                    </caption>
+                    <thead className="bg-muted text-muted-foreground">
+                        <tr>
+                            <th scope="col" className="px-3 py-2 font-medium">
+                                {t('Item')}
+                            </th>
+                            <th
+                                scope="col"
+                                className="hidden px-3 py-2 font-medium md:table-cell"
+                            >
+                                {t('Godown')}
+                            </th>
+                            <th
+                                scope="col"
+                                className="px-3 py-2 text-right font-medium"
+                            >
+                                {t('Quantity')}
+                            </th>
+                            {showValue && (
+                                <th
+                                    scope="col"
+                                    className="px-3 py-2 text-right font-medium"
+                                >
+                                    {t('Value (₹)')}
+                                </th>
+                            )}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {lines.map((line) => (
+                            <tr key={line.line_no} className="border-t">
+                                <td className="px-3 py-2">
+                                    {line.item}
+                                    {line.variant !== null && (
+                                        <span className="block text-muted-foreground">
+                                            {line.variant}
+                                        </span>
+                                    )}
+                                </td>
+                                <td className="hidden px-3 py-2 md:table-cell">
+                                    {line.godown}
+                                </td>
+                                <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                                    {t(':quantity :unit', {
+                                        quantity: line.quantity,
+                                        unit: line.unit,
+                                    })}
+                                </td>
+                                {showValue && (
+                                    <td className="px-3 py-2 text-right tabular-nums">
+                                        {line.value_paise === null
+                                            ? ''
+                                            : `${line.value_paise < 0 ? '-' : ''}${formatRupees(Math.abs(line.value_paise))}`}
+                                    </td>
+                                )}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </section>
     );
 }
 

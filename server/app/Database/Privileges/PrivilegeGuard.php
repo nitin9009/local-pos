@@ -61,6 +61,8 @@ class PrivilegeGuard
         // The books: posted, never changed or deleted; mistakes are reversed (ADR 0031).
         'vouchers' => ['SELECT', 'INSERT'],
         'voucher_lines' => ['SELECT', 'INSERT'],
+        // The stock ledger, posted with its voucher (ADR 0032).
+        'stock_moves' => ['SELECT', 'INSERT'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the
@@ -129,6 +131,11 @@ class PrivilegeGuard
         'voucher_lines_party' => ['function' => 'check_voucher_line_party', 'tables' => ['voucher_lines']],
         'vouchers_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['vouchers']],
         'voucher_lines_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['voucher_lines']],
+        // The stock ledger (ADR 0032): worth what the Stock account moves by, at commit; godown in the company; goods only; never changed.
+        'vouchers_stock_value' => ['function' => 'check_voucher_stock', 'tables' => ['vouchers']],
+        'stock_moves_stock_value' => ['function' => 'check_voucher_stock', 'tables' => ['stock_moves']],
+        'stock_moves_valid' => ['function' => 'check_stock_move', 'tables' => ['stock_moves']],
+        'stock_moves_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['stock_moves']],
     ];
 
     public const REQUIRED_FUNCTIONS = [

@@ -248,6 +248,8 @@ const trial: NonNullable<ComponentProps<typeof TrialBalancePage>['book']> = {
     debits: 6_200_000,
     credits: 6_200_000,
     balanced: true,
+    opening_difference: 0,
+    opening_closed: false,
 };
 
 describe('The trial balance', () => {
@@ -292,5 +294,34 @@ describe('The trial balance', () => {
 
         render(<TrialBalancePage companies={[]} book={null} />);
         expect(screen.getByText('Nothing posted yet')).toBeTruthy();
+    });
+
+    it('Flags a difference in opening balances, more strongly once opening entry is finished', () => {
+        render(
+            <TrialBalancePage
+                companies={[]}
+                book={{ ...trial, opening_difference: -150_000 }}
+            />,
+        );
+        expect(
+            screen.getByText(
+                'Difference in opening balances is ₹1,500 Cr. It should be nil once all opening balances and opening stock are entered.',
+            ),
+        ).toBeTruthy();
+        cleanup();
+
+        render(
+            <TrialBalancePage
+                companies={[]}
+                book={{
+                    ...trial,
+                    opening_difference: -150_000,
+                    opening_closed: true,
+                }}
+            />,
+        );
+        expect(
+            screen.getByText(/but opening entry is finished/).textContent,
+        ).toContain('₹1,500 Cr');
     });
 });

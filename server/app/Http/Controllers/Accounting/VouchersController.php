@@ -10,13 +10,17 @@ use App\Accounting\FinancialYears;
 use App\Accounting\PostingService;
 use App\Accounting\VoucherDraft;
 use App\Http\Controllers\Controller;
+use App\Items\ItemAccess;
+use App\Masters\DefaultMasters;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Party;
+use App\Models\StockMove;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherLine;
 use App\Parties\PartyList;
+use App\Support\Decimal;
 use App\Support\FieldErrors;
 use App\Support\Refusals;
 use App\Support\Rupees;
@@ -62,14 +66,19 @@ final class VouchersController extends Controller
         ]);
     }
 
-    public function show(string $voucher, #[CurrentUser] User $user): Response
+    public function show(string $voucher, #[CurrentUser] User $user, ItemAccess $items): Response
     {
         // Found once the tenant is set, not by route binding (row-level security).
         $voucher = Voucher::query()->findOrFail($voucher);
         $company = Company::query()->findOrFail($voucher->company_id);
         abort_unless($this->access->can($user, 'accounts.view', $company), 403);
 
-        $voucher->load(['lines.account:id,name,system_key', 'lines.party:id,name', 'reverses:id,number', 'reversal:id,number,reverses_voucher_id', 'poster:id,name']);
+        $voucher->load([
+            'lines.account:id,name,system_key', 'lines.party:id,name', 'reverses:id,number', 'reversal:id,number,reverses_voucher_id', 'poster:id,name',
+            'stockMoves.godown:id,name,code', 'stockMoves.variant:id,item_id,options', 'stockMoves.variant.item:id,name,base_unit_id', 'stockMoves.variant.item.baseUnit:id,symbol,system_key',
+        ]);
+        // A line's value is its cost: only for those who may see it.
+        $seeCost = $items->canSeeCost($user);
 
         return Inertia::render('accounting/voucher', [
             'voucher' => [
@@ -95,6 +104,16 @@ final class VouchersController extends Controller
                     'party' => $line->party?->name,
                     'debit_paise' => $line->debit_paise,
                     'credit_paise' => $line->credit_paise,
+                ])->values()->all(),
+                // The stock it moved (ADR 0032), in the item's base unit.
+                'stock' => $voucher->stockMoves->map(fn (StockMove $move): array => [
+                    'line_no' => $move->line_no,
+                    'item' => $move->variant->item->name,
+                    'variant' => $move->variant->options === [] ? null : implode(', ', array_values($move->variant->options)),
+                    'godown' => $move->godown->shownName(),
+                    'quantity' => str_starts_with($move->quantity, '-') ? '-'.Decimal::trim(substr($move->quantity, 1)) : Decimal::trim($move->quantity),
+                    'unit' => DefaultMasters::shownSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
+                    'value_paise' => $seeCost ? $move->value_paise : null,
                 ])->values()->all(),
             ],
             'canReverse' => ! $voucher->isReversal() && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
@@ -240,9 +259,12 @@ final class VouchersController extends Controller
             ->get(['id', 'group_id', 'name', 'system_key']);
 
         if ($kind === 'opening') {
-            // Opening stock comes from the stock ledger (PR-14), not from here.
+            // Opening stock comes from the stock ledger (ADR 0032), not from here.
             $accounts = $accounts->filter(fn (Account $account): bool => ! in_array($account->system_key, ['opening_difference', 'stock'], true)
                 && in_array($account->group->nature, ['asset', 'liability'], true));
+        } else {
+            // Stock changes only with the stock ledger (ADR 0032).
+            $accounts = $accounts->filter(fn (Account $account): bool => $account->system_key !== 'stock');
         }
 
         return [

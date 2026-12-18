@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Accounting;
 
 use App\Accounting\AccountingAccess;
+use App\Accounting\FinancialYears;
 use App\Accounting\TrialBalance;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
@@ -25,6 +26,7 @@ final class TrialBalanceController extends Controller
     public function __construct(
         private readonly TrialBalance $trialBalance,
         private readonly AccountingAccess $access,
+        private readonly FinancialYears $years,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -47,7 +49,18 @@ final class TrialBalanceController extends Controller
                 'today' => TaxRates::today()->toDateString(),
                 ...$balance,
                 'balanced' => TrialBalance::check($balance),
+                // Opening entry is over once the day the books begin is locked:
+                // a difference left then needs looking at (ADR 0032).
+                'opening_closed' => $this->openingClosed($company),
             ],
         ]);
+    }
+
+    private function openingClosed(Company $company): bool
+    {
+        $begin = $this->years->beginOf($this->years->years($company));
+        $locked = $company->books_locked_through?->toDateString();
+
+        return $begin !== null && $locked !== null && $begin <= $locked;
     }
 }

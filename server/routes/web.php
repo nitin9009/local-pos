@@ -27,6 +27,7 @@ use App\Http\Controllers\Platform\SupportController;
 use App\Http\Controllers\Platform\TenantsController;
 use App\Http\Controllers\Settings\BusinessSettingsController;
 use App\Http\Controllers\Settings\SetupController;
+use App\Http\Controllers\Stock\OpeningStockController;
 use App\Http\Controllers\Support\SupportAccessController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
 use App\Http\Middleware\CheckAnonymiseFirst;
@@ -235,6 +236,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('journals', [VouchersController::class, 'storeJournal'])->name('journals.store');
             Route::post('opening-balances', [VouchersController::class, 'storeOpening'])->name('opening-balances.store');
         });
+        // Opening stock (ADR 0032): stock.adjust somewhere for the page; the
+        // branch is checked again, and support never posts.
+        Route::get('opening-stock', [OpeningStockController::class, 'create'])->middleware('can:stock.adjust')->name('opening-stock.create');
+        Route::post('opening-stock', [OpeningStockController::class, 'store'])->middleware(['can:stock.adjust', 'throttle:60,1'])->name('opening-stock.store');
         Route::middleware(['can:vouchers.reverse', 'throttle:30,1'])->group(function () {
             Route::post('vouchers/{voucher}/reverse', [VouchersController::class, 'reverse'])->whereUuid('voucher')->name('vouchers.reverse');
         });

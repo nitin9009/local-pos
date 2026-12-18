@@ -18,6 +18,7 @@ use App\Models\MembershipRole;
 use App\Models\User;
 use App\Settings\Gstin;
 use App\Settings\SeriesFormat;
+use App\Stock\Godowns;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Database\DatabaseManager;
@@ -40,6 +41,7 @@ final readonly class CompanyService
         private ChartInstaller $chart,
         private FinancialYears $years,
         private DatabaseManager $db,
+        private Godowns $godowns,
     ) {}
 
     /**
@@ -147,6 +149,8 @@ final readonly class CompanyService
             $branch->save();
 
             $this->audit->record('branch.created', $branch, null, ['company_id' => $company->id, 'name' => $name, 'code' => $code], RequestContext::fromRequest(request()), Actor::user($actor->id));
+            // Its stock is kept here until Phase 3 brings more godowns (ADR 0032).
+            $this->godowns->main($branch, Actor::user($actor->id));
 
             return $branch;
         });
