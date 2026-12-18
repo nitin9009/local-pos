@@ -255,7 +255,7 @@ it('lets nothing posted change or go, for the runtime user, with the database’
             WHERE c.relname IN ('vouchers', 'voucher_lines') AND NOT t.tgisinternal
             SQL));
         sort($triggers);
-        expect($triggers)->toBe(['guard_delete', 'guard_delete', 'guard_truncate', 'guard_truncate', 'voucher_lines_balanced', 'voucher_lines_immutable', 'voucher_lines_party', 'vouchers_balanced', 'vouchers_immutable', 'vouchers_open_period']);
+        expect($triggers)->toBe(['guard_delete', 'guard_delete', 'guard_truncate', 'guard_truncate', 'voucher_lines_balanced', 'voucher_lines_immutable', 'voucher_lines_party', 'vouchers_balanced', 'vouchers_immutable', 'vouchers_open_period', 'vouchers_stock_value']);
     });
 });
 

@@ -158,9 +158,15 @@ function osRefusals(User $actor, Branch $branch, array $rows): array
     return [];
 }
 
+/**
+ * Runs the deferred stock value checks now, then defers them again: SET
+ * CONSTRAINTS lasts for the rest of the transaction, so later inserts in
+ * the test's own transaction are checked at their commit, as in use.
+ */
 function osCheckNow(): void
 {
     DB::statement('SET CONSTRAINTS public.vouchers_stock_value, public.stock_moves_stock_value IMMEDIATE');
+    DB::statement('SET CONSTRAINTS public.vouchers_stock_value, public.stock_moves_stock_value DEFERRED');
 }
 
 /** @param array<string, mixed> $overrides */
@@ -212,8 +218,9 @@ it('posts opening stock as Dr Stock, Cr Difference in opening balances, with its
         $audit = DB::table('audit_log')->where('action', 'voucher.posted')->where('subject_id', $voucher->id)->sole();
         $new = json_decode((string) $audit->new_values, true);
         expect($new['stock'])->toHaveCount(2)
-            ->and($new['stock'][0]['entered'])->toBe(['quantity' => '12.5', 'pack_id' => null, 'rate' => 'typed'])
-            ->and($new['stock'][1]['entered'])->toBe(['quantity' => '2', 'pack_id' => $this->box->id, 'rate' => 'saved'])
+            // jsonb keeps its own key order.
+            ->and($new['stock'][0]['entered'])->toEqual(['quantity' => '12.5', 'pack_id' => null, 'rate' => 'typed'])
+            ->and($new['stock'][1]['entered'])->toEqual(['quantity' => '2', 'pack_id' => $this->box->id, 'rate' => 'saved'])
             ->and($new['stock'][1]['value_paise'])->toBe(96_000);
     });
 });
@@ -436,12 +443,16 @@ function osLookup(object $test, User $user, string $search): TestResponse
 {
     $version = $test->actingAs($user)->get(route('opening-stock.create'))->viewData('page')['version'];
 
-    return $test->actingAs($user)->withHeaders([
+    $response = $test->actingAs($user)->withHeaders([
         'X-Inertia' => 'true',
         'X-Inertia-Version' => (string) $version,
         'X-Inertia-Partial-Component' => 'stock/opening-stock',
         'X-Inertia-Partial-Data' => 'itemLookup',
     ])->get(route('opening-stock.create', ['item_search' => $search]));
+    // Headers stay on the test case for its later requests otherwise.
+    $test->flushHeaders();
+
+    return $response;
 }
 
 it('shows the page with the branch’s books, finds goods with their units, and hides costs from those who can’t see them', function () {
@@ -449,6 +460,7 @@ it('shows the page with the branch’s books, finds goods with their units, and 
     $response = assertMaxQueries(30, fn () => $this->actingAs($this->keeper)
         ->withHeaders(['X-Inertia' => 'true', 'X-Inertia-Version' => (string) $version, 'X-Inertia-Partial-Component' => 'stock/opening-stock', 'X-Inertia-Partial-Data' => 'itemLookup'])
         ->get(route('opening-stock.create', ['item_search' => 'Basmati'])));
+    $this->flushHeaders();
 
     $response->assertOk();
     $lookup = $response->json('props.itemLookup');
@@ -491,11 +503,13 @@ it('saves from the page, says so, lists the entry, and posts in the same number 
         return $queries;
     };
 
+    // The first voucher of the series sets up its numbering: one query, once.
+    $count(1);
     expect($count(2))->toBe($count(8));
 
     $this->actingAs($this->keeper)->get(route('opening-stock.create'))
         ->assertInertia(fn (Assert $page) => $page
-            ->has('book.posted', 2)
+            ->has('book.posted', 3)
             ->where('book.posted.0.items', 8)
             ->where('book.posted.0.value_paise', 72_000)
             ->where('book.posted.0.reversed', false)

@@ -160,7 +160,7 @@ final class OpeningStockController extends Controller
         return [
             'branch_id' => $branch->id,
             'company' => $company->name,
-            'godown' => $godown?->shownName() ?? __(Godown::MAIN_NAME),
+            'godown' => $godown?->shownName() ?? Godown::mainName(),
             'begin_on' => $begin,
             'locked' => $begin !== null && $locked !== null && $begin <= $locked,
             'today' => TaxRates::today()->toDateString(),

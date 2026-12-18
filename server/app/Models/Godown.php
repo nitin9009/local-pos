@@ -42,10 +42,16 @@ class Godown extends Model
 
     protected $fillable = ['branch_id', 'name', 'code'];
 
-    /** The name in the reader's language for the main godown. */
+    /** The name in the reader's language for the main godown, until it is renamed. */
     public function shownName(): string
     {
-        return $this->code === self::MAIN && $this->name === self::MAIN_NAME ? (string) __(self::MAIN_NAME) : $this->name;
+        return $this->code === self::MAIN && $this->name === self::MAIN_NAME ? self::mainName() : $this->name;
+    }
+
+    /** MAIN_NAME in the reader's language (a literal, for TranslationKeys). */
+    public static function mainName(): string
+    {
+        return (string) __('Main godown');
     }
 
     /** @return BelongsTo<Branch, $this> */
