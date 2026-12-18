@@ -58,6 +58,9 @@ class PrivilegeGuard
         // Accounts and their groups: archived, never deleted (ADR 0031).
         'account_groups' => ['SELECT', 'INSERT', 'UPDATE'],
         'accounts' => ['SELECT', 'INSERT', 'UPDATE'],
+        // The books: posted, never changed or deleted; mistakes are reversed (ADR 0031).
+        'vouchers' => ['SELECT', 'INSERT'],
+        'voucher_lines' => ['SELECT', 'INSERT'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the
@@ -119,6 +122,13 @@ class PrivilegeGuard
         'document_numbers_immutable' => ['function' => 'reject_document_number_change', 'tables' => ['document_numbers']],
         'tax_rate_versions_frozen' => ['function' => 'reject_tax_rate_version_change', 'tables' => ['tax_rate_versions']],
         'tax_rate_versions_not_backdated' => ['function' => 'reject_backdated_tax_rate_version', 'tables' => ['tax_rate_versions']],
+        // The books (ADR 0031): balanced at commit, posted only into open days, parties on party lines only, never changed.
+        'vouchers_balanced' => ['function' => 'check_voucher_balanced', 'tables' => ['vouchers']],
+        'voucher_lines_balanced' => ['function' => 'check_voucher_balanced', 'tables' => ['voucher_lines']],
+        'vouchers_open_period' => ['function' => 'check_voucher_period', 'tables' => ['vouchers']],
+        'voucher_lines_party' => ['function' => 'check_voucher_line_party', 'tables' => ['voucher_lines']],
+        'vouchers_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['vouchers']],
+        'voucher_lines_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['voucher_lines']],
     ];
 
     public const REQUIRED_FUNCTIONS = [

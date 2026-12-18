@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Concerns\HasUuids;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use LogicException;
+use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
+
+/**
+ * A posted voucher (ADR 0031 §5): written once, by
+ * App\Accounting\PostingService, and never changed or deleted. A mistake
+ * is reversed by a voucher of kind "reversal".
+ *
+ * document_date is the document's own date (GST, tax rates); posting_date
+ * is the day it entered the books (ledgers, the lock). reported_late is
+ * set when the document's day was locked and it was posted on the first
+ * open day instead.
+ *
+ * @property string $id
+ * @property string $tenant_id
+ * @property string $company_id
+ * @property string $financial_year_id
+ * @property string $kind
+ * @property string $number
+ * @property CarbonImmutable $document_date
+ * @property CarbonImmutable $posting_date
+ * @property bool $reported_late
+ * @property string|null $narration
+ * @property string $source_type
+ * @property string $source_id
+ * @property string $action
+ * @property string $content_hash
+ * @property string|null $reverses_voucher_id
+ * @property int $line_count
+ * @property int $total_paise
+ * @property string|null $posted_by
+ * @property CarbonImmutable $posted_at
+ * @property CarbonImmutable|null $created_at
+ * @property CarbonImmutable|null $updated_at
+ * @property-read Company $company
+ * @property-read FinancialYear $financialYear
+ * @property-read Collection<int, VoucherLine> $lines
+ * @property-read Voucher|null $reverses
+ * @property-read Voucher|null $reversal
+ * @property-read User|null $poster
+ */
+class Voucher extends Model
+{
+    use BelongsToTenant;
+    use HasUuids;
+
+    public const KINDS = ['opening', 'journal', 'reversal'];
+
+    /** The document number type of each kind (DocumentNumbering). */
+    public const NUMBER_TYPES = [
+        'opening' => 'opening_voucher',
+        'journal' => 'journal_voucher',
+        'reversal' => 'reversal_voucher',
+    ];
+
+    protected $guarded = ['*'];
+
+    /** @return BelongsTo<Company, $this> */
+    public function company(): BelongsTo
+    {
+        return $this->belongsTo(Company::class);
+    }
+
+    /** @return BelongsTo<FinancialYear, $this> */
+    public function financialYear(): BelongsTo
+    {
+        return $this->belongsTo(FinancialYear::class);
+    }
+
+    /** @return HasMany<VoucherLine, $this> */
+    public function lines(): HasMany
+    {
+        return $this->hasMany(VoucherLine::class)->orderBy('line_no');
+    }
+
+    /** @return BelongsTo<Voucher, $this> */
+    public function reverses(): BelongsTo
+    {
+        return $this->belongsTo(Voucher::class, 'reverses_voucher_id');
+    }
+
+    /** @return HasOne<Voucher, $this> */
+    public function reversal(): HasOne
+    {
+        return $this->hasOne(Voucher::class, 'reverses_voucher_id');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function poster(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'posted_by');
+    }
+
+    public function isReversal(): bool
+    {
+        return $this->kind === 'reversal';
+    }
+
+    /** @param Builder<Voucher> $query */
+    public function scopeForCompany(Builder $query, string $companyId): void
+    {
+        $query->where('company_id', $companyId);
+    }
+
+    protected function performUpdate(Builder $query): never
+    {
+        throw new LogicException('Posted vouchers never change: reverse the voucher instead.');
+    }
+
+    protected function performDeleteOnModel(): never
+    {
+        throw new LogicException('Posted vouchers are never deleted: reverse the voucher instead.');
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'document_date' => 'immutable_date',
+            'posting_date' => 'immutable_date',
+            'reported_late' => 'boolean',
+            'line_count' => 'integer',
+            'total_paise' => 'integer',
+            'posted_at' => 'immutable_datetime',
+            'created_at' => 'immutable_datetime',
+            'updated_at' => 'immutable_datetime',
+        ];
+    }
+}

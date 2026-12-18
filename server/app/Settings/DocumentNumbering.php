@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Settings;
 
+use App\Models\Company;
 use App\Models\Counter;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\DatabaseManager;
@@ -29,6 +30,19 @@ use LogicException;
 final readonly class DocumentNumbering
 {
     public const TYPES = ['sales_invoice'];
+
+    /**
+     * Company-wide series, numbered by the books' date: "JV/26-27/00001"
+     * (ADR 0031 §5). Each prefix is 3 characters or fewer, so a number is
+     * at most 14 (Rule 46: 16).
+     */
+    public const COMPANY_TYPES = [
+        'journal_voucher' => 'JV',
+        'opening_voucher' => 'OB',
+        'reversal_voucher' => 'RV',
+    ];
+
+    private const COMPANY_WIDTH = 5;
 
     public function __construct(
         private Settings $settings,
@@ -63,8 +77,38 @@ final readonly class DocumentNumbering
             ]));
         }
 
-        $companyId = $counter->branch->company_id;
-        $tenantId = $counter->tenant_id;
+        return $this->next($counter->tenant_id, $counter->branch->company_id, $docType, $year, $prefix, $width, $counter->id, (string) __('This invoice series has run out of numbers for the year. Widen {SEQ} in the format.'));
+    }
+
+    /**
+     * The next number of a company-wide series, for the financial year
+     * $date falls in. Call inside the transaction that saves the document.
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    public function issueForCompany(Company $company, string $docType, CarbonImmutable $date): string
+    {
+        $code = self::COMPANY_TYPES[$docType] ?? throw new LogicException("Unknown company document type [{$docType}].");
+
+        if ($this->db->connection()->transactionLevel() === 0) {
+            throw new LogicException('Issue a document number inside the transaction that saves the document.');
+        }
+
+        $year = SeriesFormat::yearOf($date);
+        $prefix = sprintf('%s/%02d-%02d/', $code, $year % 100, ($year + 1) % 100);
+
+        return $this->next($company->tenant_id, $company->id, $docType, $year, $prefix, self::COMPANY_WIDTH, null, (string) __('This series has run out of numbers for the year.'));
+    }
+
+    /**
+     * Locks the series row for the year, creating it on first use, and
+     * records the next number in document_numbers.
+     *
+     * @throws InvalidArgumentException with $exhausted
+     */
+    private function next(string $tenantId, string $companyId, string $docType, int $year, string $prefix, int $width, ?string $counterId, string $exhausted): string
+    {
+        $connection = $this->db->connection();
         $now = CarbonImmutable::now();
 
         // The series row for this year: created on first use, then locked.
@@ -86,7 +130,7 @@ final readonly class DocumentNumbering
         $next = (int) $row['last_number'] + 1;
 
         if (strlen((string) $next) > $width) {
-            throw new InvalidArgumentException((string) __('This invoice series has run out of numbers for the year. Widen {SEQ} in the format.'));
+            throw new InvalidArgumentException($exhausted);
         }
 
         $number = $prefix.str_pad((string) $next, $width, '0', STR_PAD_LEFT);
@@ -95,7 +139,7 @@ final readonly class DocumentNumbering
         $connection->insert(
             'INSERT INTO public.document_numbers (id, tenant_id, company_id, doc_type, financial_year, number, counter_id, issued_at, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [(string) Str::uuid7(), $tenantId, $companyId, $docType, $year, $number, $counter->id, $now, $now, $now],
+            [(string) Str::uuid7(), $tenantId, $companyId, $docType, $year, $number, $counterId, $now, $now, $now],
         );
 
         return $number;

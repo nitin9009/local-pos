@@ -64,6 +64,10 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - `document_date` decides GST and tax rates; `posting_date` decides the ledgers and the lock.
   - Support never changes the books, whatever write access is approved.
 - Postings go only through the Posting Service, in one transaction. A deferred constraint trigger makes every voucher balance. Posted documents are never edited or hard-deleted; they are reversed. Tax is resolved by document date.
+  - Post and reverse only through `App\Accounting\PostingService`, with a `VoucherDraft` whose source type and ID name the document: with the company and the action they are the idempotency key. Never write `vouchers` or `voucher_lines` any other way; the runtime user has SELECT and INSERT only.
+  - Voucher numbers come from `DocumentNumbering::issueForCompany()`. Read ledger lines through `App\Accounting\Ledgers` (keyset on posting date and ID).
+  - A line names a party exactly on the customers and suppliers accounts. Audit lines by account and party ID, never a party's name.
+  - Opening balances are dated the day the books begin, which is fixed from the first posting. An account with a balance is never archived.
 - The audit log is append-only, with a hash chain per tenant (ADR 0015).
   - Write it only through `App\Audit\AuditLogger`, or `PlatformAuditLogger` for actions that belong to no tenant, inside the same transaction as the change.
   - Never write `audit_log` or `platform_audit_log` with SQL.

@@ -1,0 +1,343 @@
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ComponentProps, ReactElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import VoucherPage from '@/pages/accounting/voucher';
+import VoucherFormPage from '@/pages/accounting/voucher-form';
+import VouchersPage from '@/pages/accounting/vouchers';
+import { formState, router } from '@/test/inertia';
+
+vi.mock('@inertiajs/react', () => import('@/test/inertia'));
+
+/*
+ * The voucher pages (ADR 0031 §5) with axe, as the other accounting
+ * pages: every control labelled, ids unique, ARIA valid.
+ */
+async function violations(ui: ReactElement): Promise<string[]> {
+    const { container } = render(ui);
+    const result = await axe.run(container, {
+        rules: {
+            region: { enabled: false },
+            'color-contrast': { enabled: false },
+        },
+    });
+
+    return result.violations.map(
+        (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+    );
+}
+
+afterEach(() => {
+    cleanup();
+    formState.errors = {};
+    vi.restoreAllMocks();
+});
+
+const companies = [
+    { id: 'c-1', name: 'Asha Stores' },
+    { id: 'c-2', name: 'Asha Wholesale' },
+];
+
+const listBook: NonNullable<ComponentProps<typeof VouchersPage>['book']> = {
+    company_id: 'c-1',
+    vouchers: [
+        {
+            id: 'v-2',
+            number: 'JV/26-27/00002',
+            kind: 'journal',
+            document_date: '2026-11-15',
+            posting_date: '2026-12-01',
+            reported_late: true,
+            narration: 'Bank charges',
+            total_paise: 125050,
+            reversed: false,
+        },
+        {
+            id: 'v-1',
+            number: 'OB/26-27/00001',
+            kind: 'opening',
+            document_date: '2026-04-01',
+            posting_date: '2026-04-01',
+            reported_late: false,
+            narration: null,
+            total_paise: 5000000,
+            reversed: true,
+        },
+    ],
+    next: 'v-1',
+    first: true,
+    canPost: true,
+};
+
+const list = { companies, book: listBook };
+
+const voucher: ComponentProps<typeof VoucherPage> = {
+    voucher: {
+        id: 'v-2',
+        company_id: 'c-1',
+        company: 'Asha Stores',
+        number: 'JV/26-27/00002',
+        kind: 'journal',
+        document_date: '2026-11-15',
+        posting_date: '2026-12-01',
+        reported_late: true,
+        narration: 'Bank charges',
+        total_paise: 125050,
+        posted_by: 'Kiran Accountant',
+        posted_at: '2026-12-01T10:30:00+05:30',
+        reverses: null,
+        reversal: null,
+        lines: [
+            {
+                line_no: 1,
+                account: 'Bank charges',
+                party: null,
+                debit_paise: 125050,
+                credit_paise: 0,
+            },
+            {
+                line_no: 2,
+                account: 'Customers',
+                party: 'Ravi Kumar',
+                debit_paise: 0,
+                credit_paise: 125050,
+            },
+        ],
+    },
+    canReverse: true,
+    today: '2026-12-10',
+};
+
+const book = {
+    company_id: 'c-1',
+    begin_on: '2026-04-01',
+    locked_through: '2026-11-30',
+    today: '2026-12-10',
+    has_postings: true,
+    accounts: [
+        { id: 'a-cash', name: 'Cash', group: 'Cash-in-Hand', party: null },
+        {
+            id: 'a-customers',
+            name: 'Customers',
+            group: 'Sundry Debtors',
+            party: 'customer' as const,
+        },
+        { id: 'a-sales', name: 'Sales', group: 'Sales Accounts', party: null },
+    ],
+};
+
+describe('The vouchers list', () => {
+    it('Shows both dates of a late voucher, what was reversed, and pages', async () => {
+        expect(await violations(<VouchersPage {...list} />)).toEqual([]);
+
+        expect(screen.getByText('15 Nov 2026')).toBeTruthy();
+        expect(
+            screen.getByText('Posted 1 Dec 2026, reported late'),
+        ).toBeTruthy();
+        expect(screen.getByText('Reversed')).toBeTruthy();
+        expect(screen.getByText('1,250.50')).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'Older' })).toBeTruthy();
+        expect(screen.getByRole('link', { name: 'New journal' })).toBeTruthy();
+    });
+
+    it('Offers no posting without the permission, and says when nothing is posted', () => {
+        render(
+            <VouchersPage
+                companies={companies}
+                book={{
+                    ...listBook,
+                    vouchers: [],
+                    next: null,
+                    canPost: false,
+                }}
+            />,
+        );
+
+        expect(screen.queryByRole('link', { name: 'New journal' })).toBeNull();
+        expect(screen.getByText('Nothing posted yet')).toBeTruthy();
+    });
+});
+
+describe('One voucher', () => {
+    it('Shows its lines, its two dates and a reversal with a reason', async () => {
+        formState.errors = { reason: 'Say why, in up to 500 characters.' };
+
+        expect(await violations(<VoucherPage {...voucher} />)).toEqual([]);
+
+        expect(screen.getByText('Reported late')).toBeTruthy();
+        expect(screen.getByText('Ravi Kumar')).toBeTruthy();
+        expect(
+            screen.getByLabelText<HTMLInputElement>('Reversal date').value,
+        ).toBe('2026-12-10');
+        expect(
+            screen.getByText('Say why, in up to 500 characters.', {
+                selector: '#reversal-reason-error',
+            }),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('button', { name: 'Reverse JV/26-27/00002' }),
+        ).toBeTruthy();
+    });
+
+    it('Can’t be reversed again', () => {
+        render(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    reversal: { id: 'v-3', number: 'RV/26-27/00001' },
+                }}
+                canReverse={false}
+            />,
+        );
+
+        expect(
+            screen.getByRole('link', { name: 'RV/26-27/00001' }),
+        ).toBeTruthy();
+        expect(screen.queryByText('Reverse this voucher')).toBeNull();
+    });
+});
+
+describe('A journal', () => {
+    it('Adds up debits and credits as they are typed, with every error by its field', async () => {
+        formState.errors = {
+            'lines.0.debit': 'Enter an amount in rupees, such as 1250.50.',
+            lines: 'Debits and credits must be equal. They differ by ₹10.',
+        };
+
+        expect(
+            await violations(
+                <VoucherFormPage
+                    kind="journal"
+                    companies={companies}
+                    book={book}
+                    entryId="e-1"
+                />,
+            ),
+        ).toEqual([]);
+
+        const debit = screen.getByLabelText<HTMLInputElement>('Debit (₹)', {
+            selector: '#line-0-debit',
+        });
+        expect(debit.getAttribute('aria-describedby')).toBe(
+            'line-0-debit-error',
+        );
+        expect(
+            screen.getByText(
+                'Debits and credits must be equal. They differ by ₹10.',
+                { selector: '#lines-error' },
+            ),
+        ).toBeTruthy();
+
+        fireEvent.change(debit, { target: { value: '1,250.50' } });
+        fireEvent.change(
+            screen.getByLabelText('Credit (₹)', { selector: '#line-1-credit' }),
+            { target: { value: '1000' } },
+        );
+        expect(
+            screen.getByText('Debits ₹1,250.50, credits ₹1,000'),
+        ).toBeTruthy();
+        expect(screen.getByText('They differ by ₹250.50.')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Add a line' }));
+        expect(screen.getAllByRole('group', { name: /^Line / })).toHaveLength(
+            3,
+        );
+        expect(
+            screen.getByRole('button', { name: 'Remove line 3' }),
+        ).toBeTruthy();
+
+        // The lock is offered to post on the first open day.
+        expect(
+            screen.getByLabelText(
+                'The books are locked up to 30 Nov 2026. If the date falls in that period, post it on the first open day (marked as reported late)',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('Asks for the customer on a Customers line, and finds them', () => {
+        const reload = vi.spyOn(router, 'reload');
+        const { rerender } = render(
+            <VoucherFormPage
+                kind="journal"
+                companies={companies}
+                book={book}
+                entryId="e-1"
+            />,
+        );
+
+        fireEvent.change(
+            screen.getByLabelText('Account', { selector: '#line-1-account' }),
+            { target: { value: 'a-customers' } },
+        );
+        const search = screen.getByLabelText<HTMLInputElement>('Customer');
+        fireEvent.change(search, { target: { value: 'ravi' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        expect(reload).toHaveBeenCalledWith({
+            only: ['partyLookup'],
+            data: { party_search: 'ravi', party_kind: 'customer' },
+        });
+
+        rerender(
+            <VoucherFormPage
+                kind="journal"
+                companies={companies}
+                book={book}
+                entryId="e-1"
+                partyLookup={{
+                    search: 'ravi',
+                    kind: 'customer',
+                    parties: [{ id: 'p-1', name: 'Ravi Kumar', gstin: null }],
+                }}
+            />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Ravi Kumar' }));
+
+        expect(
+            document.querySelector<HTMLInputElement>(
+                'input[name="lines[1][party_id]"]',
+            )?.value,
+        ).toBe('p-1');
+    });
+
+    it('Opening balances show the day the books begin, and what goes to the opening difference', () => {
+        render(
+            <VoucherFormPage
+                kind="opening"
+                companies={companies}
+                book={book}
+                entryId="e-2"
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Dated 1 Apr 2026, the day the books begin. That day can’t change once something is posted.',
+            ),
+        ).toBeTruthy();
+        expect(screen.queryByLabelText('Date')).toBeNull();
+
+        fireEvent.change(screen.getByLabelText('Debit (₹)'), {
+            target: { value: '5000' },
+        });
+        expect(
+            screen.getByText(
+                '₹5,000 doesn’t balance and will go to the opening difference account.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('Says why there is nothing to post to', () => {
+        render(
+            <VoucherFormPage
+                kind="journal"
+                companies={[]}
+                book={null}
+                entryId="e-3"
+            />,
+        );
+
+        expect(screen.getByText('No books to post to')).toBeTruthy();
+    });
+});

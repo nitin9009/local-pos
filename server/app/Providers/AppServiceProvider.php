@@ -41,6 +41,7 @@ use App\Models\TurnoverDeclaration;
 use App\Models\Unit;
 use App\Models\UnitConversion;
 use App\Models\User;
+use App\Models\Voucher;
 use App\Observers\UserObserver;
 use App\Settings\Settings;
 use App\SupportAccess\SupportContext;
@@ -127,6 +128,7 @@ class AppServiceProvider extends ServiceProvider
             'price_list_price' => PriceListPrice::class,
             'account_group' => AccountGroup::class,
             'account' => Account::class,
+            'voucher' => Voucher::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

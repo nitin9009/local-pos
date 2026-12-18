@@ -1,0 +1,624 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Accounting;
+
+use App\Audit\Actor;
+use App\Audit\AuditLogger;
+use App\Audit\RequestContext;
+use App\Models\Account;
+use App\Models\Company;
+use App\Models\FinancialYear;
+use App\Models\Party;
+use App\Models\User;
+use App\Models\Voucher;
+use App\Models\VoucherLine;
+use App\Settings\DocumentNumbering;
+use App\Support\FieldErrors;
+use App\Support\Refusals;
+use App\Support\Rupees;
+use App\SupportAccess\SupportContext;
+use App\Tax\TaxRates;
+use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use LogicException;
+
+/**
+ * The only way into the books (ADR 0031 §5). Each voucher is posted in one
+ * transaction, with its number and its audit entry, and checked twice: here,
+ * with reasons a person can act on, and by the database, which refuses an
+ * unbalanced voucher, a closed day, a party on the wrong line or any change
+ * afterwards.
+ *
+ *  - Support never posts, whatever write access is approved: the books
+ *    change only by the business's own people.
+ *  - The company row is held FOR SHARE, so an Admin can't lock the books
+ *    between the check and the commit.
+ *  - The same document (company, source type, source ID, post or reverse)
+ *    is posted once. Sent again with the same content, the first voucher
+ *    is returned; with different content it is refused, logged and audited.
+ *  - document_date is the document's own date; posting_date the day it
+ *    entered the books. They differ only when the document's day was
+ *    locked and the caller asked for the first open day (reported late).
+ *  - A voucher is reversed at most once, by a mirror image dated on or
+ *    after it; a reversal is never reversed.
+ */
+final readonly class PostingService
+{
+    public const MAX_LINES = 500;
+
+    public const NARRATION_MAX = 500;
+
+    /** ₹99,999,999,999.99: what Rupees::toPaise accepts. */
+    public const MAX_PAISE = 9_999_999_999_999;
+
+    /** The deferred balance checks, run early so a refusal comes back here. */
+    private const BALANCE_CHECKS = 'public.vouchers_balanced, public.voucher_lines_balanced';
+
+    public function __construct(
+        private AccountingAccess $access,
+        private FinancialYears $years,
+        private DocumentNumbering $numbers,
+        private SupportContext $support,
+        private AuditLogger $audit,
+        private DatabaseManager $db,
+    ) {}
+
+    /**
+     * Posts a journal, or opening balances (kind "opening"): those are
+     * dated the day the books begin, and any difference between their
+     * debits and credits goes to the opening difference account.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function post(User $actor, Company $company, VoucherDraft $draft): Voucher
+    {
+        $this->refuseSupport();
+        $this->access->assertCan($actor, 'vouchers.post', $company);
+
+        if (! in_array($draft->kind, ['journal', 'opening'], true)) {
+            throw new LogicException("Vouchers of kind [{$draft->kind}] are not posted this way.");
+        }
+
+        $this->checkShape($draft);
+        $hash = $draft->hash();
+
+        $result = $this->db->connection()->transaction(function () use ($actor, $company, $draft, $hash): Voucher|PostingConflict {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, $draft->sourceType, $draft->sourceId, 'post');
+
+            if ($existing !== null) {
+                return $this->sentAgain($existing, $hash, $actor);
+            }
+
+            $years = $this->years->years($locked);
+            $refusals = new Refusals;
+            $lines = $draft->lines;
+            $documentDate = $draft->kind === 'opening' ? '' : TaxRates::day(trim($draft->documentDate));
+
+            if ($draft->kind === 'opening') {
+                $begin = $this->years->beginOf($years) ?? throw new InvalidArgumentException((string) __('Open a financial year first.'));
+                $documentDate = $begin;
+                $lines = $this->withOpeningDifference($locked, $lines, $refusals);
+            }
+
+            $accounts = $this->accounts($locked, $lines);
+            $this->checkLines($lines, $accounts, $this->parties($lines), $draft->kind === 'opening', $refusals);
+            $day = $refusals->check('document_date', fn (): array => $this->postingDay($locked, $years, $documentDate, $draft->kind !== 'opening' && $draft->postOnFirstOpenDay));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
+
+            return $this->write($locked, $year, $actor, $hash, [
+                'kind' => $draft->kind,
+                'document_date' => $documentDate,
+                'posting_date' => $postingDate,
+                'narration' => $draft->narration,
+                'source_type' => $draft->sourceType,
+                'source_id' => $draft->sourceId,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines);
+        });
+
+        return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * Reverses a posted voucher with its mirror image, dated $date.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function reverse(User $actor, Voucher $original, string $date, string $reason, bool $postOnFirstOpenDay = false): Voucher
+    {
+        $this->refuseSupport();
+        $company = Company::query()->findOrFail($original->company_id);
+        $this->access->assertCan($actor, 'vouchers.reverse', $company);
+
+        if ($original->isReversal()) {
+            throw new InvalidArgumentException((string) __('A reversal can’t be reversed. Post a new journal instead.'));
+        }
+
+        $refusals = new Refusals;
+        $day = $refusals->check('date', fn (): string => $this->validDay($date, 'date'));
+        $reason = trim($reason);
+
+        if ($reason === '' || mb_strlen($reason) > self::NARRATION_MAX) {
+            $refusals->add('reason', (string) __('Say why, in up to 500 characters.'));
+        }
+
+        $refusals->throwIfAny();
+        $day = (string) $day;
+        $hash = hash('sha256', (string) json_encode(['reverses' => $original->id, 'date' => $day, 'reason' => $reason, 'first_open_day' => $postOnFirstOpenDay], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+
+        return $this->db->connection()->transaction(function () use ($actor, $company, $original, $day, $reason, $postOnFirstOpenDay, $hash): Voucher {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, $original->source_type, $original->source_id, 'reverse');
+
+            if ($existing !== null) {
+                if (hash_equals($existing->content_hash, $hash)) {
+                    return $existing;
+                }
+
+                throw new InvalidArgumentException((string) __('This voucher was reversed already, by :number.', ['number' => $existing->number]));
+            }
+
+            if ($day < $original->posting_date->toDateString()) {
+                throw FieldErrors::of('date', (string) __('Choose a day on or after the day the voucher was posted.'));
+            }
+
+            $refusals = new Refusals;
+            $posting = $refusals->check('date', fn (): array => $this->postingDay($locked, $this->years->years($locked), $day, $postOnFirstOpenDay));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $posting ?? throw new LogicException('No posting day.');
+
+            $lines = array_values(array_map(fn (VoucherLine $line): DraftLine => (new DraftLine(
+                $line->account_id,
+                $line->debit_paise,
+                $line->credit_paise,
+                $line->party_id,
+                $line->tax_rate,
+                $line->supply_type,
+                $line->supply_to,
+                $line->place_of_supply,
+            ))->reversed(), $original->lines()->get()->all()));
+
+            $reversal = $this->write($locked, $year, $actor, $hash, [
+                'kind' => 'reversal',
+                'document_date' => $day,
+                'posting_date' => $postingDate,
+                'narration' => $reason,
+                'source_type' => $original->source_type,
+                'source_id' => $original->source_id,
+                'action' => 'reverse',
+                'reverses_voucher_id' => $original->id,
+            ], $lines, $original);
+
+            return $reversal instanceof Voucher ? $reversal : throw $reversal;
+        });
+    }
+
+    /**
+     * Whether the company has posted anything yet: the day its books begin
+     * is fixed from the first posting.
+     */
+    public static function hasPostings(Company $company): bool
+    {
+        return Voucher::query()->where('company_id', $company->id)->exists();
+    }
+
+    /**
+     * An account's balance, debits less credits, in paise.
+     */
+    public static function balanceOf(Account $account): int
+    {
+        $row = VoucherLine::query()
+            ->where('company_id', $account->company_id)
+            ->where('account_id', $account->id)
+            ->selectRaw('coalesce(sum(debit_paise), 0) - coalesce(sum(credit_paise), 0) AS balance')
+            ->toBase()
+            ->first();
+
+        return is_object($row) ? (int) ((array) $row)['balance'] : 0;
+    }
+
+    /**
+     * @throws AuthorizationException
+     */
+    private function refuseSupport(): void
+    {
+        if ($this->support->active()) {
+            throw new AuthorizationException((string) __('Support access never posts to the books, whatever write access is approved.'));
+        }
+    }
+
+    /**
+     * Checks that need no database: amounts, sizes and formats.
+     *
+     * @throws FieldErrors
+     */
+    private function checkShape(VoucherDraft $draft): void
+    {
+        $refusals = new Refusals;
+
+        if (preg_match('/^[a-z_]{1,30}$/', $draft->sourceType) !== 1 || ! Str::isUuid($draft->sourceId)) {
+            throw new LogicException('A voucher needs a source type and a UUID source ID.');
+        }
+
+        if ($draft->kind === 'journal') {
+            $refusals->check('document_date', fn (): string => $this->validDay($draft->documentDate, 'document_date'));
+        }
+
+        if ($draft->narration !== null && mb_strlen($draft->narration) > self::NARRATION_MAX) {
+            $refusals->add('narration', (string) __('Keep the narration to 500 characters.'));
+        }
+
+        $least = $draft->kind === 'opening' ? 1 : 2;
+
+        if (count($draft->lines) < $least || count($draft->lines) > self::MAX_LINES) {
+            $refusals->add('lines', $draft->kind === 'opening'
+                ? (string) __('Enter at least one opening balance, and at most 500.')
+                : (string) __('Enter at least two lines, and at most 500.'));
+        }
+
+        $debits = 0;
+        $credits = 0;
+        $badLine = false;
+
+        foreach ($draft->lines as $i => $line) {
+            $one = ($line->debitPaise > 0) !== ($line->creditPaise > 0);
+
+            if (! $one || $line->debitPaise < 0 || $line->creditPaise < 0 || max($line->debitPaise, $line->creditPaise) > self::MAX_PAISE) {
+                $refusals->add("lines.{$i}.debit", (string) __('Enter a debit or a credit, not both.'));
+                $badLine = true;
+
+                continue;
+            }
+
+            $debits += $line->debitPaise;
+            $credits += $line->creditPaise;
+
+            if ($line->taxRate !== null && (preg_match('/^\d{1,3}(\.\d{1,2})?$/', $line->taxRate) !== 1 || (float) $line->taxRate > 100)) {
+                throw new LogicException('A tax rate is a percentage from 0 to 100.');
+            }
+
+            if ($line->supplyType !== null && ! in_array($line->supplyType, VoucherLine::SUPPLY_TYPES, true)) {
+                throw new LogicException("Unknown supply type [{$line->supplyType}].");
+            }
+
+            if ($line->supplyTo !== null && ! in_array($line->supplyTo, VoucherLine::SUPPLY_TO, true)) {
+                throw new LogicException("Unknown supply [{$line->supplyTo}].");
+            }
+
+            if ($line->placeOfSupply !== null && preg_match('/^\d{2}$/', $line->placeOfSupply) !== 1) {
+                throw new LogicException('A place of supply is a two-digit state code.');
+            }
+        }
+
+        if ($draft->kind === 'journal' && $debits !== $credits && ! $badLine && ! $refusals->has('lines')) {
+            $refusals->add('lines', (string) __('Debits and credits must be equal. They differ by ₹:amount.', [
+                'amount' => Rupees::fromPaise(abs($debits - $credits)),
+            ]));
+        }
+
+        $refusals->throwIfAny();
+    }
+
+    /**
+     * Opening balances: assets and liabilities only, and never the opening
+     * difference account itself, which takes whatever doesn't balance.
+     *
+     * @param  list<DraftLine>  $lines
+     * @return list<DraftLine>
+     */
+    private function withOpeningDifference(Company $company, array $lines, Refusals $refusals): array
+    {
+        $difference = Account::query()->where('company_id', $company->id)->where('system_key', 'opening_difference')->first()
+            ?? throw new LogicException('The opening difference account is missing.');
+
+        $net = 0;
+
+        foreach ($lines as $i => $line) {
+            if ($line->accountId === $difference->id) {
+                $refusals->add("lines.{$i}.account_id", (string) __('The opening difference is worked out for you. Choose another account.'));
+            }
+
+            $net += $line->debitPaise - $line->creditPaise;
+        }
+
+        if ($net === 0) {
+            return $lines;
+        }
+
+        return [...$lines, new DraftLine($difference->id, $net < 0 ? -$net : 0, $net > 0 ? $net : 0)];
+    }
+
+    /**
+     * The company's accounts the lines name, with their groups: one query.
+     *
+     * @param  list<DraftLine>  $lines
+     * @return Collection<string, Account>
+     */
+    private function accounts(Company $company, array $lines): Collection
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map(fn (DraftLine $line): string => $line->accountId, $lines),
+            fn (string $id): bool => Str::isUuid($id),
+        )));
+
+        // FOR SHARE: AccountService::archive waits, then sees these lines in the balance.
+        return Account::query()->with('group')->where('company_id', $company->id)->whereIn('id', $ids)->sharedLock()->get()->keyBy('id');
+    }
+
+    /**
+     * @param  list<DraftLine>  $lines
+     * @return Collection<string, Party>
+     */
+    private function parties(array $lines): Collection
+    {
+        $ids = array_values(array_unique(array_filter(
+            array_map(fn (DraftLine $line): string => (string) $line->partyId, $lines),
+            fn (string $id): bool => Str::isUuid($id),
+        )));
+
+        if ($ids === []) {
+            return new Collection;
+        }
+
+        return Party::query()->whereIn('id', $ids)->get(['id', 'tenant_id', 'is_customer', 'is_supplier', 'archived_at'])->keyBy('id');
+    }
+
+    /**
+     * @param  list<DraftLine>  $lines
+     * @param  Collection<string, Account>  $accounts
+     * @param  Collection<string, Party>  $parties
+     */
+    private function checkLines(array $lines, Collection $accounts, Collection $parties, bool $opening, Refusals $refusals): void
+    {
+        foreach ($lines as $i => $line) {
+            $account = $accounts->get($line->accountId);
+
+            if (! $account instanceof Account) {
+                $refusals->add("lines.{$i}.account_id", (string) __('Choose an account.'));
+
+                continue;
+            }
+
+            if ($account->isArchived()) {
+                $refusals->add("lines.{$i}.account_id", (string) __('The account “:name” is archived. Restore it, or choose another.', ['name' => $account->name]));
+            }
+
+            if ($opening && ! in_array($account->group->nature, ['asset', 'liability'], true)) {
+                $refusals->add("lines.{$i}.account_id", (string) __('Opening balances are for assets and liabilities only: income and expenses start each year at zero.'));
+            }
+
+            $wants = match ($account->system_key) {
+                'customers' => 'customer',
+                'suppliers' => 'supplier',
+                default => null,
+            };
+
+            if ($wants === null) {
+                if ($line->partyId !== null) {
+                    $refusals->add("lines.{$i}.party_id", (string) __('Only lines on Customers or Suppliers name a party.'));
+                }
+
+                continue;
+            }
+
+            $party = $line->partyId === null ? null : $parties->get($line->partyId);
+
+            if (! $party instanceof Party || $party->isArchived()) {
+                $refusals->add("lines.{$i}.party_id", $wants === 'customer' ? (string) __('Choose the customer.') : (string) __('Choose the supplier.'));
+            } elseif ($wants === 'customer' && ! $party->is_customer) {
+                $refusals->add("lines.{$i}.party_id", (string) __('This party is not a customer. Choose a customer, or mark the party as one.'));
+            } elseif ($wants === 'supplier' && ! $party->is_supplier) {
+                $refusals->add("lines.{$i}.party_id", (string) __('This party is not a supplier. Choose a supplier, or mark the party as one.'));
+            }
+        }
+    }
+
+    /**
+     * The day a document dated $documentDate enters the books, and its
+     * year: its own day when that is open; the first open day after the
+     * lock when the caller asks for it; otherwise refused.
+     *
+     * @param  Collection<int, FinancialYear>  $years
+     * @return array{0: string, 1: FinancialYear}
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    private function postingDay(Company $company, Collection $years, string $documentDate, bool $firstOpenDay): array
+    {
+        $begin = $this->years->beginOf($years);
+        $locked = $company->books_locked_through?->toDateString();
+
+        if ($begin === null || $documentDate < $begin) {
+            throw new InvalidArgumentException((string) __('The books begin after this day. Choose the day they begin, or a later one.'));
+        }
+
+        $day = $documentDate;
+
+        if ($locked !== null && $day <= $locked) {
+            if (! $firstOpenDay) {
+                throw new InvalidArgumentException((string) __('The books are locked on this day. Ask an Admin to unlock them, or post it on the first open day.'));
+            }
+
+            $day = CarbonImmutable::parse($locked, TaxRates::TIMEZONE)->addDay()->toDateString();
+        }
+
+        $on = CarbonImmutable::parse($day, TaxRates::TIMEZONE);
+
+        foreach ($years as $year) {
+            if ($year->acceptsPostingsOn($on)) {
+                return [$day, $year];
+            }
+        }
+
+        throw new InvalidArgumentException((string) __('No financial year is open on that day. Open the next year first.'));
+    }
+
+    /**
+     * Saves the voucher, its lines, its number and its audit entry, inside
+     * a savepoint: if the same document was posted meanwhile, the unique
+     * key refuses this one and the first is compared instead.
+     *
+     * @param  array{kind: string, document_date: string, posting_date: string, narration: string|null, source_type: string, source_id: string, action: string, reverses_voucher_id: string|null}  $values
+     * @param  list<DraftLine>  $lines
+     */
+    private function write(Company $company, FinancialYear $year, User $actor, string $hash, array $values, array $lines, ?Voucher $reverses = null): Voucher|PostingConflict
+    {
+        $connection = $this->db->connection();
+
+        try {
+            return $connection->transaction(function () use ($connection, $company, $year, $actor, $hash, $values, $lines, $reverses): Voucher {
+                $now = CarbonImmutable::now();
+                $total = array_sum(array_map(fn (DraftLine $line): int => $line->debitPaise, $lines));
+
+                $voucher = (new Voucher)->forceFill([
+                    ...$values,
+                    'company_id' => $company->id,
+                    'financial_year_id' => $year->id,
+                    'number' => $this->numbers->issueForCompany($company, Voucher::NUMBER_TYPES[$values['kind']], CarbonImmutable::parse($values['posting_date'], TaxRates::TIMEZONE)),
+                    'reported_late' => $values['posting_date'] > $values['document_date'],
+                    'content_hash' => $hash,
+                    'line_count' => count($lines),
+                    'total_paise' => $total,
+                    'posted_by' => $actor->id,
+                    'posted_at' => $now,
+                ]);
+                $voucher->save();
+
+                $rows = [];
+
+                foreach ($lines as $i => $line) {
+                    $rows[] = [
+                        'id' => (string) Str::uuid7(),
+                        'tenant_id' => $company->tenant_id,
+                        'company_id' => $company->id,
+                        'voucher_id' => $voucher->id,
+                        'line_no' => $i + 1,
+                        'posting_date' => $values['posting_date'],
+                        'account_id' => $line->accountId,
+                        'party_id' => $line->partyId,
+                        'debit_paise' => $line->debitPaise,
+                        'credit_paise' => $line->creditPaise,
+                        'tax_rate' => $line->taxRate,
+                        'supply_type' => $line->supplyType,
+                        'supply_to' => $line->supplyTo,
+                        'place_of_supply' => $line->placeOfSupply,
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ];
+                }
+
+                VoucherLine::query()->insert($rows);
+
+                // The database's own check, now rather than at commit.
+                $connection->statement('SET CONSTRAINTS '.self::BALANCE_CHECKS.' IMMEDIATE');
+                $connection->statement('SET CONSTRAINTS '.self::BALANCE_CHECKS.' DEFERRED');
+
+                $this->audit->record(
+                    $reverses === null ? 'voucher.posted' : 'voucher.reversed',
+                    $voucher,
+                    null,
+                    [
+                        'company_id' => $company->id,
+                        'number' => $voucher->number,
+                        'kind' => $voucher->kind,
+                        'document_date' => $values['document_date'],
+                        'posting_date' => $values['posting_date'],
+                        'reported_late' => $voucher->reported_late,
+                        'narration' => $voucher->narration,
+                        'total_paise' => $total,
+                        'source_type' => $values['source_type'],
+                        'source_id' => $values['source_id'],
+                        ...($reverses === null ? [] : ['reverses' => $reverses->number]),
+                        // Parties by ID only: never a name (ADR 0029).
+                        'lines' => array_map(fn (array $row): array => [
+                            'account_id' => $row['account_id'],
+                            'party_id' => $row['party_id'],
+                            'debit_paise' => $row['debit_paise'],
+                            'credit_paise' => $row['credit_paise'],
+                        ], $rows),
+                    ],
+                    RequestContext::fromRequest(request()),
+                    Actor::user($actor->id),
+                );
+
+                return $voucher;
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            $existing = str_contains($e->getMessage(), 'vouchers_source_unique')
+                ? $this->existing($company, $values['source_type'], $values['source_id'], $values['action'])
+                : null;
+
+            if ($existing === null) {
+                throw $e;
+            }
+
+            if ($reverses !== null) {
+                return hash_equals($existing->content_hash, $hash)
+                    ? $existing
+                    : throw new InvalidArgumentException((string) __('This voucher was reversed already, by :number.', ['number' => $existing->number]));
+            }
+
+            return $this->sentAgain($existing, $hash, $actor);
+        }
+    }
+
+    /**
+     * The same document again: the first posting when the content matches;
+     * otherwise a conflict, logged and audited (no party data in either).
+     */
+    private function sentAgain(Voucher $existing, string $hash, User $actor): Voucher|PostingConflict
+    {
+        if (hash_equals($existing->content_hash, $hash)) {
+            return $existing;
+        }
+
+        Log::warning('Posting refused: the same document was sent again with different content.', [
+            'voucher_id' => $existing->id,
+            'source_type' => $existing->source_type,
+            'source_id' => $existing->source_id,
+        ]);
+        $this->audit->record('voucher.repost_refused', $existing, null, [
+            'source_type' => $existing->source_type,
+            'source_id' => $existing->source_id,
+            'content_hash' => $hash,
+        ], RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+        return new PostingConflict($existing);
+    }
+
+    private function existing(Company $company, string $sourceType, string $sourceId, string $action): ?Voucher
+    {
+        return Voucher::query()
+            ->where('company_id', $company->id)
+            ->where('source_type', $sourceType)
+            ->where('source_id', $sourceId)
+            ->where('action', $action)
+            ->first();
+    }
+
+    /** Held to the commit: the lock (FOR UPDATE in FinancialYears) waits. */
+    private function shareLock(Company $company): Company
+    {
+        return Company::query()->whereKey($company->id)->sharedLock()->firstOrFail();
+    }
+
+    private function validDay(string $date, string $field): string
+    {
+        try {
+            return TaxRates::day(trim($date));
+        } catch (InvalidArgumentException) {
+            throw FieldErrors::of($field, (string) __('Choose a date.'));
+        }
+    }
+}

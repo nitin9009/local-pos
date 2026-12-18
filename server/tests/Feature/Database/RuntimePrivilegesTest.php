@@ -44,6 +44,8 @@ it('pins the privilege matrix', function () {
             'financial_years' => ['SELECT', 'INSERT', 'UPDATE'],
             'account_groups' => ['SELECT', 'INSERT', 'UPDATE'],
             'accounts' => ['SELECT', 'INSERT', 'UPDATE'],
+            'vouchers' => ['SELECT', 'INSERT'],
+            'voucher_lines' => ['SELECT', 'INSERT'],
             'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
             'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
             'document_numbers' => ['SELECT', 'INSERT'],

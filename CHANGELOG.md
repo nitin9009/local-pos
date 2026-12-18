@@ -4,6 +4,26 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-13b: vouchers and the Posting Service, ADR 0031)
+
+- **Accounts → Vouchers:** everything posted to a company's books, newest first, with each voucher's lines and both of its dates.
+  - **New journal:** debits and credits on any accounts, with the customer or supplier named on their lines. Debits and credits must be equal.
+  - **Opening balances:** what each asset and liability held on the day the books begin. Whatever doesn't balance goes to the opening difference account.
+  - **Reverse:** a posted voucher is never edited. Reversing it posts the same lines the other way round, with a reason, once.
+- **Two dates on every voucher.** The document's own date decides GST and tax rates. The day it entered the books decides the ledgers and the lock. A journal or reversal dated in a locked period can be posted on the first open day instead, marked as reported late.
+- **Numbers per company and year:** JV/26-27/00001 for journals, OB/… for opening balances, RV/… for reversals.
+- **The database checks the books itself:**
+  - every voucher balances (checked at commit, and refused when it can't see the lines);
+  - nothing is posted on a locked day or before the books begin;
+  - customer and supplier lines name a party, and no other line does;
+  - nothing posted is changed or deleted, by the application or anyone else;
+  - a voucher is reversed once at most.
+- **Posted once:** sending the same entry twice posts it once. Sent again with different lines, it is refused and recorded in the audit log.
+- **Support access never posts or reverses,** whatever write access the business approves (tested).
+- **Changed:**
+  - The day the books begin can't change once anything is posted.
+  - An account with a balance can't be archived.
+
 ### Security (advisories published 16–17 December 2026)
 
 - Lock file only, patch releases within the current minors: symfony/serializer, http-foundation, http-kernel, error-handler, mailer, mime and routing 8.2.0 → 8.2.2 (with event-dispatcher and var-dumper 8.2.1, and the mbstring and deepclone polyfills 1.44.1), and guzzlehttp/guzzle 8.7.0 → 8.8.1 with guzzlehttp/psr7 3.7.0. Clears the 35 advisories that failed CI on `main` and the scheduled security audit, and so blocked the deploy of 13a.

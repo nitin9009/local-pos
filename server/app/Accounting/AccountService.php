@@ -109,6 +109,13 @@ final readonly class AccountService
         }
 
         return $this->saving(function () use ($actor, $account): Account {
+            // Locked, so nothing is posted to it between the check and the archive.
+            Account::query()->whereKey($account->id)->lockForUpdate()->first();
+
+            if (PostingService::balanceOf($account) !== 0) {
+                throw new InvalidArgumentException((string) __('This account has a balance. Bring it to zero with a journal before archiving it.'));
+            }
+
             $account->archived_at = now();
             $account->save();
             $this->recordChange('account.archived', $account, $actor);

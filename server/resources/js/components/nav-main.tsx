@@ -11,6 +11,7 @@ import {
     LifeBuoy,
     Mail,
     Monitor,
+    NotebookPen,
     Package,
     Percent,
     Ruler,
@@ -48,6 +49,7 @@ export const navIcons: Record<string, LucideIcon> = {
     'book-open': BookOpen,
     calendar: CalendarDays,
     'file-check': FileCheck,
+    'notebook-pen': NotebookPen,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };
