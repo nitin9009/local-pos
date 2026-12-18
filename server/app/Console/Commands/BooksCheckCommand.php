@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\Tenant;
 use App\Tax\TaxRates;
 use App\Tenancy\TenantContext;
+use App\Tenancy\TenantSession;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -19,6 +20,16 @@ use Illuminate\Support\Facades\Log;
  * difference means something reached the books another way. Logs the
  * business and company by ID only, never an account's name or a party.
  * Read only; one business's failure never stops the others.
+ *
+ * Each business is checked inside TenantContext::run, and the command
+ * first confirms the database session really is that business's: if it
+ * weren't, row-level security would hide every company and the check
+ * would pass having checked nothing. That is logged CRITICAL and fails
+ * the command.
+ *
+ * The counts come back from the closures as values. Never pass them by
+ * reference through an arrow function (`fn`), which captures by value:
+ * it once lost every count and every problem here (CHANGELOG, Dec 2026).
  */
 final class BooksCheckCommand extends Command
 {
@@ -31,34 +42,68 @@ final class BooksCheckCommand extends Command
     public function handle(TenantContext $tenants, TrialBalance $trialBalance): int
     {
         $today = TaxRates::today()->toDateString();
+        $businesses = 0;
         $checked = 0;
-        $failed = 0;
+        $problems = 0;
 
-        Tenant::query()->orderBy('id')->each(function (Tenant $tenant) use ($tenants, $trialBalance, $today, &$checked, &$failed): void {
+        foreach (Tenant::query()->orderBy('id')->get() as $tenant) {
+            if (! $tenant instanceof Tenant) {
+                continue;
+            }
+
+            $businesses++;
+
             try {
-                DB::transaction(fn () => $tenants->run($tenant, function () use ($tenant, $trialBalance, $today, &$checked, &$failed): void {
-                    foreach (Company::query()->orderBy('id')->get(['id', 'tenant_id']) as $company) {
-                        $balance = $trialBalance->asOn($company, $today);
-                        $checked++;
-
-                        if (! TrialBalance::check($balance)) {
-                            $failed++;
-                            Log::error('books:check found a trial balance that does not balance.', [
-                                'tenant_id' => $tenant->id,
-                                'company_id' => $company->id,
-                                'difference_paise' => $balance['debits'] - $balance['credits'],
-                            ]);
-                        }
-                    }
-                }));
+                /** @var array{checked: int, problems: int} $result */
+                $result = DB::transaction(fn (): array => $tenants->run(
+                    $tenant,
+                    fn (): array => $this->checkBusiness($tenant, $trialBalance, $today),
+                ));
+                $checked += $result['checked'];
+                $problems += $result['problems'];
             } catch (\Throwable $e) {
-                $failed++;
+                $problems++;
                 report($e);
             }
-        });
+        }
 
-        $this->info("Checked {$checked} company trial balance(s); {$failed} problem(s).");
+        $this->info("Checked {$checked} company trial balance(s) in {$businesses} business(es); {$problems} problem(s).");
 
-        return $failed === 0 ? self::SUCCESS : self::FAILURE;
+        return $problems === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * One business's companies, as that business.
+     *
+     * @return array{checked: int, problems: int}
+     */
+    private function checkBusiness(Tenant $tenant, TrialBalance $trialBalance, string $today): array
+    {
+        if (TenantSession::current(DB::connection()) !== $tenant->id) {
+            Log::critical('books:check could not set the business on the database session, so row-level security would hide its books.', [
+                'tenant_id' => $tenant->id,
+            ]);
+
+            return ['checked' => 0, 'problems' => 1];
+        }
+
+        $checked = 0;
+        $problems = 0;
+
+        foreach (Company::query()->orderBy('id')->get(['id', 'tenant_id']) as $company) {
+            $balance = $trialBalance->asOn($company, $today);
+            $checked++;
+
+            if (! TrialBalance::check($balance)) {
+                $problems++;
+                Log::error('books:check found a trial balance that does not balance.', [
+                    'tenant_id' => $tenant->id,
+                    'company_id' => $company->id,
+                    'difference_paise' => $balance['debits'] - $balance['credits'],
+                ]);
+            }
+        }
+
+        return ['checked' => $checked, 'problems' => $problems];
     }
 }

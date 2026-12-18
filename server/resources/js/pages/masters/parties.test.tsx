@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    within,
+} from '@testing-library/react';
 import axe from 'axe-core';
 import type { ComponentProps, ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -56,6 +62,7 @@ const options: Omit<ComponentProps<typeof PartyPage>, 'party'> = {
     canManageWholeBusiness: true,
     canAnonymise: true,
     canSeeLedger: true,
+    balances: [],
 };
 
 const sharma = {
@@ -246,6 +253,72 @@ describe('customers and suppliers pages', () => {
         );
         expect(
             screen.getByText(/can’t be undone.*asked for your password/),
+        ).toBeTruthy();
+    });
+
+    it('Shows the balance in each company, and won’t anonymise while one is open', async () => {
+        const balances = [
+            {
+                company_id: 'c-1',
+                company: 'Gwalior POS',
+                balance_paise: 500_000,
+                ledger: true,
+            },
+            {
+                company_id: 'c-2',
+                company: 'Indore POS',
+                balance_paise: 0,
+                ledger: false,
+            },
+        ];
+        expect(
+            await violations(
+                <PartyPage {...options} party={sharma} balances={balances} />,
+            ),
+        ).toEqual([]);
+
+        const shown = screen.getByRole('region', {
+            name: 'Balance by company',
+        });
+        expect(
+            within(shown)
+                .getByRole('link', { name: 'Gwalior POS' })
+                .getAttribute('href'),
+        ).toContain('company=c-1');
+        expect(shown.textContent).toContain('₹5,000 Dr');
+        // Not a link without the right to see that company's books.
+        expect(
+            within(shown).queryByRole('link', { name: 'Indore POS' }),
+        ).toBeNull();
+        expect(shown.textContent).toContain('₹0');
+
+        const button = screen.getByRole('button', {
+            name: 'Anonymise this party',
+        }) as HTMLButtonElement;
+        expect(button.disabled).toBe(true);
+        expect(
+            document.getElementById(
+                button.getAttribute('aria-describedby') ?? '',
+            )?.textContent,
+        ).toBe(
+            'Not possible while Sharma Traders has a balance of ₹5,000 Dr in Gwalior POS.',
+        );
+
+        cleanup();
+        render(
+            <PartyPage
+                {...options}
+                party={sharma}
+                balances={[
+                    { ...balances[0] },
+                    { ...balances[1], balance_paise: -2_000 },
+                ]}
+            />,
+        );
+        expect(
+            screen.getByText(
+                'Not possible while Sharma Traders has a balance in 2 companies.',
+            ),
         ).toBeTruthy();
     });
 

@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { isValidGstin } from '@/lib/gstin';
 import { tk, useTrans } from '@/lib/i18n';
+import { balanceText } from '@/lib/money';
 import {
     anonymise as anonymiseParty,
     archive as archiveParty,
@@ -47,6 +48,14 @@ type Party = {
 
 type RegistrationType = { value: string; label: string; registered: boolean };
 
+/** Debits less credits in a company's books; `ledger` when it may be opened. */
+type CompanyBalance = {
+    company_id: string;
+    company: string;
+    balance_paise: number;
+    ledger: boolean;
+};
+
 type Props = {
     party: Party | null;
     registrationTypes: RegistrationType[];
@@ -64,6 +73,7 @@ type Props = {
     canManageWholeBusiness: boolean;
     canAnonymise: boolean;
     canSeeLedger: boolean;
+    balances: CompanyBalance[];
 };
 
 const selectClass =
@@ -82,12 +92,14 @@ const FOREIGN = '96';
  * Credit limit and days need "Add and change customers and suppliers"
  * for the whole business; without it they are shown read-only. An
  * archived party is read-only, with Restore; only the owner can
- * anonymise a party, for good.
+ * anonymise a party, for good, and not while it has a balance in any
+ * company: the button is then disabled, saying where.
  */
 export default function PartyPage(props: Props) {
     const { t } = useTrans();
-    const { party, canManageWholeBusiness, canAnonymise } = props;
+    const { party, canManageWholeBusiness, canAnonymise, balances } = props;
     const title = party === null ? t('Add a customer or supplier') : party.name;
+    const open = balances.filter((row) => row.balance_paise !== 0);
 
     setLayoutProps({
         breadcrumbs: [
@@ -167,6 +179,58 @@ export default function PartyPage(props: Props) {
                     </>
                 )}
 
+                {party !== null && (props.canSeeLedger || canAnonymise) && (
+                    <section
+                        aria-labelledby="balances-heading"
+                        className="grid gap-3"
+                    >
+                        <h2
+                            id="balances-heading"
+                            className="text-base font-semibold"
+                        >
+                            {t('Balance by company')}
+                        </h2>
+                        {balances.length === 0 ? (
+                            <p className="text-sm text-muted-foreground">
+                                {t('Nothing posted for this party yet.')}
+                            </p>
+                        ) : (
+                            <dl className="grid max-w-md gap-2 text-sm">
+                                {balances.map((row) => (
+                                    <div
+                                        key={row.company_id}
+                                        className="flex flex-wrap justify-between gap-x-4"
+                                    >
+                                        <dt>
+                                            {row.ledger ? (
+                                                <Link
+                                                    href={partyLedger.url(
+                                                        party.id,
+                                                        {
+                                                            query: {
+                                                                company:
+                                                                    row.company_id,
+                                                            },
+                                                        },
+                                                    )}
+                                                    className="underline-offset-4 hover:underline"
+                                                >
+                                                    {row.company}
+                                                </Link>
+                                            ) : (
+                                                row.company
+                                            )}
+                                        </dt>
+                                        <dd className="font-medium tabular-nums">
+                                            ₹{balanceText(row.balance_paise, t)}
+                                        </dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        )}
+                    </section>
+                )}
+
                 {party !== null && !party.anonymised && canAnonymise && (
                     <section
                         aria-labelledby="anonymise-heading"
@@ -183,10 +247,42 @@ export default function PartyPage(props: Props) {
                                 'For a person who asks to be forgotten. Their name, phone, email and address are removed for good; documents keep the party and its GST details. Not possible while the party has a balance.',
                             )}
                         </p>
+                        {open.length > 0 && (
+                            <p
+                                id="anonymise-blocked"
+                                className="text-sm font-medium"
+                            >
+                                {open.length === 1
+                                    ? t(
+                                          'Not possible while :name has a balance of ₹:amount in :company.',
+                                          {
+                                              name: party.name,
+                                              amount: balanceText(
+                                                  open[0].balance_paise,
+                                                  t,
+                                              ),
+                                              company: open[0].company,
+                                          },
+                                      )
+                                    : t(
+                                          'Not possible while :name has a balance in :count companies.',
+                                          {
+                                              name: party.name,
+                                              count: open.length,
+                                          },
+                                      )}
+                            </p>
+                        )}
                         <div>
                             <ConfirmAction
                                 form={anonymiseParty.form(party.id)}
                                 size="default"
+                                disabled={open.length > 0}
+                                describedBy={
+                                    open.length > 0
+                                        ? 'anonymise-blocked'
+                                        : undefined
+                                }
                                 label={t('Anonymise this party')}
                                 title={t('Anonymise “:name”?', {
                                     name: party.name,

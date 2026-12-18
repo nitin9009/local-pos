@@ -18,9 +18,11 @@ use App\Parties\PartyBalances;
 use App\Parties\PartyService;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+use Stancl\Tenancy\Bootstrappers\QueueTenancyBootstrapper;
 
 /*
  * The ledgers of an account and of a party, the trial balance, the nightly
@@ -270,14 +272,60 @@ it('balances the trial balance, with last year’s profit as one row', function 
         ->where('book.balanced', true));
 });
 
-it('checks every trial balance at night, logging nothing when they balance', function () {
+it('checks every business’s companies at night, as each business, as the runtime role under FORCE row-level security', function () {
+    // The runtime role: no superuser, no BYPASSRLS, not the owner of
+    // companies, which has row-level security FORCEd. Without a business
+    // on the session, it sees no company at all.
+    $role = DB::selectOne('SELECT rolsuper, rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = current_user');
+    $table = DB::selectOne("SELECT c.relrowsecurity, c.relforcerowsecurity, pg_catalog.pg_get_userbyid(c.relowner) = current_user AS owned
+        FROM pg_catalog.pg_class c WHERE c.oid = 'public.companies'::regclass");
+    expect($role->rolsuper)->toBeFalse()
+        ->and($role->rolbypassrls)->toBeFalse()
+        ->and($table->relrowsecurity)->toBeTrue()
+        ->and($table->relforcerowsecurity)->toBeTrue()
+        ->and($table->owned)->toBeFalse();
+
     tbPostTheBooks();
+
+    // A second business with two companies, one with a journal.
+    $other = tenantWithRoles('Second shop');
+    $admin = User::factory()->withTwoFactor()->create();
+    $this->context->run($other, function () use ($admin): void {
+        giveRole($admin, 'admin', owner: true);
+        $first = app(CompanyService::class)->create($admin, ['name' => 'Gwalior Stores', 'state_code' => '23']);
+        app(CompanyService::class)->create($admin, ['name' => 'Indore Stores', 'state_code' => '23']);
+        app(PostingService::class)->post($admin, $first, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-05', [
+            tbLine($first, 'rent', 50_000, 0),
+            tbLine($first, 'cash', 0, 50_000),
+        ], null, false));
+    });
+
+    expect($this->context->isInitialized())->toBeFalse()
+        ->and(Company::query()->count())->toBe(0);
     Log::spy();
 
-    $this->artisan('books:check')->assertSuccessful();
+    $this->artisan('books:check')
+        ->expectsOutputToContain('Checked 3 company trial balance(s) in 2 business(es); 0 problem(s).')
+        ->assertSuccessful();
 
     Log::shouldNotHaveReceived('error');
+    Log::shouldNotHaveReceived('critical');
     expect(TrialBalance::check(['debits' => 5, 'credits' => 4]))->toBeFalse();
+});
+
+it('fails at CRITICAL when it can’t put a business on the database session', function () {
+    tbPostTheBooks();
+    // As if nothing set app.tenant_id: row-level security would hide every
+    // company, and a check that counted none would pass.
+    config(['tenancy.bootstrappers' => [QueueTenancyBootstrapper::class]]);
+    Log::spy();
+
+    $this->artisan('books:check')
+        ->expectsOutputToContain('Checked 0 company trial balance(s) in 1 business(es); 1 problem(s).')
+        ->assertFailed();
+
+    Log::shouldHaveReceived('critical')->once()
+        ->withArgs(fn (string $message, array $context): bool => $context === ['tenant_id' => $this->tenant->id]);
 });
 
 it('refuses to anonymise a party with a balance, until it is settled', function () {

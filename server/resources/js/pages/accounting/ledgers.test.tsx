@@ -2,7 +2,8 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ComponentProps, ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import LedgerPage, { balanceText } from '@/pages/accounting/ledger';
+import { balanceText } from '@/lib/money';
+import LedgerPage from '@/pages/accounting/ledger';
 import TrialBalancePage from '@/pages/accounting/trial-balance';
 import { formState } from '@/test/inertia';
 
@@ -100,17 +101,29 @@ describe('A ledger', () => {
 
         const table = screen.getByRole('table');
         const rows = within(table).getAllByRole('row');
-        expect(rows[1].textContent).toContain('Opening balance on 1 Apr 2026');
+        // Every row has the same cells, so the amounts stay under their
+        // headings whichever columns a narrow screen hides.
+        const cells = (row: HTMLElement) =>
+            row.querySelectorAll('td, th').length;
+        expect(rows.map(cells)).toEqual([6, 6, 6, 6, 6]);
+        expect(within(rows[1]).getByRole('rowheader').textContent).toBe(
+            'Opening balance',
+        );
+        expect(rows[1].textContent).toContain('1 Apr 2026');
         expect(rows[1].textContent).toContain('48,000 Dr');
         expect(rows[2].textContent).toContain('Ravi Kumar');
         expect(rows[2].textContent).toContain('Dated 2 May 2026');
         expect(rows[2].textContent).toContain('51,000 Dr');
         expect(rows[3].textContent).toContain('Several accounts');
-        expect(rows[4].textContent).toContain('Closing balance on 10 Dec 2026');
+        expect(within(rows[4]).getByRole('rowheader').textContent).toBe(
+            'Closing balance',
+        );
+        expect(rows[4].textContent).toContain('10 Dec 2026');
         expect(rows[4].textContent).toContain('50,000 Dr');
+        // Under the date below xl, and in its own column from xl.
         expect(
-            screen.getByRole('link', { name: 'JV/26-27/00001' }),
-        ).toBeTruthy();
+            screen.getAllByRole('link', { name: 'JV/26-27/00001' }),
+        ).toHaveLength(2);
         expect(screen.queryByRole('navigation')).toBeNull();
     });
 
@@ -128,10 +141,14 @@ describe('A ledger', () => {
         expect(await violations(<LedgerPage {...later} />)).toEqual([]);
 
         expect(
-            screen.getByText('Brought forward from the page before'),
+            screen.getByRole('rowheader', {
+                name: 'Brought forward from the page before',
+            }),
         ).toBeTruthy();
         // The closing row waits for the last page.
-        expect(screen.queryByText(/Closing balance on/)).toBeNull();
+        expect(
+            within(screen.getByRole('table')).queryByText('Closing balance'),
+        ).toBeNull();
         const pages = screen.getByRole('navigation', {
             name: 'Pages of the ledger',
         });

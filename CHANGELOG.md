@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after testing #81 on staging)
+
+- **`books:check` counted nothing.** It did check each business's companies as that business, but it passed its counts by reference through an arrow function (`fn`), which captures by value. So it printed "Checked 0", and it would have lost a real difference too and still exited 0, so the scheduler's failure alert never fired. The counts now come back as values.
+  - The command also checks that each business is actually on the database session before reading, and fails with a CRITICAL log if not.
+  - A new test runs it as the runtime role, under FORCE row-level security, over two businesses and three companies.
+  - A unit test now names any file that passes a reference through an arrow function. The other scheduled commands were checked and had nothing of the kind.
+- **Anonymising a customer or supplier with a balance** is refused before the password is asked, not after. The same goes for anyone but the owner.
+  - The party's page shows its balance in each company.
+  - "Anonymise this party" is disabled while any balance is open, saying where.
+- **Ledgers and the trial balance on narrower screens** (about 960px) keep Date, Debit, Credit and Balance in view.
+  - In a ledger, the voucher goes under the date below 1280px, and on a phone the particulars do too.
+  - The opening and closing rows now line up with the amounts whichever columns are hidden.
+  - In the trial balance, amounts never wrap and names do.
+
 ### Added (PR-13c: ledgers and the trial balance, ADR 0031)
 
 - **Ledgers:** the ledger of an account (from the chart of accounts or a voucher), or of a customer or supplier in a company (from the party's page). It lists the financial year so far, or the days chosen, by the day each entry entered the books. It shows the opening balance, a running balance with Dr and Cr, the totals and the closing balance, and what each line was against.

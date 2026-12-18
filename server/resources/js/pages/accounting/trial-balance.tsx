@@ -48,17 +48,33 @@ const NATURE_LABELS: Record<Nature, string> = {
     expense: tk('Expenses'),
 };
 
-const GROUP_INDENT = ['pl-3', 'pl-8', 'pl-13', 'pl-18', 'pl-23'];
-const ACCOUNT_INDENT = ['pl-8', 'pl-13', 'pl-18', 'pl-23', 'pl-28'];
+// Narrower steps on a phone, so the amounts keep their room.
+const GROUP_INDENT = [
+    'pl-3',
+    'pl-6 sm:pl-8',
+    'pl-9 sm:pl-13',
+    'pl-12 sm:pl-18',
+    'pl-15 sm:pl-23',
+];
+const ACCOUNT_INDENT = [
+    'pl-6 sm:pl-8',
+    'pl-9 sm:pl-13',
+    'pl-12 sm:pl-18',
+    'pl-15 sm:pl-23',
+    'pl-18 sm:pl-28',
+];
 
-/** The debit and credit cells of a balance, debits less credits. */
+/**
+ * The debit and credit cells of a balance, debits less credits. Amounts
+ * never wrap; names do, so the amounts stay on screen.
+ */
 function Amounts({ balance }: { balance: number }) {
     return (
         <>
-            <td className="px-3 py-2 text-right tabular-nums">
+            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                 {balance > 0 ? formatRupees(balance) : ''}
             </td>
-            <td className="px-3 py-2 text-right tabular-nums">
+            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                 {balance < 0 ? formatRupees(-balance) : ''}
             </td>
         </>
@@ -259,10 +275,10 @@ export default function TrialBalancePage({ companies, book }: Props) {
                                     <th scope="row" className="px-3 py-2">
                                         {t('Total')}
                                     </th>
-                                    <td className="px-3 py-2 text-right tabular-nums">
+                                    <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                                         {formatRupees(book.debits)}
                                     </td>
-                                    <td className="px-3 py-2 text-right tabular-nums">
+                                    <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                                         {formatRupees(book.credits)}
                                     </td>
                                 </tr>
@@ -295,7 +311,10 @@ function GroupRows({
             <tr className="border-t">
                 <th
                     scope="row"
-                    className={cn('py-2 pr-3 font-medium', GROUP_INDENT[depth])}
+                    className={cn(
+                        'py-2 pr-3 font-medium break-words',
+                        GROUP_INDENT[depth],
+                    )}
                 >
                     {group.name}
                 </th>
@@ -306,7 +325,7 @@ function GroupRows({
                     <th
                         scope="row"
                         className={cn(
-                            'py-2 pr-3 font-normal',
+                            'py-2 pr-3 font-normal break-words',
                             ACCOUNT_INDENT[depth],
                         )}
                     >

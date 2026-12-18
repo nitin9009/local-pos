@@ -202,3 +202,17 @@ The balance trigger is one function on both tables, `DEFERRABLE INITIALLY DEFERR
 **Anonymising a party** is refused while it has a balance in any company (ADR 0029 §5). `PartyBalances` answers from `voucher_lines`, per company. The Posting Service now reads the parties it posts to `FOR SHARE`, as it does accounts. A posting and an anonymisation therefore can't pass each other: the second to arrive waits, then sees the lines or the archived party.
 
 **Rights.** All three pages need `accounts.view` at the company. The party ledger lists only the companies where the user holds it. Support can see them, as with every `.view`. There is no export or download yet; when one comes, it is its own permission.
+
+## Amendment (2026-12-18): after testing 13c on staging
+
+- **`books:check` counts what it checks.** On the host it printed "Checked 0 company trial balance(s)" although a business had a company with vouchers. It did run each business inside `TenantContext::run`, but its counts were passed by reference through an arrow function, which captures by value, so every count and every problem was lost. Now:
+  - the counts come back from the closures as values;
+  - before reading, the command checks that `app.tenant_id` on the session is the business's own, and logs CRITICAL and fails if not;
+  - `ArrowFunctionReferencesTest` names any file that passes a reference through an arrow function.
+- **What it can't know.** Nothing outside row-level security says whether a business has a company: the tenant table has none, and reading past the policy is not allowed. So "no company checked although one exists" is caught by the session check above, per business, rather than by a count.
+- **The other scheduled commands** (`financial-years:open`, `permissions:sync`, `notices:prune`, `support:expire`, `audit:verify`) each run every business inside `TenantContext::run` and return their counts. `devices:prune` and `db:privileges:check` read platform tables only.
+- **Narrow screens.** In a ledger, Date, Debit, Credit and Balance always show:
+  - the voucher is its own column from 1280px, and under the date below that;
+  - the particulars are their own column from 640px, and under the date below that;
+  - the party or account column shows from 1280px, and is in the particulars cell below that;
+  - the opening, brought-forward and closing rows have the same cells as a line.

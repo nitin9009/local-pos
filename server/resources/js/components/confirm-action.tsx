@@ -12,7 +12,8 @@ type FormTarget = Pick<FormComponentProps, 'action' | 'method'>;
  * browser dialog: the button opens a short panel saying what will happen,
  * with the confirming button focused and Cancel beside it. Cancel, or
  * Escape, closes it and puts focus back on the button. A refusal shows in
- * the panel (FormErrors).
+ * the panel (FormErrors). When it can't be done now, `disabled` keeps the
+ * button shut; point `describedBy` at the sentence that says why.
  */
 export function ConfirmAction({
     form,
@@ -22,6 +23,7 @@ export function ConfirmAction({
     confirmLabel,
     describedBy,
     size = 'sm',
+    disabled = false,
 }: {
     form: FormTarget;
     label: string;
@@ -30,6 +32,7 @@ export function ConfirmAction({
     confirmLabel: string;
     describedBy?: string;
     size?: 'sm' | 'default';
+    disabled?: boolean;
 }) {
     const { t } = useTrans();
     const [open, setOpen] = useState(false);
@@ -59,6 +62,7 @@ export function ConfirmAction({
                 type="button"
                 size={size}
                 variant="secondary"
+                disabled={disabled}
                 aria-describedby={describedBy}
                 onClick={() => setOpen(true)}
             >
