@@ -130,3 +130,46 @@ One pure rule per document turns it into lines. PR-13 builds opening balances, j
 - **Out of scope:** TDS and TCS, cost centres, budgets and multiple currencies.
 - **Waiting on Nitin's CA:** books per GSTIN, and purchases as an expense.
 - **Revisit** the lock when GST filing is built (suggest one), and the combined-PAN report in Phase 7.
+
+## Amendment (2026-12-18): what 13b built
+
+As decided above, with these details and one addition. Nothing here changes a decision; the addition (the lock in the database too) only refuses more.
+
+**Tables.** `vouchers` and `voucher_lines`, tenant tables with row-level security, never deleted (`TableGuards::NEVER_DELETE`). The runtime user has SELECT and INSERT only.
+
+**The database refuses**, beyond §4's list:
+
+- **A closed day.** A `BEFORE INSERT` trigger (`vouchers_open_period`) checks that the posting date falls in the voucher's year, is on or after the day the books begin, is after `books_locked_through`, and that the year isn't closed. This is the addition: the lock holds even if a later code path forgets the service.
+- **Dates that disagree.** `posting_date >= document_date`, and `reported_late` is true exactly when they differ.
+- **A second reversal, or reversing a reversal.** A unique index on `reverses_voucher_id`, the idempotency key itself (a reversal's key is its original's document with the action `reverse`), and the period trigger.
+- **Lines out of step with their voucher.** A line carries its voucher's posting date, through a composite foreign key, so ledgers read lines alone.
+- **A party on the wrong line.** The trigger (`voucher_lines_party`) checks that a party is named exactly on the customers and suppliers accounts. Whether the party is a customer or a supplier is checked by the service only: a party's flags may change later, and the lines must stay valid.
+
+The balance trigger is one function on both tables, `DEFERRABLE INITIALLY DEFERRED`, with invoker's rights: with no tenant set it sees no rows and refuses (tested). The service runs it early with `SET CONSTRAINTS … IMMEDIATE`, then back to `DEFERRED`. Every new trigger is in `PrivilegeGuard::TRIGGERS`.
+
+**Numbers.** `DocumentNumbering::issueForCompany()`: one series per company, kind and financial year of the posting date, `JV/26-27/00001` (journal), `OB/…` (opening balances), `RV/…` (reversal), 14 characters. The document-number type checks now allow these three types.
+
+**Lines** also hold the place of supply (two-digit state code), which GSTR-1 needs to split inter-state from intra-state. Journals leave the GST fields empty; the billing PRs fill them.
+
+**Index.** The party index is `(tenant_id, company_id, party_id, posting_date, id)`, partial on `party_id IS NOT NULL`. It uses `posting_date`, not `voucher_date`, because ledgers go by the day a voucher entered the books. `App\Accounting\Ledgers` reads a party's or an account's lines a page at a time (keyset), in two queries, with the count tested. The ledger pages (13c) use it.
+
+**The service.**
+
+- **Support.** It refuses any request in support mode, whoever it names. Even if the Gate allowed it, it would still refuse (tested with an elevation that lists `vouchers.post`).
+- **Locks.** It takes `FOR SHARE` on the company row (against locking) and on the accounts it posts to (against archiving).
+- **A repost with different content** is refused with `PostingConflict`, logged without party data, and audited as `voucher.repost_refused`.
+- **Audit.** `voucher.posted` and `voucher.reversed` record the lines by account and party ID, never a party's name.
+
+**A locked day.** A journal or a reversal can ask for the first open day: `document_date` stays as typed, `posting_date` is the day after the lock, and `reported_late` is set. Otherwise it is refused, with a reason. Opening balances are always dated the day the books begin.
+
+**Opening balances** are for assets and liabilities only. Customers and suppliers are entered line by line, with the party. Whatever doesn't balance goes to `opening_difference`, and that account can't be typed into.
+
+**Changes to 13a:**
+
+- The day the books begin can't change once anything is posted.
+- An account with a non-zero balance can't be archived.
+
+**Pages:** Accounts → Vouchers (the list, keyset-paged), a voucher (its two dates, its lines, the reversal form), New journal and Opening balances.
+
+- The form's entry ID is made by the server for each visit, so sending a form twice posts it once.
+- A party is found by a partial reload (`partyLookup`, name, phone or GSTIN). Only its ID, name and GSTIN are sent.

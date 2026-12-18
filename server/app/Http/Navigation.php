@@ -38,6 +38,7 @@ final class Navigation
         ['Masters', 'E-invoicing', 'einvoicing.index', 'file-check', 'taxes.view'],
         ['Accounts', 'Chart of accounts', 'accounts.index', 'book-open', 'accounts.view'],
         ['Accounts', 'Financial years', 'financial-years.index', 'calendar', 'accounts.view'],
+        ['Accounts', 'Vouchers', 'vouchers.index', 'notebook-pen', 'accounts.view'],
         ['Counters and devices', 'Devices', 'devices.index', 'monitor', 'devices.manage'],
         ['People and access', 'Support access', 'support-access.index', 'life-buoy', 'support.view'],
     ];

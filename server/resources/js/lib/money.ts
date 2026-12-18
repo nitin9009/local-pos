@@ -50,3 +50,19 @@ export function formatRupees(paise: number): string {
 
     return rest === 0 ? rupees : `${rupees}.${String(rest).padStart(2, '0')}`;
 }
+
+/**
+ * "₹1,234.50", "1234.5" or "12" → 123450, 123450 or 1200 paise; null when it
+ * isn't rupees with up to two digits of paise. Like App\Support\Rupees.
+ */
+export function rupeesToPaise(text: string): number | null {
+    const match = /^(\d{1,11})(?:\.(\d{1,2}))?$/.exec(
+        text.replace(/[₹,\s]/g, ''),
+    );
+
+    if (match === null) {
+        return null;
+    }
+
+    return Number(match[1]) * 100 + Number((match[2] ?? '').padEnd(2, '0'));
+}

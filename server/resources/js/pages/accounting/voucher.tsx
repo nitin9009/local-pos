@@ -1,0 +1,289 @@
+import { Form, Head, Link } from '@inertiajs/react';
+import { useId } from 'react';
+import DateField from '@/components/date-field';
+import FormErrors from '@/components/form-errors';
+import FormField from '@/components/form-field';
+import Heading from '@/components/heading';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { formatCalendarDate, formatDateTime } from '@/lib/dates';
+import { tk, useTrans } from '@/lib/i18n';
+import { formatRupees } from '@/lib/money';
+import { index, reverse, show } from '@/routes/vouchers';
+import type { VoucherKind } from './vouchers';
+import { kindLabel } from './vouchers';
+
+type Voucher = {
+    id: string;
+    company_id: string;
+    company: string;
+    number: string;
+    kind: VoucherKind;
+    document_date: string;
+    posting_date: string;
+    reported_late: boolean;
+    narration: string | null;
+    total_paise: number;
+    posted_by: string | null;
+    posted_at: string;
+    reverses: { id: string; number: string } | null;
+    reversal: { id: string; number: string } | null;
+    lines: {
+        line_no: number;
+        account: string;
+        party: string | null;
+        debit_paise: number;
+        credit_paise: number;
+    }[];
+};
+
+type Props = {
+    voucher: Voucher;
+    canReverse: boolean;
+    today: string;
+};
+
+const textareaClass =
+    'min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
+
+/**
+ * One posted voucher (ADR 0031 §5): its two dates, its lines, and what
+ * reversed it. It can't be edited; it can be reversed once.
+ */
+export default function VoucherPage({ voucher, canReverse, today }: Props) {
+    const { t, locale } = useTrans();
+
+    return (
+        <>
+            <Head title={voucher.number} />
+            <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
+                <Heading
+                    title={t(':kind :number', {
+                        kind: t(kindLabel(voucher.kind)),
+                        number: voucher.number,
+                    })}
+                    description={voucher.company}
+                />
+
+                <dl className="grid max-w-2xl gap-x-6 gap-y-2 text-sm sm:grid-cols-[max-content_1fr]">
+                    <dt className="text-muted-foreground">{t('Date')}</dt>
+                    <dd>{formatCalendarDate(voucher.document_date, locale)}</dd>
+                    <dt className="text-muted-foreground">
+                        {t('Entered in the books on')}
+                    </dt>
+                    <dd className="flex flex-wrap items-center gap-2">
+                        {formatCalendarDate(voucher.posting_date, locale)}
+                        {voucher.reported_late && (
+                            <Badge variant="outline">
+                                {t('Reported late')}
+                            </Badge>
+                        )}
+                    </dd>
+                    <dt className="text-muted-foreground">{t('Posted by')}</dt>
+                    <dd>
+                        {t(':name, :when', {
+                            name: voucher.posted_by ?? t('the system'),
+                            when: formatDateTime(voucher.posted_at, locale),
+                        })}
+                    </dd>
+                    {voucher.narration !== null && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {voucher.kind === 'reversal'
+                                    ? t('Reason')
+                                    : t('Narration')}
+                            </dt>
+                            <dd className="whitespace-pre-line">
+                                {voucher.narration}
+                            </dd>
+                        </>
+                    )}
+                    {voucher.reverses !== null && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {t('Reverses')}
+                            </dt>
+                            <dd>
+                                <Link
+                                    href={show.url(voucher.reverses.id)}
+                                    className="underline underline-offset-4"
+                                >
+                                    {voucher.reverses.number}
+                                </Link>
+                            </dd>
+                        </>
+                    )}
+                    {voucher.reversal !== null && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {t('Reversed by')}
+                            </dt>
+                            <dd>
+                                <Link
+                                    href={show.url(voucher.reversal.id)}
+                                    className="underline underline-offset-4"
+                                >
+                                    {voucher.reversal.number}
+                                </Link>
+                            </dd>
+                        </>
+                    )}
+                </dl>
+
+                <div className="overflow-x-auto rounded-xl border">
+                    <table className="w-full text-left text-sm">
+                        <caption className="sr-only">
+                            {t('Lines of :number', { number: voucher.number })}
+                        </caption>
+                        <thead className="bg-muted text-muted-foreground">
+                            <tr>
+                                <th
+                                    scope="col"
+                                    className="px-3 py-2 font-medium"
+                                >
+                                    {t('Account')}
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-3 py-2 text-right font-medium"
+                                >
+                                    {t('Debit (₹)')}
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-3 py-2 text-right font-medium"
+                                >
+                                    {t('Credit (₹)')}
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {voucher.lines.map((line) => (
+                                <tr key={line.line_no} className="border-t">
+                                    <td className="px-3 py-2">
+                                        {line.account}
+                                        {line.party !== null && (
+                                            <span className="block text-muted-foreground">
+                                                {line.party}
+                                            </span>
+                                        )}
+                                    </td>
+                                    <td className="px-3 py-2 text-right tabular-nums">
+                                        {line.debit_paise > 0
+                                            ? formatRupees(line.debit_paise)
+                                            : ''}
+                                    </td>
+                                    <td className="px-3 py-2 text-right tabular-nums">
+                                        {line.credit_paise > 0
+                                            ? formatRupees(line.credit_paise)
+                                            : ''}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                        <tfoot>
+                            <tr className="border-t font-semibold">
+                                <th scope="row" className="px-3 py-2">
+                                    {t('Total')}
+                                </th>
+                                <td className="px-3 py-2 text-right tabular-nums">
+                                    {formatRupees(voucher.total_paise)}
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums">
+                                    {formatRupees(voucher.total_paise)}
+                                </td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+
+                {canReverse && <ReverseForm voucher={voucher} today={today} />}
+            </div>
+        </>
+    );
+}
+
+function ReverseForm({ voucher, today }: { voucher: Voucher; today: string }) {
+    const { t } = useTrans();
+    const lateId = useId();
+
+    return (
+        <details className="max-w-xl rounded-xl border p-4">
+            <summary className="cursor-pointer font-medium">
+                {t('Reverse this voucher')}
+            </summary>
+            <Form
+                noValidate
+                {...reverse.form(voucher.id)}
+                options={{ preserveScroll: true }}
+                className="mt-3 grid gap-3"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        <FormErrors errors={errors} />
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                'A reversal posts the same lines the other way round, so this voucher no longer counts. It can’t be undone; post a new journal instead.',
+                            )}
+                        </p>
+                        <DateField
+                            id="reversal-date"
+                            name="date"
+                            label={t('Reversal date')}
+                            min={voucher.posting_date}
+                            defaultValue={
+                                today < voucher.posting_date
+                                    ? voucher.posting_date
+                                    : today
+                            }
+                            shown={(date) => t('On :date', { date })}
+                            error={errors.date}
+                        />
+                        <div className="flex items-center gap-2">
+                            <input
+                                id={lateId}
+                                type="checkbox"
+                                name="first_open_day"
+                                value="1"
+                                className="size-4"
+                            />
+                            <label htmlFor={lateId} className="text-sm">
+                                {t(
+                                    'If the books are locked on that day, post it on the first open day (marked as reported late)',
+                                )}
+                            </label>
+                        </div>
+                        <FormField
+                            id="reversal-reason"
+                            label={t('Reason')}
+                            error={errors.reason}
+                        >
+                            <textarea
+                                id="reversal-reason"
+                                name="reason"
+                                required
+                                maxLength={500}
+                                className={textareaClass}
+                            />
+                        </FormField>
+                        <div>
+                            <Button
+                                type="submit"
+                                variant="destructive"
+                                disabled={processing}
+                            >
+                                {t('Reverse :number', {
+                                    number: voucher.number,
+                                })}
+                            </Button>
+                        </div>
+                    </>
+                )}
+            </Form>
+        </details>
+    );
+}
+
+VoucherPage.layout = {
+    breadcrumbs: [{ title: tk('Vouchers'), href: index() }],
+};

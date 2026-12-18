@@ -91,3 +91,9 @@ Rules:
 | asset, liability, income, expense | एसेट, लायबिलिटी, इनकम, ख़र्च | परिसंपत्ति, देयता, आय, व्यय |
 | group of accounts (Tally's names) | फ़िक्स्ड एसेट, संड्री डेटर्स, … | स्थायी संपत्ति, विविध देनदार |
 | round-off | राउंड-ऑफ़ | पूर्णांकन |
+| voucher, journal | वाउचर, जर्नल | प्रमाणक, रोज़नामचा |
+| debit, credit (a voucher line) | डेबिट, क्रेडिट | नामे, जमा |
+| narration | नैरेशन | विवरण-टिप्पणी |
+| post (to the books) | पोस्ट करना | प्रविष्ट करना |
+| reported late | देर से रिपोर्ट | विलंबित सूचित |
+| opening difference | ओपनिंग डिफ़रेंस | प्रारंभिक अंतर |

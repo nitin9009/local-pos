@@ -4,6 +4,7 @@ use App\Http\Controllers\Access\RoleEditorController;
 use App\Http\Controllers\Access\RoleIndexController;
 use App\Http\Controllers\Accounting\AccountsController;
 use App\Http\Controllers\Accounting\FinancialYearsController;
+use App\Http\Controllers\Accounting\VouchersController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
@@ -214,6 +215,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::middleware('can:accounts.view')->group(function () {
             Route::get('accounts', [AccountsController::class, 'index'])->name('accounts.index');
             Route::get('financial-years', [FinancialYearsController::class, 'index'])->name('financial-years.index');
+            Route::get('vouchers', [VouchersController::class, 'index'])->name('vouchers.index');
+            Route::get('vouchers/{voucher}', [VouchersController::class, 'show'])->whereUuid('voucher')->name('vouchers.show');
+        });
+        // Posting (ADR 0031 §5): PostingService checks the permission at the
+        // company again, and never posts for support access.
+        Route::middleware('can:vouchers.post')->group(function () {
+            Route::get('journals/create', [VouchersController::class, 'createJournal'])->name('journals.create');
+            Route::get('opening-balances/create', [VouchersController::class, 'createOpening'])->name('opening-balances.create');
+        });
+        Route::middleware(['can:vouchers.post', 'throttle:60,1'])->group(function () {
+            Route::post('journals', [VouchersController::class, 'storeJournal'])->name('journals.store');
+            Route::post('opening-balances', [VouchersController::class, 'storeOpening'])->name('opening-balances.store');
+        });
+        Route::middleware(['can:vouchers.reverse', 'throttle:30,1'])->group(function () {
+            Route::post('vouchers/{voucher}/reverse', [VouchersController::class, 'reverse'])->whereUuid('voucher')->name('vouchers.reverse');
         });
         Route::middleware(['can:accounts.manage', 'throttle:60,1'])->group(function () {
             Route::post('accounts', [AccountsController::class, 'store'])->name('accounts.store');

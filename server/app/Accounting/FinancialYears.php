@@ -101,6 +101,11 @@ final readonly class FinancialYears
                 throw FieldErrors::of('books_begin_on', (string) __('Unlock the books first: the day they begin can’t change while they are locked.'));
             }
 
+            // Fixed from the first posting: opening balances are dated on it.
+            if (PostingService::hasPostings($locked)) {
+                throw FieldErrors::of('books_begin_on', (string) __('Something has been posted, so the day the books begin can’t change any more.'));
+            }
+
             $from = self::startYear($date);
             $by = Actor::user($actor->id);
 

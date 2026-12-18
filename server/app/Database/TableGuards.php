@@ -74,6 +74,8 @@ final class TableGuards
         'financial_years',
         'account_groups',
         'accounts',
+        'vouchers',
+        'voucher_lines',
     ];
 
     /**

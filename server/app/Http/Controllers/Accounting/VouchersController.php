@@ -1,0 +1,332 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Accounting;
+
+use App\Accounting\AccountingAccess;
+use App\Accounting\DraftLine;
+use App\Accounting\FinancialYears;
+use App\Accounting\PostingService;
+use App\Accounting\VoucherDraft;
+use App\Http\Controllers\Controller;
+use App\Models\Account;
+use App\Models\Company;
+use App\Models\Party;
+use App\Models\User;
+use App\Models\Voucher;
+use App\Models\VoucherLine;
+use App\Parties\PartyList;
+use App\Support\FieldErrors;
+use App\Support\Refusals;
+use App\Support\Rupees;
+use App\Tax\TaxRates;
+use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response;
+use InvalidArgumentException;
+
+/**
+ * Accounts → Vouchers (ADR 0031 §5): a company's posted vouchers, one
+ * voucher with its lines, journals, opening balances and reversals.
+ * Everything is posted by PostingService, which checks the permission at
+ * the company again and refuses support access.
+ */
+final class VouchersController extends Controller
+{
+    public const PAGE = 50;
+
+    public function __construct(
+        private readonly PostingService $posting,
+        private readonly FinancialYears $years,
+        private readonly AccountingAccess $access,
+    ) {}
+
+    public function index(Request $request, #[CurrentUser] User $user): Response
+    {
+        $input = $request->validate([
+            'company' => ['nullable', 'uuid'],
+            'before' => ['nullable', 'uuid'],
+        ]);
+        $companies = $this->access->companies($user);
+        $company = $this->access->pick($companies, isset($input['company']) ? (string) $input['company'] : null);
+
+        return Inertia::render('accounting/vouchers', [
+            'companies' => array_map(fn (Company $one): array => ['id' => $one->id, 'name' => $one->name], $companies),
+            'book' => $company === null ? null : $this->page($user, $company, isset($input['before']) ? (string) $input['before'] : null),
+        ]);
+    }
+
+    public function show(string $voucher, #[CurrentUser] User $user): Response
+    {
+        // Found once the tenant is set, not by route binding (row-level security).
+        $voucher = Voucher::query()->findOrFail($voucher);
+        $company = Company::query()->findOrFail($voucher->company_id);
+        abort_unless($this->access->can($user, 'accounts.view', $company), 403);
+
+        $voucher->load(['lines.account:id,name', 'lines.party:id,name', 'reverses:id,number', 'reversal:id,number,reverses_voucher_id', 'poster:id,name']);
+
+        return Inertia::render('accounting/voucher', [
+            'voucher' => [
+                'id' => $voucher->id,
+                'company_id' => $company->id,
+                'company' => $company->name,
+                'number' => $voucher->number,
+                'kind' => $voucher->kind,
+                'document_date' => $voucher->document_date->toDateString(),
+                'posting_date' => $voucher->posting_date->toDateString(),
+                'reported_late' => $voucher->reported_late,
+                'narration' => $voucher->narration,
+                'total_paise' => $voucher->total_paise,
+                'posted_by' => $voucher->poster?->name,
+                'posted_at' => $voucher->posted_at->toIso8601String(),
+                'reverses' => $voucher->reverses === null ? null : ['id' => $voucher->reverses->id, 'number' => $voucher->reverses->number],
+                'reversal' => $voucher->reversal === null ? null : ['id' => $voucher->reversal->id, 'number' => $voucher->reversal->number],
+                'lines' => $voucher->lines->map(fn (VoucherLine $line): array => [
+                    'line_no' => $line->line_no,
+                    'account' => $line->account->name,
+                    'party' => $line->party?->name,
+                    'debit_paise' => $line->debit_paise,
+                    'credit_paise' => $line->credit_paise,
+                ])->values()->all(),
+            ],
+            'canReverse' => ! $voucher->isReversal() && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
+            'today' => TaxRates::today()->toDateString(),
+        ]);
+    }
+
+    public function createJournal(Request $request, #[CurrentUser] User $user, PartyList $parties): Response
+    {
+        return $this->form($request, $user, $parties, 'journal');
+    }
+
+    public function createOpening(Request $request, #[CurrentUser] User $user, PartyList $parties): Response
+    {
+        return $this->form($request, $user, $parties, 'opening');
+    }
+
+    public function storeJournal(Request $request, #[CurrentUser] User $user): RedirectResponse
+    {
+        return $this->store($request, $user, 'journal');
+    }
+
+    public function storeOpening(Request $request, #[CurrentUser] User $user): RedirectResponse
+    {
+        return $this->store($request, $user, 'opening');
+    }
+
+    public function reverse(Request $request, string $voucher, #[CurrentUser] User $user): RedirectResponse
+    {
+        $voucher = Voucher::query()->findOrFail($voucher);
+        $input = $request->validate([
+            'date' => ['required', 'string', 'max:10'],
+            'reason' => ['required', 'string', 'max:500'],
+            'first_open_day' => ['nullable', 'boolean'],
+        ]);
+
+        return $this->attempt(
+            fn (): Voucher => $this->posting->reverse($user, $voucher, (string) $input['date'], (string) $input['reason'], (bool) ($input['first_open_day'] ?? false)),
+            __('Reversed.'),
+            'reversal',
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function page(User $user, Company $company, ?string $before): array
+    {
+        $vouchers = Voucher::query()
+            ->where('company_id', $company->id)
+            ->when($before !== null, fn ($query) => $query->where('id', '<', $before))
+            ->withExists('reversal')
+            ->orderByDesc('id')
+            ->limit(self::PAGE + 1)
+            ->get(['id', 'number', 'kind', 'document_date', 'posting_date', 'reported_late', 'narration', 'total_paise']);
+
+        $next = null;
+
+        if ($vouchers->count() > self::PAGE) {
+            $vouchers = $vouchers->take(self::PAGE);
+            $next = $vouchers->last()?->id;
+        }
+
+        return [
+            'company_id' => $company->id,
+            'vouchers' => $vouchers->map(fn (Voucher $voucher): array => [
+                'id' => $voucher->id,
+                'number' => $voucher->number,
+                'kind' => $voucher->kind,
+                'document_date' => $voucher->document_date->toDateString(),
+                'posting_date' => $voucher->posting_date->toDateString(),
+                'reported_late' => $voucher->reported_late,
+                'narration' => $voucher->narration,
+                'total_paise' => $voucher->total_paise,
+                'reversed' => (bool) $voucher->getAttribute('reversal_exists'),
+            ])->values()->all(),
+            'next' => $next,
+            'first' => $before === null,
+            'canPost' => $this->access->can($user, 'vouchers.post', $company),
+        ];
+    }
+
+    private function form(Request $request, User $user, PartyList $parties, string $kind): Response
+    {
+        $input = $request->validate([
+            'company' => ['nullable', 'uuid'],
+            'party_search' => ['nullable', 'string', 'max:60'],
+            'party_kind' => ['nullable', 'in:customer,supplier'],
+        ]);
+        $companies = $this->access->companies($user, 'vouchers.post');
+        $company = $this->access->pick($companies, isset($input['company']) ? (string) $input['company'] : null);
+        $search = isset($input['party_search']) ? (string) $input['party_search'] : '';
+        $partyKind = isset($input['party_kind']) ? (string) $input['party_kind'] : 'customer';
+
+        return Inertia::render('accounting/voucher-form', [
+            'kind' => $kind,
+            'companies' => array_map(fn (Company $one): array => ['id' => $one->id, 'name' => $one->name], $companies),
+            'book' => $company === null ? null : $this->formBook($company, $kind),
+            // A new ID for each visit: sending the same entry twice posts it once.
+            'entryId' => (string) Str::uuid7(),
+            'partyLookup' => Inertia::optional(fn (): array => [
+                'search' => $search,
+                'kind' => $partyKind,
+                'parties' => trim($search) === '' ? [] : $parties->page($search, $partyKind === 'supplier' ? 'supplier' : 'customer', null, false, null, 20)['parties']
+                    ->map(fn (Party $party): array => ['id' => $party->id, 'name' => $party->name, 'gstin' => $party->gstin])
+                    ->values()->all(),
+            ]),
+        ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function formBook(Company $company, string $kind): array
+    {
+        $years = $this->years->years($company);
+        $accounts = Account::query()
+            ->with('group:id,name,nature')
+            ->where('company_id', $company->id)
+            ->whereNull('archived_at')
+            ->orderBy('name')
+            ->get(['id', 'group_id', 'name', 'system_key']);
+
+        if ($kind === 'opening') {
+            $accounts = $accounts->filter(fn (Account $account): bool => $account->system_key !== 'opening_difference'
+                && in_array($account->group->nature, ['asset', 'liability'], true));
+        }
+
+        return [
+            'company_id' => $company->id,
+            'begin_on' => $this->years->beginOf($years),
+            'locked_through' => $company->books_locked_through?->toDateString(),
+            'today' => TaxRates::today()->toDateString(),
+            'has_postings' => PostingService::hasPostings($company),
+            'accounts' => $accounts->map(fn (Account $account): array => [
+                'id' => $account->id,
+                'name' => $account->name,
+                'group' => $account->group->name,
+                'party' => match ($account->system_key) {
+                    'customers' => 'customer',
+                    'suppliers' => 'supplier',
+                    default => null,
+                },
+            ])->values()->all(),
+        ];
+    }
+
+    private function store(Request $request, User $user, string $kind): RedirectResponse
+    {
+        $input = $request->validate([
+            'company_id' => ['required', 'uuid'],
+            'entry_id' => ['required', 'uuid'],
+            'document_date' => [$kind === 'journal' ? 'required' : 'nullable', 'string', 'max:10'],
+            'narration' => ['nullable', 'string', 'max:500'],
+            'first_open_day' => ['nullable', 'boolean'],
+            'lines' => ['required', 'array', 'min:1', 'max:'.PostingService::MAX_LINES],
+            'lines.*.account_id' => ['nullable', 'string', 'max:36'],
+            'lines.*.party_id' => ['nullable', 'string', 'max:36'],
+            'lines.*.debit' => ['nullable', 'string', 'max:20'],
+            'lines.*.credit' => ['nullable', 'string', 'max:20'],
+        ]);
+        $company = Company::query()->findOrFail((string) $input['company_id']);
+
+        return $this->attempt(function () use ($input, $user, $company, $kind): Voucher {
+            $narration = trim((string) ($input['narration'] ?? ''));
+
+            return $this->posting->post($user, $company, new VoucherDraft(
+                kind: $kind,
+                sourceType: $kind === 'opening' ? 'opening_entry' : 'journal_entry',
+                sourceId: (string) $input['entry_id'],
+                documentDate: (string) ($input['document_date'] ?? ''),
+                lines: $this->lines(is_array($input['lines']) ? array_values($input['lines']) : []),
+                narration: $narration === '' ? null : $narration,
+                postOnFirstOpenDay: (bool) ($input['first_open_day'] ?? false),
+            ));
+        }, $kind === 'opening' ? __('Opening balances posted.') : __('Journal posted.'), 'voucher');
+    }
+
+    /**
+     * Amounts typed as rupees and paise; a line left empty is refused by
+     * the service, by its place in the form.
+     *
+     * @param  list<mixed>  $rows
+     * @return list<DraftLine>
+     *
+     * @throws FieldErrors
+     */
+    private function lines(array $rows): array
+    {
+        $refusals = new Refusals;
+        $lines = [];
+
+        foreach ($rows as $i => $row) {
+            $row = is_array($row) ? $row : [];
+            $amounts = [];
+
+            foreach (['debit', 'credit'] as $side) {
+                $text = trim((string) ($row[$side] ?? ''));
+                $paise = $text === '' ? 0 : Rupees::toPaise($text);
+
+                if ($paise === null) {
+                    $refusals->add("lines.{$i}.{$side}", (string) __('Enter an amount in rupees, such as 1250.50.'));
+                }
+
+                $amounts[$side] = $paise ?? 0;
+            }
+
+            $party = trim((string) ($row['party_id'] ?? ''));
+            $lines[] = new DraftLine(trim((string) ($row['account_id'] ?? '')), $amounts['debit'], $amounts['credit'], $party === '' ? null : $party);
+        }
+
+        $refusals->throwIfAny();
+
+        return $lines;
+    }
+
+    /**
+     * Posts, then shows the voucher. A refusal goes back to the form, each
+     * reason by its field (AttemptsChanges, for a redirect elsewhere).
+     *
+     * @param  Closure(): Voucher  $change
+     */
+    private function attempt(Closure $change, string $done, string $formKey): RedirectResponse
+    {
+        try {
+            $voucher = $change();
+        } catch (FieldErrors $e) {
+            return back()->withErrors($e->errors);
+        } catch (AuthorizationException|InvalidArgumentException $e) {
+            return back()->withErrors([$formKey => $e->getMessage()]);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => $done]);
+
+        return to_route('vouchers.show', $voucher);
+    }
+}
