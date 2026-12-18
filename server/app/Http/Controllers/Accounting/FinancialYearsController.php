@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Accounting;
 
 use App\Accounting\AccountingAccess;
 use App\Accounting\FinancialYears;
+use App\Accounting\PostingService;
 use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
@@ -107,6 +108,8 @@ final class FinancialYearsController extends Controller
             'latest' => FinancialYear::spanStarting(FinancialYears::currentStartYear())['ends_on'],
             'yesterday' => $today->subDay()->toDateString(),
             'last_month_end' => $today->startOfMonth()->subDay()->toDateString(),
+            // The day the books begin is fixed from the first posting.
+            'has_postings' => PostingService::hasPostings($company),
             'canManage' => $this->access->can($user, 'financial_years.manage', $company),
             'canLock' => $this->access->can($user, 'financial_years.lock', $company),
         ];

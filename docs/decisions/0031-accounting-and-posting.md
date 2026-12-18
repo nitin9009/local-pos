@@ -173,3 +173,10 @@ The balance trigger is one function on both tables, `DEFERRABLE INITIALLY DEFERR
 
 - The form's entry ID is made by the server for each visit, so sending a form twice posts it once.
 - A party is found by a partial reload (`partyLookup`, name, phone or GSTIN). Only its ID, name and GSTIN are sent.
+
+## Amendment (2026-12-18): after testing 13b on staging
+
+- **No opening balance on Stock.** Opening stock is entered item by item with the stock ledger (PR-14), which posts its value. Taking it here too would let the two disagree. The opening balances form leaves Stock-in-hand out, and the service refuses it.
+- **A reversal belongs in the original's period.** The reversal date defaults to the day the original was posted when that day is open. Otherwise it defaults to the first open day, with "post on the first open day" ticked and the lock named on the page.
+- **Account names in the reader's language.** Built-in accounts and groups are shown under the same translated name everywhere: the chart of accounts, vouchers, forms and (13c) ledgers. The name comes from `Account::shownName()` and `AccountGroup::shownName()` until the business renames it.
+- **The unlock notice** carries the reason, with the days locked up to before and after.

@@ -141,6 +141,14 @@ function NoticeText({ notice }: { notice: Notice }) {
                           ':name unlocked the books of :company. They were locked up to :from, and are now locked up to :to.',
                           replace,
                       )}{' '}
+                {typeof notice.data.reason === 'string' &&
+                    notice.data.reason !== '' && (
+                        <>
+                            {t('Reason: :reason', {
+                                reason: notice.data.reason,
+                            })}{' '}
+                        </>
+                    )}
                 <Link
                     href={financialYearsIndex()}
                     className="underline underline-offset-4"

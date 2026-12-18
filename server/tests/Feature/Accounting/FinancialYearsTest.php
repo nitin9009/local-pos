@@ -172,10 +172,10 @@ it('unlocks only with a reason, audits it and tells the owner', function () {
         expect(json_decode((string) $entry->old_values, true))->toBe(['books_locked_through' => '2026-10-31'])
             ->and(json_decode((string) $entry->new_values, true))->toEqual(['books_locked_through' => '2026-09-30', 'reason' => 'October return revised']);
 
-        // The owner, not every Admin; the reason stays in the audit log.
+        // The owner, not every Admin, with the reason and the days before and after.
         $notice = Notice::query()->where('kind', Notices::BOOKS_UNLOCKED)->sole();
         expect($notice->membership_id)->toBe(Membership::query()->where('user_id', $this->owner->id)->value('id'))
-            ->and($notice->data)->toEqual(['name' => 'Anil Admin', 'company' => 'Asha Stores', 'from' => '2026-10-31', 'to' => '2026-09-30']);
+            ->and($notice->data)->toEqual(['name' => 'Anil Admin', 'company' => 'Asha Stores', 'from' => '2026-10-31', 'to' => '2026-09-30', 'reason' => 'October return revised']);
 
         $this->years->unlock($this->admin, $this->company, null, 'Start again');
         expect(lockedThrough($this->company))->toBeNull();

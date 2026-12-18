@@ -232,6 +232,7 @@ final readonly class FinancialYears
                 'company' => $company->name,
                 'from' => $current,
                 'to' => $date,
+                'reason' => $reason,
             ]);
         });
     }

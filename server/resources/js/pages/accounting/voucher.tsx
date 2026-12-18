@@ -40,7 +40,14 @@ type Voucher = {
 type Props = {
     voucher: Voucher;
     canReverse: boolean;
-    today: string;
+    reverseDefaults: ReverseDefaults;
+};
+
+/** The original's day when open; else the first open day, with the lock named. */
+type ReverseDefaults = {
+    date: string;
+    first_open_day: boolean;
+    locked_through: string | null;
 };
 
 const textareaClass =
@@ -50,7 +57,11 @@ const textareaClass =
  * One posted voucher (ADR 0031 §5): its two dates, its lines, and what
  * reversed it. It can't be edited; it can be reversed once.
  */
-export default function VoucherPage({ voucher, canReverse, today }: Props) {
+export default function VoucherPage({
+    voucher,
+    canReverse,
+    reverseDefaults,
+}: Props) {
     const { t, locale } = useTrans();
 
     return (
@@ -197,14 +208,22 @@ export default function VoucherPage({ voucher, canReverse, today }: Props) {
                     </table>
                 </div>
 
-                {canReverse && <ReverseForm voucher={voucher} today={today} />}
+                {canReverse && (
+                    <ReverseForm voucher={voucher} defaults={reverseDefaults} />
+                )}
             </div>
         </>
     );
 }
 
-function ReverseForm({ voucher, today }: { voucher: Voucher; today: string }) {
-    const { t } = useTrans();
+function ReverseForm({
+    voucher,
+    defaults,
+}: {
+    voucher: Voucher;
+    defaults: ReverseDefaults;
+}) {
+    const { t, locale } = useTrans();
     const lateId = useId();
 
     return (
@@ -231,11 +250,7 @@ function ReverseForm({ voucher, today }: { voucher: Voucher; today: string }) {
                             name="date"
                             label={t('Reversal date')}
                             min={voucher.posting_date}
-                            defaultValue={
-                                today < voucher.posting_date
-                                    ? voucher.posting_date
-                                    : today
-                            }
+                            defaultValue={defaults.date}
                             shown={(date) => t('On :date', { date })}
                             error={errors.date}
                         />
@@ -245,6 +260,7 @@ function ReverseForm({ voucher, today }: { voucher: Voucher; today: string }) {
                                 type="checkbox"
                                 name="first_open_day"
                                 value="1"
+                                defaultChecked={defaults.first_open_day}
                                 className="size-4"
                             />
                             <label htmlFor={lateId} className="text-sm">
@@ -253,6 +269,19 @@ function ReverseForm({ voucher, today }: { voucher: Voucher; today: string }) {
                                 )}
                             </label>
                         </div>
+                        {defaults.locked_through !== null && (
+                            <p className="text-sm">
+                                {t(
+                                    'The books are locked up to :date, which includes the day this voucher was posted. The reversal is dated the first open day instead.',
+                                    {
+                                        date: formatCalendarDate(
+                                            defaults.locked_through,
+                                            locale,
+                                        ),
+                                    },
+                                )}
+                            </p>
+                        )}
                         <FormField
                             id="reversal-reason"
                             label={t('Reason')}

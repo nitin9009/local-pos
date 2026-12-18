@@ -106,7 +106,11 @@ const voucher: ComponentProps<typeof VoucherPage> = {
         ],
     },
     canReverse: true,
-    today: '2026-12-10',
+    reverseDefaults: {
+        date: '2026-12-01',
+        first_open_day: false,
+        locked_through: null,
+    },
 };
 
 const book = {
@@ -169,7 +173,10 @@ describe('One voucher', () => {
         expect(screen.getByText('Ravi Kumar')).toBeTruthy();
         expect(
             screen.getByLabelText<HTMLInputElement>('Reversal date').value,
-        ).toBe('2026-12-10');
+        ).toBe('2026-12-01');
+        expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(
+            false,
+        );
         expect(
             screen.getByText('Say why, in up to 500 characters.', {
                 selector: '#reversal-reason-error',
@@ -177,6 +184,31 @@ describe('One voucher', () => {
         ).toBeTruthy();
         expect(
             screen.getByRole('button', { name: 'Reverse JV/26-27/00002' }),
+        ).toBeTruthy();
+    });
+
+    it('Is reversed on the first open day when its own day is locked', () => {
+        render(
+            <VoucherPage
+                {...voucher}
+                reverseDefaults={{
+                    date: '2026-12-01',
+                    first_open_day: true,
+                    locked_through: '2026-11-30',
+                }}
+            />,
+        );
+
+        expect(
+            screen.getByLabelText<HTMLInputElement>('Reversal date').value,
+        ).toBe('2026-12-01');
+        expect(screen.getByRole<HTMLInputElement>('checkbox').checked).toBe(
+            true,
+        );
+        expect(
+            screen.getByText(
+                'The books are locked up to 30 Nov 2026, which includes the day this voucher was posted. The reversal is dated the first open day instead.',
+            ),
         ).toBeTruthy();
     });
 

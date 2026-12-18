@@ -365,7 +365,7 @@ it('posts opening balances on the day the books begin, with the difference in th
         $voucher = $this->posting->post($this->accountant, $this->company, new VoucherDraft('opening', 'opening_entry', (string) Str::uuid7(), '', [
             line($this->company, 'cash', 50000, 0),
             line($this->company, 'customers', 12000, 0, $this->customer),
-            line($this->company, 'stock', 30000, 0),
+            line($this->company, 'card_clearing', 30000, 0),
         ]));
 
         $difference = ledger($this->company, 'opening_difference')->id;
@@ -376,11 +376,13 @@ it('posts opening balances on the day the books begin, with the difference in th
             ->and($voucher->lines()->get()->map(fn (VoucherLine $line): array => [$line->account_id === $difference, $line->debit_paise, $line->credit_paise])->last())
             ->toBe([true, 0, 92000]);
 
-        // Assets and liabilities only, and never the difference account itself.
+        // Assets and liabilities only, never the difference account itself,
+        // and never stock, which comes from the stock ledger.
         expect(postingRefusals(fn () => $this->posting->post($this->accountant, $this->company, new VoucherDraft('opening', 'opening_entry', (string) Str::uuid7(), '', [
             line($this->company, 'sales', 0, 1000),
             line($this->company, 'opening_difference', 1000, 0),
-        ]))))->toEqualCanonicalizing(['lines.0.account_id', 'lines.1.account_id']);
+            line($this->company, 'stock', 5000, 0),
+        ]))))->toEqualCanonicalizing(['lines.0.account_id', 'lines.1.account_id', 'lines.2.account_id']);
 
         // The day the books begin is fixed from now on.
         expect(postingRefusals(fn () => app(FinancialYears::class)->changeBegin($this->admin, $this->company, '2026-05-01')))->toBe(['books_begin_on']);
