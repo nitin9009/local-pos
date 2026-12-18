@@ -38,7 +38,11 @@ final class TrialBalance
      *     earlier_profit: int,
      *     debits: int,
      *     credits: int,
+     *     opening_difference: int,
      * }
+     *
+     * opening_difference: the Difference in opening balances account's
+     * balance; nil once opening balances and opening stock are all in.
      */
     public function asOn(Company $company, string $date): array
     {
@@ -64,6 +68,7 @@ final class TrialBalance
             ->keyBy('id');
 
         $balances = [];
+        $openingDifference = 0;
         $earlier = 0;
         $debits = 0;
         $credits = 0;
@@ -78,6 +83,10 @@ final class TrialBalance
 
             $total = (int) $row->total;
             $balance = $total;
+
+            if ($account->system_key === 'opening_difference') {
+                $openingDifference = $total;
+            }
 
             if (in_array($group->nature, self::PROFIT_AND_LOSS, true)) {
                 $balance = (int) $row->this_year;
@@ -102,6 +111,7 @@ final class TrialBalance
             'earlier_profit' => $earlier,
             'debits' => $debits,
             'credits' => $credits,
+            'opening_difference' => $openingDifference,
         ];
     }
 

@@ -68,6 +68,10 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Voucher numbers come from `DocumentNumbering::issueForCompany()`. Read ledger lines and their totals through `App\Accounting\Ledgers` (keyset on posting date and ID), and balances as on a day through `App\Accounting\TrialBalance`. Both go by posting date; income and expense accounts start each financial year at nil.
   - A line names a party exactly on the customers and suppliers accounts. Audit lines by account and party ID, never a party's name.
   - Opening balances are dated the day the books begin, which is fixed from the first posting, and never include Stock (opening stock comes from the stock ledger). An account with a balance is never archived.
+- The stock ledger (ADR 0032):
+  - `stock_moves` is written only by the Posting Service, with the voucher that values it (`StockDraftLine`s on the `VoucherDraft`). Quantities are in the base unit, `numeric(15,3)`; values in paise. A deferred trigger keeps every voucher's moves worth what it moves the Stock account by, failing closed without a tenant. Journals and opening balances never touch the Stock account.
+  - Enter stock only with `stock.adjust` at the branch (`StockAccess`); accept a rate and show values only where `see_cost_and_margin` allows. Opening stock goes through `App\Stock\OpeningStock`, never on a locked day.
+  - Every branch has a main godown (`App\Stock\Godowns`, code `MAIN`). Stock may go below zero; outward valuation (weighted average by default) is decided before the first outward move.
 - The audit log is append-only, with a hash chain per tenant (ADR 0015).
   - Write it only through `App\Audit\AuditLogger`, or `PlatformAuditLogger` for actions that belong to no tenant, inside the same transaction as the change.
   - Never write `audit_log` or `platform_audit_log` with SQL.

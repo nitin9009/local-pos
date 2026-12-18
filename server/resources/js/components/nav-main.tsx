@@ -2,6 +2,7 @@ import { Link, usePage } from '@inertiajs/react';
 import type { LucideIcon } from 'lucide-react';
 import {
     BookOpen,
+    Boxes,
     Building2,
     CalendarDays,
     Contact,
@@ -52,6 +53,7 @@ export const navIcons: Record<string, LucideIcon> = {
     'file-check': FileCheck,
     'notebook-pen': NotebookPen,
     scale: Scale,
+    boxes: Boxes,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };

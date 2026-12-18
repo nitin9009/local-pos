@@ -49,6 +49,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property-read Company $company
  * @property-read FinancialYear $financialYear
  * @property-read Collection<int, VoucherLine> $lines
+ * @property-read Collection<int, StockMove> $stockMoves
  * @property-read Voucher|null $reverses
  * @property-read Voucher|null $reversal
  * @property-read User|null $poster
@@ -58,11 +59,15 @@ class Voucher extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    public const KINDS = ['opening', 'journal', 'reversal'];
+    public const KINDS = ['opening', 'journal', 'reversal', 'opening_stock'];
 
-    /** The document number type of each kind (DocumentNumbering). */
+    /**
+     * The document number type of each kind (DocumentNumbering). Opening
+     * stock shares the opening balances' series (ADR 0032).
+     */
     public const NUMBER_TYPES = [
         'opening' => 'opening_voucher',
+        'opening_stock' => 'opening_voucher',
         'journal' => 'journal_voucher',
         'reversal' => 'reversal_voucher',
     ];
@@ -85,6 +90,12 @@ class Voucher extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(VoucherLine::class)->orderBy('line_no');
+    }
+
+    /** @return HasMany<StockMove, $this> */
+    public function stockMoves(): HasMany
+    {
+        return $this->hasMany(StockMove::class)->orderBy('line_no');
     }
 
     /** @return BelongsTo<Voucher, $this> */

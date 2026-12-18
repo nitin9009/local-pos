@@ -8,7 +8,7 @@ import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
-import { formatRupees } from '@/lib/money';
+import { balanceText, formatRupees } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { account as accountLedger } from '@/routes/ledgers';
 import { index } from '@/routes/trial-balance';
@@ -34,6 +34,8 @@ type Book = {
     debits: number;
     credits: number;
     balanced: boolean;
+    opening_difference: number;
+    opening_closed: boolean;
 };
 
 type Props = {
@@ -167,6 +169,37 @@ export default function TrialBalancePage({ companies, book }: Props) {
                                   {
                                       amount: formatRupees(
                                           Math.abs(book.debits - book.credits),
+                                      ),
+                                  },
+                              )}
+                    </p>
+                )}
+
+                {book !== null && book.opening_difference !== 0 && (
+                    <p
+                        className={cn(
+                            'rounded-md border px-3 py-2 text-sm',
+                            book.opening_closed
+                                ? 'border-destructive font-medium text-destructive'
+                                : 'border-border',
+                        )}
+                    >
+                        {book.opening_closed
+                            ? t(
+                                  'Difference in opening balances is ₹:amount, but opening entry is finished: the day the books begin is locked. Check the opening balances and opening stock.',
+                                  {
+                                      amount: balanceText(
+                                          book.opening_difference,
+                                          t,
+                                      ),
+                                  },
+                              )
+                            : t(
+                                  'Difference in opening balances is ₹:amount. It should be nil once all opening balances and opening stock are entered.',
+                                  {
+                                      amount: balanceText(
+                                          book.opening_difference,
+                                          t,
                                       ),
                                   },
                               )}

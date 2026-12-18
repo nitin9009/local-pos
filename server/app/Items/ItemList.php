@@ -58,7 +58,7 @@ final class ItemList
             ->with([
                 'category:id,name',
                 'brand:id,name',
-                'baseUnit:id,name,symbol,system_key',
+                'baseUnit:id,name,symbol,system_key,decimals',
                 'taxRate:id,name,system_key',
                 'defaultVariant:id,item_id,sku,mrp_paise,sale_price_paise,cost_paise',
             ])
