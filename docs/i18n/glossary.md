@@ -92,8 +92,13 @@ Rules:
 | group of accounts (Tally's names) | फ़िक्स्ड एसेट, संड्री डेटर्स, … | स्थायी संपत्ति, विविध देनदार |
 | round-off | राउंड-ऑफ़ | पूर्णांकन |
 | voucher, journal | वाउचर, जर्नल | प्रमाणक, रोज़नामचा |
-| debit, credit (a voucher line) | डेबिट, क्रेडिट | नामे, जमा |
+| debit, credit (a voucher line); Dr, Cr after a balance | डेबिट, क्रेडिट | नामे, जमा |
 | narration | नैरेशन | विवरण-टिप्पणी |
 | post (to the books) | पोस्ट करना | प्रविष्ट करना |
 | reported late | देर से रिपोर्ट | विलंबित सूचित |
 | opening difference | ओपनिंग डिफ़रेंस | प्रारंभिक अंतर |
+| closing balance | क्लोज़िंग बैलेंस | अंतिम शेष |
+| trial balance | ट्रायल बैलेंस | तलपट |
+| particulars (in a ledger) | विवरण | ब्यौरा, पार्टिकुलर्स |
+| brought forward (from the page before) | पिछले पेज से आगे | अग्रेनीत |
+| profit and loss | प्रॉफ़िट और लॉस | लाभ-हानि |

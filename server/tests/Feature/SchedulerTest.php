@@ -89,3 +89,14 @@ it('opens each new financial year just after midnight in India', function () {
         ->and($open->timezone)->toBe('Asia/Kolkata')
         ->and($open->withoutOverlapping)->toBeTrue();
 });
+
+it('checks every trial balance every night', function () {
+    /** @var Event|null $check */
+    $check = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'books:check'));
+
+    expect($check)->not->toBeNull()
+        ->and($check->expression)->toBe('45 2 * * *')
+        ->and($check->timezone)->toBe('Asia/Kolkata')
+        ->and($check->withoutOverlapping)->toBeTrue();
+});

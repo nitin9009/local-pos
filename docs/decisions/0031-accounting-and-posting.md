@@ -151,7 +151,7 @@ The balance trigger is one function on both tables, `DEFERRABLE INITIALLY DEFERR
 
 **Lines** also hold the place of supply (two-digit state code), which GSTR-1 needs to split inter-state from intra-state. Journals leave the GST fields empty; the billing PRs fill them.
 
-**Index.** The party index is `(tenant_id, company_id, party_id, posting_date, id)`, partial on `party_id IS NOT NULL`. It uses `posting_date`, not `voucher_date`, because ledgers go by the day a voucher entered the books. `App\Accounting\Ledgers` reads a party's or an account's lines a page at a time (keyset), in two queries, with the count tested. The ledger pages (13c) use it.
+**Index.** The party index is `(tenant_id, company_id, party_id, posting_date, id)`, partial on `party_id IS NOT NULL`. It uses `posting_date`, not `voucher_date`, because ledgers go by the day a voucher entered the books. `App\Accounting\Ledgers` reads a party's or an account's lines a page at a time (keyset), in two queries, with the count tested (three from 13c, which loads each line's party or account too). The ledger pages (13c) use it.
 
 **The service.**
 
@@ -177,6 +177,28 @@ The balance trigger is one function on both tables, `DEFERRABLE INITIALLY DEFERR
 ## Amendment (2026-12-18): after testing 13b on staging
 
 - **No opening balance on Stock.** Opening stock is entered item by item with the stock ledger (PR-14), which posts its value. Taking it here too would let the two disagree. The opening balances form leaves Stock-in-hand out, and the service refuses it.
-- **A reversal belongs in the original's period.** The reversal date defaults to the day the original was posted when that day is open. Otherwise it defaults to the first open day, with "post on the first open day" ticked and the lock named on the page.
+- **A reversal belongs in the original's period,** for GST too. Its date defaults to the day the original was posted. When that day is locked, "post on the first open day" is ticked and the lock is named on the page. The reversal then keeps that date as its `document_date`, enters the books on the first open day as its `posting_date`, and is `reported_late`, as a late bill is (§6). *Changed on 18 Dec 2026 after review: the first version moved the date itself to the first open day.*
 - **Account names in the reader's language.** Built-in accounts and groups are shown under the same translated name everywhere: the chart of accounts, vouchers, forms and (13c) ledgers. The name comes from `Account::shownName()` and `AccountGroup::shownName()` until the business renames it.
 - **The unlock notice** carries the reason, with the days locked up to before and after.
+
+## Amendment (2026-12-18): what 13c built
+
+**Ledgers.** Accounts → Chart of accounts links each account to its ledger, and a customer's or supplier's page links to the party's ledger in a company (with the company picker when there are several). Voucher lines link to both.
+
+- **By posting date.** Lines are listed and totalled by `posting_date`, the day they entered the books. A line reported late shows its `document_date` beside it.
+- **The days.** The page shows the financial year so far unless other days are chosen. An end date before the start date is refused by its field.
+- **Opening balance.** This is everything before the first day. Income and expense accounts start each financial year at nil, so their opening balance counts only from the start of the year the first day falls in. Opening balances posted on the day the books begin are lines of that day. They are not folded into the opening balance, so they show with their voucher.
+- **Running balance.** Shown as debits less credits, with Dr or Cr. There are a hundred lines a page (keyset on posting date and ID). A later page starts from the balance brought forward.
+- **Totals.** The totals and the closing balance are for all the days chosen, not just the page.
+- **Particulars.** Each line shows the voucher's lines on the other side: by party where they name one, otherwise by account. "Several accounts" is shown when there is more than one.
+- **Queries.** A page is a constant number of queries, whatever its length. One aggregate (with `FILTER`) gives the opening balance, the totals and the balance brought forward. Three reads give the lines with their vouchers and parties or accounts, and three more give the other side.
+
+**Trial balance.** Accounts → Trial balance shows every account's balance in a company as on a day, by posting date. Accounts are grouped as in the chart, and a group's balance includes the groups inside it.
+
+- **Profit and loss.** Balance-sheet accounts count everything up to the day. Income and expense accounts count only the financial year the day falls in. What they made in earlier years is one row, "profit and loss from earlier years", until closing entries carry it to capital (a later PR).
+- **The check.** The page says whether the debits equal the credits. `books:check` checks every company of every business at 02:45 IST. A difference is logged by business and company ID only, with the amount, and the command fails.
+- **Speed.** It is three queries: one grouped aggregate over the company's lines up to the day, then the accounts and groups. At the volumes of a shop this is fast. Running totals per account and day can replace the aggregate later without changing the page.
+
+**Anonymising a party** is refused while it has a balance in any company (ADR 0029 §5). `PartyBalances` answers from `voucher_lines`, per company. The Posting Service now reads the parties it posts to `FOR SHARE`, as it does accounts. A posting and an anonymisation therefore can't pass each other: the second to arrive waits, then sees the lines or the archived party.
+
+**Rights.** All three pages need `accounts.view` at the company. The party ledger lists only the companies where the user holds it. Support can see them, as with every `.view`. There is no export or download yet; when one comes, it is its own permission.

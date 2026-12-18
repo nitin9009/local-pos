@@ -91,14 +91,18 @@ const voucher: ComponentProps<typeof VoucherPage> = {
         lines: [
             {
                 line_no: 1,
+                account_id: 'a-1',
                 account: 'Bank charges',
+                party_id: null,
                 party: null,
                 debit_paise: 125050,
                 credit_paise: 0,
             },
             {
                 line_no: 2,
+                account_id: 'a-2',
                 account: 'Customers',
+                party_id: 'p-1',
                 party: 'Ravi Kumar',
                 debit_paise: 0,
                 credit_paise: 125050,
@@ -207,7 +211,7 @@ describe('One voucher', () => {
         );
         expect(
             screen.getByText(
-                'The books are locked up to 30 Nov 2026, which includes the day this voucher was posted. The reversal is dated the first open day instead.',
+                'The books are locked up to 30 Nov 2026, which includes the day this voucher was posted. The reversal keeps that date, and is entered in the books on the first open day, marked as reported late.',
             ),
         ).toBeTruthy();
     });

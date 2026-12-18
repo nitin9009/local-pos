@@ -21,7 +21,6 @@ use App\Support\FieldErrors;
 use App\Support\Refusals;
 use App\Support\Rupees;
 use App\Tax\TaxRates;
-use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -90,7 +89,9 @@ final class VouchersController extends Controller
                 'reversal' => $voucher->reversal === null ? null : ['id' => $voucher->reversal->id, 'number' => $voucher->reversal->number],
                 'lines' => $voucher->lines->map(fn (VoucherLine $line): array => [
                     'line_no' => $line->line_no,
+                    'account_id' => $line->account_id,
                     'account' => $line->account->shownName(),
+                    'party_id' => $line->party_id,
                     'party' => $line->party?->name,
                     'debit_paise' => $line->debit_paise,
                     'credit_paise' => $line->credit_paise,
@@ -102,9 +103,11 @@ final class VouchersController extends Controller
     }
 
     /**
-     * A reversal belongs in the original's period: dated the day the
-     * original was posted when that day is open; otherwise the first open
-     * day, with "post on the first open day" ticked and the lock named.
+     * A reversal belongs in the original's period, for GST too: dated the
+     * day the original was posted. When that day is locked, "post on the
+     * first open day" is ticked and the lock named: the reversal keeps the
+     * date as its document_date, enters the books on the first open day and
+     * is reported late, like a late bill.
      *
      * @return array{date: string, first_open_day: bool, locked_through: string|null}
      */
@@ -117,11 +120,7 @@ final class VouchersController extends Controller
             return ['date' => $posted, 'first_open_day' => false, 'locked_through' => null];
         }
 
-        return [
-            'date' => CarbonImmutable::parse($locked, TaxRates::TIMEZONE)->addDay()->toDateString(),
-            'first_open_day' => true,
-            'locked_through' => $locked,
-        ];
+        return ['date' => $posted, 'first_open_day' => true, 'locked_through' => $locked];
     }
 
     public function createJournal(Request $request, #[CurrentUser] User $user, PartyList $parties): Response

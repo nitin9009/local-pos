@@ -131,3 +131,21 @@ Schedule::command('financial-years:open')
     ->withoutOverlapping(30)
     ->runInBackground()
     ->onFailure(fn () => Log::error('financial-years:open failed for at least one business. Its bills can\'t be posted on 1 April without a year.'));
+
+/*
+|--------------------------------------------------------------------------
+| The books (ADR 0031)
+|--------------------------------------------------------------------------
+|
+| Every night, check that each company's trial balance balances. The
+| database already makes every voucher balance, so a difference means
+| something reached the books another way. Logged by ID only.
+|
+*/
+
+Schedule::command('books:check')
+    ->dailyAt('02:45')
+    ->timezone('Asia/Kolkata')
+    ->withoutOverlapping(60)
+    ->runInBackground()
+    ->onFailure(fn () => Log::error('books:check found a company whose trial balance does not balance, or could not check one. Run `php artisan books:check` for details.'));

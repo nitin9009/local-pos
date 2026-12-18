@@ -219,6 +219,8 @@ final class PartiesController extends Controller
             'canManage' => $this->access->canManage($user),
             'canManageWholeBusiness' => $this->access->canManageWholeBusiness($user),
             'canAnonymise' => $party !== null && $this->access->canAnonymise($user),
+            // Held somewhere: the ledger shows only the companies where it is.
+            'canSeeLedger' => $party !== null && $user->can('accounts.view'),
         ];
     }
 

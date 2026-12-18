@@ -130,7 +130,7 @@ export default function VouchersPage({ companies, book }: Props) {
                                     </th>
                                     <th
                                         scope="col"
-                                        className="px-3 py-2 font-medium"
+                                        className="hidden px-3 py-2 font-medium md:table-cell"
                                     >
                                         {t('Narration')}
                                     </th>
@@ -184,7 +184,7 @@ export default function VouchersPage({ companies, book }: Props) {
                                                 )}
                                             </span>
                                         </td>
-                                        <td className="max-w-xs truncate px-3 py-2">
+                                        <td className="hidden max-w-xs px-3 py-2 break-words md:table-cell">
                                             {voucher.narration ?? ''}
                                         </td>
                                         <td className="px-3 py-2 text-right tabular-nums">

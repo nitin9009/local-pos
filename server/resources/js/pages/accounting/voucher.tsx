@@ -9,6 +9,10 @@ import { Button } from '@/components/ui/button';
 import { formatCalendarDate, formatDateTime } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import {
+    account as accountLedger,
+    party as partyLedger,
+} from '@/routes/ledgers';
 import { index, reverse, show } from '@/routes/vouchers';
 import type { VoucherKind } from './vouchers';
 import { kindLabel } from './vouchers';
@@ -30,7 +34,9 @@ type Voucher = {
     reversal: { id: string; number: string } | null;
     lines: {
         line_no: number;
+        account_id: string;
         account: string;
+        party_id: string | null;
         party: string | null;
         debit_paise: number;
         credit_paise: number;
@@ -43,7 +49,7 @@ type Props = {
     reverseDefaults: ReverseDefaults;
 };
 
-/** The original's day when open; else the first open day, with the lock named. */
+/** The original's day; when it is locked, "first open day" ticked and the lock named. */
 type ReverseDefaults = {
     date: string;
     first_open_day: boolean;
@@ -172,12 +178,31 @@ export default function VoucherPage({
                             {voucher.lines.map((line) => (
                                 <tr key={line.line_no} className="border-t">
                                     <td className="px-3 py-2">
-                                        {line.account}
-                                        {line.party !== null && (
-                                            <span className="block text-muted-foreground">
-                                                {line.party}
-                                            </span>
-                                        )}
+                                        <Link
+                                            href={accountLedger.url(
+                                                line.account_id,
+                                            )}
+                                            className="underline-offset-4 hover:underline"
+                                        >
+                                            {line.account}
+                                        </Link>
+                                        {line.party !== null &&
+                                            line.party_id !== null && (
+                                                <Link
+                                                    href={partyLedger.url(
+                                                        line.party_id,
+                                                        {
+                                                            query: {
+                                                                company:
+                                                                    voucher.company_id,
+                                                            },
+                                                        },
+                                                    )}
+                                                    className="block text-muted-foreground underline-offset-4 hover:underline"
+                                                >
+                                                    {line.party}
+                                                </Link>
+                                            )}
                                     </td>
                                     <td className="px-3 py-2 text-right tabular-nums">
                                         {line.debit_paise > 0
@@ -272,7 +297,7 @@ function ReverseForm({
                         {defaults.locked_through !== null && (
                             <p className="text-sm">
                                 {t(
-                                    'The books are locked up to :date, which includes the day this voucher was posted. The reversal is dated the first open day instead.',
+                                    'The books are locked up to :date, which includes the day this voucher was posted. The reversal keeps that date, and is entered in the books on the first open day, marked as reported late.',
                                     {
                                         date: formatCalendarDate(
                                             defaults.locked_through,

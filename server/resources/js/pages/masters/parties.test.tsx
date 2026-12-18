@@ -55,6 +55,7 @@ const options: Omit<ComponentProps<typeof PartyPage>, 'party'> = {
     canManage: true,
     canManageWholeBusiness: true,
     canAnonymise: true,
+    canSeeLedger: true,
 };
 
 const sharma = {
