@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-13c: ledgers and the trial balance, ADR 0031)
+
+- **Ledgers:** the ledger of an account (from the chart of accounts or a voucher), or of a customer or supplier in a company (from the party's page). It lists the financial year so far, or the days chosen, by the day each entry entered the books. It shows the opening balance, a running balance with Dr and Cr, the totals and the closing balance, and what each line was against.
+  - Income and expense accounts start each financial year at nil.
+  - There are a hundred lines a page, and a later page brings the balance forward.
+- **Accounts → Trial balance:** every account's balance on a day, in its group, with group totals. Last year's profit or loss shows as one row, and the page says whether the debits equal the credits.
+- **Nightly check:** `books:check` checks every company's trial balance at 02:45 IST and logs any difference by ID only.
+- **Anonymising a customer or supplier** is refused while they owe or are owed money in any company. Posting to a party and anonymising it can no longer pass each other.
+- Built-in account names show in the reader's language on these pages too.
+
+### Changed (after reviewing #80)
+
+- **A reversal of a voucher in a locked period** keeps the original's date, for GST, and enters the books on the first open day, marked as reported late. The box is ticked for you. #80 moved the date itself.
+- **The vouchers list** hides Narration on narrow screens, so Amount stays in view, and lets long narrations wrap.
+
 ### Fixed (after testing #79 on staging)
 
 - **Reversing a voucher** now dates the reversal in the original's period: the day it was posted, or the first open day (box ticked, reason shown) when that day is locked. It used to default to today.

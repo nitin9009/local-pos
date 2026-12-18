@@ -443,7 +443,7 @@ it('refuses posting without the permission at the company', function () {
     });
 });
 
-it('reads a party’s statement in two queries, however many lines it has', function () {
+it('reads a party’s statement in three queries, however many lines it has', function () {
     $this->context->run($this->tenant, function () {
         foreach (range(1, 12) as $day) {
             $this->posting->post($this->accountant, $this->company, journal([
@@ -454,13 +454,13 @@ it('reads a party’s statement in two queries, however many lines it has', func
 
         $ledgers = app(Ledgers::class);
         $sales = ledger($this->company, 'sales')->id;
-        $lines = assertMaxQueries(2, fn () => $ledgers->partyLines($this->company, $this->customer->id));
+        $lines = assertMaxQueries(3, fn () => $ledgers->partyLines($this->company, $this->customer->id));
         $page = $ledgers->partyLines($this->company, $this->customer->id, after: [$lines[4]->posting_date->toDateString(), $lines[4]->id], size: 3);
 
         expect($lines)->toHaveCount(12)
             ->and($lines->first()?->voucher->number)->toBe('JV/26-27/00001')
             ->and($lines->sum('debit_paise'))->toBe(78000)
             ->and($page->pluck('id')->all())->toBe($lines->slice(5, 3)->pluck('id')->values()->all())
-            ->and(assertMaxQueries(2, fn () => $ledgers->accountLines($this->company, $sales))->count())->toBe(12);
+            ->and(assertMaxQueries(3, fn () => $ledgers->accountLines($this->company, $sales))->count())->toBe(12);
     });
 });

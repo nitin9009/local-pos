@@ -21,6 +21,7 @@ import {
     store as storeParty,
     update as updateParty,
 } from '@/routes/parties';
+import { party as partyLedger } from '@/routes/ledgers';
 
 type Party = {
     id: string;
@@ -62,6 +63,7 @@ type Props = {
     canManage: boolean;
     canManageWholeBusiness: boolean;
     canAnonymise: boolean;
+    canSeeLedger: boolean;
 };
 
 const selectClass =
@@ -112,12 +114,22 @@ export default function PartyPage(props: Props) {
                                 : undefined
                         }
                     />
-                    <Link
-                        href={partiesIndex.url()}
-                        className="text-sm underline-offset-4 hover:underline"
-                    >
-                        {t('All customers and suppliers')}
-                    </Link>
+                    <div className="flex flex-wrap gap-4 text-sm">
+                        {party !== null && props.canSeeLedger && (
+                            <Link
+                                href={partyLedger.url(party.id)}
+                                className="underline-offset-4 hover:underline"
+                            >
+                                {t('Ledger')}
+                            </Link>
+                        )}
+                        <Link
+                            href={partiesIndex.url()}
+                            className="underline-offset-4 hover:underline"
+                        >
+                            {t('All customers and suppliers')}
+                        </Link>
+                    </div>
                 </div>
 
                 <SaveWarnings<string>

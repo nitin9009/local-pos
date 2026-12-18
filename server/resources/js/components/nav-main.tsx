@@ -15,6 +15,7 @@ import {
     Package,
     Percent,
     Ruler,
+    Scale,
     Settings,
     Shield,
     Tags,
@@ -50,6 +51,7 @@ export const navIcons: Record<string, LucideIcon> = {
     calendar: CalendarDays,
     'file-check': FileCheck,
     'notebook-pen': NotebookPen,
+    scale: Scale,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };

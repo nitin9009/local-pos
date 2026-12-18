@@ -371,7 +371,8 @@ final readonly class PostingService
             return new Collection;
         }
 
-        return Party::query()->whereIn('id', $ids)->get(['id', 'tenant_id', 'is_customer', 'is_supplier', 'archived_at'])->keyBy('id');
+        // FOR SHARE: PartyService::anonymise waits, then sees these lines in the balance.
+        return Party::query()->whereIn('id', $ids)->sharedLock()->get(['id', 'tenant_id', 'is_customer', 'is_supplier', 'archived_at'])->keyBy('id');
     }
 
     /**

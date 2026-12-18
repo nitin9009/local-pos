@@ -4,6 +4,8 @@ use App\Http\Controllers\Access\RoleEditorController;
 use App\Http\Controllers\Access\RoleIndexController;
 use App\Http\Controllers\Accounting\AccountsController;
 use App\Http\Controllers\Accounting\FinancialYearsController;
+use App\Http\Controllers\Accounting\LedgersController;
+use App\Http\Controllers\Accounting\TrialBalanceController;
 use App\Http\Controllers\Accounting\VouchersController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
@@ -217,6 +219,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('financial-years', [FinancialYearsController::class, 'index'])->name('financial-years.index');
             Route::get('vouchers', [VouchersController::class, 'index'])->name('vouchers.index');
             Route::get('vouchers/{voucher}', [VouchersController::class, 'show'])->whereUuid('voucher')->name('vouchers.show');
+            Route::get('accounts/{account}/ledger', [LedgersController::class, 'account'])->whereUuid('account')->name('ledgers.account');
+            Route::get('parties/{party}/ledger', [LedgersController::class, 'party'])->whereUuid('party')->name('ledgers.party');
+            Route::get('trial-balance', [TrialBalanceController::class, 'index'])->name('trial-balance.index');
         });
         // Posting (ADR 0031 §5): PostingService checks the permission at the
         // company again, and never posts for support access.

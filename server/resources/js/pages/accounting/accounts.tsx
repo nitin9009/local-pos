@@ -1,5 +1,5 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { BookOpen } from 'lucide-react';
 import { useState } from 'react';
 import type { CompanyOption } from '@/components/company-picker';
@@ -25,6 +25,7 @@ import {
     store as storeAccount,
     update as updateAccount,
 } from '@/routes/accounts';
+import { account as accountLedger } from '@/routes/ledgers';
 
 type Account = {
     id: string;
@@ -447,7 +448,13 @@ function AccountItem({
     return (
         <li className="grid gap-3 border-t pt-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span id={nameId}>{account.name}</span>
+                <Link
+                    id={nameId}
+                    href={accountLedger.url(account.id)}
+                    className="underline-offset-4 hover:underline"
+                >
+                    {account.name}
+                </Link>
                 {account.required && (
                     <Badge variant="secondary">{t('Built in')}</Badge>
                 )}

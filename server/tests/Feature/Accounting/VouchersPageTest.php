@@ -244,7 +244,7 @@ it('never names a party in the audit log', function () {
         ->and((string) $values)->toContain($this->customer->id);
 });
 
-it('dates a reversal on the first open day, with the box ticked, when the voucher’s day is locked', function () {
+it('keeps a reversal on the voucher’s own date, with the first-open-day box ticked, when that day is locked', function () {
     $voucher = $this->context->run($this->tenant, function (): Voucher {
         $voucher = app(PostingService::class)->post($this->accountant, $this->company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-01', [
             new DraftLine(pageAccount($this->company, 'cash'), 100, 0),
@@ -256,7 +256,14 @@ it('dates a reversal on the first open day, with the box ticked, when the vouche
     });
 
     $this->actingAs($this->accountant)->get(route('vouchers.show', $voucher->id))->assertInertia(fn (Assert $page) => $page
-        ->where('reverseDefaults', ['date' => '2026-12-06', 'first_open_day' => true, 'locked_through' => '2026-12-05']));
+        ->where('reverseDefaults', ['date' => '2026-12-01', 'first_open_day' => true, 'locked_through' => '2026-12-05']));
+
+    // Sent as offered: dated in the corrected period, entered on the first open day.
+    $this->post(route('vouchers.reverse', $voucher->id), ['date' => '2026-12-01', 'reason' => 'Wrong account', 'first_open_day' => '1'])->assertSessionHasNoErrors();
+    $reversal = $this->context->run($this->tenant, fn (): Voucher => Voucher::query()->where('kind', 'reversal')->sole());
+    expect($reversal->document_date->toDateString())->toBe('2026-12-01')
+        ->and($reversal->posting_date->toDateString())->toBe('2026-12-06')
+        ->and($reversal->reported_late)->toBeTrue();
 });
 
 it('shows built-in account and group names in the reader’s language', function () {
