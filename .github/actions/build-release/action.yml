@@ -47,6 +47,8 @@ runs:
         # No network while building: assets never depend on an outside host.
         bash scripts/offline.sh npm run build
         rm server/.env
+        # Every page in the manifest, and no test built: a missing page is a 500.
+        node scripts/check-vite-manifest.mjs server
 
     - name: Package the release
       id: package
