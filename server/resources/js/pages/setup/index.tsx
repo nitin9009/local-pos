@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import { seriesPreview, seriesProblem } from '@/lib/series';
 import { business, complete, invoice, show } from '@/routes/setup';
+import { selectClass } from '@/lib/select';
 
 type Props = {
     steps: string[];
@@ -30,9 +31,6 @@ type Props = {
     format: string | null;
     preview: { year: number; branch: string; counter: string };
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Setting up the business (ADR 0025 §7). Any step can be skipped and

@@ -365,3 +365,7 @@ Route::setRoutes($kept);
 // With only the POST left, a GET would be a 405. Answer 404 instead, to
 // everyone, before any sign-in or password check.
 Route::get('user/two-factor-recovery-codes', fn () => abort(404))->name('two-factor.recovery-codes.removed');
+
+// Any other address: a 404 inside the web middleware, so ErrorPage has the
+// shared props and a signed-in user keeps the sidebar. Registered last.
+Route::fallback(fn () => abort(404))->name('not-found');

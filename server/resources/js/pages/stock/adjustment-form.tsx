@@ -29,6 +29,7 @@ import {
 import { lineValue, ratioHalfUp, thousandths } from '@/lib/stock-value';
 import { cn } from '@/lib/utils';
 import { index, create, store } from '@/routes/stock-adjustments';
+import { selectClass } from '@/lib/select';
 
 type Book = {
     branch_id: string;
@@ -82,9 +83,6 @@ type Line = {
 type Shortfall = { onHand: number; below: number };
 
 const MAX_LINES = 500;
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 const textareaClass =
     'min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';

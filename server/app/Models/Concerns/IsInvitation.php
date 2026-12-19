@@ -32,6 +32,13 @@ trait IsInvitation
     public const STATUS_EXPIRED = 'expired';
 
     /**
+     * Saved, but its email not sent yet: the token and expiry are issued by
+     * the queued SendInvitation job, where the email is sent (ADR 0020). One
+     * that stays here was never sent, and can be sent again.
+     */
+    public const STATUS_SENDING = 'sending';
+
+    /**
      * Issues a new token, valid for $hours, and returns the plaintext. Any
      * earlier link stops working: only one hash is kept.
      */
@@ -62,7 +69,8 @@ trait IsInvitation
         return match (true) {
             $this->accepted_at !== null => self::STATUS_ACCEPTED,
             $this->revoked_at !== null => self::STATUS_REVOKED,
-            $this->expires_at === null || $this->expires_at->isPast() => self::STATUS_EXPIRED,
+            $this->expires_at === null => self::STATUS_SENDING,
+            $this->expires_at->isPast() => self::STATUS_EXPIRED,
             default => self::STATUS_PENDING,
         };
     }

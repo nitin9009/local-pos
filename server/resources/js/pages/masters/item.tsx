@@ -45,6 +45,7 @@ import {
     update as updateVariant,
 } from '@/routes/items/variants';
 import { show as showPriceList } from '@/routes/price-lists';
+import { selectClass } from '@/lib/select';
 
 type Option = { id: string; name: string };
 type HsnRow = {
@@ -167,9 +168,6 @@ type ItemStock = {
         value_paise: number | null;
     }[];
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /** "Size: M, Colour: Red" */
 function optionText(options: Options): string {

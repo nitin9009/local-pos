@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\HealthController;
+use App\Http\ErrorPage;
 use App\Http\Middleware\AuthenticateCounterSession;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\EndTenancy;
@@ -21,6 +22,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -81,4 +83,6 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+        // 403, 404 and 419 as a page of the app, with their status codes.
+        $exceptions->respond(fn (Response $response, Throwable $e, Request $request): Response => ErrorPage::render($response, $request));
     })->create();

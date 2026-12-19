@@ -14,6 +14,7 @@ import {
     rupeesToPaise,
 } from '@/lib/limits';
 import { index as rolesIndex, store, update } from '@/routes/roles';
+import { selectClass } from '@/lib/select';
 
 type Limits = {
     max_discount_basis_points: number;
@@ -40,9 +41,6 @@ type Props = {
     /** Your own limits: the most generous you can give. */
     ceiling: Limits;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Create a custom role, or change a role's permissions and limits

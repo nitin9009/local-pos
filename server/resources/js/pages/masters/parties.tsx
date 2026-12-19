@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import { create, edit, index } from '@/routes/parties';
+import { selectClass } from '@/lib/select';
 
 type PartyRow = {
     id: string;
@@ -39,9 +40,6 @@ type Props = {
     groups: Option[];
     canManage: boolean;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Masters → Customers and suppliers (ADR 0029). A phone number or GSTIN

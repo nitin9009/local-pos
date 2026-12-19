@@ -15,6 +15,7 @@ import { issue as issuePin, unlock as unlockPin } from '@/routes/people/pin';
 import { resetAll as resetAllPins } from '@/routes/people/pins';
 import { assign, remove } from '@/routes/people/roles';
 import { formatDateTime } from '@/lib/dates';
+import { selectClass } from '@/lib/select';
 
 type Member = {
     id: string;
@@ -53,9 +54,6 @@ type Props = {
     canManage: boolean;
     canResetAllPins: boolean;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * People in the business, their roles and where they apply (ADR 0018).
