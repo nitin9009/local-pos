@@ -486,7 +486,7 @@ final readonly class ItemImport implements ImportKind
                     $theirs = $first['item'][$field];
 
                     if (is_string($mine) && is_string($theirs) ? mb_strtolower($mine) !== mb_strtolower($theirs) : $mine !== $theirs) {
-                        $errors->add($line['line'], $column, (string) __('Line :first is also “:name”, with a different :column. The lines of one item share its kind, unit, tax rate, HSN code, category, brand and prices_include_tax.', [
+                        $errors->add($line['line'], $column, (string) __('Line :first is also “:name”, with a different :column. The lines of one item share its kind, unit, tax rate, HSN code, category, brand and whether prices include tax.', [
                             'first' => $first['line'],
                             'name' => $name,
                             'column' => $column,

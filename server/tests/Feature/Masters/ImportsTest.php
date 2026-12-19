@@ -152,7 +152,8 @@ it('groups lines of the same name into one item, saves nothing before it is conf
             ->and($confirmed)->toHaveCount(1)
             ->and($confirmed[0]['new'])->toMatchArray(['kind' => 'items', 'file_name' => 'items.csv', 'lines' => 3, 'records' => 2])
             ->and($confirmed[0]['raw'])->not->toContain('Cotton')
-            ->and($completed[0]['new'])->toBe(['kind' => 'items', 'created' => 2, 'skipped' => 0, 'failed' => 0]);
+            // jsonb keeps its own key order.
+            ->and($completed[0]['new'])->toEqual(['kind' => 'items', 'created' => 2, 'skipped' => 0, 'failed' => 0]);
     });
 });
 

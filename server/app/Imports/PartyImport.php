@@ -203,7 +203,7 @@ final readonly class PartyImport implements ImportKind
         }
 
         if (! in_array($type, Party::REGISTRATION_TYPES, true)) {
-            $add('registration', (string) __('Write regular, composition, unregistered, consumer, sez_unit, sez_developer or overseas, or leave it empty.'));
+            $add('registration', (string) __('Write one of :types, or leave it empty.', ['types' => implode(', ', Party::REGISTRATION_TYPES)]));
         } elseif (in_array($type, Party::REGISTERED, true)) {
             $refusal = $gstin === null ? (string) __('A party registered under GST needs its GSTIN.') : Gstin::formatRefusal($gstin);
             $code = $gstin === null ? '' : substr($gstin, 0, 2);

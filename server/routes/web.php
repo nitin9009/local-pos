@@ -204,14 +204,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Imports (ADR 0033): items need items.manage, customers and
         // suppliers parties.manage. Imports asks again, refuses support
         // access, and lets only the person who uploaded a file confirm it;
-        // each record's own service checks its rights as it saves.
+        // each record's own service checks its rights as it saves. The
+        // controller takes the kind from the route's name.
         foreach (['items' => 'items.manage', 'parties' => 'parties.manage'] as $kind => $permission) {
-            Route::middleware("can:{$permission}")->prefix("imports/{$kind}")->name("imports.{$kind}.")->group(function () use ($kind) {
-                Route::get('/', [ImportsController::class, 'index'])->defaults('kind', $kind)->name('index');
-                Route::get('{import}', [ImportsController::class, 'show'])->whereUuid('import')->defaults('kind', $kind)->name('show');
-                Route::post('/', [ImportsController::class, 'store'])->middleware('throttle:10,1')->defaults('kind', $kind)->name('store');
-                Route::post('{import}/confirm', [ImportsController::class, 'confirm'])->whereUuid('import')->middleware('throttle:60,1')->defaults('kind', $kind)->name('confirm');
-                Route::post('{import}/carry-on', [ImportsController::class, 'carryOn'])->whereUuid('import')->middleware('throttle:60,1')->defaults('kind', $kind)->name('carry-on');
+            Route::middleware("can:{$permission}")->prefix("imports/{$kind}")->name("imports.{$kind}.")->group(function () {
+                Route::get('/', [ImportsController::class, 'index'])->name('index');
+                Route::get('{import}', [ImportsController::class, 'show'])->whereUuid('import')->name('show');
+                Route::post('/', [ImportsController::class, 'store'])->middleware('throttle:10,1')->name('store');
+                Route::post('{import}/confirm', [ImportsController::class, 'confirm'])->whereUuid('import')->middleware('throttle:60,1')->name('confirm');
+                Route::post('{import}/carry-on', [ImportsController::class, 'carryOn'])->whereUuid('import')->middleware('throttle:60,1')->name('carry-on');
             });
         }
 

@@ -393,7 +393,10 @@ function guide(
                   customer: t('yes if they buy from you.'),
                   supplier: t('yes if you buy from them. A party can be both.'),
                   registration: t(
-                      'regular, composition, unregistered, consumer, sez_unit, sez_developer or overseas. Empty means regular with a GSTIN, else unregistered.',
+                      'One of :types. Empty means regular with a GSTIN, else unregistered.',
+                      {
+                          types: 'regular, composition, unregistered, consumer, sez_unit, sez_developer, overseas',
+                      },
                   ),
                   gstin: t(
                       'Their 15-character GSTIN, if registered. It decides their state.',

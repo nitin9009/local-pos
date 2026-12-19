@@ -23,7 +23,7 @@ use InvalidArgumentException;
 
 /**
  * Masters → Import items, and Import customers and suppliers (ADR 0033).
- * One page per kind: the route says which, and its `can:` asks for that
+ * One page per kind: the route's name says which, and its `can:` asks for that
  * kind's manage permission. Imports asks for it again, and refuses support
  * access; each record's own service checks it once more as it saves.
  */
@@ -259,10 +259,14 @@ final class ImportsController extends Controller
         ];
     }
 
+    /**
+     * The kind, from the route's name: imports.items.show is items. Not a
+     * route default, which Laravel would pass to the action as an argument.
+     */
     private static function kindOf(Request $request): string
     {
-        $kind = $request->route('kind');
+        $kind = explode('.', (string) $request->route()?->getName())[1] ?? '';
 
-        return is_string($kind) && in_array($kind, Import::KINDS, true) ? $kind : abort(404);
+        return in_array($kind, Import::KINDS, true) ? $kind : abort(404);
     }
 }
