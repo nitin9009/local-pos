@@ -171,7 +171,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 ## Interface (ADR 0019)
 
 - Every string a user can read is translated, in the same PR:
-  - the front end uses `t('English text')`, or `tk()` for strings outside components;
+  - the front end uses `t('English text')`, or `tk()` for strings outside components; a string with a number goes through `tc()` (`trans_choice` format, `:count` in every form);
   - the server uses `__('English text')`;
   - add the Hindi to `lang/hi.json`, or to `lang/hi/*.php` for framework messages.
   - this includes `aria-label`, `title`, `placeholder`, `alt`, `sr-only` text and dialog titles;

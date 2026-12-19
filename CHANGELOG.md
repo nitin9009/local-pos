@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after testing #90 on staging)
+
+- **Import items:** a tax rate written as the item form lists it ("Exempt (0%)") is accepted, as well as its bare name. The column guide lists this business's tax rates and units, to copy.
+- **One spelling per item:** lines that spell one name differently ("Tea" and "tea") are refused, never made into two items. So is a name that matches an existing item except for capitals or spaces.
+- **A SKU such as "12E3"** is no longer taken for scientific notation; only the shape Excel writes ("8.90123E+12") is.
+- **Customers and suppliers without a GSTIN:** a line without a phone is skipped when a party of that exact name is there. A line whose phone no party of its name has is added as a new party, and the check says so.
+- **"Nothing to add":** a check that would add nothing says so, with no Import button.
+- **Plurals in English and Hindi:** "1 problem", "1 item will be added", "1 is already there", "1 customer" and the like, instead of "1 problems".
+
 ### Added (imports, ADR 0033)
 
 - **Masters → Import items, and Import customers and suppliers:** upload a CSV UTF-8 file of up to 2,000 lines to add many records at once.

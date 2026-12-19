@@ -132,6 +132,15 @@ final readonly class CsvFile
     }
 
     /**
+     * Only the shape Excel writes ("8.90123E+12", "8E+12"), for a column
+     * whose values may have letters: a SKU such as "12E3" is not caught.
+     */
+    public static function isExcelScientific(string $value): bool
+    {
+        return preg_match('/^[0-9]+(\.[0-9]+)?E\+[0-9]+$/', trim($value)) === 1;
+    }
+
+    /**
      * A file without a byte-order mark, as valid UTF-8.
      *
      * @throws ImportRefused

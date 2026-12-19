@@ -24,6 +24,8 @@ type Summary = {
     skip: number;
     differ: number;
     new: { categories?: string[]; brands?: string[]; groups?: string[] };
+    /** Counts the check points out; an empty list when there are none. */
+    notes?: { same_name?: number };
 };
 
 type Import = {
@@ -76,6 +78,8 @@ type PartyShown = {
     city: string | null;
     state: string | null;
     customer_group: string | null;
+    /** Added beside a party of the same name with another phone. */
+    same_name: boolean;
 };
 
 type Row = {
@@ -99,6 +103,7 @@ type Props = {
 };
 
 type T = (key: string, replacements?: Replacements) => string;
+type TC = (key: string, count: number, replacements?: Replacements) => string;
 
 /**
  * One import (ADR 0033): the file's problems, or what it would add and
@@ -112,7 +117,7 @@ export default function ImportShow({
     failedRows,
     canSeeCost,
 }: Props) {
-    const { t, locale } = useTrans();
+    const { t, tc, locale } = useTrans();
     const routes = imports[kind];
     const title = kindTitle(kind, t);
     const done = run.created + run.skipped + run.failed;
@@ -188,9 +193,9 @@ export default function ImportShow({
                     {run.status === 'invalid' && (
                         <>
                             <p className="text-sm">
-                                {t(
-                                    'The file has :count problems, listed below. Nothing was saved. Correct the file and check it again.',
-                                    { count: run.error_count },
+                                {tc(
+                                    'The file has :count problem, listed below. Nothing was saved. Correct the file and check it again.|The file has :count problems, listed below. Nothing was saved. Correct the file and check it again.',
+                                    run.error_count,
                                 )}
                             </p>
                             <div>
@@ -217,6 +222,7 @@ export default function ImportShow({
                             summary={run.summary}
                             kind={kind}
                             t={t}
+                            tc={tc}
                             locale={locale}
                         />
                     )}
@@ -409,12 +415,14 @@ function ReadySummary({
     summary,
     kind,
     t,
+    tc,
     locale,
 }: {
     run: Import;
     summary: Summary;
     kind: ImportKind;
     t: T;
+    tc: TC;
     locale: string;
 }) {
     const routes = imports[kind];
@@ -441,40 +449,57 @@ function ReadySummary({
               ]
             : []),
     ];
+    const sameName = summary.notes?.same_name ?? 0;
+    const nothing = summary.create === 0;
 
     return (
         <>
             <ul className="grid list-disc gap-1 pl-5 text-sm">
                 <li>
-                    {kind === 'items'
-                        ? t(':count items will be added.', {
-                              count: summary.create,
-                          })
-                        : t(':count customers and suppliers will be added.', {
-                              count: summary.create,
-                          })}
+                    {nothing
+                        ? t(
+                              'Nothing to add: everything in the file is already there.',
+                          )
+                        : kind === 'items'
+                          ? tc(
+                                ':count item will be added.|:count items will be added.',
+                                summary.create,
+                            )
+                          : tc(
+                                ':count customer or supplier will be added.|:count customers and suppliers will be added.',
+                                summary.create,
+                            )}
                 </li>
                 {summary.skip > 0 && (
                     <li>
-                        {summary.differ > 0
-                            ? t(
-                                  ':count are already there and will be skipped; :differ of them have different values in the file, which are not saved.',
-                                  {
-                                      count: summary.skip,
-                                      differ: summary.differ,
-                                  },
-                              )
-                            : t(
-                                  ':count are already there and will be skipped.',
-                                  { count: summary.skip },
-                              )}
+                        {tc(
+                            ':count is already there and will be skipped.|:count are already there and will be skipped.',
+                            summary.skip,
+                        )}{' '}
+                        {summary.differ > 0 &&
+                            (summary.skip === 1
+                                ? t(
+                                      'It has different values in the file, which are not saved.',
+                                  )
+                                : tc(
+                                      ':count of them has different values in the file, which are not saved.|:count of them have different values in the file, which are not saved.',
+                                      summary.differ,
+                                  ))}
+                    </li>
+                )}
+                {sameName > 0 && (
+                    <li>
+                        {tc(
+                            ':count has the same name as an existing party but a different phone, so it will be added as a new party.|:count have the same name as existing parties but different phones, so they will be added as new parties.',
+                            sameName,
+                        )}
                     </li>
                 )}
                 {added.map((text) => (
                     <li key={text}>{text}</li>
                 ))}
             </ul>
-            {run.can_confirm ? (
+            {nothing ? null : run.can_confirm ? (
                 <Form
                     noValidate
                     {...routes.confirm.form(run.id)}
@@ -496,12 +521,7 @@ function ReadySummary({
                                 )}
                             </p>
                             <div>
-                                <Button
-                                    type="submit"
-                                    disabled={
-                                        processing || summary.create === 0
-                                    }
-                                >
+                                <Button type="submit" disabled={processing}>
                                     {t('Import')}
                                 </Button>
                             </div>
@@ -664,9 +684,23 @@ function RowResult({ row, kind, t }: { row: Row; kind: ImportKind; t: T }) {
     const edit = (id: string) =>
         kind === 'items' ? editItem.url(id) : editParty.url(id);
 
+    const sameName =
+        row.shown !== null && !isItem(row.shown) && row.shown.same_name ? (
+            <span className="text-muted-foreground">
+                {t(
+                    'Same name as an existing party, different phone: added as a new party.',
+                )}
+            </span>
+        ) : null;
+
     switch (row.status) {
         case 'pending':
-            return <>{t('To be added')}</>;
+            return (
+                <span className="grid gap-1">
+                    <span>{t('To be added')}</span>
+                    {sameName}
+                </span>
+            );
         case 'skip':
         case 'skipped':
             return (
@@ -691,15 +725,20 @@ function RowResult({ row, kind, t }: { row: Row; kind: ImportKind; t: T }) {
                 </span>
             );
         case 'created':
-            return row.record_id === null ? (
-                <>{t('Added')}</>
-            ) : (
-                <Link
-                    href={edit(row.record_id)}
-                    className="underline underline-offset-4"
-                >
-                    {t('Added')}
-                </Link>
+            return (
+                <span className="grid gap-1">
+                    {row.record_id === null ? (
+                        <span>{t('Added')}</span>
+                    ) : (
+                        <Link
+                            href={edit(row.record_id)}
+                            className="underline underline-offset-4"
+                        >
+                            {t('Added')}
+                        </Link>
+                    )}
+                    {sameName}
+                </span>
             );
         case 'failed':
             return <>{row.message ?? t('Not added')}</>;

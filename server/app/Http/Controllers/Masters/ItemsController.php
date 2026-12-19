@@ -34,6 +34,7 @@ use App\Stock\StockLedger;
 use App\Support\Decimal;
 use App\Support\Rupees;
 use App\Tax\HsnCodes;
+use App\Tax\TaxRateLabels;
 use App\Tax\TaxRateOrder;
 use App\Tax\TaxRates;
 use Closure;
@@ -105,7 +106,7 @@ final class ItemsController extends Controller
                 'hsn_code' => $item->hsn_code,
                 'hsn_retired' => $item->hsn_code !== null && isset($retired[$item->hsn_code]),
                 'tax_rate' => DefaultMasters::shownName('tax_rates', $item->taxRate->system_key, $item->taxRate->name),
-                'rate_today' => isset($today[$item->tax_rate_id]) ? self::rateText($today[$item->tax_rate_id]) : null,
+                'rate_today' => isset($today[$item->tax_rate_id]) ? TaxRateLabels::rateText($today[$item->tax_rate_id]) : null,
                 'unit' => self::unitSymbol($item->baseUnit),
                 'sku' => $item->defaultVariant?->sku,
                 'sale_price_paise' => $item->defaultVariant?->sale_price_paise,
@@ -442,7 +443,7 @@ final class ItemsController extends Controller
             'name' => DefaultMasters::shownName('tax_rates', $rate->system_key, $rate->name),
             'kind' => $rate->kind,
             'rate' => isset($today[$rate->id]) ? Decimal::trim($today[$rate->id]->rate) : null,
-            'rate_today' => isset($today[$rate->id]) ? self::rateText($today[$rate->id]) : null,
+            'rate_today' => isset($today[$rate->id]) ? TaxRateLabels::rateText($today[$rate->id]) : null,
         ])->all();
         usort($taxRates, TaxRateOrder::compare(...));
 
@@ -608,15 +609,6 @@ final class ItemsController extends Controller
     private static function unitName(Unit $unit): string
     {
         return DefaultMasters::shownName('units', $unit->system_key, $unit->name);
-    }
-
-    private static function rateText(TaxRateVersion $version): string
-    {
-        $rate = Decimal::trim($version->rate).'%';
-
-        return $version->hasSlab() && $version->rate_above !== null
-            ? $rate.' / '.Decimal::trim($version->rate_above).'%'
-            : $rate;
     }
 
     /**

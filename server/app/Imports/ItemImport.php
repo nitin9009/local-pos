@@ -14,13 +14,13 @@ use App\Models\Item;
 use App\Models\ItemBarcode;
 use App\Models\ItemCategory;
 use App\Models\ItemVariant;
-use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Settings\Settings;
 use App\Support\Rupees;
 use App\Tax\HsnCodes;
 use App\Tax\HsnImport;
+use App\Tax\TaxRateLabels;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Eloquent\Collection;
 use InvalidArgumentException;
@@ -30,6 +30,8 @@ use InvalidArgumentException;
  * form creates them. One line per variant: lines with the same name are
  * one item, and must agree on everything about the item. The first line is
  * its main variant; with more than one line, each needs its own options.
+ * Names that differ only in capitals or spaces are refused, in the file and
+ * against an item in use: one spelling, never two items.
  *
  * Only creates. An item is already there when each of its lines matches a
  * variant in use, by SKU, or by the item's name and the variant's options:
@@ -60,6 +62,7 @@ final readonly class ItemImport implements ImportKind
         private ItemService $items,
         private ItemCatalogueService $catalogue,
         private HsnCodes $hsn,
+        private TaxRateLabels $taxRates,
         private Settings $settings,
         private DatabaseManager $db,
     ) {}
@@ -113,7 +116,7 @@ final readonly class ItemImport implements ImportKind
         $groups = [];
 
         foreach ($lines as $line) {
-            $groups[$line['item']['name']][] = $line;
+            $groups[self::nameKey($line['item']['name'])][] = $line;
         }
 
         $this->checkAcrossLines($groups, $errors);
@@ -121,8 +124,8 @@ final readonly class ItemImport implements ImportKind
         $newCategories = [];
         $newBrands = [];
 
-        foreach ($groups as $name => $group) {
-            $record = $this->record((string) $name, $group, $lookups, $errors, $withCost);
+        foreach ($groups as $group) {
+            $record = $this->record($group[0]['item']['name'], $group, $lookups, $errors, $withCost);
 
             if ($record === null) {
                 continue;
@@ -194,7 +197,7 @@ final readonly class ItemImport implements ImportKind
      * categories, brands, the HSN codes it uses, and the items its SKUs,
      * names and barcodes may already be.
      *
-     * @return array{units: array<string, Unit>, rates: array<string, TaxRate>, categories: array<string, list<ItemCategory>>, brands: array<string, Brand>, hsn: array<string, array{code: string, kind: string, description: string, retired: bool}>, hsn_loaded: bool, by_sku: array<string, ItemVariant>, by_name: array<string, list<Item>>, barcodes: array<string, string>}
+     * @return array{units: array<string, Unit>, rates: array<string, array{id: string, name: string}>, categories: array<string, list<ItemCategory>>, brands: array<string, Brand>, hsn: array<string, array{code: string, kind: string, description: string, retired: bool}>, hsn_loaded: bool, by_sku: array<string, ItemVariant>, by_name: array<string, list<Item>>, barcodes: array<string, string>}
      */
     private function lookups(CsvFile $file): array
     {
@@ -209,9 +212,13 @@ final readonly class ItemImport implements ImportKind
 
         $rates = [];
 
-        foreach (TaxRate::query()->whereNull('archived_at')->get() as $rate) {
-            foreach ([$rate->name, DefaultMasters::shownName('tax_rates', $rate->system_key, $rate->name)] as $name) {
-                $rates[mb_strtolower($name)] ??= $rate;
+        foreach ($this->taxRates->today() as $rate) {
+            $found = ['id' => $rate['id'], 'name' => $rate['name']];
+
+            // By its name, as saved or shown, or as the item form lists it
+            // with today's rate ("Exempt (0%)").
+            foreach ([$rate['stored_name'], $rate['name'], $rate['label'], TaxRateLabels::label($rate['stored_name'], $rate['rate_today'])] as $name) {
+                $rates[mb_strtolower(self::cleanName($name))] ??= $found;
             }
         }
 
@@ -229,7 +236,7 @@ final readonly class ItemImport implements ImportKind
 
         $hsn = array_values(array_filter(array_map(fn (array $row): string => (string) ItemService::hsnOrNull($row['hsn_code'] ?? null), $cells)));
         $skus = array_values(array_unique(array_filter(array_map(fn (array $row): string => (string) ItemService::skuOrNull($row['sku'] ?? null), $cells))));
-        $names = array_values(array_unique(array_filter(array_map(fn (array $row): string => self::cleanName($row['name']), $cells))));
+        $names = array_values(array_unique(array_filter(array_map(fn (array $row): string => self::nameKey($row['name']), $cells))));
         $codes = [];
 
         foreach ($cells as $row) {
@@ -255,14 +262,15 @@ final readonly class ItemImport implements ImportKind
         if ($names !== []) {
             /** @var Collection<int, Item> $found */
             $found = Item::query()
-                ->whereIn('name', $names)
+                // Spelt any way: "Cotton Shirt" for a line's "Cotton shirt".
+                ->whereIn($this->db->connection()->raw("lower(replace(name, ' ', ''))"), $names)
                 ->whereNull('archived_at')
                 ->with(['variants' => fn ($query) => $query->whereNull('archived_at')->orderBy('id'), 'variants.barcodes' => $active['barcodes']])
                 ->orderBy('id')
                 ->get();
 
             foreach ($found as $item) {
-                $byName[$item->name][] = $item;
+                $byName[self::nameKey($item->name)][] = $item;
             }
         }
 
@@ -304,10 +312,13 @@ final readonly class ItemImport implements ImportKind
             $errors->add($n, null, (string) __('This line has more values than the file has columns. Check for a comma in a value that isn’t in quotes.'));
         }
 
-        foreach (['sku', 'barcode'] as $column) {
-            if (CsvFile::isScientific($cells[$column] ?? '')) {
-                $add($column, self::scientific());
-            }
+        // A SKU may have letters ("12E3"), so only Excel's own shape counts.
+        if (CsvFile::isExcelScientific($cells['sku'] ?? '')) {
+            $add('sku', self::scientific());
+        }
+
+        if (CsvFile::isScientific($cells['barcode'] ?? '')) {
+            $add('barcode', self::scientific());
         }
 
         $name = self::cleanName($cells['name']);
@@ -333,9 +344,9 @@ final readonly class ItemImport implements ImportKind
                 : (string) __('There is no unit “:unit”. Use a unit’s symbol or name from Masters → Units, such as kg.', ['unit' => $cells['unit']]));
         }
 
-        /** @var array<string, TaxRate> $rates */
+        /** @var array<string, array{id: string, name: string}> $rates */
         $rates = $lookups['rates'];
-        $rate = $rates[mb_strtolower($cells['tax_rate'])] ?? null;
+        $rate = $rates[mb_strtolower(self::cleanName($cells['tax_rate']))] ?? null;
 
         if ($rate === null) {
             $add('tax_rate', $cells['tax_rate'] === ''
@@ -386,7 +397,7 @@ final readonly class ItemImport implements ImportKind
 
         $sku = ItemService::skuOrNull($cells['sku'] ?? null);
 
-        if ($sku !== null && ! CsvFile::isScientific($cells['sku'] ?? '') && ! ItemService::isSku($sku)) {
+        if ($sku !== null && ! CsvFile::isExcelScientific($cells['sku'] ?? '') && ! ItemService::isSku($sku)) {
             $add('sku', (string) __('A SKU is up to 40 letters, digits or symbols, with no spaces.'));
         }
 
@@ -452,7 +463,7 @@ final readonly class ItemImport implements ImportKind
                 'name' => $name,
                 'kind' => $kind,
                 'base_unit_id' => $unit->id,
-                'tax_rate_id' => $rate->id,
+                'tax_rate_id' => $rate['id'],
                 'hsn_code' => $hsn,
                 'prices_include_tax' => $pricesIncludeTax,
                 'category' => $category === '' ? null : $category,
@@ -461,24 +472,42 @@ final readonly class ItemImport implements ImportKind
             'variant' => $variant,
             'shown' => [
                 'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
-                'tax_rate' => DefaultMasters::shownName('tax_rates', $rate->system_key, $rate->name),
+                'tax_rate' => $rate['name'],
             ],
         ];
     }
 
     /**
-     * Lines of one item agree; each variant has its own options; no SKU or
-     * barcode is on two lines, or already on another item.
+     * Lines of one item are spelt alike and agree; each variant has its own
+     * options; no SKU or barcode is on two lines, or already on another item.
      *
-     * @param  array<string, list<Line>>  $groups
+     * @param  array<string, non-empty-list<Line>>  $groups
      */
     private function checkAcrossLines(array $groups, LineErrors $errors): void
     {
         $skus = [];
         $codes = [];
 
-        foreach ($groups as $name => $group) {
+        foreach ($groups as $group) {
             $first = $group[0];
+            $name = $first['item']['name'];
+            $spelling = false;
+
+            foreach ($group as $line) {
+                if ($line['item']['name'] !== $name) {
+                    $errors->add($line['line'], 'name', (string) __('Lines :first and :line spell “:name” differently: use one spelling.', [
+                        'first' => $first['line'],
+                        'line' => $line['line'],
+                        'name' => $name,
+                    ]));
+                    $spelling = true;
+                }
+            }
+
+            // Whether they are one item is unclear until they agree.
+            if ($spelling) {
+                continue;
+            }
 
             foreach ($group as $line) {
                 foreach (self::ITEM_COLUMNS as $field => $column) {
@@ -549,18 +578,26 @@ final readonly class ItemImport implements ImportKind
         $bySku = $lookups['by_sku'];
         /** @var array<string, list<Item>> $byName */
         $byName = $lookups['by_name'];
+        $named = $byName[self::nameKey($name)] ?? [];
+        $exact = array_values(array_filter($named, fn (Item $item): bool => $item->name === $name));
         $matches = [];
 
         foreach ($group as $line) {
-            $matches[$line['line']] = $this->match($line['variant'], $bySku, $byName[$name] ?? []);
+            $matches[$line['line']] = $this->match($line['variant'], $bySku, $exact);
         }
 
         $found = array_filter($matches);
         $items = array_values(array_unique(array_map(fn (ItemVariant $variant): string => $variant->item_id, $found)));
 
         if ($found === []) {
-            if (($byName[$name] ?? []) !== []) {
+            if ($exact !== []) {
                 $errors->add($group[0]['line'], 'name', (string) __('An item called “:name” is already in use, without these variants. Give this item another name, or add the variants on its page.', ['name' => $name]));
+
+                return null;
+            }
+
+            if ($named !== []) {
+                $errors->add($group[0]['line'], 'name', (string) __('There’s already an item “:item”, spelt differently. Use that spelling if this is the same item, or choose a different name.', ['item' => $named[0]->name]));
 
                 return null;
             }
@@ -771,6 +808,12 @@ final readonly class ItemImport implements ImportKind
     public static function cleanName(string $name): string
     {
         return trim((string) preg_replace('/\s+/u', ' ', $name));
+    }
+
+    /** A name without capitals or spaces: "Cotton Shirt" is "cottonshirt". */
+    public static function nameKey(string $name): string
+    {
+        return mb_strtolower((string) preg_replace('/\s+/u', '', $name));
     }
 
     /**

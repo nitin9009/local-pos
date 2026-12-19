@@ -28,7 +28,7 @@ use ReflectionClass;
  */
 final class TranslationKeys
 {
-    private const JS_CALL = "/\\b(?:t|tk)\\(\\s*'((?:[^'\\\\]|\\\\.)*)'/s";
+    private const JS_CALL = "/\\b(?:t|tk|tc)\\(\\s*'((?:[^'\\\\]|\\\\.)*)'/s";
 
     private const PHP_CALL = "/__\\(\\s*'((?:[^'\\\\]|\\\\.)*)'/";
 

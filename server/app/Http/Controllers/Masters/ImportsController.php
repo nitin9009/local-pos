@@ -8,10 +8,13 @@ use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
 use App\Imports\Imports;
 use App\Items\ItemAccess;
+use App\Masters\DefaultMasters;
 use App\Models\Import;
 use App\Models\ImportRow;
+use App\Models\Unit;
 use App\Models\User;
 use App\Parties\PartyAccess;
+use App\Tax\TaxRateLabels;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
@@ -44,6 +47,7 @@ final class ImportsController extends Controller
         private readonly Imports $imports,
         private readonly ItemAccess $items,
         private readonly PartyAccess $parties,
+        private readonly TaxRateLabels $taxRates,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -66,6 +70,12 @@ final class ImportsController extends Controller
             'canImport' => $this->imports->may($user, $kind),
             'canSeeCost' => $kind === 'items' && $this->items->canSeeCost($user),
             'canSetCredit' => $kind === 'parties' && $this->parties->canManageWholeBusiness($user),
+            // What the tax_rate and unit columns accept, to copy from.
+            'taxRateNames' => $kind === 'items' ? array_column($this->taxRates->today(), 'label') : [],
+            'unitNames' => $kind === 'items' ? Unit::query()->whereNull('archived_at')->orderBy('name')->get(['name', 'symbol', 'system_key'])->map(fn (Unit $unit): array => [
+                'name' => DefaultMasters::shownName('units', $unit->system_key, $unit->name),
+                'symbol' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
+            ])->values()->all() : [],
             'recent' => $recent->map(fn (Import $import): array => [
                 'id' => $import->id,
                 'status' => Imports::status($import),
@@ -256,6 +266,7 @@ final class ImportsController extends Controller
             'city' => $party['city'] ?? null,
             'state' => $shown['state'] ?? null,
             'customer_group' => $data['customer_group'] ?? null,
+            'same_name' => (bool) ($shown['same_name'] ?? false),
         ];
     }
 

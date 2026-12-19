@@ -29,11 +29,13 @@ use InvalidArgumentException;
  * registered party unless the registration column says otherwise.
  *
  * Only creates. A party is already there when an active party has its
- * GSTIN; or, without one, its name and phone; or, with neither, its name
- * and no GSTIN or phone either. It is skipped, and the columns where the
- * file differs are listed by name only, never their values. Credit columns
- * need parties.manage for the whole business. A customer group not yet in
- * use is created first.
+ * GSTIN; or, for a line without one, its name and phone, or its exact name
+ * and no phone yet; or, for a line with neither, its exact name. It is
+ * skipped, and the columns where the file differs are listed by name only,
+ * never their values. A line with a phone that no party of its name has is
+ * added as a new party, and the check says so. Credit columns need
+ * parties.manage for the whole business. A customer group not yet in use
+ * is created first.
  *
  * @phpstan-type PartyFields array{name: string, is_customer: bool, is_supplier: bool, registration_type: string, gstin: string|null, state_code: string, phone: string|null, email: string|null, address: string|null, city: string|null, pin_code: string|null, credit_limit_paise?: int|null, credit_days?: int|null}
  */
@@ -95,6 +97,7 @@ final readonly class PartyImport implements ImportKind
         $seen = [];
         $records = [];
         $newGroups = [];
+        $sameNames = 0;
 
         foreach ($lines as $line) {
             $fields = $line['fields'];
@@ -109,7 +112,8 @@ final readonly class PartyImport implements ImportKind
             }
 
             $seen[$key] = $line['line'];
-            $found = $existing[$key] ?? null;
+            [$found, $sameName] = self::match($fields, $existing);
+            $sameNames += $sameName ? 1 : 0;
             $group = $line['group'];
 
             if ($found === null && $group !== null && ! isset($groups[mb_strtolower($group)])) {
@@ -122,11 +126,11 @@ final readonly class PartyImport implements ImportKind
                 'skip' => $found !== null,
                 'existing_id' => $found?->id,
                 'differs' => $found === null ? [] : self::differences($fields, $group, $found, $groups),
-                'data' => ['party' => $fields, 'customer_group' => $group, 'shown' => ['state' => $line['state']]],
+                'data' => ['party' => $fields, 'customer_group' => $group, 'shown' => ['state' => $line['state'], 'same_name' => $sameName]],
             ];
         }
 
-        return new Preview($records, $errors, array_filter(['groups' => array_values($newGroups)]));
+        return new Preview($records, $errors, array_filter(['groups' => array_values($newGroups)]), array_filter(['same_name' => $sameNames]));
     }
 
     public function save(User $actor, array $data): array
@@ -136,7 +140,7 @@ final readonly class PartyImport implements ImportKind
         $group = is_string($data['customer_group'] ?? null) ? $data['customer_group'] : null;
 
         return $this->db->connection()->transaction(function () use ($actor, $fields, $group): array {
-            $found = $this->existing([['line' => 0, 'fields' => $fields, 'group' => $group, 'state' => '']])[self::key($fields)] ?? null;
+            [$found] = self::match($fields, $this->existing([['line' => 0, 'fields' => $fields, 'group' => $group, 'state' => '']]));
 
             if ($found !== null) {
                 return ['skipped', $found->id];
@@ -326,11 +330,12 @@ final readonly class PartyImport implements ImportKind
     }
 
     /**
-     * The parties in use the lines already are, by key: GSTIN; name and
-     * phone; or the name of a party with neither. Three queries at most.
+     * The parties in use the lines may be: by GSTIN; by phone and name, for
+     * lines with a phone and no GSTIN; and by exact name, for every line
+     * without a GSTIN. Three queries at most.
      *
      * @param  list<array{line: int, fields: PartyFields, group: string|null, state: string}>  $lines
-     * @return array<string, Party>
+     * @return array{gstin: array<string, Party>, phone: array<string, Party>, name: array<string, list<Party>>}
      */
     private function existing(array $lines): array
     {
@@ -341,35 +346,78 @@ final readonly class PartyImport implements ImportKind
         foreach ($lines as $line) {
             $fields = $line['fields'];
 
-            match (true) {
-                $fields['gstin'] !== null => $gstins[] = $fields['gstin'],
-                $fields['phone'] !== null => $phones[] = $fields['phone'],
-                default => $names[] = $fields['name'],
-            };
+            if ($fields['gstin'] !== null) {
+                $gstins[] = $fields['gstin'];
+
+                continue;
+            }
+
+            if ($fields['phone'] !== null) {
+                $phones[] = $fields['phone'];
+            }
+
+            $names[] = $fields['name'];
         }
 
-        $found = [];
+        $found = ['gstin' => [], 'phone' => [], 'name' => []];
         $active = fn () => Party::query()->whereNull('archived_at')->orderBy('id');
 
         if ($gstins !== []) {
             foreach ($active()->whereIn('gstin', array_values(array_unique($gstins)))->get() as $party) {
-                $found['gstin:'.$party->gstin] ??= $party;
+                $found['gstin'][(string) $party->gstin] ??= $party;
             }
         }
 
         if ($phones !== []) {
             foreach ($active()->whereIn('phone', array_values(array_unique($phones)))->whereNull('gstin')->get() as $party) {
-                $found['phone:'.$party->phone.':'.$party->name] ??= $party;
+                $found['phone'][$party->phone.':'.$party->name] ??= $party;
             }
         }
 
         if ($names !== []) {
-            foreach ($active()->whereIn('name', array_values(array_unique($names)))->whereNull('gstin')->whereNull('phone')->get() as $party) {
-                $found['name:'.$party->name] ??= $party;
+            foreach ($active()->whereIn('name', array_values(array_unique($names)))->get() as $party) {
+                $found['name'][$party->name][] = $party;
             }
         }
 
         return $found;
+    }
+
+    /**
+     * The party in use a line is, if any; and whether the line is added
+     * beside parties of its exact name that have other phones.
+     *
+     * @param  PartyFields  $fields
+     * @param  array{gstin: array<string, Party>, phone: array<string, Party>, name: array<string, list<Party>>}  $existing
+     * @return array{0: Party|null, 1: bool}
+     */
+    private static function match(array $fields, array $existing): array
+    {
+        if ($fields['gstin'] !== null) {
+            return [$existing['gstin'][$fields['gstin']] ?? null, false];
+        }
+
+        $named = $existing['name'][$fields['name']] ?? [];
+
+        // With no phone, nothing else tells it from the party of its name.
+        if ($fields['phone'] === null) {
+            return [$named[0] ?? null, false];
+        }
+
+        $byPhone = $existing['phone'][$fields['phone'].':'.$fields['name']] ?? null;
+
+        if ($byPhone !== null) {
+            return [$byPhone, false];
+        }
+
+        // A party of its name with no phone yet is taken to be this one.
+        foreach ($named as $party) {
+            if ($party->phone === null) {
+                return [$party, false];
+            }
+        }
+
+        return [null, $named !== []];
     }
 
     /**
