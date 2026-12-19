@@ -40,6 +40,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0030](0030-price-lists.md) | Price lists by customer group | Accepted |
 | [0031](0031-accounting-and-posting.md) | Accounts, financial years and the Posting Service | Accepted |
 | [0032](0032-stock-ledger.md) | The stock ledger and opening stock | Accepted |
+| [0033](0033-imports.md) | Importing items, customers and suppliers from CSV files | Accepted |
 
 ## Template
 

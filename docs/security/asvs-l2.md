@@ -90,6 +90,17 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 11.1.2–11.1.3 | Business limits enforced on the server | Met | The books, in the service and again in the database (ADR 0031 amendment): every voucher balances at commit, failing closed without a tenant; nothing is posted on a locked day or before the books begin; a party only on customer and supplier lines; a voucher reversed once at most (`PostingTest`); every voucher's stock moves are worth what it moves the Stock account by, checked at commit with row-level security and failing closed without a tenant, a move's godown is in its company and its item is goods, and journals can't touch the Stock account (ADR 0032, `OpeningStockTest`); every company's trial balance is checked nightly by `books:check`, which logs a difference by ID only, as it does stock left with a value at nil quantity (`StockAdjustmentsTest`), and fails at CRITICAL if a business isn't on the database session (`LedgersTest`, run as the runtime role under FORCE row-level security; `SchedulerTest`) |
 | 11.1.6 | No time-of-check to time-of-use races in business logic | Met | Posting holds the company row, its accounts and its parties `FOR SHARE`, so the books can't be locked, an account archived or a party anonymised between the check and the commit, and anonymising checks the party's balance under its row lock (`LedgersTest`); the idempotency key (company, document, post or reverse) is unique, so a document sent twice posts once (`PostingTest`, `VouchersPageTest`) |
 
+## V12 Files and resources
+
+| ASVS | Requirement | Status | Evidence |
+| --- | --- | --- | --- |
+| 12.1.1 | Refuse files larger than needed | Met | Imports take 1 MB and 2,000 lines at most, checked by validation and by `CsvFile` (ADR 0033; `CsvFileTest`) |
+| 12.1.2 | Check compressed files before they are opened | Met | Imports never unpack anything: a workbook (a zip) is refused by its first bytes, with how to save CSV UTF-8 (`CsvFileTest`) |
+| 12.2.1 | Accept only files of the expected type | Met | Imports read only CSV UTF-8. A workbook, UTF-16, invalid UTF-8, and semicolons or tabs between columns are each refused with a reason, as are unknown columns (`CsvFileTest`) |
+| 12.3.1 | Never use a file name a user gives as a path | Met | An uploaded file is read in memory and never stored. Only its base name (up to 255 characters) is kept, for display (`Imports::upload`) |
+| 12.4.1 | Keep uploaded files outside the web root | Met | Not stored at all: only the name, size and SHA-256 are kept (ADR 0033) |
+| 12.4.2 | Scan uploaded files | N/A | Imports keep only the values read from a CSV file, through the same checks as the forms; nothing uploaded is ever served |
+
 ## V14 Configuration
 
 | ASVS | Requirement | Status | Evidence |

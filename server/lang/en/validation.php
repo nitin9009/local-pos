@@ -175,6 +175,7 @@ return [
         'email' => 'email address',
         'entry_id' => 'entry',
         'factor' => 'number of units',
+        'file' => 'file',
         'financial_year' => 'financial year',
         'fingerprint_start' => 'first characters of the key code',
         'first_open_day' => '“first open day” choice',

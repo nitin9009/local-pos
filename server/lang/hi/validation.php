@@ -170,6 +170,7 @@ return [
         'email' => 'ईमेल पता',
         'entry_id' => 'एंट्री',
         'factor' => 'यूनिट की गिनती',
+        'file' => 'फ़ाइल',
         'financial_year' => 'वित्त वर्ष',
         'fingerprint_start' => 'पहचान कोड के पहले अक्षर',
         'first_open_day' => '“पहला खुला दिन” विकल्प',

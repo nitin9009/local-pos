@@ -159,6 +159,12 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Never rename or remove a `PriceSource` value: invoice lines and counters store them.
   - A fixed price is never rounded. Other list prices round half up, once, to the paisa or the list's ₹1 (`App\Support\Ratio`).
   - Show a list price both with and without tax (`TaxedPrice`, for display only; billing uses the document's date). Send margin, like cost, only where `see_cost_and_margin` allows it.
+- Imports (ADR 0033):
+  - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.
+  - Imports only create, never update: a record already there is skipped, with the columns that differ.
+  - Read files only through `CsvFile` (CSV UTF-8, 1 MB, 2,000 lines). Never store the file, only its name, size and SHA-256.
+  - The job takes IDs only. Audit entries hold names and counts, never a line's values; a record's own entry carries `import_id` through `AuditSource::during()`.
+  - Support access never imports. `imports:prune` clears a parties file's details 7 days after it finishes.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 
 ## Interface (ADR 0019)

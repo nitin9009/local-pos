@@ -149,3 +149,18 @@ Schedule::command('books:check')
     ->withoutOverlapping(60)
     ->runInBackground()
     ->onFailure(fn () => Log::error('books:check found a company whose trial balance does not balance, or could not check one. Run `php artisan books:check` for details.'));
+
+/*
+|--------------------------------------------------------------------------
+| Imports (ADR 0033)
+|--------------------------------------------------------------------------
+|
+| Every hour, expire checks of files never confirmed within a day, and
+| clear the details a parties file carried a week after it finished.
+|
+*/
+
+Schedule::command('imports:prune')
+    ->hourlyAt(20)
+    ->withoutOverlapping(30)
+    ->runInBackground();

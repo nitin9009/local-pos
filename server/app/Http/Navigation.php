@@ -36,6 +36,8 @@ final class Navigation
         ['Masters', 'Units', 'units.index', 'ruler', 'units.view'],
         ['Masters', 'Tax rates', 'tax-rates.index', 'percent', 'taxes.view'],
         ['Masters', 'E-invoicing', 'einvoicing.index', 'file-check', 'taxes.view'],
+        ['Masters', 'Import items', 'imports.items.index', 'file-up', 'items.manage'],
+        ['Masters', 'Import customers and suppliers', 'imports.parties.index', 'file-up', 'parties.manage'],
         ['Stock', 'Stock summary', 'stock.index', 'warehouse', 'stock.view'],
         ['Stock', 'Opening stock', 'opening-stock.create', 'boxes', 'stock.adjust'],
         ['Stock', 'Adjust stock', 'stock-adjustments.create', 'clipboard-pen', 'stock.adjust'],

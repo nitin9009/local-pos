@@ -100,3 +100,13 @@ it('checks every trial balance every night', function () {
         ->and($check->timezone)->toBe('Asia/Kolkata')
         ->and($check->withoutOverlapping)->toBeTrue();
 });
+
+it('prunes imports every hour', function () {
+    /** @var Event|null $prune */
+    $prune = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'imports:prune'));
+
+    expect($prune)->not->toBeNull()
+        ->and($prune->expression)->toBe('20 * * * *')
+        ->and($prune->withoutOverlapping)->toBeTrue();
+});
