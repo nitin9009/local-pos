@@ -13,6 +13,11 @@ import { update as updateLocale } from '@/routes/locale';
  * Every string a user can read goes through t(). Strings defined outside a
  * component (breadcrumbs, static lists) are marked with tk() so that
  * TranslationsTest finds them, and translated with t() where they render.
+ *
+ * A string that depends on a number goes through tc(), in Laravel's
+ * trans_choice format: "The file has :count problem|The file has :count
+ * problems", optionally with {0}, {1} or [2,*] in front of a form. Put
+ * :count in every form, so the Hindi can repeat it exactly.
  */
 
 export type Replacements = Record<string, string | number>;
@@ -29,6 +34,55 @@ export function translate(
     }
 
     return text;
+}
+
+/**
+ * Which form of "singular|plural" a number takes, as Laravel's
+ * MessageSelector chooses: an explicit {n}, {a,b} or [a,b] form first,
+ * else by the locale's plural rule. In Hindi, 0 and 1 take the first form.
+ */
+export function choose(text: string, count: number, locale: string): string {
+    const forms = text.split('|');
+    const condition = /^[{[]([^[\]{}]*)[}\]]([\s\S]*)$/;
+
+    for (const form of forms) {
+        const match = form.trim().match(condition);
+
+        if (match === null) {
+            continue;
+        }
+
+        const [, rule, value] = match;
+
+        if (form.trim().startsWith('{')) {
+            if (rule.split(',').some((n) => Number(n) === count)) {
+                return value.trim();
+            }
+        } else {
+            const [from, to] = rule.split(',').map((n) => n.trim());
+
+            if (
+                (from === '*' || count >= Number(from)) &&
+                (to === '*' || count <= Number(to))
+            ) {
+                return value.trim();
+            }
+        }
+    }
+
+    const plain = forms.map((form) =>
+        form.trim().replace(/^[{[]([^[\]{}]*)[}\]]/, ''),
+    );
+    const index =
+        locale === 'hi'
+            ? count === 0 || count === 1
+                ? 0
+                : 1
+            : count === 1
+              ? 0
+              : 1;
+
+    return (plain[index] ?? plain[0]).trim();
 }
 
 /** Marks a translation key defined outside a component; returns it unchanged. */
@@ -59,5 +113,16 @@ export function useTrans() {
         [translations],
     );
 
-    return { t, locale };
+    /** A string that depends on a number; :count is filled in. */
+    const tc = useCallback(
+        (key: string, count: number, replacements: Replacements = {}) =>
+            translate(
+                { [key]: choose(translations[key] ?? key, count, locale) },
+                key,
+                { count, ...replacements },
+            ),
+        [translations, locale],
+    );
+
+    return { t, tc, locale };
 }

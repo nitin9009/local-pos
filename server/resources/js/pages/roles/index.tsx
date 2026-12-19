@@ -56,7 +56,7 @@ export default function RolesIndex({
     roles: Role[];
     canCreate: boolean;
 }) {
-    const { t } = useTrans();
+    const { t, tc } = useTrans();
 
     const limitText = (role: Role): string[] => {
         const limits = role.limits;
@@ -161,9 +161,10 @@ export default function RolesIndex({
 
                                 <details className="text-sm">
                                     <summary className="cursor-pointer rounded font-medium focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none">
-                                        {t(':count permissions', {
-                                            count: role.permissions.length,
-                                        })}
+                                        {tc(
+                                            ':count permission|:count permissions',
+                                            role.permissions.length,
+                                        )}
                                     </summary>
                                     <ul className="mt-2 grid gap-1 pl-4">
                                         {role.permissions.map((permission) => (

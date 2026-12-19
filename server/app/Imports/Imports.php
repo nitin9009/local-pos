@@ -136,6 +136,7 @@ final readonly class Imports
                     'skip' => count($skipping),
                     'differ' => count(array_filter($skipping, fn (array $record): bool => $record['differs'] !== [])),
                     'new' => $preview->new,
+                    'notes' => $preview->notes,
                 ] : null,
                 'created_by' => $actor->id,
             ])->save();

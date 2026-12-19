@@ -33,6 +33,10 @@ type Props = {
     canImport: boolean;
     canSeeCost: boolean;
     canSetCredit: boolean;
+    /** Items: the tax rates as the item form lists them, to copy. */
+    taxRateNames: string[];
+    /** Items: the units' names and symbols, to copy. */
+    unitNames: { name: string; symbol: string }[];
     recent: Recent[];
 };
 
@@ -48,9 +52,11 @@ export default function ImportIndex({
     canImport,
     canSeeCost,
     canSetCredit,
+    taxRateNames,
+    unitNames,
     recent,
 }: Props) {
-    const { t, locale } = useTrans();
+    const { t, tc, locale } = useTrans();
     const routes = imports[kind];
     const title = kindTitle(kind, t);
 
@@ -208,6 +214,13 @@ export default function ImportIndex({
                                     canSeeCost,
                                     canSetCredit,
                                     t,
+                                    {
+                                        tax_rate: taxRateNames,
+                                        unit: unitNames.map(
+                                            (unit) =>
+                                                `${unit.symbol} (${unit.name})`,
+                                        ),
+                                    },
                                 ).map((row) => (
                                     <tr
                                         key={row.columns}
@@ -222,7 +235,29 @@ export default function ImportIndex({
                                         <td className="py-2 pr-4">
                                             {row.required ? t('Yes') : t('No')}
                                         </td>
-                                        <td className="py-2">{row.text}</td>
+                                        <td className="py-2">
+                                            {row.text}
+                                            {row.list.length > 0 && (
+                                                <>
+                                                    <span className="mt-1 block text-muted-foreground">
+                                                        {t(
+                                                            'This business has:',
+                                                        )}
+                                                    </span>
+                                                    <ul className="flex flex-wrap gap-x-3 gap-y-1">
+                                                        {row.list.map(
+                                                            (name) => (
+                                                                <li key={name}>
+                                                                    <code>
+                                                                        {name}
+                                                                    </code>
+                                                                </li>
+                                                            ),
+                                                        )}
+                                                    </ul>
+                                                </>
+                                            )}
+                                        </td>
                                     </tr>
                                 ))}
                             </tbody>
@@ -300,7 +335,7 @@ export default function ImportIndex({
                                                 )}
                                             </td>
                                             <td className="py-2">
-                                                {resultText(row, t)}
+                                                {resultText(row, t, tc)}
                                             </td>
                                         </tr>
                                     ))}
@@ -319,13 +354,15 @@ type T = (
     replacements?: Record<string, string | number>,
 ) => string;
 
-function resultText(row: Recent, t: T): string {
+type TC = (key: string, count: number) => string;
+
+function resultText(row: Recent, t: T, tc: TC): string {
     if (row.status === 'invalid') {
-        return t(':count problems', { count: row.errors });
+        return tc(':count problem|:count problems', row.errors);
     }
 
     if (row.status === 'ready' || row.status === 'expired') {
-        return t(':count records checked', { count: row.records });
+        return tc(':count record checked|:count records checked', row.records);
     }
 
     return t('Added :created, skipped :skipped, not added :failed', {
@@ -335,7 +372,13 @@ function resultText(row: Recent, t: T): string {
     });
 }
 
-type GuideRow = { columns: string; required: boolean; text: string };
+type GuideRow = {
+    columns: string;
+    required: boolean;
+    text: string;
+    /** What this business has, to copy into the column. */
+    list: string[];
+};
 
 /**
  * What each column takes, in the order of the template. The option columns
@@ -347,6 +390,7 @@ function guide(
     canSeeCost: boolean,
     canSetCredit: boolean,
     t: T,
+    lists: Record<string, string[]>,
 ): GuideRow[] {
     const texts: Record<string, string> =
         kind === 'items'
@@ -359,7 +403,7 @@ function guide(
                       'A unit’s symbol or name from Masters → Units, such as kg or pcs.',
                   ),
                   tax_rate: t(
-                      'A tax rate’s name from Masters → Tax rates, such as GST 5%.',
+                      'A tax rate as the item form lists it, such as GST 5% or Exempt (0%), or just its name.',
                   ),
                   hsn_code: t('The HSN code for goods, or SAC for services.'),
                   prices_include_tax: t(
@@ -433,6 +477,7 @@ function guide(
                     columns: `${options[0].key} … ${options[options.length - 1].key}`,
                     required: false,
                     text: texts.option ?? '',
+                    list: [],
                 });
             }
 
@@ -443,6 +488,7 @@ function guide(
             columns: column.key,
             required: column.required,
             text: texts[column.key] ?? '',
+            list: lists[column.key] ?? [],
         });
     }
 

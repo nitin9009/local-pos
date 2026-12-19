@@ -130,3 +130,18 @@ The page checks a running import every 3 seconds.
 - Revisit:
   - updating existing records from a file, if shops ask for price changes in bulk (a separate permission, audited old and new, as price lists are);
   - Excel workbooks, if CSV UTF-8 proves too hard to save.
+
+## Amendment, 19 Dec 2026: after testing #90 on staging
+
+Nitin tested #90 on staging and decided the following.
+
+- **Tax rates as the form lists them.** `tax_rate` takes the label the item form shows, with today's rate in brackets where the name doesn't say it ("Exempt (0%)"), as well as the bare name, in any case. `App\Tax\TaxRateLabels` makes that label for the form, the guide and the import alike. The column guide lists this business's tax rates, and its units' symbols and names, to copy.
+- **One spelling per item.** Lines are grouped by name without capitals or spaces. Lines that spell one name in different ways are refused ("Lines 4 and 9 spell 'Tea' differently: use one spelling"), never grouped or made into two items. A name that matches an item in use except for capitals or spaces is refused too, naming the item's spelling. The items are found by `lower(replace(name, ' ', ''))` in the check's one query.
+- **Scientific notation in a SKU.** Only the shape Excel writes counts: digits, optionally a point and digits, then "E+" and digits ("8.90123E+12", "8E+12"). A SKU such as "12E3" is allowed. Barcode and phone stay strict, as they are digits only.
+- **Parties without a GSTIN:**
+  - A line with no phone is the party of its exact name, if there is one, whatever its phone or GSTIN. It is skipped as already there.
+  - A line with a phone is the party with that phone and exact name; else the party of its exact name that has no phone yet.
+  - Otherwise it is added as a new party. When parties of its exact name exist with other phones, the check counts and marks it: "Same name as an existing party, different phone: added as a new party."
+  - `Preview` carries such counts as `notes`, kept in the import's summary.
+- **Nothing to add.** A check that would add nothing says so and has no Import button.
+- **Plurals.** The front end has `tc()`, in Laravel's `trans_choice` format ("…:count problem|…:count problems", optionally with `{0}`, `{1}` or `[2,*]`). Every form repeats `:count`, so the Hindi can too. Hindi takes the first form for 0 and 1, as Laravel does.

@@ -16,10 +16,12 @@ final readonly class Preview
     /**
      * @param  list<Record>  $records
      * @param  array<string, list<string>>  $new  names to be created first: categories, brands, groups
+     * @param  array<string, int>  $notes  counts the check points out, such as same_name: parties added beside one of the same name
      */
     public function __construct(
         public array $records,
         public LineErrors $errors,
         public array $new = [],
+        public array $notes = [],
     ) {}
 }

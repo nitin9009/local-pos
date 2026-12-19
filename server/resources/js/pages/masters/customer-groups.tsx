@@ -172,7 +172,7 @@ function GroupRow({
     canChange: boolean;
     canSeePriceLists: boolean;
 }) {
-    const { t } = useTrans();
+    const { t, tc } = useTrans();
     const nameId = `group-${group.id}-name`;
 
     return (
@@ -181,7 +181,7 @@ function GroupRow({
                 {group.name}
             </span>
             <span className="text-sm text-muted-foreground">
-                {t(':count customers', { count: group.customers })}
+                {tc(':count customer|:count customers', group.customers)}
             </span>
             {group.price_list !== null && (
                 <span className="text-sm text-muted-foreground">

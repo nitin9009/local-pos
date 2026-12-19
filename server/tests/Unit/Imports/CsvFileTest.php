@@ -89,3 +89,16 @@ it('knows Excel’s scientific notation', function (string $value, bool $scienti
     ['SKU-1E5', false],
     ['', false],
 ]);
+
+it('in a SKU, knows only the shape Excel writes, so a SKU such as 12E3 is allowed', function (string $value, bool $scientific) {
+    expect(CsvFile::isExcelScientific($value))->toBe($scientific);
+})->with([
+    ['8.90123E+12', true],
+    ['8E+12', true],
+    [' 8.9E+12 ', true],
+    ['12E3', false],
+    ['8.9e+12', false],
+    ['8.9E12', false],
+    ['AB-1E+5', false],
+    ['', false],
+]);

@@ -546,7 +546,7 @@ function CountersSection({
 }
 
 function CounterRow({ counter }: { counter: Counter }) {
-    const { t } = useTrans();
+    const { t, tc } = useTrans();
 
     return (
         <li className="grid gap-3 rounded-md border p-3">
@@ -556,9 +556,10 @@ function CounterRow({ counter }: { counter: Counter }) {
                     <span className="font-mono text-sm">{counter.code}</span>
                 )}
                 <span className="text-sm text-muted-foreground">
-                    {t(':count devices in use', {
-                        count: counter.devices_in_use,
-                    })}
+                    {tc(
+                        ':count device in use|:count devices in use',
+                        counter.devices_in_use,
+                    )}
                 </span>
             </div>
             <div className="flex flex-wrap items-end gap-3">

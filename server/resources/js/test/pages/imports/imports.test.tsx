@@ -57,6 +57,11 @@ const index: ComponentProps<typeof ImportIndex> = {
     canImport: true,
     canSeeCost: false,
     canSetCredit: false,
+    taxRateNames: ['GST 5%', 'GST 18%', 'Exempt (0%)'],
+    unitNames: [
+        { name: 'Kilogram', symbol: 'kg' },
+        { name: 'Pieces', symbol: 'pcs' },
+    ],
     recent: [
         {
             id: 'i-1',
@@ -195,6 +200,9 @@ describe('import pages', () => {
             screen.getByText('Added 10, skipped 2, not added 0'),
         ).toBeTruthy();
         expect(screen.getByText('4 problems')).toBeTruthy();
+        // What this business has, to copy into the file.
+        expect(screen.getByText('Exempt (0%)').tagName).toBe('CODE');
+        expect(screen.getByText('kg (Kilogram)')).toBeTruthy();
         expect(screen.getByText('Has problems')).toBeTruthy();
         expect(screen.getByRole('link', { name: 'broken.csv' })).toBeTruthy();
 
@@ -256,10 +264,10 @@ describe('import pages', () => {
             ),
         ).toEqual([]);
 
-        expect(screen.getByText('1 items will be added.')).toBeTruthy();
+        expect(screen.getByText('1 item will be added.')).toBeTruthy();
         expect(
             screen.getByText(
-                '1 are already there and will be skipped; 1 of them have different values in the file, which are not saved.',
+                '1 is already there and will be skipped. It has different values in the file, which are not saved.',
             ),
         ).toBeTruthy();
         expect(screen.getByText('New categories: Shirts')).toBeTruthy();
@@ -293,6 +301,111 @@ describe('import pages', () => {
         expect(
             screen.getByText(
                 'Only Asha, who uploaded this file, can confirm it.',
+            ),
+        ).toBeTruthy();
+
+        cleanup();
+        render(
+            <ImportShow
+                kind="items"
+                import={{
+                    ...ready,
+                    summary: { create: 3, skip: 4, differ: 2, new: {} },
+                }}
+                rows={rows}
+                failedRows={[]}
+                canSeeCost={false}
+            />,
+        );
+        expect(screen.getByText('3 items will be added.')).toBeTruthy();
+        expect(
+            screen.getByText(
+                '4 are already there and will be skipped. 2 of them have different values in the file, which are not saved.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('A checked file with nothing to add: no Import button', () => {
+        render(
+            <ImportShow
+                kind="items"
+                import={{
+                    ...ready,
+                    summary: { create: 0, skip: 2, differ: 0, new: {} },
+                }}
+                rows={[]}
+                failedRows={[]}
+                canSeeCost={false}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Nothing to add: everything in the file is already there.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('2 are already there and will be skipped.'),
+        ).toBeTruthy();
+        expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
+        expect(screen.queryByText(/can confirm it/)).toBeNull();
+    });
+
+    it('Parties: one with the same name as an existing party and another phone is added, and says so', async () => {
+        expect(
+            await violations(
+                <ImportShow
+                    kind="parties"
+                    import={{
+                        ...ready,
+                        summary: {
+                            create: 1,
+                            skip: 0,
+                            differ: 0,
+                            new: {},
+                            notes: { same_name: 1 },
+                        },
+                    }}
+                    rows={[
+                        {
+                            position: 0,
+                            first_line: 2,
+                            last_line: 2,
+                            status: 'pending',
+                            existing_id: null,
+                            record_id: null,
+                            differs: [],
+                            message: null,
+                            shown: {
+                                name: 'Ramesh Traders',
+                                customer: true,
+                                supplier: false,
+                                gstin: null,
+                                phone: '+919812345621',
+                                city: null,
+                                state: 'Madhya Pradesh',
+                                customer_group: null,
+                                same_name: true,
+                            },
+                        },
+                    ]}
+                    failedRows={[]}
+                    canSeeCost={false}
+                />,
+            ),
+        ).toEqual([]);
+
+        expect(
+            screen.getByText('1 customer or supplier will be added.'),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                '1 has the same name as an existing party but a different phone, so it will be added as a new party.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Same name as an existing party, different phone: added as a new party.',
             ),
         ).toBeTruthy();
     });
@@ -331,6 +444,11 @@ describe('import pages', () => {
             ),
         ).toEqual([]);
 
+        expect(
+            screen.getByText(
+                'The file has 2 problems, listed below. Nothing was saved. Correct the file and check it again.',
+            ),
+        ).toBeTruthy();
         expect(screen.getByText('Whole file')).toBeTruthy();
         expect(screen.getByText('There is no unit “box-ish”.')).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();

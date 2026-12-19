@@ -301,7 +301,7 @@ function NameRow({
     nameMax: number;
     canChange: boolean;
 }) {
-    const { t } = useTrans();
+    const { t, tc } = useTrans();
     const nameId = `${kind}-${id}-name`;
     const rename =
         kind === 'category' ? updateCategory.form(id) : updateBrand.form(id);
@@ -314,7 +314,7 @@ function NameRow({
                 {name}
             </span>
             <span className="text-sm text-muted-foreground">
-                {t(':count items', { count: items })}
+                {tc(':count item|:count items', items)}
             </span>
             {canChange && (
                 <>

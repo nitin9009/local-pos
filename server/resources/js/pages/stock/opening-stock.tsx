@@ -329,7 +329,7 @@ function valueOf(line: Line): number | null {
 
 /** The total of the lines worked out so far (costs visible only). */
 function Total({ lines }: { lines: Line[] }) {
-    const { t } = useTrans();
+    const { t, tc } = useTrans();
     const values = lines.map(valueOf);
     const total = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
     const missing = values.filter((value) => value === null).length;
@@ -341,9 +341,9 @@ function Total({ lines }: { lines: Line[] }) {
             </p>
             {missing > 0 && (
                 <p className="text-muted-foreground">
-                    {t(
-                        ':count line(s) not counted yet: enter a quantity, and a rate where there is no saved cost.',
-                        { count: missing },
+                    {tc(
+                        ':count line not counted yet: enter a quantity, and a rate where there is no saved cost.|:count lines not counted yet: enter a quantity, and a rate where there is no saved cost.',
+                        missing,
                     )}
                 </p>
             )}

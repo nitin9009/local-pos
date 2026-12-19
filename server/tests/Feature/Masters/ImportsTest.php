@@ -108,6 +108,7 @@ it('groups lines of the same name into one item, saves nothing before it is conf
                 'skip' => 0,
                 'differ' => 0,
                 'new' => ['categories' => ['Shirts', 'Grocery'], 'brands' => ['Acme']],
+                'notes' => [],
             ])
             ->and(ImportRow::query()->where('import_id', $import->id)->orderBy('position')->get(['first_line', 'last_line', 'status'])->toArray())->toBe([
                 ['first_line' => 2, 'last_line' => 3, 'status' => 'pending'],
@@ -464,6 +465,9 @@ it('uploads, shows and confirms through the pages, each behind its kind’s perm
             ->where('canImport', true)
             ->where('canSeeCost', true)
             ->where('columns.0', ['key' => 'name', 'required' => true])
+            // The guide lists the rates as the item form does, and the units.
+            ->where('taxRateNames', fn ($names): bool => collect($names)->contains('Exempt (0%)') && collect($names)->contains('GST 5%'))
+            ->where('unitNames', fn ($units): bool => collect($units)->contains(fn (array $unit): bool => $unit['symbol'] === 'pcs'))
             ->has('recent', 0));
 
     $this->actingAs($this->admin)->post(route('imports.items.store'), [
@@ -497,4 +501,88 @@ it('uploads, shows and confirms through the pages, each behind its kind’s perm
     $this->actingAs($accountant)->get(route('imports.items.index'))->assertForbidden();
     $this->actingAs($accountant)->get(route('imports.items.show', $import->id))->assertForbidden();
     $this->actingAs($accountant)->get(route('imports.parties.index'))->assertOk();
+});
+
+it('takes a tax rate as the item form lists it, refuses one name spelt two ways, in the file or against an item in use, and catches only Excel’s notation in a SKU', function () {
+    $this->context->run($this->tenant, function () {
+        app(ItemService::class)->create($this->admin, [
+            'name' => 'Cotton Shirt',
+            'kind' => 'goods',
+            'category_id' => null,
+            'brand_id' => null,
+            'hsn_code' => null,
+            'tax_rate_id' => TaxRate::query()->where('system_key', 'gst_5')->sole()->id,
+            'base_unit_id' => Unit::query()->where('system_key', 'pcs')->sole()->id,
+            'prices_include_tax' => true,
+        ], ['sku' => null, 'options' => [], 'mrp_paise' => null, 'sale_price_paise' => 69_900]);
+
+        $header = 'name,unit,tax_rate,sale_price,sku,option1_name,option1_value';
+        $import = $this->imports->upload($this->admin, 'items', 'items.csv', impCsv($header, [
+            'Soap,pcs,Exempt (0%),40,12E3,,',
+            'Tea,pcs,GST 5%,10,,Size,S',
+            'tea,pcs,GST 5%,10,,Size,M',
+            'COTTON SHIRT,pcs,GST 5%,699,,,',
+            'Excel,pcs,GST 5%,10,8.90123E+12,,',
+        ]));
+        $errors = collect($import->errors);
+
+        expect($errors->map(fn (array $e): string => $e['line'].':'.$e['column'])->all())->toBe(['4:name', '5:name', '6:sku'])
+            ->and($errors[0]['message'])->toBe('Lines 3 and 4 spell “Tea” differently: use one spelling.')
+            ->and($errors[1]['message'])->toBe('There’s already an item “Cotton Shirt”, spelt differently. Use that spelling if this is the same item, or choose a different name.')
+            ->and($errors[2]['message'])->toContain('scientific notation');
+
+        // The label with today's rate, or the bare name in any case.
+        $ready = $this->imports->upload($this->admin, 'items', 'items.csv', impCsv($header, [
+            'Soap,pcs,Exempt (0%),40,12E3,,',
+            'Oil,pcs,exempt,140,,,',
+        ]));
+        $exempt = TaxRate::query()->where('system_key', 'exempt')->sole()->id;
+
+        expect($ready->status)->toBe(Import::STATUS_READY)
+            ->and(ImportRow::query()->where('import_id', $ready->id)->orderBy('position')->get()->map(fn (ImportRow $row): array => [$row->data['item']['tax_rate_id'] ?? null, $row->data['variants'][0]['sku'] ?? null])->all())
+            ->toBe([[$exempt, '12E3'], [$exempt, null]]);
+    });
+});
+
+it('skips a party without a phone or GSTIN by its exact name, and adds one whose phone no party of its name has, saying so', function () {
+    Queue::fake();
+
+    $this->context->run($this->tenant, function () {
+        $first = $this->imports->upload($this->admin, 'parties', 'parties.csv', impCsv('name,customer,supplier,phone', [
+            'Ravi Kumar,yes,,98123 45621',
+            'Gupta Supplies,,yes,',
+        ]));
+        $this->imports->confirm($this->admin, $first);
+        impRun($first);
+
+        $import = $this->imports->upload($this->admin, 'parties', 'parties-2.csv', impCsv('name,customer,supplier,phone', [
+            // No phone: Ravi Kumar is there, whatever his phone.
+            'Ravi Kumar,yes,,',
+            // Another phone: another Ravi Kumar.
+            'Ravi Kumar,yes,,90000 00001',
+            // Gupta Supplies has no phone yet: the same party.
+            'Gupta Supplies,,yes,98123 00000',
+        ]));
+        $rows = ImportRow::query()->where('import_id', $import->id)->orderBy('position')->get();
+
+        expect($import->summary)->toMatchArray(['create' => 1, 'skip' => 2, 'notes' => ['same_name' => 1]])
+            ->and($rows->map(fn (ImportRow $row): array => [$row->status, $row->data['shown']['same_name'] ?? null, $row->differs])->all())->toBe([
+                ['skip', false, ['phone']],
+                ['pending', true, null],
+                ['skip', false, ['phone']],
+            ]);
+
+        $this->imports->confirm($this->admin, $import);
+        impRun($import);
+
+        expect(Party::query()->where('name', 'Ravi Kumar')->orderBy('id')->pluck('phone')->all())->toBe(['+919812345621', '+919000000001']);
+    });
+
+    $this->actingAs($this->admin)
+        ->get(route('imports.parties.show', $this->context->run($this->tenant, fn () => Import::query()->where('file_name', 'parties-2.csv')->sole()->id)))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('imports/show')
+            ->where('import.summary.notes.same_name', 1)
+            ->where('rows.1.shown.same_name', true));
 });

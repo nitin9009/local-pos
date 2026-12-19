@@ -210,7 +210,7 @@ describe('Opening stock', () => {
             'Total ₹4,500',
         );
         expect(screen.getByRole('status').textContent).toContain(
-            '1 line(s) not counted yet',
+            '1 line not counted yet',
         );
         fireEvent.change(screen.getByLabelText('Rate (₹ / kg)'), {
             target: { value: '42.50' },
