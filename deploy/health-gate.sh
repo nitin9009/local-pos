@@ -8,7 +8,8 @@
 #  2. Public check from the runner: warning only. The host's firewall
 #     (Imunify360) can greylist cloud runner IPs before LiteSpeed, at
 #     random. On failure, the HTTP code, content type and body snippet go
-#     into the job summary.
+#     into the job summary. A bot challenge (an HTML page with a script)
+#     is named as such, so it isn't mistaken for a failed release.
 #
 # Usage: deploy/health-gate.sh <sha> <public-url> [fallback-ip]
 # Env:   DEPLOY_SSH         ssh binary (tests use a stub); default ssh
@@ -42,6 +43,19 @@ fi
 
 echo "$public"
 last="$(tail -n 1 <<<"$public")"
+if grep -q '^challenged:' <<<"$public"; then
+    echo "::warning::The release is healthy on the server. The host's bot protection answered the runner's public check instead of the app, so that check says nothing about the release."
+    {
+        echo "#### Public health check: the host's bot protection answered instead of the app (not blocking)"
+        echo ""
+        echo "The server-side check passed, so the release is healthy. The runner got an HTML page with a script (a bot challenge) instead of /up's JSON. See \"The host's bot protection\" in docs/runbooks/deploy.md."
+        echo ""
+        echo '```'
+        tail -n 3 <<<"$public"
+        echo '```'
+    } >> "$summary"
+    exit 0
+fi
 echo "::warning::The release is healthy on the server, but the public check from this runner failed: $last"
 {
     echo "#### Public health check failed (not blocking)"

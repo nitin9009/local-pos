@@ -21,6 +21,7 @@ export STUB_CURL_LOG="$WORK/curl.log"
 #   --resolve <host>:443:127.0.0.1 -> STUB_LOOPBACK, another IP -> STUB_FALLBACK,
 #   no --resolve (the runner)      -> STUB_PUBLIC
 # Answers: ok | old (another release) | dbfail | refused | blocked (firewall page)
+#          | challenge (a bot challenge: HTTP 200, HTML with a script)
 cat > "$WORK/bin/curl" <<'CURL'
 #!/usr/bin/env bash
 out="" fmt="" resolve=""
@@ -41,6 +42,7 @@ case "$mode" in
   old)     code=200; type=application/json; body='{"status":"ok","release":"ffffffffffffffffffffffffffffffffffffffff","database":"ok"}' ;;
   dbfail)  code=503; type=application/json; body="{\"status\":\"fail\",\"release\":\"$STUB_SHA\",\"database\":\"fail\"}" ;;
   blocked) code=403; type=text/html; body='<html><title>Access denied</title>Imunify360 bot protection</html>' ;;
+  challenge) code=200; type='text/html; charset=UTF-8'; body="<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>One moment</title><meta name=\"viewport\" content=\"width=device-width\"><style>body{font-family:sans-serif}</style></head><body><noscript>Enable JavaScript</noscript><script nonce=\"abc123\">document.cookie='x=1';location.reload()</script></body></html>" ;;
   refused) code=000; type=""; body="" ;;
 esac
 [[ -n "$out" ]] && printf '%s' "$body" > "$out"
@@ -90,6 +92,13 @@ reset; export STUB_LOOPBACK=ok STUB_FALLBACK=ok STUB_PUBLIC=blocked
 check "public check blocked, server check ok: succeeds" 'gate >/dev/null 2>&1'
 check "...with a warning naming the HTTP code, content type and body" 'gate 2>&1 | grep -q "::warning::.*HTTP 403, content-type text/html.*Imunify360"'
 check "...and the same in the job summary" 'gate >/dev/null 2>&1; grep -q "Public health check failed (not blocking)" "$WORK/summary.md" && grep -q "HTTP 403" "$WORK/summary.md"'
+
+check "...a page without a script is not called a bot challenge" '! gate 2>&1 | grep -q "bot protection answered"'
+
+reset; export STUB_LOOPBACK=ok STUB_FALLBACK=ok STUB_PUBLIC=challenge
+check "a bot challenge (HTTP 200, HTML with a script past the logged snippet): succeeds" 'gate >/dev/null 2>&1'
+check "...and the warning says the host's bot protection answered, not the app" 'gate 2>&1 | grep -q "::warning::.*bot protection answered the runner.s public check instead of the app"'
+check "...as does the job summary" 'gate >/dev/null 2>&1; grep -q "the host.s bot protection answered instead of the app (not blocking)" "$WORK/summary.md" && ! grep -q "Public health check failed" "$WORK/summary.md"'
 
 reset; export STUB_LOOPBACK=old STUB_FALLBACK=old STUB_PUBLIC=ok
 check "server check fails: the gate fails (the workflow rolls back)" '! gate >/dev/null 2>&1'

@@ -1,40 +1,52 @@
-# Dependabot version updates. Security alerts and security updates are switched on
-# separately in the repository settings (Settings > Code security).
-# The composer and npm manifests arrive in PR-02; until then those two entries
-# report "dependency file not found", which is expected.
+# Dependabot version updates: monthly, one pull request per ecosystem for minor
+# and patch updates, and majors in a pull request of their own, reviewed before
+# merging (ADR 0034: every pull request costs Actions minutes).
+# Security alerts and security updates are switched on separately in the
+# repository settings (Settings > Code security). They are not grouped or
+# scheduled here, so each still opens as soon as an advisory is published.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       timezone: Asia/Kolkata
     commit-message:
       prefix: ci
     labels: [dependencies]
+    groups:
+      github-actions:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [minor, patch]
+      github-actions-major:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [major]
 
   - package-ecosystem: composer
     directory: /server
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       timezone: Asia/Kolkata
     open-pull-requests-limit: 5
     commit-message:
       prefix: build
     labels: [dependencies]
     groups:
-      laravel:
-        patterns: ['laravel/*', 'illuminate/*']
-      dev-tools:
-        dependency-type: development
+      composer:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [minor, patch]
+      composer-major:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [major]
 
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: monthly
       timezone: Asia/Kolkata
     open-pull-requests-limit: 5
     commit-message:
@@ -51,7 +63,11 @@ updates:
       - dependency-name: 'typescript'
         update-types: ['version-update:semver-major']
     groups:
-      react:
-        patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
-      dev-tools:
-        dependency-type: development
+      npm:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [minor, patch]
+      npm-major:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [major]

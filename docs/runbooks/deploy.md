@@ -273,7 +273,9 @@ Keep a copy of the value in your password manager. Without it, a lost `.env` mea
 | Migration error during **Prepare** | The migration failed | Nothing went live: `current` still serves the old release. Fix it in a new pull request |
 | Health check keeps reporting the **old SHA** | OPcache is still serving the old release | Run `touch ~/.lsphp_restart.txt`, wait a minute, and run Deploy again. If that doesn't help, ask the host how to reset OPcache for the account, and record the answer here (H5) |
 | Health check reports `"database":"fail"` | The database is unreachable or `.env` is wrong | Check `shared/storage/logs/laravel.log` |
-| Deploy succeeded with a warning "public check from this runner failed" | The host's firewall (Imunify360) blocked the runner's IP before LiteSpeed; the server-side check passed, so the release is live and healthy | Nothing to do if the site works in a browser. The summary shows the HTTP code and body. If it repeats for every run, ask the host to allow `/up` or GitHub's IP ranges (ADR 0013, amendment of 1 Dec 2026) |
+| Deploy succeeded with a warning "the host's bot protection answered the runner's public check instead of the app" | The host's bot protection (Imunify360 or LiteSpeed) sent the runner an HTML challenge page with a script, with HTTP 200, instead of `/up`'s JSON. The server-side check passed, so the release is live and healthy | Nothing to do for this deploy. Section 7 says what to ask the host |
+| Deploy succeeded with a warning "public check from this runner failed" | The host's firewall (Imunify360) blocked the runner's IP before LiteSpeed; the server-side check passed, so the release is live and healthy | Nothing to do if the site works in a browser. The summary shows the HTTP code and body. If it repeats for every run, see section 7 (ADR 0013, amendment of 1 Dec 2026) |
+| **Upload the release** times out (Deploy #65) | The host's firewall slowed or dropped the runner's SSH connection | Run Deploy again by hand (Actions → Deploy → Run workflow, from `main`); nothing went live. If it repeats, see section 7 |
 | `another deploy or rollback is running` | A previous run is still active, or was killed | Wait. If no run is active in GitHub, remove `~/apps/local-pos/.deploy.lock` |
 | `the runtime user's database privileges don't match the matrix` | The runtime user has rights outside the matrix in `PrivilegeGuard`, usually a direct grant, because `enforce` has already revoked the cPanel group role's | Nothing went live. Run `php artisan db:privileges:check` in the release folder to see each difference, fix the grant as the owner, and deploy again (ADR 0016) |
 | `the PIN pepper check failed` | `PIN_PEPPER_V{n}` is missing, shorter than 32 bytes, or no longer the value recorded for that version | Nothing went live. Restore the original value in `shared/.env` (section 5a). Never replace a pepper with a new value under the same version number |
@@ -284,6 +286,30 @@ Keep a copy of the value in your password manager. Without it, a lost `.env` mea
 | A CRITICAL `Database privilege drift` line in `laravel.log` | cPanel re-granted ALL to its group role (it does this from time to time, and on **Synchronize Grants**) | The 5-minute `db:privileges:check --repair` revokes it and audits the repair. Don't click **Synchronize Grants** in cPanel → PostgreSQL Databases. If it reports `remains after repair`, run `php artisan db:privileges:check` and fix it by hand |
 | Drift at 01:00, 07:00 or 19:00 UTC, about 154 grants each time | cPanel's scheduled grant synchronisation (ADR 0021) | Expected until the host stops it; the 5-minute repair revokes it and the table-owner guards hold meanwhile. **Ask the host to disable PostgreSQL grant synchronisation for `adaptiv1_pos`.** A `trigger … is not in the allowlist` line means a trigger appeared that we didn't make: the repair drops it; find out who created it |
 | `drift remains after repair` with `table … has no guard_delete trigger` (or `guard_truncate`) | A guard was dropped. On 8 Dec 2026 the previous release's 5-minute repair ran between Deploy #45's `prepare` and `activate`, and dropped `guard_delete` on the new table `einvoice_coverage_withdrawals` as "not in the allowlist" | Since the ADR 0021 amendment of 8 Dec 2026, repair reinstalls missing guards as the owner, and the CRITICAL line's `fix` says how. By hand: `php artisan db:privileges:check --repair` in `current` (needs `DB_OWNER_USERNAME` and `DB_OWNER_PASSWORD` in the shared `.env`), or `php artisan migrate --database=pgsql_owner --force` with a release that has `2026_12_14_100000_reinstall_missing_guards` |
+
+## 7. The host's bot protection and GitHub's runners
+
+GitHub's runners come from shared cloud address ranges, which the host's protection (Imunify360, LiteSpeed's bot checks, cPHulk) treats as suspect. It has shown up three ways:
+
+- **A challenge page instead of `/up`** (Deploy #70): HTTP 200, `text/html`, a page with a `<script nonce=…>`. The summary says "the host's bot protection answered instead of the app".
+- **A block page** (HTTP 403 or similar) before LiteSpeed.
+- **An SSH upload that times out** (Deploy #65).
+
+None of these can deploy a broken release:
+
+- the gate is the check run from the server over SSH;
+- the public check only warns;
+- a failed upload stops before anything goes live.
+
+They do cost a re-run, and they hide a real outage from the public check.
+
+**What to ask the host** (send it as written):
+
+1. "Please exempt the path `/up` on pos.adaptiveenterprisesolutions.com from the Imunify360 / LiteSpeed bot challenge (captcha or JavaScript check). It's a health check that returns JSON to our deploy pipeline, and it carries no personal data."
+2. "Our deploys connect over SSH with a key, from GitHub Actions runners. Please make sure SSH from GitHub's Actions IP ranges isn't rate-limited, greylisted or blocked by cPHulk or Imunify360 for our account. The current list is the `actions` key of https://api.github.com/meta. If allowing those ranges is too broad, please tell us what you can allow instead (for example key-only SSH for our user)."
+3. "Is anything else on the server challenging or limiting requests from those ranges, so we can expect it?"
+
+Record the host's answer and the date here.
 
 ## Restore test log
 

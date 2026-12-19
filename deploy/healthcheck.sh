@@ -9,7 +9,9 @@
 # from the server and treats this one as a warning.
 #
 # Every failed attempt logs the HTTP code, content type and the first 200
-# bytes of the body, so a block page is recognisable in the log.
+# bytes of the body, so a block page is recognisable in the log. When the last
+# answer was an HTML page with a script (a bot challenge, such as Imunify360's
+# or LiteSpeed's, instead of /up's JSON), a line starting "challenged:" says so.
 #
 # Usage: deploy/healthcheck.sh <url> <expected-sha> [attempts] [delay-seconds]
 set -Eeuo pipefail
@@ -41,10 +43,15 @@ for ((i = 1; i <= attempts; i++)); do
         exit 0
     fi
 
+    challenged=""
+    [[ "$type" == text/html* ]] && grep -qi '<script' "$body" && challenged=1
     snippet="$(head -c 200 "$body" | tr '\r\n\t' '   ')"
     echo "attempt $i/$attempts: HTTP ${code:-000}, content-type ${type:-none}, status=${status:-none} release=${release:-none} database=${database:-none}, body: ${snippet:-(empty)}"
     (( i < attempts )) && sleep "$delay"
 done
 
+if [[ -n "$challenged" ]]; then
+    echo "challenged: the host's bot protection answered instead of the app (an HTML page with a script, HTTP ${code:-000})" >&2
+fi
 echo "unhealthy: $url did not report release $expected (last: HTTP ${code:-000}, content-type ${type:-none}, body: ${snippet:-(empty)})" >&2
 exit 1
