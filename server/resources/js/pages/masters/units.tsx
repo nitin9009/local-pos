@@ -21,6 +21,7 @@ import {
     archive as archiveConversion,
     store as storeConversion,
 } from '@/routes/units/conversions';
+import { selectClass } from '@/lib/select';
 
 type Unit = {
     id: string;
@@ -48,9 +49,6 @@ type Props = {
     uqcCodes: { code: string; name: string }[];
     canManage: boolean;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Units of measure and their fixed conversions (ADR 0026 §2). Each unit

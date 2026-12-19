@@ -35,6 +35,9 @@ final class RouteAccess
         'two-factor.login.store',
         // Answers 404 to everyone: recovery codes are never fetched (ADR 0017).
         'two-factor.recovery-codes.removed',
+        // Any address no other route has: answers 404 to everyone, as a page
+        // of the app (ErrorPage), with nothing but the visitor's own session.
+        'not-found',
         // Invitation links (ADR 0020): `signed` and expiring; the token in
         // them must be the invitation's current one, and acceptance is
         // bound to the invited email address.

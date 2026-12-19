@@ -74,7 +74,7 @@ Status: **Met** (with evidence), **Partial**, **Planned** (PR named), **N/A**.
 | 7.1.3 | Security events logged (sign-in success and failure, lockouts) | Met | `AuthenticationAuditor`; `AuthenticationAuditTest`, `LoginThrottleTest` |
 | 7.2.2 | Access control failures logged | Partly met | In support mode, every refused request is recorded as `support.denied` (method, route, permission; never the body) in the business's chain (ADR 0024 amendment, `SupportAccessTest`). Refusals of a business's own users are not yet logged |
 | 7.3.1–7.3.3 | Logs protected from change | Met | Append-only, hash-chained audit log (ADR 0015). Issued GST document numbers are also immutable: no UPDATE or DELETE for the runtime user, plus table-owner triggers that hold while cPanel re-grants (ADR 0025 amendment). Posted vouchers and their lines likewise: SELECT and INSERT only, a trigger refusing UPDATE for everyone, and `guard_delete` (ADR 0031 amendment, `PostingTest`). Stock moves too (ADR 0032, `OpeningStockTest`) |
-| 7.4.1 | Generic error message for unexpected errors | Met | `APP_DEBUG=false` in staging and production |
+| 7.4.1 | Generic error message for unexpected errors | Met | `APP_DEBUG=false` in staging and production. 403, 404 and 419 are a translated page of the app (`App\Http\ErrorPage`), with their status codes and no detail of the refusal; API and JSON requests keep JSON; anything else (500) stays Laravel's plain page. Unknown addresses reach it through the `not-found` fallback route, which needs no permission (`RouteAccess::PUBLIC`) |
 
 ## V8 Data protection, V9 Communications
 

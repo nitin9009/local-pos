@@ -22,6 +22,7 @@ import { cn } from '@/lib/utils';
 import { index as financialYears } from '@/routes/financial-years';
 import { create, store } from '@/routes/opening-stock';
 import { show } from '@/routes/vouchers';
+import { selectClass } from '@/lib/select';
 
 type Book = {
     branch_id: string;
@@ -61,9 +62,6 @@ type Line = {
 };
 
 const MAX_LINES = 500;
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 const textareaClass =
     'min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';

@@ -19,6 +19,7 @@ import {
     revoke,
     store,
 } from '@/routes/people/invitations';
+import { selectClass } from '@/lib/select';
 
 type Role = {
     id: string;
@@ -43,9 +44,6 @@ type Props = {
     }[];
     validHours: number;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Invite people into the business with one role (ADR 0020). The server

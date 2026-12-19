@@ -19,6 +19,7 @@ import { ledger } from '@/routes/stock';
 import { create, index } from '@/routes/stock-adjustments';
 import { show } from '@/routes/vouchers';
 import type { Reason } from './adjustment-form';
+import { selectClass } from '@/lib/select';
 
 type Row = {
     id: string;
@@ -70,9 +71,6 @@ type Props = {
     canSeeCost: boolean;
     canAdjust: boolean;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Stock → Stock adjustments (ADR 0032): what a branch wrote off, and why,

@@ -12,6 +12,7 @@ import { formatCalendarDate, formatDateTime } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { groupWholeRupees, regroupRupees } from '@/lib/money';
 import { declare, index as einvoicingIndex } from '@/routes/einvoicing';
+import { selectClass } from '@/lib/select';
 
 type DeclarationRow = {
     financial_year: number;
@@ -42,9 +43,6 @@ type Props = {
     years: { value: number; label: string }[];
     pans: Pan[];
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * E-invoicing coverage by PAN (ADR 0026 §6): declared turnover per year,

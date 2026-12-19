@@ -26,6 +26,7 @@ import {
     store as storeVersion,
     update as updateVersion,
 } from '@/routes/tax-rates/versions';
+import { selectClass } from '@/lib/select';
 
 type Kind = 'taxable' | 'exempt' | 'nil_rated' | 'non_gst';
 
@@ -62,9 +63,6 @@ type Props = {
 
 /** The first day of GST. */
 const GST_START = '2017-07-01';
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /** The day after a "YYYY-MM-DD" date, as "YYYY-MM-DD". */
 function nextDay(ymd: string): string {

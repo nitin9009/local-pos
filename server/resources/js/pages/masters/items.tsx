@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
 import { create, edit, index } from '@/routes/items';
+import { selectClass } from '@/lib/select';
 
 type Match = {
     is_default: boolean;
@@ -63,9 +64,6 @@ type Props = {
     canManage: boolean;
     canSeeCost: boolean;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Masters → Items (ADR 0028). A barcode or SKU typed in the search finds

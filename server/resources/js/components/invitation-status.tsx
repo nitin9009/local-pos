@@ -3,6 +3,8 @@ import { formatDateTime } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 
 const labels: Record<string, string> = {
+    // Saved; the email goes from the queue in a moment (ADR 0020).
+    sending: tk('Sending'),
     pending: tk('Pending'),
     accepted: tk('Accepted'),
     revoked: tk('Revoked'),
@@ -21,8 +23,8 @@ export function InvitationStatus({ status }: { status: string }) {
 }
 
 /**
- * What happened to the link, with when: accepted, revoked, expired, or
- * when it will expire.
+ * What happened to the link, with when: accepted, revoked, expired, when
+ * it will expire, or that it is still being sent.
  */
 export function InvitationWhen({
     invitation,
@@ -50,6 +52,14 @@ export function InvitationWhen({
             return (
                 <>
                     {t('Revoked on :date', { date: at(invitation.revoked_at) })}
+                </>
+            );
+        case 'sending':
+            return (
+                <>
+                    {t(
+                        'Being sent. If it hasn’t arrived in a few minutes, send it again.',
+                    )}
                 </>
             );
         case 'expired':

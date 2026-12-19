@@ -22,6 +22,7 @@ import {
     store as storeCategory,
     update as updateCategory,
 } from '@/routes/item-categories';
+import { selectClass } from '@/lib/select';
 
 type Category = {
     id: string;
@@ -43,9 +44,6 @@ type Props = {
     canManage: boolean;
     canManageWholeBusiness: boolean;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Masters → Categories and brands (ADR 0028 §1). Categories go two levels

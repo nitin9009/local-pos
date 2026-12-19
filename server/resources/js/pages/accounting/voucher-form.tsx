@@ -24,6 +24,7 @@ import {
     store as storeOpening,
 } from '@/routes/opening-balances';
 import { index } from '@/routes/vouchers';
+import { selectClass } from '@/lib/select';
 
 type PartyKind = 'customer' | 'supplier';
 
@@ -65,9 +66,6 @@ type Line = {
 };
 
 const MAX_LINES = 500;
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 const textareaClass =
     'min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';

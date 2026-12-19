@@ -26,6 +26,7 @@ import {
     update as updateAccount,
 } from '@/routes/accounts';
 import { account as accountLedger } from '@/routes/ledgers';
+import { selectClass } from '@/lib/select';
 
 type Account = {
     id: string;
@@ -61,9 +62,6 @@ type Props = {
     archivedGroups: { id: string; name: string }[];
     canManage: boolean;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /** Padding for each step down the tree. */
 const INDENT = ['', 'sm:pl-6', 'sm:pl-12', 'sm:pl-18', 'sm:pl-24'];

@@ -22,6 +22,7 @@ import {
     store as storeCounter,
 } from '@/routes/devices/counters';
 import { formatDateTime, formatTime } from '@/lib/dates';
+import { selectClass } from '@/lib/select';
 
 type Branch = { id: string; name: string };
 
@@ -61,9 +62,6 @@ type Enrolment = {
     code: string;
     expires_at: string;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * Counters and devices (ADR 0022). A counter PC signs up with a one-time

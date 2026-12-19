@@ -16,6 +16,7 @@ import {
     reset as resetSetting,
     update as updateSetting,
 } from '@/routes/business-settings';
+import { selectClass } from '@/lib/select';
 
 type Value = string | number | boolean | string[];
 
@@ -38,9 +39,6 @@ type Props = {
     codes: { branch: string; counter: string };
     seriesProblem: string | null;
 };
-
-const selectClass =
-    'h-9 w-full rounded-md border border-input bg-background px-3 text-sm focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none';
 
 /**
  * The business's settings (ADR 0025): choose a level, see each setting's
