@@ -104,5 +104,6 @@ Rules:
 | profit and loss | प्रॉफ़िट और लॉस | लाभ-हानि |
 | stock, opening stock | स्टॉक, ओपनिंग स्टॉक | भंडार, प्रारंभिक भंडार |
 | godown, main godown | गोदाम, मेन गोदाम | भंडारगृह, मुख्य भंडारगृह |
+| stock in, stock out (on a voucher) | आया, गया (":quantity :unit आया") | आवक, जावक, अंतर्वाह |
 | quantity | मात्रा | परिमाण |
 | rate (per unit), cost | रेट, लागत | दर, लागत मूल्य |

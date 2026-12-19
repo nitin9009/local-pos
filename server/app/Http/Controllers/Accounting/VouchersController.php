@@ -263,8 +263,9 @@ final class VouchersController extends Controller
             $accounts = $accounts->filter(fn (Account $account): bool => ! in_array($account->system_key, ['opening_difference', 'stock'], true)
                 && in_array($account->group->nature, ['asset', 'liability'], true));
         } else {
-            // Stock changes only with the stock ledger (ADR 0032).
-            $accounts = $accounts->filter(fn (Account $account): bool => $account->system_key !== 'stock');
+            // Stock changes only with the stock ledger, and the opening
+            // difference only with the opening entries (ADR 0032).
+            $accounts = $accounts->filter(fn (Account $account): bool => ! in_array($account->system_key, ['opening_difference', 'stock'], true));
         }
 
         return [

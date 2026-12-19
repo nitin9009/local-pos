@@ -4,6 +4,22 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (after testing #83 on staging, ADR 0032 amendment)
+
+- **Opening stock, for those who can see costs:**
+  - the saved cost is the rate's placeholder, per pack when a pack is chosen;
+  - each line shows its value, and the total shows above Save;
+  - an item with no saved cost is marked before saving, and the refusal says "Enter its rate".
+- **Opening stock search results** show the base unit, the SKU and, for those who can see costs, the saved cost, so similar names can be told apart.
+- **When the books are locked,** someone who can unlock them is sent to Financial years, rather than told to ask an Admin.
+- **A voucher's stock** shows "50 kg in" or "50 kg out", without minus signs.
+- **Journals can no longer post to Difference in opening balances.** Only opening balances and opening stock change it; a difference is cleared by correcting them. Reversals still post to it.
+
+### Fixed
+
+- **Stock moves could be added to an old voucher later** if they were worth nothing in all. Each voucher now records how many moves it was posted with, and the database refuses any more, as it already did for voucher lines. Existing vouchers were counted.
+- **The Vite manifest check** counts a page only when it has its own key, as Laravel looks pages up, not when it appears only inside a shared chunk. A self-test covers the #81 manifest.
+
 ### Fixed (found on staging after #83)
 
 - **The Vouchers list failed with a server error (500)** from #81 until this fix: its page was missing from the Vite manifest. The Inertia Vite plugin builds every file under `resources/js/pages/` as a page, including the page tests kept there, and with a test importing it the Vouchers page lost its own manifest entry.

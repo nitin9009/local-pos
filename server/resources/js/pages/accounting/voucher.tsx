@@ -312,16 +312,24 @@ function StockTable({ number, lines }: { number: string; lines: StockLine[] }) {
                                     {line.godown}
                                 </td>
                                 <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                                    {t(':quantity :unit', {
-                                        quantity: line.quantity,
-                                        unit: line.unit,
-                                    })}
+                                    {/* In or out, as a balance says Dr or Cr. */}
+                                    {line.quantity.startsWith('-')
+                                        ? t(':quantity :unit out', {
+                                              quantity: line.quantity.slice(1),
+                                              unit: line.unit,
+                                          })
+                                        : t(':quantity :unit in', {
+                                              quantity: line.quantity,
+                                              unit: line.unit,
+                                          })}
                                 </td>
                                 {showValue && (
                                     <td className="px-3 py-2 text-right tabular-nums">
                                         {line.value_paise === null
                                             ? ''
-                                            : `${line.value_paise < 0 ? '-' : ''}${formatRupees(Math.abs(line.value_paise))}`}
+                                            : formatRupees(
+                                                  Math.abs(line.value_paise),
+                                              )}
                                     </td>
                                 )}
                             </tr>

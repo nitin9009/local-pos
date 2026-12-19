@@ -163,6 +163,8 @@ final class OpeningStockController extends Controller
             'godown' => $godown?->shownName() ?? Godown::mainName(),
             'begin_on' => $begin,
             'locked' => $begin !== null && $locked !== null && $begin <= $locked,
+            // Then the page links to Financial years, rather than asking for an Admin.
+            'can_unlock' => $this->accounting->can($user, 'financial_years.lock', $company),
             'today' => TaxRates::today()->toDateString(),
             'posted' => $posted->map(fn (Voucher $voucher): array => [
                 'id' => $voucher->id,

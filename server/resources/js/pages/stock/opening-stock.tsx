@@ -11,9 +11,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
+import type { Replacements } from '@/lib/i18n';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import { costPerUnit, lineValue } from '@/lib/stock-value';
 import { cn } from '@/lib/utils';
+import { index as financialYears } from '@/routes/financial-years';
 import { create, store } from '@/routes/opening-stock';
 import { show } from '@/routes/vouchers';
 
@@ -25,6 +28,8 @@ type Book = {
     godown: string;
     begin_on: string | null;
     locked: boolean;
+    /** Whether the viewer may unlock the books (financial_years.lock). */
+    can_unlock: boolean;
     today: string;
     posted: {
         id: string;
@@ -125,15 +130,46 @@ export default function OpeningStockPage({
                         description={t('Open a financial year first.')}
                     />
                 ) : book.locked ? (
-                    <p
+                    <div
                         role="status"
-                        className="max-w-2xl rounded-md border border-destructive px-3 py-2 text-sm font-medium text-destructive"
+                        className="grid max-w-2xl gap-1 rounded-md border border-destructive px-3 py-2 text-sm font-medium text-destructive"
                     >
-                        {t(
-                            'The books are locked on :date, the day they begin. Ask an Admin to unlock them to enter opening stock.',
-                            { date: formatCalendarDate(book.begin_on, locale) },
+                        {book.can_unlock ? (
+                            <>
+                                <p>
+                                    {t(
+                                        'The books are locked on :date, the day they begin. Unlock them to enter opening stock.',
+                                        {
+                                            date: formatCalendarDate(
+                                                book.begin_on,
+                                                locale,
+                                            ),
+                                        },
+                                    )}
+                                </p>
+                                <p>
+                                    <Link
+                                        href={financialYears()}
+                                        className="underline underline-offset-4"
+                                    >
+                                        {t('Go to Financial years')}
+                                    </Link>
+                                </p>
+                            </>
+                        ) : (
+                            <p>
+                                {t(
+                                    'The books are locked on :date, the day they begin. Ask an Admin to unlock them to enter opening stock.',
+                                    {
+                                        date: formatCalendarDate(
+                                            book.begin_on,
+                                            locale,
+                                        ),
+                                    },
+                                )}
+                            </p>
                         )}
-                    </p>
+                    </div>
                 ) : (
                     <OpeningForm
                         key={`${book.branch_id}-${round}`}
@@ -327,11 +363,15 @@ function OpeningForm({
                                 )}
                                 {found.flatMap((item) =>
                                     item.variants.map((variant) => (
-                                        <li key={variant.id}>
+                                        <li
+                                            key={variant.id}
+                                            className="flex flex-wrap items-center gap-x-2"
+                                        >
                                             <Button
                                                 type="button"
                                                 variant="ghost"
                                                 size="sm"
+                                                aria-describedby={`found-${variant.id}`}
                                                 disabled={
                                                     lines.length >= MAX_LINES
                                                 }
@@ -346,6 +386,17 @@ function OpeningForm({
                                                     ),
                                                 })}
                                             </Button>
+                                            <span
+                                                id={`found-${variant.id}`}
+                                                className="text-sm text-muted-foreground"
+                                            >
+                                                {foundDetails(
+                                                    item,
+                                                    variant,
+                                                    canSeeCost,
+                                                    t,
+                                                )}
+                                            </span>
                                         </li>
                                     )),
                                 )}
@@ -384,6 +435,8 @@ function OpeningForm({
                         ))}
                     </fieldset>
 
+                    {canSeeCost && lines.length > 0 && <Total lines={lines} />}
+
                     <FormField
                         id="narration"
                         label={t('Narration (optional)')}
@@ -405,6 +458,69 @@ function OpeningForm({
                 </>
             )}
         </Form>
+    );
+}
+
+/** "Counted in kg · SKU RICE-1 · Saved cost ₹90 per kg": tells similar names apart. */
+function foundDetails(
+    item: FoundItem,
+    variant: FoundItem['variants'][number],
+    canSeeCost: boolean,
+    t: (text: string, replace?: Replacements) => string,
+): string {
+    const parts = [t('Counted in :unit', { unit: item.unit })];
+
+    if (variant.sku !== null) {
+        parts.push(t('SKU :sku', { sku: variant.sku }));
+    }
+
+    if (canSeeCost) {
+        parts.push(
+            variant.cost_paise !== null && variant.cost_paise > 0
+                ? t('Saved cost ₹:amount per :unit', {
+                      amount: formatRupees(variant.cost_paise),
+                      unit: item.unit,
+                  })
+                : t('No saved cost'),
+        );
+    }
+
+    return parts.join(' · ');
+}
+
+/** The line's value as the server will work it out, for display. */
+function valueOf(line: Line): number | null {
+    const pack = line.item.packs.find((one) => one.id === line.packId);
+
+    return lineValue({
+        quantity: line.quantity,
+        factor: pack?.factor ?? null,
+        rate: line.rate,
+        costPaise: line.variant.cost_paise,
+    });
+}
+
+/** The total of the lines worked out so far (costs visible only). */
+function Total({ lines }: { lines: Line[] }) {
+    const { t } = useTrans();
+    const values = lines.map(valueOf);
+    const total = values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+    const missing = values.filter((value) => value === null).length;
+
+    return (
+        <div role="status" className="grid max-w-xl gap-1 text-sm">
+            <p className="font-medium">
+                {t('Total ₹:amount', { amount: formatRupees(total) })}
+            </p>
+            {missing > 0 && (
+                <p className="text-muted-foreground">
+                    {t(
+                        ':count line(s) not counted yet: enter a quantity, and a rate where there is no saved cost.',
+                        { count: missing },
+                    )}
+                </p>
+            )}
+        </div>
     );
 }
 
@@ -438,7 +554,8 @@ function LineFields({
     const error = (field: string) => errors[`lines.${index}.${field}`];
     const pack = line.item.packs.find((one) => one.id === line.packId);
     const unit = pack === undefined ? line.item.unit : pack.unit;
-    const cost = line.variant.cost_paise;
+    const saved = costPerUnit(line.variant.cost_paise, pack?.factor ?? null);
+    const value = valueOf(line);
 
     return (
         <div
@@ -539,9 +656,7 @@ function LineFields({
                         autoComplete="off"
                         value={line.rate}
                         placeholder={
-                            cost !== null && cost > 0 && pack === undefined
-                                ? formatRupees(cost)
-                                : undefined
+                            saved === null ? undefined : formatRupees(saved)
                         }
                         onChange={(event) =>
                             onChange({ rate: event.target.value })
@@ -552,6 +667,18 @@ function LineFields({
                         id={`${prefix}-rate-error`}
                         message={error('rate')}
                     />
+                    {!line.variant.has_cost && line.rate.trim() === '' && (
+                        <p className="text-sm font-medium text-destructive">
+                            {t('No saved cost: enter a rate')}
+                        </p>
+                    )}
+                    {value !== null && (
+                        <p className="text-sm tabular-nums">
+                            {t('Value ₹:amount', {
+                                amount: formatRupees(value),
+                            })}
+                        </p>
+                    )}
                 </div>
             ) : (
                 <div className="hidden md:block" />

@@ -132,7 +132,7 @@ final readonly class OpeningStock
                 continue;
             }
 
-            $value = $refusals->check("lines.{$i}.rate", fn (): int => $this->value($typed, self::text($row['quantity'] ?? null), $baseMilli, $variant));
+            $value = $refusals->check("lines.{$i}.rate", fn (): int => $this->value($typed, self::text($row['quantity'] ?? null), $baseMilli, $variant, $seeCost));
 
             if (! is_int($value)) {
                 continue;
@@ -205,7 +205,7 @@ final readonly class OpeningStock
      *
      * @throws InvalidArgumentException with a translated reason
      */
-    private function value(string $typed, string $quantity, int $baseMilli, ItemVariant $variant): int
+    private function value(string $typed, string $quantity, int $baseMilli, ItemVariant $variant, bool $seeCost): int
     {
         if ($typed !== '') {
             $rate = Rupees::toPaise($typed) ?? throw new InvalidArgumentException((string) __('Enter a rate in rupees, such as 12.50.'));
@@ -214,7 +214,9 @@ final readonly class OpeningStock
             $cost = $variant->cost_paise;
 
             if ($cost === null || $cost === 0) {
-                throw new InvalidArgumentException((string) __('This item has no saved cost. Ask someone who can see costs to enter its rate.'));
+                throw new InvalidArgumentException($seeCost
+                    ? (string) __('This item has no saved cost. Enter its rate.')
+                    : (string) __('This item has no saved cost. Ask someone who can see costs to enter its rate.'));
             }
 
             $value = Ratio::halfUp($cost, $baseMilli, 1000);

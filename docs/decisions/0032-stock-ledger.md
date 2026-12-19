@@ -83,3 +83,15 @@ Stock → Opening stock enters what each item had in a branch's main godown on t
 - A future document that moves stock (a sale, a purchase, a transfer) passes its moves to the Posting Service with its voucher, and the database keeps them in step. Nothing else may write `stock_moves`.
 - Stock may go below zero until the per-company setting exists. 14b makes it visible.
 - The opening balances series now also numbers opening stock entries.
+
+## Amendment (19 Dec 2026): fixed moves, the opening difference, write-offs
+
+Nitin asked for these after testing 14a on staging.
+
+- **A voucher's moves are fixed when it is posted,** as its lines are. Before this, moves could be added to an old voucher later, as long as they were worth nothing in all (a +5 and a −5), and the stock value check still passed. `vouchers.stock_move_count` now holds how many moves the voucher carries: the Posting Service sets it, and `check_voucher_stock()` refuses a voucher whose moves number anything else. That mirrors `line_count`, which already kept `voucher_lines` closed the same way.
+  - Existing vouchers were counted by the migration, so they are protected too. That wrote only this derived column; no amount, date or number changed.
+  - The column is nullable, and a null count isn't checked, so the previous release still posts during a deploy or after a rollback (expand/contract). A later contract step counts those and makes it NOT NULL.
+- **Journals can't post to Difference in opening balances** (`opening_difference`), just as they can't post to Stock. The account takes only what the opening entries leave over: opening balances and opening stock post to it themselves, and a difference is cleared by correcting those entries. `PostingService::checkLines` refuses it for any kind but opening balances ("Difference in opening balances changes only with opening balances and opening stock. Correct those instead."), and the journal form doesn't offer it. Reversals still post to it, because they mirror an opening entry.
+- **Write-offs, damage and shortages** come in as stock entries: a stock adjustment with a reason, which moves the stock out and posts Cr Stock against an expense or loss account, through the Posting Service like opening stock. Journals never do it. It lands in 14b or early Phase 3, so there is a path for it before the pilot.
+- **The opening stock page**, for those who can see costs, shows the saved cost as the rate's placeholder (per pack when a pack is chosen), each line's value, and a total. An item without a saved cost is marked before saving, and is refused with "Enter its rate" rather than "Ask someone who can see costs". Search results show the base unit, the SKU and the saved cost. When the books are locked, someone who can unlock them is sent to Financial years.
+- **A voucher's stock shows "50 kg in" or "50 kg out",** as a balance shows Dr or Cr, never with a minus sign.

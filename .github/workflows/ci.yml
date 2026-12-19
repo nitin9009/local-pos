@@ -206,7 +206,9 @@ jobs:
       # Every page has its own manifest entry and no test is built: a page
       # missing from the manifest is a 500 in production (/vouchers, #81).
       - name: Vite manifest (every page, no tests)
-        run: node scripts/check-vite-manifest.mjs server
+        run: |
+          node scripts/check-vite-manifest.mjs --self-test
+          node scripts/check-vite-manifest.mjs server
 
       - name: npm audit
         run: npm audit

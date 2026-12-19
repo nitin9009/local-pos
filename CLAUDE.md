@@ -69,7 +69,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - A line names a party exactly on the customers and suppliers accounts. Audit lines by account and party ID, never a party's name.
   - Opening balances are dated the day the books begin, which is fixed from the first posting, and never include Stock (opening stock comes from the stock ledger). An account with a balance is never archived.
 - The stock ledger (ADR 0032):
-  - `stock_moves` is written only by the Posting Service, with the voucher that values it (`StockDraftLine`s on the `VoucherDraft`). Quantities are in the base unit, `numeric(15,3)`; values in paise. A deferred trigger keeps every voucher's moves worth what it moves the Stock account by, failing closed without a tenant. Journals and opening balances never touch the Stock account.
+  - `stock_moves` is written only by the Posting Service, with the voucher that values it (`StockDraftLine`s on the `VoucherDraft`). Quantities are in the base unit, `numeric(15,3)`; values in paise. A deferred trigger keeps every voucher's moves worth what it moves the Stock account by, and as many as `vouchers.stock_move_count`, failing closed without a tenant. Journals and opening balances never touch the Stock account, and journals never touch Difference in opening balances.
+  - Write-offs, damage and shortages are stock adjustments with a reason, never journals.
   - Enter stock only with `stock.adjust` at the branch (`StockAccess`); accept a rate and show values only where `see_cost_and_margin` allows. Opening stock goes through `App\Stock\OpeningStock`, never on a locked day.
   - Every branch has a main godown (`App\Stock\Godowns`, code `MAIN`). Stock may go below zero; outward valuation (weighted average by default) is decided before the first outward move.
 - The audit log is append-only, with a hash chain per tenant (ADR 0015).
