@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The trial balance page builds its book only when there is a company. Larastan 3.16 found the second null check unreachable, which held back Dependabot's Composer group (#94). No change in what the page shows.
+
 ### Fixed (after the role tests on staging)
 
 - **"No access", "Page not found" and "Page expired" are pages of the app,** translated, with a link to the dashboard and, for a signed-in user, the sidebar. They replace Laravel's bare "403 | This action is unauthorized." The status codes are unchanged, and API answers stay JSON. An address with no route answers 404 to every method, so a POST, PUT or DELETE where only a GET exists is a 404 now, not a 405.

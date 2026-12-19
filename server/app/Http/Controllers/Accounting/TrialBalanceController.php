@@ -38,22 +38,31 @@ final class TrialBalanceController extends Controller
         $companies = $this->access->companies($user);
         $company = $this->access->pick($companies, isset($input['company']) ? (string) $input['company'] : null);
         $asOn = isset($input['as_on']) ? (string) $input['as_on'] : TaxRates::today()->toDateString();
-        $balance = $company === null ? null : $this->trialBalance->asOn($company, $asOn);
 
         return Inertia::render('accounting/trial-balance', [
             'companies' => array_map(fn (Company $one): array => ['id' => $one->id, 'name' => $one->name], $companies),
-            'book' => $company === null || $balance === null ? null : [
-                'company_id' => $company->id,
-                'as_on' => $asOn,
-                'year_start' => TrialBalance::yearStart($asOn),
-                'today' => TaxRates::today()->toDateString(),
-                ...$balance,
-                'balanced' => TrialBalance::check($balance),
-                // Opening entry is over once the day the books begin is locked:
-                // a difference left then needs looking at (ADR 0032).
-                'opening_closed' => $this->openingClosed($company),
-            ],
+            'book' => $company === null ? null : $this->book($company, $asOn),
         ]);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function book(Company $company, string $asOn): array
+    {
+        $balance = $this->trialBalance->asOn($company, $asOn);
+
+        return [
+            'company_id' => $company->id,
+            'as_on' => $asOn,
+            'year_start' => TrialBalance::yearStart($asOn),
+            'today' => TaxRates::today()->toDateString(),
+            ...$balance,
+            'balanced' => TrialBalance::check($balance),
+            // Opening entry is over once the day the books begin is locked:
+            // a difference left then needs looking at (ADR 0032).
+            'opening_closed' => $this->openingClosed($company),
+        ];
     }
 
     private function openingClosed(Company $company): bool
