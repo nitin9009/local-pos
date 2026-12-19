@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (stock adjustments, ADR 0032 amendment)
+
+- **Stock → Adjust stock:** write stock off with a reason (damaged, past its expiry date, short in a count, stolen, given as a gift or free sample, or other with a note), or add stock found in a count, at a branch's main godown. Each saving posts one voucher in its own series (SA/26-27/00001): Dr Stock written off, Cr Stock, or Dr Stock, Cr Stock found.
+- **Valued at the weighted average** of what the branch has of the variant on the posting date, rounded half up. Taking the whole quantity on hand takes its whole value. With nothing on hand, the saved cost is used; with no saved cost either, someone who can see costs types a rate. A move's value is fixed when it is posted.
+- **Stock can be written off below zero,** and found again: the Below zero list, the stock ledger and the voucher show it.
+- **Two built-in accounts** for every company: Stock written off (Indirect Expenses) and Stock found (Indirect Incomes).
+- **A goods write-off's voucher** shows its reason and "Input tax credit on these goods may need reversing in GSTR-3B; check with your CA."
+- **Stock → Stock adjustments:** a branch's adjustments, latest first, with each item, quantity, value (for those who can see costs), reason, note and who posted it; filtered by days and reason, with what was written off and found in total.
+- Adjusting stock needs "Adjust and transfer stock" at the branch; the list needs "See stock levels and movements". Support mode never adjusts stock.
+
+### Changed
+
+- **The stock ledger fits the page from 960px:** the godown shows under the voucher, not in a column of its own.
+- **Amounts below zero always show a minus sign** ("−2,400") wherever rupees are shown, and an amount that isn't whole paise is caught in development and tests rather than showing blank.
+
 ### Fixed (after testing #86 on staging)
 
 - **Stock values below zero showed blank:** a move out in the stock ledger, and a variant below zero on the summary and the item page. They now show with a minus sign ("−2,400").

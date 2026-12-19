@@ -77,6 +77,7 @@ final class TableGuards
         'vouchers',
         'voucher_lines',
         'stock_moves',
+        'stock_adjustments',
     ];
 
     /**

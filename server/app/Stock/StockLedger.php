@@ -15,8 +15,8 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
  * Reads the stock ledger (ADR 0032): what a branch has on hand, and each
  * variant's moves with a running balance. Everything by posting date, in
  * the item's base unit, as thousandths (Quantity). Values are the moves'
- * costs; while stock is valued only coming in (ADR 0032 §2), the value on
- * hand is their sum.
+ * costs, fixed when posted (a move out at the weighted average then, ADR
+ * 0032 amendment on stock adjustments), so the value on hand is their sum.
  *
  * The stock_moves index (tenant, company, variant, posting date, id) serves
  * both: a branch is its godowns, filtered with = and IN only (leakproof

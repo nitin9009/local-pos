@@ -1,5 +1,5 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head, Link, router } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { Boxes } from 'lucide-react';
 import { useRef, useState } from 'react';
 import type { BranchOption } from '@/components/branch-picker';
@@ -8,12 +8,13 @@ import FormErrors from '@/components/form-errors';
 import FormField from '@/components/form-field';
 import Heading from '@/components/heading';
 import InputError from '@/components/input-error';
+import type { FoundItem, ItemLookup } from '@/components/stock/item-finder';
+import ItemFinder, { itemName } from '@/components/stock/item-finder';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
-import type { Replacements } from '@/lib/i18n';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
 import { costPerUnit, lineValue } from '@/lib/stock-value';
@@ -41,26 +42,6 @@ type Book = {
         link: boolean;
     }[];
 };
-
-type FoundItem = {
-    id: string;
-    name: string;
-    unit: string;
-    /** The unit after "/" in a rate: "pc" where unit is "pcs". */
-    per_unit: string;
-    decimals: number;
-    variants: {
-        id: string;
-        label: string | null;
-        sku: string | null;
-        cost_paise: number | null;
-        has_cost: boolean;
-    }[];
-    /** unit names the pack ("Bag"); per_unit goes after "/" ("bag"). */
-    packs: { id: string; unit: string; per_unit: string; factor: string }[];
-};
-
-type ItemLookup = { search: string; items: FoundItem[] };
 
 type Props = {
     branches: BranchOption[];
@@ -213,22 +194,6 @@ function OpeningForm({
     const [entry] = useState(entryId);
     const nextKey = useRef(0);
     const [lines, setLines] = useState<Line[]>([]);
-    const [search, setSearch] = useState('');
-    const [searched, setSearched] = useState<string | null>(null);
-
-    const find = () => {
-        const text = search.trim();
-
-        if (text === '') {
-            return;
-        }
-
-        setSearched(text);
-        router.reload({
-            only: ['itemLookup'],
-            data: { branch: book.branch_id, item_search: text },
-        });
-    };
 
     const add = (item: FoundItem, variant: FoundItem['variants'][number]) => {
         const key = nextKey.current++;
@@ -255,11 +220,6 @@ function OpeningForm({
                 line.key === key ? { ...line, ...values } : line,
             ),
         );
-
-    const found =
-        itemLookup !== undefined && itemLookup.search === searched
-            ? itemLookup.items
-            : null;
 
     return (
         <Form
@@ -290,55 +250,13 @@ function OpeningForm({
                         )}
                     </p>
 
-                    <div className="grid max-w-xl gap-2">
-                        <Label htmlFor="item-search">{t('Find an item')}</Label>
-                        <div className="flex gap-2">
-                            <Input
-                                id="item-search"
-                                value={search}
-                                maxLength={60}
-                                autoComplete="off"
-                                placeholder={t('Name, barcode or SKU')}
-                                onChange={(event) =>
-                                    setSearch(event.target.value)
-                                }
-                                onKeyDown={(event) => {
-                                    if (event.key === 'Enter') {
-                                        event.preventDefault();
-                                        find();
-                                    }
-                                }}
-                            />
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                onClick={find}
-                            >
-                                {t('Find')}
-                            </Button>
-                        </div>
-                        {found !== null && (
-                            <ul
-                                aria-label={t('Matching items')}
-                                className="grid gap-1"
-                            >
-                                {found.length === 0 && (
-                                    <li className="text-sm text-muted-foreground">
-                                        {t('No match.')}
-                                    </li>
-                                )}
-                                {found.map((item) => (
-                                    <FoundItemRow
-                                        key={item.id}
-                                        item={item}
-                                        canSeeCost={canSeeCost}
-                                        full={lines.length >= MAX_LINES}
-                                        onAdd={(variant) => add(item, variant)}
-                                    />
-                                ))}
-                            </ul>
-                        )}
-                    </div>
+                    <ItemFinder
+                        branchId={book.branch_id}
+                        itemLookup={itemLookup}
+                        canSeeCost={canSeeCost}
+                        full={lines.length >= MAX_LINES}
+                        onAdd={add}
+                    />
 
                     <fieldset className="grid gap-3">
                         <legend className="mb-2 text-lg font-semibold">
@@ -397,107 +315,6 @@ function OpeningForm({
     );
 }
 
-/**
- * One item a search found. Stock is kept by variant, so each variant is
- * added on its own; an item with several lists them under its name.
- */
-function FoundItemRow({
-    item,
-    canSeeCost,
-    full,
-    onAdd,
-}: {
-    item: FoundItem;
-    canSeeCost: boolean;
-    full: boolean;
-    onAdd: (variant: FoundItem['variants'][number]) => void;
-}) {
-    const { t } = useTrans();
-    const grouped =
-        item.variants.length > 1 ||
-        item.variants.some((variant) => variant.label !== null);
-
-    const addButton = (variant: FoundItem['variants'][number]) => {
-        const details = foundDetails(item, variant, canSeeCost, t, !grouped);
-
-        return (
-            <span className="flex flex-wrap items-center gap-x-2">
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-describedby={
-                        details === '' ? undefined : `found-${variant.id}`
-                    }
-                    disabled={full}
-                    onClick={() => onAdd(variant)}
-                >
-                    {t('Add :item', { item: itemName(item, variant) })}
-                </Button>
-                {details !== '' && (
-                    <span
-                        id={`found-${variant.id}`}
-                        className="text-sm text-muted-foreground"
-                    >
-                        {details}
-                    </span>
-                )}
-            </span>
-        );
-    };
-
-    if (!grouped) {
-        return <li>{addButton(item.variants[0])}</li>;
-    }
-
-    return (
-        <li className="grid gap-1 py-1">
-            <p className="text-sm">
-                <span className="font-medium">{item.name}</span>{' '}
-                <span className="text-muted-foreground">
-                    {t('Counted in :unit', { unit: item.unit })}
-                </span>
-            </p>
-            <ul
-                aria-label={t('Variants of :item', { item: item.name })}
-                className="grid gap-1 ps-4"
-            >
-                {item.variants.map((variant) => (
-                    <li key={variant.id}>{addButton(variant)}</li>
-                ))}
-            </ul>
-        </li>
-    );
-}
-
-/** "Counted in kg · SKU RICE-1 · Saved cost ₹90 / kg": tells similar items apart. */
-function foundDetails(
-    item: FoundItem,
-    variant: FoundItem['variants'][number],
-    canSeeCost: boolean,
-    t: (text: string, replace?: Replacements) => string,
-    withUnit: boolean,
-): string {
-    const parts = withUnit ? [t('Counted in :unit', { unit: item.unit })] : [];
-
-    if (variant.sku !== null) {
-        parts.push(t('SKU :sku', { sku: variant.sku }));
-    }
-
-    if (canSeeCost) {
-        parts.push(
-            variant.cost_paise !== null && variant.cost_paise > 0
-                ? t('Saved cost ₹:amount / :unit', {
-                      amount: formatRupees(variant.cost_paise),
-                      unit: item.per_unit,
-                  })
-                : t('No saved cost'),
-        );
-    }
-
-    return parts.join(' · ');
-}
-
 /** The line's value as the server will work it out, for display. */
 function valueOf(line: Line): number | null {
     const pack = line.item.packs.find((one) => one.id === line.packId);
@@ -532,15 +349,6 @@ function Total({ lines }: { lines: Line[] }) {
             )}
         </div>
     );
-}
-
-function itemName(
-    item: FoundItem,
-    variant: FoundItem['variants'][number],
-): string {
-    return variant.label === null
-        ? item.name
-        : `${item.name} (${variant.label})`;
 }
 
 function LineFields({

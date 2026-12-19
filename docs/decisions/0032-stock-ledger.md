@@ -111,3 +111,24 @@ Nitin asked for these after testing 14a on staging.
   - The summary lists items by name (A to Z, any case), then variant options, then ID. A later page starts after a variant ID, compared by those three. Comparing names with text `>` filters after the scan under row-level security; the sums read every move of the branch anyway.
   - A stock ledger shows each move's value with its sign, and, where costs can be seen, the value on hand after each move and at the end: the running sum of the moves' values (§2).
   - A summary search narrows to at most 50 items, and says so when it found more.
+
+## Amendment (19 Dec 2026): stock adjustments
+
+Nitin asked for stock adjustments before the CSV import (16a), in their own PR.
+
+- **Stock → Adjust stock** writes stock off with a reason, or adds stock found in a count, at a branch's main godown. Each saving is one voucher of kind `stock_adjustment`, numbered in its own company series (`SA/26-27/00001`), posted through `PostingService::postStockAdjustment` with its stock moves, so the deferred stock value and count checks (§1) apply. It goes through `App\Stock\StockAdjustments`, with the same idempotency as other postings (an entry ID sent twice posts once).
+- **Two new built-in accounts**, installed for every company on deploy (`ChartInstaller`): **Stock written off** (`stock_written_off`) under Indirect Expenses, and **Stock found** (`stock_found`) under Indirect Incomes. A write-off posts Dr Stock written off, Cr Stock; stock found posts Dr Stock, Cr Stock found.
+- **Reasons** (`App\Stock\AdjustmentReasons`, stored as keys, never renamed): damaged, past its expiry date, short in a count, stolen, given as a gift or free sample, other (a note is required), and found extra in a count. The reason, the note and who posted it are kept in `stock_adjustments`, one row per voucher, written in the same transaction. Like the books, the table is SELECT and INSERT only for the runtime user, with `stock_adjustments_immutable` refusing any change and `guard_delete` any delete. The reason also goes into the voucher's audit entry (`meta`).
+- **Input tax credit:** CGST Act s.17(5)(h) blocks credit on goods lost, stolen, destroyed, written off, or given away as gifts or free samples. Each reason records whether that may apply (every reason out does; "found" doesn't), and the voucher says "Input tax credit on these goods may need reversing in GSTR-3B; check with your CA." Nothing is worked out yet: there are no purchase records to work it from. The amount comes with the GST module.
+- **Valuation: weighted average per variant per branch (this replaces "for now" in §2 for moves out).** A move's value is fixed when it is posted, from what the branch has of the variant on the posting date (all its godowns), in `App\Stock\AdjustmentValue`:
+  - with stock on hand (quantity and value both above zero): value on hand × quantity moved ÷ quantity on hand, rounded half up, once;
+  - a move out that takes the whole quantity on hand takes the whole value left, so no paise stay behind; anything beyond it goes at the same average, and the stock goes below zero;
+  - with nothing on hand to average (quantity or value at or below zero): the variant's saved cost per base unit;
+  - with no saved cost either: a rate typed by someone whose role allows `see_cost_and_margin`. Anyone else is refused, and a typed rate is refused wherever the stock or the saved cost can value the line.
+  - "Found extra" takes the same order: the average, else the saved cost, else a typed rate.
+  - **Later moves never revalue earlier ones.** A move posted on an earlier day, or reported late, changes the average for moves after it but not the value of any move already posted.
+  - Two adjustments of one variant at once are serialised: the Posting Service takes an advisory lock per godown and variant (class 7215), in a fixed order, before valuing, and every other posting that moves stock takes the same locks.
+- **Dates:** today by default, never later. A day in a locked period posts on the first open day, reported late, as journals do.
+- **Rights:** `stock.adjust` at the branch to adjust; the form shows quantities on hand only with `stock.view` there, and costs, averages and values only with `see_cost_and_margin`. Support mode never posts.
+- **Stock → Stock adjustments** lists a branch's adjustments between two days (the financial year so far by default), latest first, fifty a page, keyset on posting date and ID: date, voucher, each item and quantity, its value (cost visibility only), reason and note, and who posted it, filtered by reason. Where costs can be seen, it totals what was written off and found in the days, leaving out reversed adjustments. It needs `stock.view` at the branch. Write-offs are where shrinkage hides.
+- **The stock ledger no longer has a Godown column:** the godown shows under the voucher, so the table fits the page from 960px wide.

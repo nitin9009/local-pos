@@ -8,6 +8,7 @@ use App\Accounting\ChartOfAccounts;
 use App\Authorization\PermissionCatalogue;
 use App\Http\Navigation;
 use App\Masters\DefaultMasters;
+use App\Stock\AdjustmentReasons;
 use FilesystemIterator;
 use Illuminate\Support\Facades\DB;
 use RecursiveDirectoryIterator;
@@ -21,7 +22,7 @@ use ReflectionClass;
  *  - the permission descriptions and system role names in config;
  *  - the settings labels, groups and options (config/settings.php);
  *  - the navigation groups and titles;
- *  - the built-in chart of accounts (ADR 0031);
+ *  - the built-in chart of accounts (ADR 0031) and the stock adjustment reasons (ADR 0032);
  *  - the GST unit codes' names and the default units and tax rates (ADR 0026).
  * Framework keys such as auth.failed live in lang/hi/*.php instead.
  */
@@ -114,6 +115,11 @@ final class TranslationKeys
         }
         foreach (ChartOfAccounts::UTGST_NAMES as $name) {
             $keys[$name] = true;
+        }
+
+        // Why stock is adjusted (ADR 0032).
+        foreach (AdjustmentReasons::REASONS as [$label]) {
+            $keys[$label] = true;
         }
 
         $navigation = new ReflectionClass(Navigation::class);

@@ -77,6 +77,9 @@ final class ChartOfAccounts
         'purchase_returns' => ['Purchase returns', 'purchase_accounts'],
         'round_off' => ['Round-off', 'indirect_expenses'],
         'opening_difference' => ['Difference in opening balances', 'suspense'],
+        // Stock adjustments (ADR 0032): written off with a reason, or found.
+        'stock_written_off' => ['Stock written off', 'indirect_expenses'],
+        'stock_found' => ['Stock found', 'indirect_incomes'],
         'output_cgst' => ['Output CGST', 'duties_taxes'],
         'output_sgst' => ['Output SGST', 'duties_taxes'],
         'output_igst' => ['Output IGST', 'duties_taxes'],

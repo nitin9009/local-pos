@@ -28,6 +28,7 @@ use App\Http\Controllers\Platform\TenantsController;
 use App\Http\Controllers\Settings\BusinessSettingsController;
 use App\Http\Controllers\Settings\SetupController;
 use App\Http\Controllers\Stock\OpeningStockController;
+use App\Http\Controllers\Stock\StockAdjustmentsController;
 use App\Http\Controllers\Stock\StockController;
 use App\Http\Controllers\Support\SupportAccessController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
@@ -237,14 +238,19 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('journals', [VouchersController::class, 'storeJournal'])->name('journals.store');
             Route::post('opening-balances', [VouchersController::class, 'storeOpening'])->name('opening-balances.store');
         });
-        // Opening stock (ADR 0032): stock.adjust somewhere for the page; the
-        // branch is checked again, and support never posts.
-        // The stock ledger's reads (ADR 0032): stock.view somewhere; the
-        // controller lists only branches where the user holds it.
+        // Opening stock and stock adjustments (ADR 0032): stock.adjust
+        // somewhere for the form; the branch is checked again, and support
+        // never posts.
+        // The stock ledger's reads and the adjustments list (ADR 0032):
+        // stock.view somewhere; the controllers list only branches where
+        // the user holds it.
         Route::middleware('can:stock.view')->group(function () {
             Route::get('stock', [StockController::class, 'index'])->name('stock.index');
             Route::get('stock/variants/{variant}', [StockController::class, 'ledger'])->whereUuid('variant')->name('stock.ledger');
+            Route::get('stock/adjustments', [StockAdjustmentsController::class, 'index'])->name('stock-adjustments.index');
         });
+        Route::get('stock/adjustments/create', [StockAdjustmentsController::class, 'create'])->middleware('can:stock.adjust')->name('stock-adjustments.create');
+        Route::post('stock/adjustments', [StockAdjustmentsController::class, 'store'])->middleware(['can:stock.adjust', 'throttle:60,1'])->name('stock-adjustments.store');
         Route::get('opening-stock', [OpeningStockController::class, 'create'])->middleware('can:stock.adjust')->name('opening-stock.create');
         Route::post('opening-stock', [OpeningStockController::class, 'store'])->middleware(['can:stock.adjust', 'throttle:60,1'])->name('opening-stock.store');
         Route::middleware(['can:vouchers.reverse', 'throttle:30,1'])->group(function () {

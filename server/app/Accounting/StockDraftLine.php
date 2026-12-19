@@ -15,7 +15,7 @@ final readonly class StockDraftLine
 {
     /**
      * @param  string  $quantity  canonical decimal, "-" in front for a move out
-     * @param  array{quantity: string, pack_id: string|null, rate: string}|null  $entered  what was typed: the quantity, the pack (null for the base unit), and "typed" or "saved" for the rate
+     * @param  array{quantity: string, pack_id: string|null, rate: string}|null  $entered  what was typed: the quantity, the pack (null for the base unit), and where the rate came from: "typed", "saved" (the saved cost), "average" (the stock's value on hand ÷ its quantity) or, on a stock adjustment not yet valued, "stock"
      */
     public function __construct(
         public string $godownId,

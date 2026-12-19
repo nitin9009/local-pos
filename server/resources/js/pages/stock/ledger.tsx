@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
-import { formatSignedRupees } from '@/lib/money';
+import { formatRupees } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { VoucherKind } from '@/pages/accounting/vouchers';
 import { kindLabel } from '@/pages/accounting/vouchers';
@@ -93,7 +93,7 @@ export default function StockLedgerPage({
     const amount = (quantity: string) =>
         t(':quantity :unit', { quantity, unit: subject.unit });
     const money = (paise: number | null) =>
-        paise === null ? '' : formatSignedRupees(paise);
+        paise === null ? '' : formatRupees(paise);
 
     setLayoutProps({
         breadcrumbs: [
@@ -291,12 +291,6 @@ export default function StockLedgerPage({
                                     </th>
                                     <th
                                         scope="col"
-                                        className="hidden px-3 py-2 font-medium lg:table-cell"
-                                    >
-                                        {t('Godown')}
-                                    </th>
-                                    <th
-                                        scope="col"
                                         className="px-3 py-2 text-right font-medium whitespace-nowrap"
                                     >
                                         {t('In')}
@@ -374,8 +368,11 @@ export default function StockLedgerPage({
                                                     {line.number}
                                                 </span>
                                             )}
+                                            {/* The godown goes here, not in a column of its own, so the table fits from 960px. */}
                                             <span className="block text-muted-foreground">
                                                 {t(kindLabel(line.kind))}
+                                                {' · '}
+                                                {line.godown}
                                             </span>
                                         </>
                                     );
@@ -413,9 +410,6 @@ export default function StockLedgerPage({
                                             </td>
                                             <td className="hidden px-3 py-2 whitespace-nowrap sm:table-cell">
                                                 {voucher}
-                                            </td>
-                                            <td className="hidden px-3 py-2 lg:table-cell">
-                                                {line.godown}
                                             </td>
                                             <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                                                 {out ? '' : amount(size)}
@@ -553,7 +547,6 @@ function SummaryRow({
             >
                 {label}
             </th>
-            <td className="hidden lg:table-cell" />
             <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                 {quantityIn}
             </td>

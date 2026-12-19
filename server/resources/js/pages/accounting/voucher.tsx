@@ -43,6 +43,12 @@ type Voucher = {
     }[];
     /** The stock it moved, in each item's base unit; value only with see_cost_and_margin. */
     stock: StockLine[];
+    /** Why the stock was adjusted, on a stock adjustment only (ADR 0032). */
+    adjustment: {
+        reason: string;
+        note: string | null;
+        itc: boolean;
+    } | null;
 };
 
 type StockLine = {
@@ -115,12 +121,22 @@ export default function VoucherPage({
                             when: formatDateTime(voucher.posted_at, locale),
                         })}
                     </dd>
+                    {voucher.adjustment !== null && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {t('Reason')}
+                            </dt>
+                            <dd>{voucher.adjustment.reason}</dd>
+                        </>
+                    )}
                     {voucher.narration !== null && (
                         <>
                             <dt className="text-muted-foreground">
                                 {voucher.kind === 'reversal'
                                     ? t('Reason')
-                                    : t('Narration')}
+                                    : voucher.kind === 'stock_adjustment'
+                                      ? t('Note')
+                                      : t('Narration')}
                             </dt>
                             <dd className="whitespace-pre-line">
                                 {voucher.narration}
@@ -244,6 +260,14 @@ export default function VoucherPage({
                         </tfoot>
                     </table>
                 </div>
+
+                {voucher.adjustment?.itc && (
+                    <p className="max-w-2xl rounded-md border border-warning-foreground/40 bg-warning px-4 py-3 text-sm text-warning-foreground">
+                        {t(
+                            'Input tax credit on these goods may need reversing in GSTR-3B; check with your CA.',
+                        )}
+                    </p>
+                )}
 
                 {voucher.stock.length > 0 && (
                     <StockTable number={voucher.number} lines={voucher.stock} />

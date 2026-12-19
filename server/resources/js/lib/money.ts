@@ -37,26 +37,32 @@ export function regroupRupees(text: string): string {
 }
 
 /**
- * 123450 paise → "1,234.50"; 1200 → "12". Prices of items, which have
+ * 123450 paise → "1,234.50"; 1200 → "12"; -240000 → "−2,400", as a stock
+ * value is after more went out than came in. Prices of items, which have
  * paise (ADR 0028 §4). Integer arithmetic only.
+ *
+ * Anything but whole paise is a bug in the caller: it throws in
+ * development and tests, and shows nothing in production.
  */
 export function formatRupees(paise: number): string {
-    if (!Number.isSafeInteger(paise) || paise < 0) {
+    if (!Number.isSafeInteger(paise)) {
+        if (import.meta.env.DEV) {
+            throw new RangeError(
+                `formatRupees takes whole paise, not ${String(paise)}.`,
+            );
+        }
+
         return '';
+    }
+
+    if (paise < 0) {
+        return `−${formatRupees(-paise)}`;
     }
 
     const rest = paise % 100;
     const rupees = GROUPING.format((paise - rest) / 100);
 
     return rest === 0 ? rupees : `${rupees}.${String(rest).padStart(2, '0')}`;
-}
-
-/**
- * Like formatRupees, but an amount below zero shows with a minus sign
- * ("−2,400"), as a stock value is after more went out than came in.
- */
-export function formatSignedRupees(paise: number): string {
-    return paise < 0 ? `−${formatRupees(-paise)}` : formatRupees(paise);
 }
 
 /**

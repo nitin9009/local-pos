@@ -5,6 +5,8 @@ import {
     Boxes,
     Building2,
     CalendarDays,
+    ClipboardList,
+    ClipboardPen,
     Contact,
     FileCheck,
     IndianRupee,
@@ -56,6 +58,8 @@ export const navIcons: Record<string, LucideIcon> = {
     scale: Scale,
     boxes: Boxes,
     warehouse: Warehouse,
+    'clipboard-pen': ClipboardPen,
+    'clipboard-list': ClipboardList,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };

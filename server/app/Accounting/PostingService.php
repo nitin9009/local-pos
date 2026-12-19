@@ -26,6 +26,7 @@ use App\Support\Rupees;
 use App\SupportAccess\SupportContext;
 use App\Tax\TaxRates;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Eloquent\Collection;
@@ -66,6 +67,9 @@ final readonly class PostingService
 
     /** ₹99,999,999,999.99: what Rupees::toPaise accepts. */
     public const MAX_PAISE = 9_999_999_999_999;
+
+    /** Advisory locks on a godown's stock of a variant (holdStock). */
+    private const STOCK_LOCK_CLASS = 7215;
 
     /** The deferred checks, run early so a refusal comes back here. */
     private const BALANCE_CHECKS = 'public.vouchers_balanced, public.voucher_lines_balanced, public.vouchers_stock_value, public.stock_moves_stock_value';
@@ -207,6 +211,105 @@ final readonly class PostingService
                 'action' => 'post',
                 'reverses_voucher_id' => null,
             ], $lines, null, $draft->stockLines);
+        });
+
+        return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * Posts a stock adjustment at $branch (ADR 0032): stock written off with
+     * a reason ($out: moves out, Dr Stock written off, Cr Stock) or found
+     * (moves in, Dr Stock, Cr Stock found). Dated the draft's document date,
+     * or the first open day after the lock when the draft asks.
+     *
+     * The draft's stock lines are what was asked for: each quantity, signed,
+     * and the value of a typed rate, or 0 to value it from the stock. They
+     * are valued here, inside the transaction, once the posting date is
+     * known and each variant's stock at the godown is held: $value gets the
+     * posting date and returns the same moves with their values.
+     *
+     * @param  Closure(string): list<StockDraftLine>  $value
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function postStockAdjustment(User $actor, Branch $branch, VoucherDraft $draft, bool $out, Closure $value): Voucher
+    {
+        $this->refuseSupport();
+        $this->stock->assertCanAdjust($actor, $branch);
+
+        if ($draft->kind !== 'stock_adjustment' || $draft->lines !== []) {
+            throw new LogicException('A stock adjustment is a draft of kind [stock_adjustment] with stock lines only.');
+        }
+
+        $this->checkAdjustmentShape($draft, $out);
+        $hash = $draft->hash();
+        $company = Company::query()->findOrFail($branch->company_id);
+
+        $result = $this->db->connection()->transaction(function () use ($actor, $branch, $company, $draft, $out, $value, $hash): Voucher|PostingConflict {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, $draft->sourceType, $draft->sourceId, 'post');
+
+            if ($existing !== null) {
+                return $this->sentAgain($existing, $hash, $actor);
+            }
+
+            $documentDate = TaxRates::day(trim($draft->documentDate));
+            $refusals = new Refusals;
+            $day = $refusals->check('document_date', fn (): array => $this->postingDay($locked, $this->years->years($locked), $documentDate, $draft->postOnFirstOpenDay));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
+
+            $godownIds = array_values(array_unique(array_map(fn (StockDraftLine $line): string => $line->godownId, $draft->stockLines)));
+
+            if (Godown::query()->where('branch_id', $branch->id)->whereNull('archived_at')->whereIn('id', $godownIds)->count() !== count($godownIds)) {
+                throw new LogicException('A stock adjustment moves stock in godowns of its own branch.');
+            }
+
+            $this->holdStock($locked, $draft->stockLines);
+            $moves = $value($postingDate);
+            $total = 0;
+
+            foreach ($draft->stockLines as $i => $asked) {
+                $move = $moves[$i] ?? throw new LogicException('Each line asked for is valued.');
+
+                if ($move->godownId !== $asked->godownId || $move->variantId !== $asked->variantId || $move->quantity !== $asked->quantity
+                    || ($out ? $move->valuePaise > 0 : $move->valuePaise < 0)) {
+                    throw new LogicException('A valued move is the move asked for, worth something of the same sign.');
+                }
+
+                $total += abs($move->valuePaise);
+            }
+
+            if (count($moves) !== count($draft->stockLines)) {
+                throw new LogicException('Each line asked for is valued, once.');
+            }
+
+            if ($total === 0) {
+                throw FieldErrors::of('lines', (string) __('At cost, these items are worth nothing, so there is nothing to post. Check their saved costs.'));
+            }
+
+            if ($total > self::MAX_PAISE) {
+                throw FieldErrors::of('lines', (string) __('The stock is worth more than one voucher can hold. Enter it in parts.'));
+            }
+
+            $other = $out ? 'stock_written_off' : 'stock_found';
+            $accounts = Account::query()->where('company_id', $locked->id)->whereIn('system_key', ['stock', $other])->pluck('id', 'system_key');
+            $stock = (string) ($accounts['stock'] ?? throw new LogicException('The Stock account is missing.'));
+            $against = (string) ($accounts[$other] ?? throw new LogicException("The {$other} account is missing."));
+            $lines = $out
+                ? [new DraftLine($against, $total, 0), new DraftLine($stock, 0, $total)]
+                : [new DraftLine($stock, $total, 0), new DraftLine($against, 0, $total)];
+
+            return $this->write($locked, $year, $actor, $hash, [
+                'kind' => 'stock_adjustment',
+                'document_date' => $documentDate,
+                'posting_date' => $postingDate,
+                'narration' => $draft->narration,
+                'source_type' => $draft->sourceType,
+                'source_id' => $draft->sourceId,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines, null, $moves, $draft->meta);
         });
 
         return $result instanceof PostingConflict ? throw $result : $result;
@@ -422,6 +525,67 @@ final readonly class PostingService
     }
 
     /**
+     * A stock adjustment's lines as asked for: each a quantity out (below
+     * zero) or in, with the value of a typed rate of the same sign, or 0.
+     *
+     * @throws FieldErrors
+     */
+    private function checkAdjustmentShape(VoucherDraft $draft, bool $out): void
+    {
+        if (preg_match('/^[a-z_]{1,30}$/', $draft->sourceType) !== 1 || ! Str::isUuid($draft->sourceId)) {
+            throw new LogicException('A voucher needs a source type and a UUID source ID.');
+        }
+
+        $refusals = new Refusals;
+        $refusals->check('document_date', fn (): string => $this->validDay($draft->documentDate, 'document_date'));
+
+        if ($draft->stockLines === [] || count($draft->stockLines) > self::MAX_LINES) {
+            $refusals->add('lines', (string) __('Enter at least one item, and at most 500.'));
+        }
+
+        if ($draft->narration !== null && mb_strlen($draft->narration) > self::NARRATION_MAX) {
+            $refusals->add('narration', (string) __('Keep the note to 500 characters.'));
+        }
+
+        $refusals->throwIfAny();
+
+        foreach ($draft->stockLines as $line) {
+            $size = $out ? (str_starts_with($line->quantity, '-') ? substr($line->quantity, 1) : '') : $line->quantity;
+
+            if (! Str::isUuid($line->godownId) || ! Str::isUuid($line->variantId)
+                || Decimal::parse($size, 12, 3) === null || Decimal::isZero($size)
+                || ($out ? $line->valuePaise > 0 : $line->valuePaise < 0) || abs($line->valuePaise) > self::MAX_PAISE) {
+                throw new LogicException('A stock adjustment line is a quantity out (or in), with a typed value of the same sign or none.');
+            }
+        }
+    }
+
+    /**
+     * Holds each godown's stock of each variant the lines move until the
+     * commit, so a stock adjustment values from stock nothing else is
+     * changing: advisory locks, in a fixed order so two vouchers never wait
+     * on each other.
+     *
+     * @param  list<StockDraftLine>  $lines
+     */
+    private function holdStock(Company $company, array $lines): void
+    {
+        $keys = array_values(array_unique(array_map(fn (StockDraftLine $line): string => "{$company->tenant_id}:{$line->godownId}:{$line->variantId}", $lines)));
+
+        if ($keys === []) {
+            return;
+        }
+
+        sort($keys);
+        // Since PostgreSQL 9.6 a volatile function in the select list runs
+        // after the ORDER BY, so the locks are taken in this order.
+        $this->db->connection()->select(
+            'SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(k)) FROM pg_catalog.unnest(?::text[]) AS k ORDER BY k',
+            [self::STOCK_LOCK_CLASS, '{'.implode(',', $keys).'}'],
+        );
+    }
+
+    /**
      * The original's stock moves, the other way.
      *
      * @return list<StockDraftLine>
@@ -618,13 +782,16 @@ final readonly class PostingService
      * @param  array{kind: string, document_date: string, posting_date: string, narration: string|null, source_type: string, source_id: string, action: string, reverses_voucher_id: string|null}  $values
      * @param  list<DraftLine>  $lines
      * @param  list<StockDraftLine>  $stockLines
+     * @param  array<string, string|null>  $meta
      */
-    private function write(Company $company, FinancialYear $year, User $actor, string $hash, array $values, array $lines, ?Voucher $reverses = null, array $stockLines = []): Voucher|PostingConflict
+    private function write(Company $company, FinancialYear $year, User $actor, string $hash, array $values, array $lines, ?Voucher $reverses = null, array $stockLines = [], array $meta = []): Voucher|PostingConflict
     {
         $connection = $this->db->connection();
 
         try {
-            return $connection->transaction(function () use ($connection, $company, $year, $actor, $hash, $values, $lines, $reverses, $stockLines): Voucher {
+            return $connection->transaction(function () use ($connection, $company, $year, $actor, $hash, $values, $lines, $reverses, $stockLines, $meta): Voucher {
+                // Whatever moves stock waits for a stock adjustment valuing it.
+                $this->holdStock($company, $stockLines);
                 $now = CarbonImmutable::now();
                 $total = array_sum(array_map(fn (DraftLine $line): int => $line->debitPaise, $lines));
 
@@ -727,6 +894,7 @@ final readonly class PostingService
                             'value_paise' => $line->valuePaise,
                             ...($line->entered === null ? [] : ['entered' => $line->entered]),
                         ], $stockLines)]),
+                        ...($meta === [] ? [] : ['meta' => $meta]),
                     ],
                     RequestContext::fromRequest(request()),
                     Actor::user($actor->id),

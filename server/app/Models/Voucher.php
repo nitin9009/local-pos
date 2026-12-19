@@ -60,7 +60,7 @@ class Voucher extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    public const KINDS = ['opening', 'journal', 'reversal', 'opening_stock'];
+    public const KINDS = ['opening', 'journal', 'reversal', 'opening_stock', 'stock_adjustment'];
 
     /**
      * The document number type of each kind (DocumentNumbering). Opening
@@ -71,6 +71,7 @@ class Voucher extends Model
         'opening_stock' => 'opening_voucher',
         'journal' => 'journal_voucher',
         'reversal' => 'reversal_voucher',
+        'stock_adjustment' => 'stock_adjustment_voucher',
     ];
 
     protected $guarded = ['*'];

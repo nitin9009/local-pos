@@ -28,4 +28,24 @@ final class BranchOptions
                 : $branch->name,
         ], $branches);
     }
+
+    /**
+     * The branch asked for, else the first; 404 for one not offered.
+     *
+     * @param  list<Branch>  $branches
+     */
+    public static function pick(array $branches, ?string $id): ?Branch
+    {
+        if ($id === null) {
+            return $branches[0] ?? null;
+        }
+
+        foreach ($branches as $branch) {
+            if ($branch->id === $id) {
+                return $branch;
+            }
+        }
+
+        abort(404);
+    }
 }
