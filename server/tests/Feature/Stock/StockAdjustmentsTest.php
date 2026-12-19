@@ -367,7 +367,12 @@ it('shows the form with the reasons, and finds goods with their stock and how th
             ->where('canSeeCost', true)
             ->missing('itemLookup'));
 
-    $response = assertMaxQueries(30, fn () => saLookup($this, $this->keeper, 'Basmati'));
+    // The partial reload alone: the search, its variants and packs, and their stock in one query.
+    $version = $this->actingAs($this->keeper)->get(route('stock-adjustments.create'))->viewData('page')['version'];
+    $response = assertMaxQueries(25, fn () => $this->actingAs($this->keeper)
+        ->withHeaders(['X-Inertia' => 'true', 'X-Inertia-Version' => (string) $version, 'X-Inertia-Partial-Component' => 'stock/adjustment-form', 'X-Inertia-Partial-Data' => 'itemLookup'])
+        ->get(route('stock-adjustments.create', ['item_search' => 'Basmati'])));
+    $this->flushHeaders();
     expect($response->json('props.itemLookup.items.0.variants.0'))
         ->toMatchArray(['on_hand' => '10', 'average_paise' => 8_000, 'valued_by' => 'average', 'cost_paise' => 9_000]);
 

@@ -71,7 +71,7 @@ class Voucher extends Model
         'opening_stock' => 'opening_voucher',
         'journal' => 'journal_voucher',
         'reversal' => 'reversal_voucher',
-        'stock_adjustment' => 'stock_adjustment_voucher',
+        'stock_adjustment' => 'adjustment_voucher',
     ];
 
     protected $guarded = ['*'];

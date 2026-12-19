@@ -96,7 +96,8 @@ final class StockAdjustmentsController extends Controller
 
         return Inertia::render('stock/adjustment-form', [
             'branches' => BranchOptions::of($branches),
-            'book' => $branch === null ? null : $this->book($user, $branch),
+            // A closure, so a partial reload of itemLookup doesn't read the books again.
+            'book' => fn (): ?array => $branch === null ? null : $this->book($user, $branch),
             'reasons' => AdjustmentReasons::options(),
             'canSeeCost' => $seeCost,
             // A new ID for each visit: sending the same entry twice posts it once.

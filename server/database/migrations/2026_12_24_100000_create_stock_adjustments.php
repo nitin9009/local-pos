@@ -26,7 +26,7 @@ use Illuminate\Support\Facades\DB;
  */
 return new class extends Migration
 {
-    private const NUMBER_TYPES = "'sales_invoice', 'journal_voucher', 'opening_voucher', 'reversal_voucher', 'stock_adjustment_voucher'";
+    private const NUMBER_TYPES = "'sales_invoice', 'journal_voucher', 'opening_voucher', 'reversal_voucher', 'adjustment_voucher'";
 
     public function up(): void
     {
