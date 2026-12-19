@@ -1,13 +1,17 @@
 name: Deploy
 
 # Zero-downtime release to the cPanel host (ADR 0013, docs/runbooks/deploy.md).
-# Runs after CI succeeds on a push to main, or by hand from main.
+# Runs on a push to main, or by hand from main. CI doesn't run again on main
+# (ADR 0034): "Tested?" checks that main is exactly a tree CI passed on its
+# pull request, and when it isn't, the whole of CI runs here first.
 
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
+    # Nothing to release when only documents change.
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
   workflow_dispatch:
     inputs:
       first_deploy:
@@ -17,6 +21,8 @@ on:
 
 permissions:
   contents: read
+  # "Tested?" reads CI's runs.
+  actions: read
 
 # One deploy or rollback at a time, never cancelled half-way.
 concurrency:
@@ -30,13 +36,66 @@ env:
   APP_DIR: apps/local-pos
 
 jobs:
+  # Main is a merge commit whose first parent is an ancestor of its second:
+  # the branch was up to date, so main is the branch's own tree. And CI passed
+  # on that branch's pull request, which tested its merge into main. Anything
+  # else (a branch that was behind, a squash or rebase, a direct push, a run
+  # by hand) is untested, and CI runs below. Any error also means untested.
+  tested:
+    name: Tested?
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      tested: ${{ steps.check.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Is main the tree CI passed on its pull request?
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          tested=false
+          trap 'echo "tested=$tested" >> "$GITHUB_OUTPUT"' EXIT
+          if [ "$EVENT" != "push" ]; then
+            echo "Run by hand: CI runs first."
+            exit 0
+          fi
+          if ! head="$(git rev-parse --verify --quiet HEAD^2)"; then
+            echo "Not a merge commit: CI runs first."
+            exit 0
+          fi
+          if ! git merge-base --is-ancestor HEAD^1 HEAD^2; then
+            echo "The branch was behind main when it was merged: CI runs first."
+            exit 0
+          fi
+          runs="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$REPO/actions/workflows/ci.yml/runs?event=pull_request&status=success&head_sha=$head&per_page=1" || true)"
+          if printf '%s' "$runs" | grep -qE '"total_count": *[1-9]'; then
+            echo "CI passed on $head, and main is that tree."
+            tested=true
+          else
+            echo "No passing CI run for $head: CI runs first."
+          fi
+
+  ci:
+    name: CI
+    needs: tested
+    if: needs.tested.outputs.tested != 'true'
+    uses: ./.github/workflows/ci.yml
+
   deploy:
     name: Build and deploy
+    needs: [tested, ci]
     if: >-
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_run' &&
-       github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.event == 'push')
+      always() && github.ref == 'refs/heads/main' &&
+      needs.tested.result == 'success' &&
+      (needs.ci.result == 'success' || (needs.ci.result == 'skipped' && needs.tested.outputs.tested == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment:
@@ -61,14 +120,12 @@ jobs:
           fi
 
       - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
       - name: Release SHA
         id: release
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # The same build CI checks on every pull request (job "Release package").
+      # The same build CI checks on every pull request ("Frontend, release package and deploy scripts").
       - name: Build and package the release
         id: package
         uses: ./.github/actions/build-release

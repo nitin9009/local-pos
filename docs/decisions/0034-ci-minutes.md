@@ -1,0 +1,68 @@
+# 0034. Fewer GitHub Actions minutes, the same checks
+
+- Status: Accepted
+- Date: 2026-12-19
+- Deciders: Nitin (product owner)
+- Relates to: ADRs 0009 (tests in CI only), 0010 (CI on PostgreSQL 10.23), 0013 (release and deployment), 0024 (support write access)
+
+## Context
+
+The account is on GitHub Free with a $0 Actions budget. Its included compute ($12 a month, 2,000 standard Linux minutes) was 1,841 minutes used by 19 December, so CI and Deploy would stop until 1 January.
+
+A merged pull request cost about 30 billed minutes. GitHub rounds each job up to a whole minute. Measured over the last 10 CI and 10 Deploy runs:
+
+| Workflow | Job | Median wall time | Billed minutes (average) |
+| --- | --- | --- | --- |
+| CI | Backend (PHP 8.4, PostgreSQL 10.23) | 3m 26s | 3.9 |
+| CI | Frontend (Node 24) | 1m 21s | 1.9 |
+| CI | Release package | 0m 35s | 1.0 |
+| CI | Deploy scripts | 0m 23s | 1.0 |
+| CI | Support write access needs a reason (pull requests only) | 0m 06s | 1.0 |
+| Deploy | Build and deploy | 1m 00s | 1.4 |
+| Security audit (daily) | Audit main's lock files | 0m 18s | 1.0 |
+
+- **CI ran on `push` and on `pull_request`,** so every push to a pull request's branch ran it twice: 7–8 minutes, then 8–10.
+- **CI ran a third time on main after the merge,** before Deploy: about 8 minutes, then Deploy took 1–2.
+- **#91, with one push:** 8 + 10 + 8 + 2 = 28 minutes. Every round of fixes on a pull request added about 17.
+- **Five jobs for under six minutes of work.** Four of them were under 40 seconds, each billed a whole minute.
+
+## Decision
+
+1. **CI runs once per push to a pull request,** on `pull_request` only (the branch merged into main), plus by hand and when Deploy calls it.
+2. **Not again on main.** GitHub Free can't require branches to be up to date for a private repository (branch protection and rulesets need Pro), so Deploy checks it instead.
+   - "Tested?" (ubuntu-slim) passes only when main is a merge commit whose first parent is an ancestor of its second, so the branch was up to date and main is the branch's own tree, and CI passed on that branch's pull request.
+   - Anything else runs the whole of CI first, as a reusable workflow, and deploys only if it passes: a branch that was behind main, a squash or rebase merge, a direct push, a run by hand, or any error in the check.
+   - Merge pull requests with a merge commit, after "Update branch" if GitHub says the branch is out of date; then the second run is skipped.
+   - Deploy builds the release with the same action CI uses, so main still gets the build and the manifest check.
+3. **Two jobs do the work.**
+   - The backend: Pint, Larastan, `composer audit`, the privilege checks and Pest on PostgreSQL 10.23.
+   - Everything without a database: the release is built as Deploy builds it, then tsc, Prettier, ESLint, Vitest, `npm audit`, the manifest self-test, the unpacked release's smoke test, ShellCheck and the deploy script tests all run on that install. The front end no longer installs and builds twice.
+4. **Tiny jobs run on `ubuntu-slim`** (1 CPU, a container, a third of the price): "Changes" (what changed, and ADR 0024's reason for `config/support.php`), "CI passed" and "Tested?". The PostgreSQL tests and the `unshare` test need the standard runner.
+5. **Only docs/ and Markdown changed: the tests are skipped.** "CI passed" succeeds when every job passed or was skipped, and fails otherwise. It is the one check to look at before merging. Deploy ignores such pushes, as there is nothing to release.
+6. **Caches.**
+   - Composer's downloads: in the backend job and in the build action used by CI and Deploy.
+   - npm: through `setup-node`.
+   - Pint's and Larastan's result caches. A pull request's caches are its own, so these help from its second run.
+7. **Scheduled work.**
+   - The security audit stays daily, about 30 minutes a month: with no CI on main, it is what finds a new advisory against main.
+   - The RLS benchmark has no schedule; it runs when its files change or by hand.
+   - Dependabot's version updates are weekly. Each of its pull requests runs CI once now, not twice.
+
+**Expected per merged pull request, one push:**
+
+| | Before | After |
+| --- | --- | --- |
+| CI on the push to the branch | 7–8 | 0 |
+| CI on the pull request | 8–10 | about 6 standard, plus 2 slim |
+| CI on main | 7–8 | 0, or about 6 when untested |
+| Deploy | 1–2 | 1–2, plus 1 slim |
+| Total, in standard minutes | about 28 | about 8–9 (slim at a third) |
+
+Each further push to the pull request costs about 7 instead of about 17.
+
+## Consequences
+
+- **The same checks run** on every pull request, and nothing untested is deployed. What changed is when CI runs, and how the checks are grouped into jobs.
+- **A branch that was behind main** costs a full CI run at deploy time, as before.
+- **Parallel Pest** could take the backend from 4 billed minutes to about 3. It is left out for now, because the tests share one database with the runtime role, and flaky runs would cost more than they save.
+- **Revisit** if the account moves to GitHub Pro: then require "CI passed" and up-to-date branches in branch protection, and keep the deploy check as a second line.

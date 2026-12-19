@@ -32,6 +32,13 @@ runs:
         node-version-file: .nvmrc
         cache: npm
 
+    - name: Cache Composer downloads
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/composer/files
+        key: composer-${{ runner.os }}-${{ hashFiles('server/composer.lock') }}
+        restore-keys: composer-${{ runner.os }}-
+
     - name: Install production PHP dependencies
       shell: bash
       working-directory: server

@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (CI, ADR 0034)
+
+- **About a third of the Actions minutes per merged pull request, with the same checks.**
+  - CI runs once per push to a pull request, not twice.
+  - It doesn't run again on main: Deploy checks that main is the tree CI passed, and runs CI itself when it isn't.
+  - The checks without a database share one job.
+  - The tiny jobs run on the 1-CPU runner.
+  - Changes only to docs and Markdown skip the tests.
+  - "CI passed" is the one check to look at before merging.
+
 ### Fixed (after testing #90 on staging)
 
 - **Import items:** a tax rate written as the item form lists it ("Exempt (0%)") is accepted, as well as its bare name. The column guide lists this business's tax rates and units, to copy.

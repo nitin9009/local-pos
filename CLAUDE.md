@@ -10,7 +10,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 
 ## Process
 
-- One pull request at a time, on a small branch. Use Conventional Commits. CI must be green before merge. Update `CHANGELOG.md`. Never merge your own pull request, and never force-push `main`.
+- One pull request at a time, on a small branch. Use Conventional Commits. "CI passed" must be green before merge; merge with a merge commit, after "Update branch" if the branch is behind, or Deploy runs CI again (ADR 0034). Update `CHANGELOG.md`. Never merge your own pull request, and never force-push `main`.
 - Ask before adding any package that isn't named in the architecture, the brief or ADR 0008. Pin versions.
 - If the environment differs from brief §2, stop and report it. Don't work around it.
 
