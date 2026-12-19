@@ -104,10 +104,10 @@ final class ImportsController extends Controller
         return to_route("imports.{$kind}.show", ['import' => $import->id]);
     }
 
-    public function show(Request $request, #[CurrentUser] User $user, Import $import): Response
+    public function show(Request $request, #[CurrentUser] User $user, string $import): Response
     {
         $kind = self::kindOf($request);
-        abort_unless($import->kind === $kind, 404);
+        $import = self::find($kind, $import);
         $import->loadMissing('creator:id,name');
         $status = Imports::status($import);
         $seeCost = $kind === 'items' && $this->items->canSeeCost($user);
@@ -168,9 +168,9 @@ final class ImportsController extends Controller
         ]);
     }
 
-    public function confirm(Request $request, #[CurrentUser] User $user, Import $import): RedirectResponse
+    public function confirm(Request $request, #[CurrentUser] User $user, string $import): RedirectResponse
     {
-        abort_unless($import->kind === self::kindOf($request), 404);
+        $import = self::find(self::kindOf($request), $import);
 
         return $this->attemptChange(
             fn () => $this->imports->confirm($user, $import),
@@ -179,9 +179,9 @@ final class ImportsController extends Controller
         );
     }
 
-    public function carryOn(Request $request, #[CurrentUser] User $user, Import $import): RedirectResponse
+    public function carryOn(Request $request, #[CurrentUser] User $user, string $import): RedirectResponse
     {
-        abort_unless($import->kind === self::kindOf($request), 404);
+        $import = self::find(self::kindOf($request), $import);
 
         return $this->attemptChange(
             fn () => $this->imports->carryOn($user, $import),
@@ -257,6 +257,15 @@ final class ImportsController extends Controller
             'state' => $shown['state'] ?? null,
             'customer_group' => $data['customer_group'] ?? null,
         ];
+    }
+
+    /**
+     * An import of this kind, loaded here rather than by route-model binding,
+     * which runs before the business is set and so finds no tenant's rows.
+     */
+    private static function find(string $kind, string $id): Import
+    {
+        return Import::query()->whereKey($id)->where('kind', $kind)->firstOrFail();
     }
 
     /**

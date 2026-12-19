@@ -38,6 +38,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 
 - Every tenant-owned table has `tenant_id`, `ENABLE` and `FORCE ROW LEVEL SECURITY`, and a policy on `current_setting('app.tenant_id', true)`. It has a composite `(tenant_id, id)` foreign-key target, and `tenant_id` leads every unique index. Create it with `App\Database\TenantSchema::create()`, `::foreignUuid()` and `::unique()`; never hand-roll this. The architecture test `TenantTablesTest` names any table that breaks a rule (ADR 0014).
 - Switch tenants only through `App\Tenancy\TenantContext` (`run()` always restores the previous context). Never add a setting or policy that bypasses tenant isolation: any session can set a custom setting. New policies may only narrow access; the tenant policy is RESTRICTIVE.
+- Controllers take a tenant row's ID as a `string` and load it themselves: route-model binding runs before `InitializeTenantFromSession`, so it sees no tenant's rows and answers 404.
 - Tenant-specific cache keys include the tenant ID; there is no cache bootstrapper (ADR 0014).
 - Under row-level security, only leakproof operators use indexes (ADR 0014, V5). On tenant tables:
   - filter with `=`, date or timestamp ranges, and integer ranges;
