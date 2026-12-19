@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
-import { formatRupees } from '@/lib/money';
+import { formatSignedRupees } from '@/lib/money';
 import type { PriceRow } from '@/lib/price-lists';
 import { rowLabel, rupees } from '@/lib/price-lists';
 import { cn } from '@/lib/utils';
@@ -93,6 +93,8 @@ type Unit = {
     id: string;
     name: string;
     symbol: string;
+    /** After "per" or "/": "pc" where symbol is "pcs". */
+    per_symbol: string;
     decimals: number;
     kind: UnitKind;
 };
@@ -457,7 +459,7 @@ function StockOnHand({ item, stock }: { item: Item; stock: ItemStock }) {
                                             <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                                                 {row.value_paise === null
                                                     ? ''
-                                                    : formatRupees(
+                                                    : formatSignedRupees(
                                                           row.value_paise,
                                                       )}
                                             </td>
@@ -726,6 +728,7 @@ function ItemDetails({
         item?.kind ?? 'goods',
     );
     const [taxRateId, setTaxRateId] = useState(item?.tax_rate_id ?? '');
+    const [unitId, setUnitId] = useState('');
     const [includesTax, setIncludesTax] = useState(
         item?.prices_include_tax ?? pricesIncludeTax,
     );
@@ -867,7 +870,10 @@ function ItemDetails({
                                     name="base_unit_id"
                                     required
                                     className={selectClass}
-                                    defaultValue=""
+                                    value={unitId}
+                                    onChange={(event) =>
+                                        setUnitId(event.target.value)
+                                    }
                                 >
                                     <option value="" disabled>
                                         {t('Choose the unit')}
@@ -1012,6 +1018,10 @@ function ItemDetails({
                             </legend>
                             <PriceFields
                                 idPrefix="new-item"
+                                unit={
+                                    units.find((unit) => unit.id === unitId)
+                                        ?.per_symbol
+                                }
                                 canSeeCost={canSeeCost}
                                 errors={errors}
                             />
@@ -1192,12 +1202,15 @@ function HsnPanel({
 
 function PriceFields({
     idPrefix,
+    unit,
     variant,
     canSeeCost,
     locked = false,
     errors,
 }: {
     idPrefix: string;
+    /** The base unit after "per", once known: "Cost per kg". */
+    unit?: string;
     variant?: Variant;
     canSeeCost: boolean;
     locked?: boolean;
@@ -1239,7 +1252,11 @@ function PriceFields({
             {canSeeCost && (
                 <FormField
                     id={`${idPrefix}-cost`}
-                    label={t('Cost (₹, optional)')}
+                    label={
+                        unit === undefined
+                            ? t('Cost (₹, optional)')
+                            : t('Cost per :unit (₹, optional)', { unit })
+                    }
                     error={errors.cost}
                 >
                     <Input
@@ -1395,6 +1412,7 @@ function Variants({
                             />
                             <PriceFields
                                 idPrefix="new-variant"
+                                unit={item.base_unit.per_symbol}
                                 canSeeCost={canSeeCost}
                                 errors={errors}
                             />
@@ -1511,6 +1529,7 @@ function VariantCard({
                             )}
                             <PriceFields
                                 idPrefix={`variant-${variant.id}`}
+                                unit={item.base_unit.per_symbol}
                                 variant={variant}
                                 canSeeCost={canSeeCost}
                                 locked={!canManageWholeBusiness}

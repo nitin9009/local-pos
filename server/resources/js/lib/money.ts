@@ -52,6 +52,14 @@ export function formatRupees(paise: number): string {
 }
 
 /**
+ * Like formatRupees, but an amount below zero shows with a minus sign
+ * ("−2,400"), as a stock value is after more went out than came in.
+ */
+export function formatSignedRupees(paise: number): string {
+    return paise < 0 ? `−${formatRupees(-paise)}` : formatRupees(paise);
+}
+
+/**
  * "₹1,234.50", "1234.5" or "12" → 123450, 123450 or 1200 paise; null when it
  * isn't rupees with up to two digits of paise. Like App\Support\Rupees.
  */

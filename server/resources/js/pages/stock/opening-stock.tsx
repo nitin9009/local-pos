@@ -56,7 +56,8 @@ type FoundItem = {
         cost_paise: number | null;
         has_cost: boolean;
     }[];
-    packs: { id: string; unit: string; factor: string }[];
+    /** unit names the pack ("Bag"); per_unit goes after "/" ("bag"). */
+    packs: { id: string; unit: string; per_unit: string; factor: string }[];
 };
 
 type ItemLookup = { search: string; items: FoundItem[] };
@@ -562,7 +563,7 @@ function LineFields({
     const name = (field: string) => `lines[${index}][${field}]`;
     const error = (field: string) => errors[`lines.${index}.${field}`];
     const pack = line.item.packs.find((one) => one.id === line.packId);
-    const unit = pack === undefined ? line.item.per_unit : pack.unit;
+    const unit = pack === undefined ? line.item.per_unit : pack.per_unit;
     const saved = costPerUnit(line.variant.cost_paise, pack?.factor ?? null);
     const value = valueOf(line);
 

@@ -2,9 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Accounting\FinancialYears;
 use App\Accounting\PostingService;
 use App\Authorization\RolePermissions;
 use App\Business\CompanyService;
+use App\Http\Controllers\Stock\StockController;
 use App\Items\ItemService;
 use App\Models\Branch;
 use App\Models\Company;
@@ -196,6 +198,28 @@ function srQueries(Closure $callback): int
     }
 }
 
+it('lists the summary by item name, then variant options, whatever the case', function () {
+    $this->context->run($this->tenant, function () {
+        $godown = srMain($this->gwalior);
+        $shirt = srItem($this->owner, 'cotton shirt', 'pcs', 100);
+        $large = app(ItemService::class)->addVariant($this->owner, $shirt, ['sku' => null, 'options' => ['Size' => 'L'], 'mrp_paise' => 60_000, 'sale_price_paise' => 50_000, 'cost_paise' => 100], ['Size' => 'M']);
+        $moves = [[$godown, srVariant(srItem($this->owner, 'Zeera', 'kg', 100)), '1', 100]];
+        $moves[] = [$godown, $large, '1', 100];
+        $moves[] = [$godown, srVariant(srItem($this->owner, 'Amla candy', 'kg', 100)), '1', 100];
+        $moves[] = [$godown, srVariant($shirt), '1', 100];
+
+        srRawMoves($this->company, '2026-12-01', $moves);
+    });
+
+    $rows = srProps($this->actingAs($this->keeper)->get(route('stock.index')))['summary']['rows'];
+    expect(array_map(fn (array $row): array => [$row['item'], $row['variant']], $rows))->toBe([
+        ['Amla candy', null],
+        ['cotton shirt', 'L'],
+        ['cotton shirt', 'M'],
+        ['Zeera', null],
+    ]);
+});
+
 it('says what a branch has on hand on a day, and which variants are below zero', function () {
     $this->context->run($this->tenant, function () {
         srOpening($this->keeper, $this->gwalior, ['Basmati rice' => '12.5', 'Neem soap' => '3']);
@@ -270,14 +294,27 @@ it('pages the summary by variant', function () {
     $second = srProps($this->actingAs($this->keeper)->get(route('stock.index', ['after' => $first['summary']['next']])));
     expect($second['summary']['rows'])->toHaveCount(1)
         ->and($second['summary']['later_page'])->toBeTrue()
-        ->and($second['summary']['next'])->toBeNull()
-        ->and($second['summary']['rows'][0]['variant_id'] > $first['summary']['next'])->toBeTrue();
+        ->and($second['summary']['next'])->toBeNull();
+
+    // By name, as the database sorts text, and each item once.
+    $names = [...array_column($first['summary']['rows'], 'item'), ...array_column($second['summary']['rows'], 'item')];
+    $sorted = DB::select('SELECT name FROM unnest(?::text[]) AS name ORDER BY lower(name)', ['{"'.implode('","', $names).'"}']);
+    expect($names)->toBe(array_column($sorted, 'name'))
+        ->and(array_unique($names))->toHaveCount(StockLedger::SUMMARY_PAGE + 1);
+
+    // A search that finds more goods than it narrows to says so.
+    $searched = srProps($this->actingAs($this->keeper)->get(route('stock.index', ['search' => 'Item'])))['summary'];
+    expect($searched['search_limited'])->toBe(StockController::SEARCHED)
+        ->and($searched['rows'])->toHaveCount(StockController::SEARCHED);
+    expect(srProps($this->actingAs($this->keeper)->get(route('stock.index', ['search' => 'Item 101'])))['summary']['search_limited'])->toBeNull();
 });
 
 it('shows a variant’s moves with a running balance, in and out, and what was on hand before', function () {
     $original = $this->context->run($this->tenant, function () {
         $original = srOpening($this->keeper, $this->gwalior, ['Basmati rice' => '50']);
-        app(PostingService::class)->reverse($this->accountant, $original, '2026-04-01', 'Counted twice');
+        // Reversed after 1 Apr was locked: dated 1 Apr, posted on 2 Apr.
+        app(FinancialYears::class)->lock($this->owner, $this->company, '2026-04-01');
+        app(PostingService::class)->reverse($this->accountant, $original, '2026-04-01', 'Counted twice', postOnFirstOpenDay: true);
 
         return $original;
     });
@@ -296,21 +333,32 @@ it('shows a variant’s moves with a running balance, in and out, and what was o
     $statement = $props['statement'];
     expect([$statement['from'], $statement['to'], $statement['opening'], $statement['in'], $statement['out'], $statement['closing'], $statement['brought_forward'], $statement['next']])
         ->toBe(['2026-04-01', '2026-12-10', '0', '50', '50', '0', null, null])
-        ->and(array_map(fn (array $line): array => [$line['number'], $line['kind'], $line['quantity'], $line['balance'], $line['value_paise'], $line['link'], $line['godown']], $statement['lines']))
+        ->and([$statement['opening_value_paise'], $statement['closing_value_paise'], $statement['brought_forward_value_paise']])->toBe([0, 0, null])
+        ->and(array_map(fn (array $line): array => [
+            $line['number'], $line['kind'], $line['posting_date'], $line['document_date'], $line['reported_late'],
+            $line['quantity'], $line['balance'], $line['value_paise'], $line['value_balance_paise'], $line['link'], $line['godown'],
+        ], $statement['lines']))
         ->toBe([
-            [$original->number, 'opening_stock', '50', '50', 450_000, true, 'Main godown'],
-            [$statement['lines'][1]['number'], 'reversal', '-50', '0', -450_000, true, 'Main godown'],
+            [$original->number, 'opening_stock', '2026-04-01', '2026-04-01', false, '50', '50', 450_000, 450_000, true, 'Main godown'],
+            [$statement['lines'][1]['number'], 'reversal', '2026-04-02', '2026-04-01', true, '-50', '0', -450_000, 0, true, 'Main godown'],
         ]);
+
+    // Up to 1 Apr: the value on hand is the opening stock's.
+    $first = srProps($this->actingAs($this->accountant)->get(route('stock.ledger', ['variant' => $rice->id, 'to' => '2026-04-01'])))['statement'];
+    expect([$first['closing'], $first['closing_value_paise']])->toBe(['50', 450_000]);
 
     // Inventory staff can't open vouchers; a viewer sees no values.
     $keeper = srProps($this->actingAs($this->keeper)->get(route('stock.ledger', ['variant' => $rice->id])));
     expect(array_column($keeper['statement']['lines'], 'link'))->toBe([false, false]);
     $blind = srProps($this->actingAs($this->viewer)->get(route('stock.ledger', ['variant' => $rice->id])));
-    expect(array_column($blind['statement']['lines'], 'value_paise'))->toBe([null, null]);
+    expect(array_column($blind['statement']['lines'], 'value_paise'))->toBe([null, null])
+        ->and(array_column($blind['statement']['lines'], 'value_balance_paise'))->toBe([null, null])
+        ->and([$blind['statement']['opening_value_paise'], $blind['statement']['closing_value_paise']])->toBe([null, null]);
 
-    // From the day after: both moves are before it.
-    $later = srProps($this->actingAs($this->accountant)->get(route('stock.ledger', ['variant' => $rice->id, 'from' => '2026-04-02'])));
-    expect([$later['statement']['opening'], $later['statement']['closing'], $later['statement']['lines']])->toBe(['0', '0', []]);
+    // From 2 Apr: the opening stock is before it, worth ₹4,500.
+    $later = srProps($this->actingAs($this->accountant)->get(route('stock.ledger', ['variant' => $rice->id, 'from' => '2026-04-02'])))['statement'];
+    expect([$later['opening'], $later['opening_value_paise'], $later['closing'], $later['closing_value_paise']])->toBe(['50', 450_000, '0', 0])
+        ->and(array_column($later['lines'], 'value_balance_paise'))->toBe([0]);
 
     // An end before the start is refused by its field.
     $this->actingAs($this->accountant)->from(route('stock.index'))
@@ -342,7 +390,10 @@ it('pages a variant’s ledger, carrying the balance forward', function () {
         'after' => $first['next']['id'],
     ])))['statement'];
     expect($second['brought_forward'])->toBe('102')
+        ->and($second['brought_forward_value_paise'])->toBe(408_000)
         ->and(array_column($second['lines'], 'balance'))->toBe(['103', '-7'])
+        ->and(array_column($second['lines'], 'value_balance_paise'))->toBe([412_000, -28_000])
+        ->and($second['closing_value_paise'])->toBe(-28_000)
         ->and($second['next'])->toBeNull();
 
     // The summary agrees: 7 below zero.

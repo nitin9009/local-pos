@@ -65,7 +65,7 @@ const rice = {
             has_cost: true,
         },
     ],
-    packs: [{ id: 'p-1', unit: 'Bag', factor: '25' }],
+    packs: [{ id: 'p-1', unit: 'Bag', per_unit: 'bag', factor: '25' }],
 };
 
 const page: ComponentProps<typeof OpeningStockPage> = {
@@ -120,7 +120,7 @@ describe('Opening stock', () => {
         });
         // ...and per pack: 25 kg at ₹90.
         expect(
-            screen.getByLabelText<HTMLInputElement>('Rate (₹ / Bag)')
+            screen.getByLabelText<HTMLInputElement>('Rate (₹ / bag)')
                 .placeholder,
         ).toBe('2,250');
         expect(

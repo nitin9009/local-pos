@@ -209,6 +209,8 @@ final class OpeningStockController extends Controller
             'packs' => ($packs->get($item->id) ?? collect())->map(fn (ItemPack $pack): array => [
                 'id' => $pack->id,
                 'unit' => DefaultMasters::shownName('units', $pack->unit->system_key, $pack->unit->name),
+                // After "/" in a rate: "₹ / bag", as for the base unit.
+                'per_unit' => DefaultMasters::shownPerSymbol($pack->unit->system_key, $pack->unit->symbol),
                 'factor' => Decimal::trim($pack->factor),
             ])->values()->all(),
         ])->all());

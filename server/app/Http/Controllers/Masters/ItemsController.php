@@ -203,6 +203,8 @@ final class ItemsController extends Controller
                     // For sentences: "Kilograms in one pack".
                     'plural' => DefaultMasters::shownPlural($found->baseUnit->system_key, $found->baseUnit->name),
                     'symbol' => self::unitSymbol($found->baseUnit),
+                    // After "per" or "/": "Cost per pc".
+                    'per_symbol' => DefaultMasters::shownPerSymbol($found->baseUnit->system_key, $found->baseUnit->symbol),
                     'decimals' => $found->baseUnit->decimals,
                     'kind' => UnitKinds::kind($found->baseUnit->uqc_code),
                 ],
@@ -451,6 +453,7 @@ final class ItemsController extends Controller
                 'id' => $unit->id,
                 'name' => self::unitName($unit),
                 'symbol' => self::unitSymbol($unit),
+                'per_symbol' => DefaultMasters::shownPerSymbol($unit->system_key, $unit->symbol),
                 'decimals' => $unit->decimals,
                 // What it counts or measures, for the pack units on offer.
                 'kind' => UnitKinds::kind($unit->uqc_code),
