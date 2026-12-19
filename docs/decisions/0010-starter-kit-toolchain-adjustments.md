@@ -46,3 +46,7 @@ The brief names Vite, ESLint, Pest and Larastan level 8, and says to ask before 
 - Registration was later switched off and removed (ADR 0012).
 - Removing Vite+ means following upstream starter-kit changes by hand. The kit is our code from here on anyway (ADR 0008).
 - Dropping the React Compiler gives up automatic memoisation. It can be added back later as an optimisation if profiling shows a need.
+
+## Amendment (2026-12-19): Node 24 locally too
+
+Point 8 allowed Node 20.19 or later for local work. From now on `engines` is `>=24`, matching `.nvmrc` and CI: Vitest 5 and jsdom 31 need Node 22 or later (undici 8, which jsdom uses, 22.19 or later), and one version everywhere is simpler. `.npmrc` has no `engine-strict`, so an older Node gets a warning from npm, and the front-end tests then fail to start. The local development runbook explains installing Node 24.

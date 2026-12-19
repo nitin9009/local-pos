@@ -43,3 +43,7 @@ Vitest needs a browser-like DOM to render pages for Testing Library and axe-core
 - **`jsdom` 27.4.0**, which point 3 doesn't name. It is Vitest's standard DOM, maintained, and never shipped to users. Vitest 5 and the newest jsdom need Node 22 or later, so these stay on releases that run on Node 20 until local Node is upgraded (CI runs Node 24).
 
 Approved by Nitin on 9 Dec 2026, after #65: jsdom 27.4.0, for tests only. It stays a development dependency and is never part of the built assets.
+
+## Amendment (2026-12-19): Node 24 locally, so jsdom and Vitest can move on
+
+Local Node moves to 24, the version CI uses, and `engines` in the root `package.json` becomes `>=24` (ADR 0010, amendment of the same date). That lifts the hold in the amendment of 9 Dec: Dependabot's #96 (`jsdom` 27 → 31, `vitest` 4 → 5) may be merged. Checked before merging: jsdom 31.3.0 carries SLSA provenance from `github.com/jsdom/jsdom` (tag `v31.3.0`, `.github/workflows/publish.yml`), `npm audit signatures` verifies every package, its `prepare` script doesn't run for registry installs, the root `.npmrc` sets `ignore-scripts=true`, and the 21 Vitest files pass on Node 24 without edits.
