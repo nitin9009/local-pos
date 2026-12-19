@@ -218,6 +218,7 @@ it('skips items already there, saying which columns differ in the file, and neve
 
     $this->actingAs($this->admin)
         ->get(route('imports.items.show', $this->context->run($this->tenant, fn () => Import::query()->where('file_name', 'items-again.csv')->sole()->id)))
+        ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('imports/show')
             ->where('import.status', 'ready')
@@ -456,6 +457,7 @@ it('uploads, shows and confirms through the pages, each behind its kind’s perm
     $this->context->run($this->tenant, fn () => giveRole($accountant, 'accountant'));
 
     $this->actingAs($this->admin)->get(route('imports.items.index'))
+        ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('imports/index')
             ->where('kind', 'items')
@@ -476,6 +478,7 @@ it('uploads, shows and confirms through the pages, each behind its kind’s perm
     $response->assertRedirect(route('imports.items.show', $import->id));
 
     $this->actingAs($this->admin)->get(route('imports.items.show', $import->id))
+        ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('imports/show')
             ->where('import.status', 'ready')
