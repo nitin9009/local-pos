@@ -180,6 +180,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - services refuse with `FieldErrors` (collected with `Refusals`), and controllers pass them on through `AttemptsChanges`.
 - Destructive actions ask first in the page (`ConfirmAction`), never with a browser dialog. Whatever can be archived can be restored, audited, with the same rights.
 - Front-end tests are Vitest in jsdom, with Inertia mocked by `resources/js/test/inertia.tsx`; axe checks the masters pages. Run `npm test` from the repository root.
+  - Page tests live in `resources/js/test/pages/`, mirroring the page's path; never put a test (or any non-page file) under `resources/js/pages/`: every file there is built as a page.
+  - CI fails unless every page has its own entry in the Vite manifest and no test is built (`scripts/check-vite-manifest.mjs`), and unless every page name the server renders has its file (`InertiaPagesTest`).
 - Dates go only through `@/lib/dates` ("4 Dec 2026, 7:07 pm", never 4/12/2026; `DateFormatsTest`). Whole-rupee amounts are typed and shown with Indian grouping through `@/lib/money` and stored as paise.
 - Shared components and tokens go in `packages/ui`.
 - Fonts are self-hosted woff2 under `server/resources/fonts` (with their licence), declared with `@font-face`; never fetch fonts or other assets at build time. CI and the deploy package build assets with no network (`scripts/offline.sh`), and the CSP keeps `font-src 'self'`.

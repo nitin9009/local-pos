@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (found on staging after #83)
+
+- **The Vouchers list failed with a server error (500)** from #81 until this fix: its page was missing from the Vite manifest. The Inertia Vite plugin builds every file under `resources/js/pages/` as a page, including the page tests kept there, and with a test importing it the Vouchers page lost its own manifest entry.
+  - Page tests moved to `resources/js/test/pages/`, so nothing under `pages/` is a test.
+  - CI and the release package now fail unless every page has a manifest entry and no test is built (`scripts/check-vite-manifest.mjs`).
+  - A unit test checks that every page the server renders has its file (`InertiaPagesTest`).
+
 ### Added (PR-14a: the stock ledger and opening stock, ADR 0032)
 
 - **Stock → Opening stock:** what each item had in a branch's main godown on the day the books begin.
