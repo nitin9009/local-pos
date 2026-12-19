@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import { formatQuantity } from '@/lib/quantity';
 import type { PriceRow } from '@/lib/price-lists';
 import { rowLabel, rupees } from '@/lib/price-lists';
 import { cn } from '@/lib/utils';
@@ -154,6 +155,8 @@ type Props = {
 /** On hand today at each branch whose stock the user can see (ADR 0032). */
 type ItemStock = {
     unit: string;
+    /** The unit for exactly one: "pc". */
+    per_unit: string;
     rows: {
         branch_id: string;
         branch: string;
@@ -445,10 +448,11 @@ function StockOnHand({ item, stock }: { item: Item; stock: ItemStock }) {
                                                     'font-semibold text-destructive',
                                             )}
                                         >
-                                            {t(':quantity :unit', {
-                                                quantity: row.quantity,
-                                                unit: stock.unit,
-                                            })}
+                                            {formatQuantity(
+                                                row.quantity,
+                                                stock.unit,
+                                                stock.per_unit,
+                                            )}
                                             {row.below_zero && (
                                                 <span className="block text-xs font-normal">
                                                     {t('Below zero')}

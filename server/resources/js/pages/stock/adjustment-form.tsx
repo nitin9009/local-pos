@@ -21,7 +21,12 @@ import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
-import { lineValue } from '@/lib/stock-value';
+import {
+    formatQuantity,
+    fromThousandths,
+    signedThousandths,
+} from '@/lib/quantity';
+import { lineValue, ratioHalfUp, thousandths } from '@/lib/stock-value';
 import { cn } from '@/lib/utils';
 import { index, create, store } from '@/routes/stock-adjustments';
 
@@ -44,8 +49,15 @@ type Variant = FoundVariant & {
     on_hand: string | null;
     /** Value on hand ÷ quantity, per base unit; only with cost visibility. */
     average_paise: number | null;
-    /** How a line of it is valued: a rate is typed only when neither. */
+    /** How a line written off is valued: a rate is typed only when neither. */
     valued_by: 'average' | 'saved' | null;
+    /**
+     * How a line found is valued: below zero, what brings the stock up to
+     * zero goes at the average it went out at, and any more as below.
+     */
+    valued_by_in: 'average' | 'saved' | 'below_zero' | null;
+    /** What the stock below zero is worth; only with stock.view and cost visibility. */
+    hole_paise: number | null;
 };
 
 type Props = {
@@ -65,6 +77,9 @@ type Line = {
     packId: string;
     rate: string;
 };
+
+/** A line writing off more than is on hand: thousandths of the base unit. */
+type Shortfall = { onHand: number; below: number };
 
 const MAX_LINES = 500;
 
@@ -175,7 +190,12 @@ function AdjustmentForm({
     const [lines, setLines] = useState<Line[]>([]);
     const [reason, setReason] = useState('');
     const lateId = useId();
+    const belowId = useId();
     const chosen = reasons.find((one) => one.key === reason);
+    // Valued as stock out until a reason says otherwise.
+    const out = chosen?.out ?? true;
+    const short =
+        chosen?.out === true ? shortfalls(lines) : new Map<number, Shortfall>();
 
     const add = (item: FoundItem<Variant>, variant: Variant) => {
         const key = nextKey.current++;
@@ -316,9 +336,12 @@ function AdjustmentForm({
                             variant.on_hand === null
                                 ? []
                                 : [
-                                      t('On hand :quantity :unit', {
-                                          quantity: variant.on_hand,
-                                          unit: item.unit,
+                                      t('On hand :quantity', {
+                                          quantity: formatQuantity(
+                                              variant.on_hand,
+                                              item.unit,
+                                              item.per_unit,
+                                          ),
                                       }),
                                   ]
                         }
@@ -341,6 +364,8 @@ function AdjustmentForm({
                                 key={line.key}
                                 index={i}
                                 line={line}
+                                out={out}
+                                shortfall={short.get(line.key)}
                                 canSeeCost={canSeeCost}
                                 errors={errors}
                                 onChange={(values) => change(line.key, values)}
@@ -373,6 +398,28 @@ function AdjustmentForm({
                         />
                     </FormField>
 
+                    {(short.size > 0 || errors.below_zero !== undefined) && (
+                        <div className="grid max-w-xl gap-1">
+                            <div className="flex items-center gap-2">
+                                <input
+                                    id={belowId}
+                                    type="checkbox"
+                                    name="below_zero"
+                                    value="1"
+                                    aria-describedby={`${belowId}-error`}
+                                    className="size-4"
+                                />
+                                <label htmlFor={belowId} className="text-sm">
+                                    {t('I know, write it off anyway')}
+                                </label>
+                            </div>
+                            <InputError
+                                id={`${belowId}-error`}
+                                message={errors.below_zero}
+                            />
+                        </div>
+                    )}
+
                     <div>
                         <Button type="submit" disabled={processing}>
                             {t('Save the adjustment')}
@@ -384,9 +431,120 @@ function AdjustmentForm({
     );
 }
 
+/** A line's quantity in thousandths of the base unit, or null while it isn't one. */
+function baseMilli(line: Line): number | null {
+    const entered = thousandths(line.quantity);
+    const pack = line.item.packs.find((one) => one.id === line.packId);
+
+    if (entered === null || pack === undefined) {
+        return entered;
+    }
+
+    const factor = thousandths(pack.factor);
+
+    return factor === null ? null : ratioHalfUp(entered, factor, 1000);
+}
+
+/**
+ * The lines that write off more than is on hand, each by what the lines
+ * before it leave, as the server checks them. Only where the quantity on
+ * hand may be seen.
+ */
+function shortfalls(lines: Line[]): Map<number, Shortfall> {
+    const found = new Map<number, Shortfall>();
+    const left = new Map<string, number | null>();
+
+    for (const line of lines) {
+        const { on_hand: onHand, id } = line.variant;
+        const start = left.has(id)
+            ? (left.get(id) ?? null)
+            : onHand === null
+              ? null
+              : signedThousandths(onHand);
+        const milli = baseMilli(line);
+
+        if (start === null || milli === null) {
+            continue;
+        }
+
+        left.set(id, start - milli);
+
+        if (milli > start) {
+            found.set(line.key, { onHand: start, below: milli - start });
+        }
+    }
+
+    return found;
+}
+
+/**
+ * About what a line will be worth: the server works it out again when
+ * saved. Found stock below zero fills the hole at its own average first.
+ */
+function estimate(
+    line: Line,
+    valuedBy: Variant['valued_by_in'],
+    typesRate: boolean,
+): number | null {
+    const { variant } = line;
+    const factor =
+        line.item.packs.find((one) => one.id === line.packId)?.factor ?? null;
+
+    if (valuedBy !== 'below_zero') {
+        return lineValue({
+            quantity: line.quantity,
+            factor,
+            rate: typesRate ? line.rate : '',
+            costPaise:
+                valuedBy === 'average'
+                    ? variant.average_paise
+                    : variant.cost_paise,
+        });
+    }
+
+    const base = baseMilli(line);
+    const onHand =
+        variant.on_hand === null ? null : signedThousandths(variant.on_hand);
+
+    if (
+        base === null ||
+        onHand === null ||
+        onHand >= 0 ||
+        variant.hole_paise === null
+    ) {
+        return null;
+    }
+
+    const filled = Math.min(base, -onHand);
+    const hole =
+        filled === -onHand
+            ? variant.hole_paise
+            : ratioHalfUp(variant.hole_paise, filled, -onHand);
+    const rest = base - filled;
+
+    if (rest === 0) {
+        return hole;
+    }
+
+    if (variant.cost_paise !== null && variant.cost_paise > 0) {
+        return hole + ratioHalfUp(variant.cost_paise, rest, 1000);
+    }
+
+    const typed = lineValue({
+        quantity: line.quantity,
+        factor,
+        rate: line.rate,
+        costPaise: null,
+    });
+
+    return typed === null ? null : hole + ratioHalfUp(typed, rest, base);
+}
+
 function LineFields({
     index,
     line,
+    out,
+    shortfall,
     canSeeCost,
     errors,
     onChange,
@@ -394,6 +552,8 @@ function LineFields({
 }: {
     index: number;
     line: Line;
+    out: boolean;
+    shortfall: Shortfall | undefined;
     canSeeCost: boolean;
     errors: Partial<Record<string, string>>;
     onChange: (values: Partial<Line>) => void;
@@ -405,20 +565,17 @@ function LineFields({
     const error = (field: string) => errors[`lines.${index}.${field}`];
     const pack = line.item.packs.find((one) => one.id === line.packId);
     const unit = pack === undefined ? line.item.per_unit : pack.per_unit;
-    const { valued_by: valuedBy } = line.variant;
-    const typesRate = valuedBy === null && canSeeCost;
-    // About what it will be worth: the server works it out again when saved.
-    const value = canSeeCost
-        ? lineValue({
-              quantity: line.quantity,
-              factor: pack?.factor ?? null,
-              rate: typesRate ? line.rate : '',
-              costPaise:
-                  valuedBy === 'average'
-                      ? line.variant.average_paise
-                      : line.variant.cost_paise,
-          })
-        : null;
+    const valuedBy = out ? line.variant.valued_by : line.variant.valued_by_in;
+    // Below zero without a saved cost, a rate for any more than fills it.
+    const holeRate = valuedBy === 'below_zero' && !line.variant.has_cost;
+    const typesRate = canSeeCost && (valuedBy === null || holeRate);
+    const value = canSeeCost ? estimate(line, valuedBy, typesRate) : null;
+    const shown = (milli: number) =>
+        formatQuantity(
+            fromThousandths(milli),
+            line.item.unit,
+            line.item.per_unit,
+        );
 
     return (
         <div
@@ -437,9 +594,12 @@ function LineFields({
                 </span>
                 {line.variant.on_hand !== null && (
                     <span className="text-muted-foreground">
-                        {t('On hand :quantity :unit', {
-                            quantity: line.variant.on_hand,
-                            unit: line.item.unit,
+                        {t('On hand :quantity', {
+                            quantity: formatQuantity(
+                                line.variant.on_hand,
+                                line.item.unit,
+                                line.item.per_unit,
+                            ),
                         })}
                     </span>
                 )}
@@ -450,7 +610,11 @@ function LineFields({
                             'font-medium text-destructive',
                     )}
                 >
-                    <Valuation line={line} canSeeCost={canSeeCost} />
+                    <Valuation
+                        line={line}
+                        valuedBy={valuedBy}
+                        canSeeCost={canSeeCost}
+                    />
                 </span>
                 <InputError
                     id={`${prefix}-remove-error`}
@@ -465,6 +629,9 @@ function LineFields({
                     name={name('quantity')}
                     // Without a rate field, a refusal of the rate leads here.
                     data-field={typesRate ? undefined : `lines.${index}.rate`}
+                    aria-describedby={
+                        shortfall === undefined ? undefined : `${prefix}-below`
+                    }
                     inputMode="decimal"
                     autoComplete="off"
                     value={line.quantity}
@@ -477,6 +644,27 @@ function LineFields({
                     id={`${prefix}-quantity-error`}
                     message={error('quantity')}
                 />
+                {/* Said before saving; once refused, the refusal says it. */}
+                {shortfall !== undefined && error('quantity') === undefined && (
+                    <p
+                        id={`${prefix}-below`}
+                        role="status"
+                        className="rounded-md border border-warning-foreground/40 bg-warning px-2 py-1 text-sm text-warning-foreground"
+                    >
+                        {shortfall.onHand > 0
+                            ? t(
+                                  'Only :quantity on hand: stock will go :below below zero.',
+                                  {
+                                      quantity: shown(shortfall.onHand),
+                                      below: shown(shortfall.below),
+                                  },
+                              )
+                            : t(
+                                  'None on hand: stock will go :below below zero.',
+                                  { below: shown(shortfall.below) },
+                              )}
+                    </p>
+                )}
             </div>
 
             <div className="grid gap-2">
@@ -511,7 +699,12 @@ function LineFields({
                 {typesRate && (
                     <>
                         <Label htmlFor={`${prefix}-rate`}>
-                            {t('Rate (₹ / :unit)', { unit })}
+                            {holeRate
+                                ? t(
+                                      'Rate for any more than brings the stock up to zero (₹ / :unit)',
+                                      { unit },
+                                  )
+                                : t('Rate (₹ / :unit)', { unit })}
                         </Label>
                         <Input
                             id={`${prefix}-rate`}
@@ -556,11 +749,43 @@ function LineFields({
 }
 
 /** How the line will be valued, as the server will do it today. */
-function Valuation({ line, canSeeCost }: { line: Line; canSeeCost: boolean }) {
+function Valuation({
+    line,
+    valuedBy,
+    canSeeCost,
+}: {
+    line: Line;
+    valuedBy: Variant['valued_by_in'];
+    canSeeCost: boolean;
+}) {
     const { t } = useTrans();
     const { variant, item } = line;
 
-    if (variant.valued_by === 'average') {
+    if (valuedBy === 'below_zero') {
+        if (variant.has_cost) {
+            return canSeeCost && variant.cost_paise !== null
+                ? t(
+                      'Stock is below zero: up to zero at the average cost it went out at, any more at its saved cost, ₹:amount / :unit.',
+                      {
+                          amount: formatRupees(variant.cost_paise),
+                          unit: item.per_unit,
+                      },
+                  )
+                : t(
+                      'Stock is below zero: up to zero at the average cost it went out at, any more at its saved cost.',
+                  );
+        }
+
+        return canSeeCost
+            ? t(
+                  'Stock is below zero: up to zero at the average cost it went out at. Enter a rate for any more.',
+              )
+            : t(
+                  'Stock is below zero: up to zero at the average cost it went out at. For any more, ask someone who can see costs to enter its rate.',
+              );
+    }
+
+    if (valuedBy === 'average') {
         return canSeeCost && variant.average_paise !== null
             ? t('At the average cost of what is on hand, ₹:amount / :unit.', {
                   amount: formatRupees(variant.average_paise),
@@ -569,7 +794,7 @@ function Valuation({ line, canSeeCost }: { line: Line; canSeeCost: boolean }) {
             : t('At the average cost of what is on hand.');
     }
 
-    if (variant.valued_by === 'saved') {
+    if (valuedBy === 'saved') {
         return canSeeCost && variant.cost_paise !== null
             ? t('At its saved cost, ₹:amount / :unit.', {
                   amount: formatRupees(variant.cost_paise),

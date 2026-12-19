@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Stock;
 
+use App\Masters\DefaultMasters;
 use InvalidArgumentException;
 
 /**
@@ -23,6 +24,20 @@ final class Quantity
         $milli = (int) $match[2] * 1000 + (int) str_pad($match[3] ?? '', 3, '0');
 
         return $match[1] === '-' ? -$milli : $milli;
+    }
+
+    /**
+     * Thousandths shown with their unit, for a reader: "12.5 kg", "−2 kg"
+     * (a minus sign, not a hyphen), and the singular for exactly one,
+     * "1 pc", where the unit has one (DefaultMasters::shownPerSymbol).
+     */
+    public static function shown(int $milli, ?string $unitKey, string $symbol): string
+    {
+        $unit = abs($milli) === 1000
+            ? DefaultMasters::shownPerSymbol($unitKey, $symbol)
+            : DefaultMasters::shownSymbol($unitKey, $symbol);
+
+        return ($milli < 0 ? '−' : '').self::fromMilli(abs($milli)).' '.$unit;
     }
 
     /** Thousandths → "12.5", "-3" or "0". */

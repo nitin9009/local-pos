@@ -244,6 +244,7 @@ describe('One voucher', () => {
             godown: 'Main godown',
             quantity: '12.5',
             unit: 'kg',
+            per_unit: 'kg',
             value_paise: 125000,
         };
         const opening = {
@@ -284,6 +285,28 @@ describe('One voucher', () => {
         expect(out?.textContent).toContain('50 kg out');
         expect(out?.textContent).toContain('2,400');
         expect(out?.textContent).not.toContain('-');
+        cleanup();
+
+        // One piece: the singular.
+        render(
+            <VoucherPage
+                {...opening}
+                voucher={{
+                    ...opening.voucher,
+                    stock: [
+                        {
+                            ...stockLine,
+                            quantity: '1',
+                            unit: 'pcs',
+                            per_unit: 'pc',
+                        },
+                    ],
+                }}
+            />,
+        );
+        expect(
+            screen.getByText('Basmati rice').closest('tr')?.textContent,
+        ).toContain('1 pc in');
         cleanup();
 
         render(

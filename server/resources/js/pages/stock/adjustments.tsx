@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import { formatQuantity } from '@/lib/quantity';
 import { cn } from '@/lib/utils';
 import { ledger } from '@/routes/stock';
 import { create, index } from '@/routes/stock-adjustments';
@@ -41,6 +42,8 @@ type Row = {
         item: string;
         variant: string | null;
         unit: string;
+        /** The unit for exactly one: "pc". */
+        per_unit: string;
         /** In the base unit, "-" in front for stock out. */
         quantity: string;
         value_paise: number | null;
@@ -381,9 +384,6 @@ function AdjustmentRows({
     return (
         <tbody className="border-t">
             {row.lines.map((line, i) => {
-                const out = line.quantity.startsWith('-');
-                const size = out ? line.quantity.slice(1) : line.quantity;
-
                 return (
                     <tr
                         key={line.id}
@@ -443,10 +443,11 @@ function AdjustmentRows({
                             )}
                         </td>
                         <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                            {t(':quantity :unit', {
-                                quantity: out ? `−${size}` : size,
-                                unit: line.unit,
-                            })}
+                            {formatQuantity(
+                                line.quantity,
+                                line.unit,
+                                line.per_unit,
+                            )}
                         </td>
                         {canSeeCost && (
                             <td className="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell">

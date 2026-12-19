@@ -604,6 +604,7 @@ it('shows a voucher’s stock, and flags the difference in opening balances on t
                 'godown' => 'Main godown',
                 'quantity' => '12.5',
                 'unit' => 'kg',
+                'per_unit' => 'kg',
                 'value_paise' => 112_500,
             ]]));
 

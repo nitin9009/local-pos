@@ -178,6 +178,7 @@ return [
         'financial_year' => 'financial year',
         'fingerprint_start' => 'first characters of the key code',
         'first_open_day' => '“first open day” choice',
+        'below_zero' => '“I know, write it off anyway” choice',
         'format' => 'invoice number format',
         'from' => 'start date',
         'fixed' => 'fixed price filter',

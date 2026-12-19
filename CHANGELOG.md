@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after testing #88 on staging)
+
+- **Stock found while it is below zero** now brings it up to zero at the average value it went below zero at, and only the rest at the saved cost or a typed rate. Before, if the saved cost had changed since the write-off, the item ended at nil stock with a value left over.
+- **The stock ledger fits a 1024px window:** the unit is in the In, Out and Balance headings ("Balance (kg)") rather than in every cell, and the voucher's kind and godown, and a "reported late" badge, wrap.
+- **Quantities below zero show a minus sign,** "−2 kg", as values do, and one piece reads "1 pc", everywhere stock is shown.
+
+### Added (after testing #88 on staging)
+
+- **Writing off more than is on hand** now says so before saving ("Only 10 kg on hand: stock will go 2 kg below zero.") to anyone who can see the stock, and needs "I know, write it off anyway" ticked.
+- **The nightly books check** also reports any item at a branch with nothing on hand but a value left over.
+
 ### Added (stock adjustments, ADR 0032 amendment)
 
 - **Stock → Adjust stock:** write stock off with a reason (damaged, past its expiry date, short in a count, stolen, given as a gift or free sample, or other with a note), or add stock found in a count, at a branch's main godown. Each saving posts one voucher in its own series (SA/26-27/00001): Dr Stock written off, Cr Stock, or Dr Stock, Cr Stock found.

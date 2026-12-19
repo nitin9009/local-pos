@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 use App\Accounting\FinancialYears;
 use App\Accounting\PostingService;
+use App\Accounting\StockDraftLine;
+use App\Accounting\VoucherDraft;
 use App\Authorization\RolePermissions;
 use App\Business\CompanyService;
 use App\Items\ItemService;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Godown;
 use App\Models\Item;
 use App\Models\ItemVariant;
 use App\Models\Role;
@@ -31,6 +34,7 @@ use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -120,9 +124,9 @@ function saOpening(User $actor, Branch $branch, array $rows): Voucher
 }
 
 /** @param list<array<string, mixed>> $rows */
-function saAdjust(User $actor, Branch $branch, string $reason, array $rows, string $date = '2026-12-10', ?string $note = null, bool $firstOpenDay = false, ?string $entry = null): Voucher
+function saAdjust(User $actor, Branch $branch, string $reason, array $rows, string $date = '2026-12-10', ?string $note = null, bool $firstOpenDay = false, ?string $entry = null, bool $belowZero = false): Voucher
 {
-    return app(StockAdjustments::class)->post($actor, $branch, $entry ?? (string) Str::uuid7(), $reason, $note, $date, $firstOpenDay, $rows);
+    return app(StockAdjustments::class)->post($actor, $branch, $entry ?? (string) Str::uuid7(), $reason, $note, $date, $firstOpenDay, $rows, $belowZero);
 }
 
 /**
@@ -202,17 +206,19 @@ it('rounds half up once, and takes the whole value left with the whole quantity,
     });
 });
 
-it('writes off more than is on hand, below zero, the rest at the same average, and finds it again at the saved cost', function () {
+it('writes off more than is on hand, below zero, the rest at the same average, and fills the hole at its own average', function () {
     $this->context->run($this->tenant, function () {
         saOpening($this->keeper, $this->gwalior, [saRow($this->rice, '10')]);
 
         // 10 kg worth ₹900, and 2 kg more at ₹90 a kg.
-        $theft = saAdjust($this->keeper, $this->gwalior, 'theft', [saRow($this->rice, '12')]);
+        $theft = saAdjust($this->keeper, $this->gwalior, 'theft', [saRow($this->rice, '12')], belowZero: true);
         expect($theft->total_paise)->toBe(108_000)
             ->and(saOnHand($this->gwalior, $this->rice))->toBe(['quantity' => -2_000, 'value_paise' => -18_000])
             ->and(app(StockLedger::class)->belowZeroCount($this->gwalior, '2026-12-10'))->toBe(1);
 
-        // Nothing on hand to average: the saved cost.
+        // The saved cost changed since: the hole is still filled at its own
+        // average, ₹90 a kg, so nothing is left over at nil stock.
+        DB::table('item_variants')->where('id', saVariant($this->rice)->id)->update(['cost_paise' => 12_000]);
         $found = saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->rice, '2')]);
         expect($found->total_paise)->toBe(18_000)
             ->and($found->lines()->get()->map(fn (VoucherLine $line): array => [$line->account_id, $line->debit_paise, $line->credit_paise])->all())
@@ -230,6 +236,68 @@ it('writes off more than is on hand, below zero, the rest at the same average, a
     });
 });
 
+it('fills a hole below zero at its average and values only the rest at the saved cost or a typed rate', function () {
+    $this->context->run($this->tenant, function () {
+        // 2 pieces of soap at ₹40, then 5 written off: 3 below zero, worth −₹120.
+        saOpening($this->keeper, $this->gwalior, [saRow($this->soap, '2')]);
+        saAdjust($this->keeper, $this->gwalior, 'shortage', [saRow($this->soap, '5')], belowZero: true);
+        DB::table('item_variants')->where('id', saVariant($this->soap)->id)->update(['cost_paise' => 5_000]);
+
+        // One piece fills a third of the hole, at its average.
+        expect(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->soap, '1')])->total_paise)->toBe(4_000)
+            // The two left fill it, and two more go at the new saved cost.
+            ->and(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->soap, '4')])->total_paise)->toBe(8_000 + 10_000)
+            ->and(saOnHand($this->gwalior, $this->soap))->toBe(['quantity' => 2_000, 'value_paise' => 10_000]);
+
+        // Loose sugar has no saved cost: a typed rate for what is beyond the hole, and only for that.
+        saOpening($this->keeper, $this->gwalior, [saRow($this->sugar, '1', '40')]);
+        saAdjust($this->keeper, $this->gwalior, 'damage', [saRow($this->sugar, '3')], belowZero: true);
+        expect(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '2', '45')]))
+            ->toBe(['lines.0.rate' => 'This item is valued from its stock on hand or its saved cost. Leave the rate empty.'])
+            ->and(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '3')]))->toHaveKey('lines.0.rate')
+            ->and(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '3', '45')])->total_paise)->toBe(8_000 + 4_500)
+            ->and(saOnHand($this->gwalior, $this->sugar))->toBe(['quantity' => 1_000, 'value_paise' => 4_500]);
+    });
+});
+
+it('asks a user who sees the stock to confirm a write-off that takes it below zero, and nobody else', function () {
+    $this->context->run($this->tenant, function () {
+        saOpening($this->keeper, $this->gwalior, [saRow($this->rice, '10')]);
+
+        $tick = 'If these quantities are right, tick “I know, write it off anyway”.';
+        expect(saRefusals($this->keeper, $this->gwalior, 'theft', [saRow($this->rice, '12')]))
+            ->toBe(['lines.0.quantity' => 'Only 10 kg on hand: stock will go 2 kg below zero.', 'below_zero' => $tick])
+            // Each line by what is left after the lines before it.
+            ->and(saRefusals($this->keeper, $this->gwalior, 'damage', [saRow($this->rice, '9'), saRow($this->rice, '2'), saRow($this->soap, '1')]))
+            ->toBe([
+                'lines.1.quantity' => 'Only 1 kg on hand: stock will go 1 kg below zero.',
+                'lines.2.quantity' => 'None on hand: stock will go 1 pc below zero.',
+                'below_zero' => $tick,
+            ])
+            // Found stock never goes below zero.
+            ->and(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->rice, '12')]))->toBe([])
+            ->and(saOnHand($this->gwalior, $this->rice)['quantity'])->toBe(22_000);
+
+        // Not told how much there is, so never asked.
+        expect(saAdjust($this->blind, $this->gwalior, 'theft', [saRow($this->soap, '1')])->total_paise)->toBe(4_000);
+    });
+
+    $post = fn (array $extra) => $this->actingAs($this->keeper)->post(route('stock-adjustments.store'), [
+        'branch_id' => $this->gwalior->id,
+        'entry_id' => (string) Str::uuid7(),
+        'reason' => 'theft',
+        'document_date' => '2026-12-10',
+        'lines' => [saRowOutside($this, 'rice', '25')],
+    ] + $extra);
+
+    $post([])->assertSessionHasErrors([
+        'lines.0.quantity' => 'Only 22 kg on hand: stock will go 3 kg below zero.',
+        'below_zero' => 'If these quantities are right, tick “I know, write it off anyway”.',
+    ]);
+    $post(['below_zero' => '1'])->assertSessionHasNoErrors();
+    expect($this->context->run($this->tenant, fn (): array => saOnHand($this->gwalior, $this->rice)))->toBe(['quantity' => -3_000, 'value_paise' => -27_000]);
+});
+
 it('uses the saved cost with nothing on hand, takes a typed rate only where there is neither, and only from someone who may see costs', function () {
     $this->context->run($this->tenant, function () {
         $saved = saAdjust($this->blind, $this->gwalior, 'gift_sample', [saRow($this->rice, '0.5')]);
@@ -237,12 +305,12 @@ it('uses the saved cost with nothing on hand, takes a typed rate only where ther
 
         expect(saRefusals($this->blind, $this->gwalior, 'damage', [saRow($this->sugar, '1')]))
             ->toBe(['lines.0.rate' => 'There is none of this item on hand to value it by, and it has no saved cost. Ask someone who can see costs to enter its rate.'])
-            ->and(saRefusals($this->keeper, $this->gwalior, 'damage', [saRow($this->sugar, '1')]))
+            ->and(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '1')]))
             ->toBe(['lines.0.rate' => 'There is none of this item on hand to value it by, and it has no saved cost. Enter its rate.'])
             ->and(saRefusals($this->blind, $this->gwalior, 'damage', [saRow($this->sugar, '1', '40')]))
             ->toBe(['lines.0.rate' => 'Your role doesn’t allow “Cost and margin visibility”, so the stock’s own cost is used. Leave the rate empty.'])
             // A rate isn't typed over the stock's own cost.
-            ->and(saRefusals($this->keeper, $this->gwalior, 'damage', [saRow($this->rice, '1', '10')]))
+            ->and(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->rice, '1', '10')]))
             ->toBe(['lines.0.rate' => 'This item is valued from its stock on hand or its saved cost. Leave the rate empty.'])
             ->and(Voucher::query()->where('kind', 'stock_adjustment')->count())->toBe(1);
 
@@ -327,6 +395,28 @@ it('needs stock.adjust at the branch, and never posts for support access', funct
     ])->assertSessionHasErrors(['stock_adjustment']);
 });
 
+it('has books:check report stock with nothing on hand and a value left over', function () {
+    $variant = $this->context->run($this->tenant, function (): string {
+        saOpening($this->keeper, $this->gwalior, [saRow($this->soap, '1')]);
+        $variant = saVariant($this->soap)->id;
+        $godown = Godown::query()->where('branch_id', $this->gwalior->id)->where('code', 'MAIN')->sole()->id;
+        // Valued some other way than AdjustmentValue: ₹15 of the ₹40 is left behind.
+        app(PostingService::class)->postStockAdjustment($this->keeper, $this->gwalior,
+            new VoucherDraft('stock_adjustment', 'stock_adjustment', (string) Str::uuid7(), '2026-12-10', [], stockLines: [new StockDraftLine($godown, $variant, '-1', 0)]),
+            true, fn (): array => [new StockDraftLine($godown, $variant, '-1', -2_500)]);
+
+        return $variant;
+    });
+
+    Log::spy();
+    $this->artisan('books:check')
+        ->expectsOutputToContain('Checked 1 company trial balance(s) in 1 business(es); 1 problem(s).')
+        ->assertFailed();
+
+    Log::shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => $message === 'books:check found stock with nothing on hand but a value left over.'
+        && $context === ['tenant_id' => $this->tenant->id, 'company_id' => $this->company->id, 'branch_id' => $this->gwalior->id, 'variant_id' => $variant, 'value_paise' => 1_500]);
+});
+
 /** A row built outside the tenant context, for a request. */
 function saRowOutside(object $test, string $item, string $quantity, ?string $rate = null): array
 {
@@ -374,13 +464,22 @@ it('shows the form with the reasons, and finds goods with their stock and how th
         ->get(route('stock-adjustments.create', ['item_search' => 'Basmati'])));
     $this->flushHeaders();
     expect($response->json('props.itemLookup.items.0.variants.0'))
-        ->toMatchArray(['on_hand' => '10', 'average_paise' => 8_000, 'valued_by' => 'average', 'cost_paise' => 9_000]);
+        ->toMatchArray(['on_hand' => '10', 'average_paise' => 8_000, 'valued_by' => 'average', 'valued_by_in' => 'average', 'hole_paise' => null, 'cost_paise' => 9_000]);
 
     // No stock.view, no cost visibility: neither the quantity nor the cost.
     expect(saLookup($this, $this->blind, 'Basmati')->json('props.itemLookup.items.0.variants.0'))
         ->toMatchArray(['on_hand' => null, 'average_paise' => null, 'valued_by' => 'average', 'cost_paise' => null])
         ->and(saLookup($this, $this->blind, 'Loose sugar')->json('props.itemLookup.items.0.variants.0'))
-        ->toMatchArray(['on_hand' => null, 'valued_by' => null, 'has_cost' => false]);
+        ->toMatchArray(['on_hand' => null, 'valued_by' => null, 'valued_by_in' => null, 'has_cost' => false]);
+
+    // Soap written off with none on hand: 2 pieces below zero, worth −₹80.
+    // Found soap fills that at its own average; the hole's value only to
+    // someone who sees both the stock and its cost.
+    $this->context->run($this->tenant, fn () => saAdjust($this->keeper, $this->gwalior, 'damage', [saRow($this->soap, '2')], belowZero: true));
+    expect(saLookup($this, $this->keeper, 'Neem soap')->json('props.itemLookup.items.0.variants.0'))
+        ->toMatchArray(['on_hand' => '-2', 'average_paise' => null, 'valued_by' => 'saved', 'valued_by_in' => 'below_zero', 'hole_paise' => 8_000])
+        ->and(saLookup($this, $this->blind, 'Neem soap')->json('props.itemLookup.items.0.variants.0'))
+        ->toMatchArray(['on_hand' => null, 'valued_by_in' => 'below_zero', 'hole_paise' => null]);
 });
 
 it('saves from the form, says so, and posts in the same number of queries however many lines', function () {
