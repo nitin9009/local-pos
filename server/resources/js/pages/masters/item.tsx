@@ -13,8 +13,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
+import { formatRupees } from '@/lib/money';
 import type { PriceRow } from '@/lib/price-lists';
 import { rowLabel, rupees } from '@/lib/price-lists';
+import { cn } from '@/lib/utils';
 import {
     archive as archiveItem,
     create as createItem,
@@ -34,6 +36,7 @@ import {
     store as storePack,
     update as updatePack,
 } from '@/routes/items/packs';
+import { ledger as stockLedger } from '@/routes/stock';
 import {
     archive as archiveVariant,
     restore as restoreVariant,
@@ -143,6 +146,21 @@ type Props = {
     canManageWholeBusiness: boolean;
     canSeeCost: boolean;
     hsnLookup?: HsnLookup;
+    /** Goods only, and null without the right to see stock anywhere. */
+    stock?: ItemStock | null;
+};
+/** On hand today at each branch whose stock the user can see (ADR 0032). */
+type ItemStock = {
+    unit: string;
+    rows: {
+        branch_id: string;
+        branch: string;
+        variant_id: string;
+        variant: string | null;
+        quantity: string;
+        below_zero: boolean;
+        value_paise: number | null;
+    }[];
 };
 
 const selectClass =
@@ -301,6 +319,12 @@ export default function ItemPage(props: Props) {
                                             lists={props.priceLists}
                                         />
                                     )}
+                                {props.stock && (
+                                    <StockOnHand
+                                        item={item}
+                                        stock={props.stock}
+                                    />
+                                )}
                                 {canManageWholeBusiness && (
                                     <div>
                                         <ConfirmAction
@@ -323,6 +347,148 @@ export default function ItemPage(props: Props) {
                 )}
             </div>
         </>
+    );
+}
+
+/**
+ * What the item has on hand today at each branch the user can see stock
+ * at, each variant a row, with a link to its stock ledger there.
+ */
+function StockOnHand({ item, stock }: { item: Item; stock: ItemStock }) {
+    const { t } = useTrans();
+    const showVariant = stock.rows.some((row) => row.variant !== null);
+    const showValue = stock.rows.some((row) => row.value_paise !== null);
+
+    return (
+        <section aria-labelledby="item-stock" className="grid gap-3">
+            <h2 id="item-stock" className="text-lg font-semibold">
+                {t('Stock on hand')}
+            </h2>
+            {stock.rows.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                    {t(
+                        'No stock has come in or gone out at the branches you can see.',
+                    )}
+                </p>
+            ) : (
+                <div className="overflow-x-auto rounded-xl border">
+                    <table className="w-full text-left text-sm">
+                        <caption className="sr-only">
+                            {t('On hand today at each branch')}
+                        </caption>
+                        <thead className="bg-muted text-muted-foreground">
+                            <tr>
+                                <th
+                                    scope="col"
+                                    className="px-3 py-2 font-medium"
+                                >
+                                    {t('Branch')}
+                                </th>
+                                {showVariant && (
+                                    <th
+                                        scope="col"
+                                        className="px-3 py-2 font-medium"
+                                    >
+                                        {t('Variant')}
+                                    </th>
+                                )}
+                                <th
+                                    scope="col"
+                                    className="px-3 py-2 text-right font-medium"
+                                >
+                                    {t('On hand')}
+                                </th>
+                                {showValue && (
+                                    <th
+                                        scope="col"
+                                        className="px-3 py-2 text-right font-medium"
+                                    >
+                                        {t('Value (₹)')}
+                                    </th>
+                                )}
+                                <th scope="col" className="px-3 py-2">
+                                    <span className="sr-only">
+                                        {t('Stock ledger')}
+                                    </span>
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {stock.rows.map((row) => {
+                                const what =
+                                    row.variant === null
+                                        ? row.branch
+                                        : t(':variant at :branch', {
+                                              variant: row.variant,
+                                              branch: row.branch,
+                                          });
+
+                                return (
+                                    <tr
+                                        key={`${row.branch_id}-${row.variant_id}`}
+                                        className="border-t"
+                                    >
+                                        <td className="px-3 py-2">
+                                            {row.branch}
+                                        </td>
+                                        {showVariant && (
+                                            <td className="px-3 py-2">
+                                                {row.variant ?? ''}
+                                            </td>
+                                        )}
+                                        <td
+                                            className={cn(
+                                                'px-3 py-2 text-right whitespace-nowrap tabular-nums',
+                                                row.below_zero &&
+                                                    'font-semibold text-destructive',
+                                            )}
+                                        >
+                                            {t(':quantity :unit', {
+                                                quantity: row.quantity,
+                                                unit: stock.unit,
+                                            })}
+                                            {row.below_zero && (
+                                                <span className="block text-xs font-normal">
+                                                    {t('Below zero')}
+                                                </span>
+                                            )}
+                                        </td>
+                                        {showValue && (
+                                            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+                                                {row.value_paise === null
+                                                    ? ''
+                                                    : formatRupees(
+                                                          row.value_paise,
+                                                      )}
+                                            </td>
+                                        )}
+                                        <td className="px-3 py-2 text-right">
+                                            <Link
+                                                href={stockLedger.url(
+                                                    row.variant_id,
+                                                    {
+                                                        query: {
+                                                            branch: row.branch_id,
+                                                        },
+                                                    },
+                                                )}
+                                                aria-label={t(
+                                                    'Stock ledger of :item, :what',
+                                                    { item: item.name, what },
+                                                )}
+                                                className="underline underline-offset-4"
+                                            >
+                                                {t('Stock ledger')}
+                                            </Link>
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+        </section>
     );
 }
 

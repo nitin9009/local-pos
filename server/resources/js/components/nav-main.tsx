@@ -22,6 +22,7 @@ import {
     Tags,
     Users,
     UsersRound,
+    Warehouse,
 } from 'lucide-react';
 import {
     SidebarGroup,
@@ -54,6 +55,7 @@ export const navIcons: Record<string, LucideIcon> = {
     'notebook-pen': NotebookPen,
     scale: Scale,
     boxes: Boxes,
+    warehouse: Warehouse,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };

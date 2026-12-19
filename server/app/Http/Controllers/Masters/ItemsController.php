@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Masters;
 
 use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Stock\BranchOptions;
 use App\Items\ItemAccess;
 use App\Items\ItemList;
 use App\Items\ItemService;
@@ -27,6 +28,9 @@ use App\Pricing\PriceListAccess;
 use App\Pricing\PriceListReader;
 use App\Pricing\PriceRows;
 use App\Settings\Settings;
+use App\Stock\Quantity;
+use App\Stock\StockAccess;
+use App\Stock\StockLedger;
 use App\Support\Decimal;
 use App\Support\Rupees;
 use App\Tax\HsnCodes;
@@ -59,6 +63,8 @@ final class ItemsController extends Controller
         private readonly TaxRates $rates,
         private readonly PriceListReader $priceLists,
         private readonly PriceListAccess $priceListAccess,
+        private readonly StockAccess $stock,
+        private readonly StockLedger $ledger,
     ) {}
 
     /**
@@ -240,8 +246,45 @@ final class ItemsController extends Controller
             ],
             'pricesIncludeTax' => $found->prices_include_tax,
             'priceLists' => $this->priceListAccess->canView($user) && ! $found->isArchived() ? $this->priceListRows($found, $seeCost) : null,
+            'stock' => $found->kind === 'goods' ? $this->stockOnHand($user, $found, $seeCost) : null,
             ...$this->formOptions($request, $user),
         ]);
+    }
+
+    /**
+     * On hand of each variant at each branch whose stock the user may see
+     * (ADR 0032), today: null without stock.view anywhere. Two queries for
+     * the branches, one for the stock.
+     *
+     * @return array{unit: string, rows: list<array{branch_id: string, branch: string, variant_id: string, variant: string|null, quantity: string, below_zero: bool, value_paise: int|null}>}|null
+     */
+    private function stockOnHand(User $user, Item $item, bool $seeCost): ?array
+    {
+        $branches = $this->stock->viewableBranches($user);
+
+        if ($branches === []) {
+            return null;
+        }
+
+        $names = array_column(BranchOptions::of($branches), 'name', 'id');
+        // Archived variants too: they may still have stock.
+        $labels = $item->variants->mapWithKeys(fn (ItemVariant $variant): array => [
+            $variant->id => $variant->options === [] ? null : implode(', ', array_values($variant->options)),
+        ])->all();
+        $rows = $this->ledger->onHandAt(array_keys($labels), $branches, TaxRates::today()->toDateString());
+
+        return [
+            'unit' => self::unitSymbol($item->baseUnit),
+            'rows' => array_map(fn (array $row): array => [
+                'branch_id' => $row['branch_id'],
+                'branch' => $names[$row['branch_id']] ?? '',
+                'variant_id' => $row['variant_id'],
+                'variant' => $labels[$row['variant_id']] ?? null,
+                'quantity' => Quantity::fromMilli($row['quantity']),
+                'below_zero' => $row['quantity'] < 0,
+                'value_paise' => $seeCost ? $row['value_paise'] : null,
+            ], $rows),
+        ];
     }
 
     public function update(Request $request, #[CurrentUser] User $user, string $item): RedirectResponse

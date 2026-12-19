@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (PR-14b: reading stock, ADR 0032 amendment)
+
+- **Stock → Stock summary:** what a branch has on hand on any day, each variant in its base unit, with its value for those who can see costs. Search by name, barcode or SKU, and pick the branch.
+- **Below zero:** the variants where more went out than came in, with their count beside the filter.
+- **A stock ledger for each variant at a branch:** every move in or out between two days, with what was on hand before, a running balance, In, Out and what is on hand at the end, linked to each voucher for those who can see accounts.
+- **The item page** shows stock on hand today at each branch you can see, with a link to each stock ledger.
+- Seeing stock needs "See stock levels and movements" at the branch; support mode can read it.
+
+### Changed (PR-14b)
+
+- **Rates read "₹300 / pc",** not "₹300 per pcs": the saved cost in opening stock search results and the rate label use the unit's singular symbol.
+- **Opening stock search results group an item's variants under its name,** each with its own Add button, SKU and saved cost.
+
 ### Changed (after testing #83 on staging, ADR 0032 amendment)
 
 - **Opening stock, for those who can see costs:**

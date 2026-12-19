@@ -532,6 +532,7 @@ it('shows the page with the branch’s books, finds goods with their units, and 
     $lookup = $response->json('props.itemLookup');
     expect($lookup['items'])->toHaveCount(1)
         ->and($lookup['items'][0]['unit'])->toBe('kg')
+        ->and($lookup['items'][0]['per_unit'])->toBe('kg')
         ->and($lookup['items'][0]['decimals'])->toBe(3)
         ->and($lookup['items'][0]['variants'][0]['cost_paise'])->toBe(9_000)
         ->and($lookup['items'][0]['packs'])->toBe([['id' => $this->bag->id, 'unit' => 'Bag', 'factor' => '25']]);

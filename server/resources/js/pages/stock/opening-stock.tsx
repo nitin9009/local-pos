@@ -2,6 +2,8 @@ import { EmptyState } from '@local-pos/ui';
 import { Form, Head, Link, router } from '@inertiajs/react';
 import { Boxes } from 'lucide-react';
 import { useRef, useState } from 'react';
+import type { BranchOption } from '@/components/branch-picker';
+import BranchPicker from '@/components/branch-picker';
 import FormErrors from '@/components/form-errors';
 import FormField from '@/components/form-field';
 import Heading from '@/components/heading';
@@ -19,8 +21,6 @@ import { cn } from '@/lib/utils';
 import { index as financialYears } from '@/routes/financial-years';
 import { create, store } from '@/routes/opening-stock';
 import { show } from '@/routes/vouchers';
-
-type BranchOption = { id: string; name: string };
 
 type Book = {
     branch_id: string;
@@ -46,6 +46,8 @@ type FoundItem = {
     id: string;
     name: string;
     unit: string;
+    /** The unit after "/" in a rate: "pc" where unit is "pcs". */
+    per_unit: string;
     decimals: number;
     variants: {
         id: string;
@@ -113,6 +115,7 @@ export default function OpeningStockPage({
                 <BranchPicker
                     branches={branches}
                     current={book?.branch_id ?? null}
+                    href={(id) => create.url({ query: { branch: id } })}
                 />
                 {book === null ? (
                     <EmptyState
@@ -186,44 +189,6 @@ export default function OpeningStockPage({
                 )}
             </div>
         </>
-    );
-}
-
-function BranchPicker({
-    branches,
-    current,
-}: {
-    branches: BranchOption[];
-    current: string | null;
-}) {
-    const { t } = useTrans();
-
-    if (branches.length < 2) {
-        return null;
-    }
-
-    return (
-        <nav aria-label={t('Branch')}>
-            <ul className="flex flex-wrap gap-2">
-                {branches.map((branch) => (
-                    <li key={branch.id}>
-                        <Link
-                            href={create.url({ query: { branch: branch.id } })}
-                            aria-current={
-                                branch.id === current ? 'page' : undefined
-                            }
-                            className={cn(
-                                'inline-block rounded-md border px-3 py-1.5 text-sm hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none',
-                                branch.id === current &&
-                                    'border-primary font-semibold',
-                            )}
-                        >
-                            {branch.name}
-                        </Link>
-                    </li>
-                ))}
-            </ul>
-        </nav>
     );
 }
 
@@ -361,45 +326,15 @@ function OpeningForm({
                                         {t('No match.')}
                                     </li>
                                 )}
-                                {found.flatMap((item) =>
-                                    item.variants.map((variant) => (
-                                        <li
-                                            key={variant.id}
-                                            className="flex flex-wrap items-center gap-x-2"
-                                        >
-                                            <Button
-                                                type="button"
-                                                variant="ghost"
-                                                size="sm"
-                                                aria-describedby={`found-${variant.id}`}
-                                                disabled={
-                                                    lines.length >= MAX_LINES
-                                                }
-                                                onClick={() =>
-                                                    add(item, variant)
-                                                }
-                                            >
-                                                {t('Add :item', {
-                                                    item: itemName(
-                                                        item,
-                                                        variant,
-                                                    ),
-                                                })}
-                                            </Button>
-                                            <span
-                                                id={`found-${variant.id}`}
-                                                className="text-sm text-muted-foreground"
-                                            >
-                                                {foundDetails(
-                                                    item,
-                                                    variant,
-                                                    canSeeCost,
-                                                    t,
-                                                )}
-                                            </span>
-                                        </li>
-                                    )),
-                                )}
+                                {found.map((item) => (
+                                    <FoundItemRow
+                                        key={item.id}
+                                        item={item}
+                                        canSeeCost={canSeeCost}
+                                        full={lines.length >= MAX_LINES}
+                                        onAdd={(variant) => add(item, variant)}
+                                    />
+                                ))}
                             </ul>
                         )}
                     </div>
@@ -461,14 +396,88 @@ function OpeningForm({
     );
 }
 
-/** "Counted in kg · SKU RICE-1 · Saved cost ₹90 per kg": tells similar names apart. */
+/**
+ * One item a search found. Stock is kept by variant, so each variant is
+ * added on its own; an item with several lists them under its name.
+ */
+function FoundItemRow({
+    item,
+    canSeeCost,
+    full,
+    onAdd,
+}: {
+    item: FoundItem;
+    canSeeCost: boolean;
+    full: boolean;
+    onAdd: (variant: FoundItem['variants'][number]) => void;
+}) {
+    const { t } = useTrans();
+    const grouped =
+        item.variants.length > 1 ||
+        item.variants.some((variant) => variant.label !== null);
+
+    const addButton = (variant: FoundItem['variants'][number]) => {
+        const details = foundDetails(item, variant, canSeeCost, t, !grouped);
+
+        return (
+            <span className="flex flex-wrap items-center gap-x-2">
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-describedby={
+                        details === '' ? undefined : `found-${variant.id}`
+                    }
+                    disabled={full}
+                    onClick={() => onAdd(variant)}
+                >
+                    {t('Add :item', { item: itemName(item, variant) })}
+                </Button>
+                {details !== '' && (
+                    <span
+                        id={`found-${variant.id}`}
+                        className="text-sm text-muted-foreground"
+                    >
+                        {details}
+                    </span>
+                )}
+            </span>
+        );
+    };
+
+    if (!grouped) {
+        return <li>{addButton(item.variants[0])}</li>;
+    }
+
+    return (
+        <li className="grid gap-1 py-1">
+            <p className="text-sm">
+                <span className="font-medium">{item.name}</span>{' '}
+                <span className="text-muted-foreground">
+                    {t('Counted in :unit', { unit: item.unit })}
+                </span>
+            </p>
+            <ul
+                aria-label={t('Variants of :item', { item: item.name })}
+                className="grid gap-1 ps-4"
+            >
+                {item.variants.map((variant) => (
+                    <li key={variant.id}>{addButton(variant)}</li>
+                ))}
+            </ul>
+        </li>
+    );
+}
+
+/** "Counted in kg · SKU RICE-1 · Saved cost ₹90 / kg": tells similar items apart. */
 function foundDetails(
     item: FoundItem,
     variant: FoundItem['variants'][number],
     canSeeCost: boolean,
     t: (text: string, replace?: Replacements) => string,
+    withUnit: boolean,
 ): string {
-    const parts = [t('Counted in :unit', { unit: item.unit })];
+    const parts = withUnit ? [t('Counted in :unit', { unit: item.unit })] : [];
 
     if (variant.sku !== null) {
         parts.push(t('SKU :sku', { sku: variant.sku }));
@@ -477,9 +486,9 @@ function foundDetails(
     if (canSeeCost) {
         parts.push(
             variant.cost_paise !== null && variant.cost_paise > 0
-                ? t('Saved cost ₹:amount per :unit', {
+                ? t('Saved cost ₹:amount / :unit', {
                       amount: formatRupees(variant.cost_paise),
-                      unit: item.unit,
+                      unit: item.per_unit,
                   })
                 : t('No saved cost'),
         );
@@ -553,7 +562,7 @@ function LineFields({
     const name = (field: string) => `lines[${index}][${field}]`;
     const error = (field: string) => errors[`lines.${index}.${field}`];
     const pack = line.item.packs.find((one) => one.id === line.packId);
-    const unit = pack === undefined ? line.item.unit : pack.unit;
+    const unit = pack === undefined ? line.item.per_unit : pack.unit;
     const saved = costPerUnit(line.variant.cost_paise, pack?.factor ?? null);
     const value = valueOf(line);
 
@@ -647,7 +656,7 @@ function LineFields({
             {canSeeCost ? (
                 <div className="grid gap-2">
                     <Label htmlFor={`${prefix}-rate`}>
-                        {t('Rate (₹ per :unit)', { unit })}
+                        {t('Rate (₹ / :unit)', { unit })}
                     </Label>
                     <Input
                         id={`${prefix}-rate`}

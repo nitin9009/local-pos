@@ -65,6 +65,15 @@ final readonly class DefaultMasters
         'bottle' => 'Bottles',
     ];
 
+    /**
+     * system_key => the symbol for one, where it differs: "₹300 / pc", not
+     * "₹300 / pcs".
+     */
+    public const UNIT_SINGULAR_SYMBOLS = [
+        'pcs' => 'pc',
+        'nos' => 'no.',
+    ];
+
     /** system_key => [from unit, to unit, factor]: 1 from = factor to. */
     public const CONVERSIONS = [
         'kg_g' => ['kg', 'g', '1000'],
@@ -167,6 +176,19 @@ final readonly class DefaultMasters
         $default = $systemKey === null ? null : (self::UNITS[$systemKey][1] ?? null);
 
         return $default !== null && $default === $symbol ? (string) __($default) : $symbol;
+    }
+
+    /**
+     * A unit's symbol after "/" in a rate ("₹300 / pc"): the singular for a
+     * default that has one, otherwise as shownSymbol().
+     */
+    public static function shownPerSymbol(?string $systemKey, string $symbol): string
+    {
+        $default = $systemKey === null ? null : (self::UNITS[$systemKey][1] ?? null);
+
+        return $default !== null && $default === $symbol && isset(self::UNIT_SINGULAR_SYMBOLS[$systemKey])
+            ? (string) __(self::UNIT_SINGULAR_SYMBOLS[$systemKey])
+            : self::shownSymbol($systemKey, $symbol);
     }
 
     /**

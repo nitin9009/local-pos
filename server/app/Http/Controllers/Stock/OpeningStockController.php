@@ -64,16 +64,9 @@ final class OpeningStockController extends Controller
         $branch = self::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
         $seeCost = $this->items->canSeeCost($user);
         $search = trim((string) ($input['item_search'] ?? ''));
-        // Branches are named with their company when there are several.
-        $several = count(array_unique(array_map(fn (Branch $one): string => $one->company_id, $branches))) > 1;
 
         return Inertia::render('stock/opening-stock', [
-            'branches' => array_map(fn (Branch $one): array => [
-                'id' => $one->id,
-                'name' => $several
-                    ? __(':branch, :company', ['branch' => $one->name, 'company' => $one->company instanceof Company ? $one->company->name : ''])
-                    : $one->name,
-            ], $branches),
+            'branches' => BranchOptions::of($branches),
             'book' => $branch === null ? null : $this->book($user, $branch, $seeCost),
             'canSeeCost' => $seeCost,
             // A new ID for each visit: sending the same entry twice posts it once.
@@ -204,6 +197,7 @@ final class OpeningStockController extends Controller
             'id' => $item->id,
             'name' => $item->name,
             'unit' => DefaultMasters::shownSymbol($item->baseUnit->system_key, $item->baseUnit->symbol),
+            'per_unit' => DefaultMasters::shownPerSymbol($item->baseUnit->system_key, $item->baseUnit->symbol),
             'decimals' => $item->baseUnit->decimals ?? 0,
             'variants' => ($variants->get($item->id) ?? collect())->map(fn (ItemVariant $variant): array => [
                 'id' => $variant->id,
