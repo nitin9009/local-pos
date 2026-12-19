@@ -47,10 +47,13 @@ it('shows any unknown address as a 404 page, signed in or not', function () {
             ->where('auth.user.id', $user->id));
 });
 
-it('shows a 419 refused before the web middleware in the visitor’s language, without the app around it', function () {
-    // As a refused CSRF token is: the session started, but neither SetLocale
-    // nor HandleInertiaRequests has run.
-    Route::get('_test/expired', fn () => abort(419))->middleware([StartSession::class]);
+it('answers 404, not 405, to any method at an unknown address', function () {
+    $this->post('/no-such-page')->assertNotFound();
+    $this->put('/no-such-page')->assertNotFound();
+    $this->delete('/no-such-page')->assertNotFound();
+});
+
+it('shows a 419 refused before the web middleware, without the app around it', function () {
     Route::get('_test/expired-bare', fn () => abort(419));
 
     $this->get('_test/expired-bare')
@@ -61,6 +64,14 @@ it('shows a 419 refused before the web middleware in the visitor’s language, w
             ->where('auth.user', null)
             ->where('locale', 'en')
             ->has('translations'));
+});
+
+// A test of its own: the props shared for one request stay shared for the
+// next request in the same test.
+it('shows a 419 in the visitor’s language from the session', function () {
+    // As a refused CSRF token is: the session started, but neither SetLocale
+    // nor HandleInertiaRequests has run.
+    Route::get('_test/expired', fn () => abort(419))->middleware([StartSession::class]);
 
     $this->withSession(['locale' => 'hi'])->get('_test/expired')
         ->assertStatus(419)
@@ -80,5 +91,6 @@ it('leaves JSON and API answers as JSON', function () {
 it('leaves other statuses to Laravel', function () {
     Route::get('_test/teapot', fn () => abort(418));
 
-    $this->get('_test/teapot')->assertStatus(418)->assertDontSee('data-page', false);
+    // Laravel's own page (the debug page in tests) carries no Inertia page.
+    $this->get('_test/teapot')->assertStatus(418)->assertDontSee('"component":"error"', false);
 });

@@ -35,6 +35,7 @@ use App\Http\Controllers\Support\SupportAccessController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
 use App\Http\Middleware\CheckAnonymiseFirst;
 use Illuminate\Auth\Middleware\RequirePassword;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Routing\RouteCollection;
 use Illuminate\Support\Facades\Route;
 
@@ -367,5 +368,12 @@ Route::setRoutes($kept);
 Route::get('user/two-factor-recovery-codes', fn () => abort(404))->name('two-factor.recovery-codes.removed');
 
 // Any other address: a 404 inside the web middleware, so ErrorPage has the
-// shared props and a signed-in user keeps the sidebar. Registered last.
-Route::fallback(fn () => abort(404))->name('not-found');
+// shared props and a signed-in user keeps the sidebar. Every method but
+// OPTIONS, so a POST to an address with no route is a 404 too, not a 405
+// (`POST /register`, ADR 0012). It only refuses, so it skips the CSRF check:
+// an unknown address is a 404, never "Page expired".
+Route::match(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'], '{fallbackPlaceholder}', fn () => abort(404))
+    ->where('fallbackPlaceholder', '.*')
+    ->fallback()
+    ->withoutMiddleware(PreventRequestForgery::class)
+    ->name('not-found');

@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed (after the role tests on staging)
 
-- **"No access", "Page not found" and "Page expired" are pages of the app,** translated, with a link to the dashboard and, for a signed-in user, the sidebar. They replace Laravel's bare "403 | This action is unauthorized." The status codes are unchanged, and API answers stay JSON.
+- **"No access", "Page not found" and "Page expired" are pages of the app,** translated, with a link to the dashboard and, for a signed-in user, the sidebar. They replace Laravel's bare "403 | This action is unauthorized." The status codes are unchanged, and API answers stay JSON. An address with no route answers 404 to every method, so a POST, PUT or DELETE where only a GET exists is a 404 now, not a 405.
 - **A just-sent invitation says "Sending"** until its email goes, instead of "Expired · Expired on —".
 - **Disabled drop-downs look disabled** (dimmed, with a not-allowed cursor), like the other fields: for example the item's tax rate for a user who can't change tax.
 

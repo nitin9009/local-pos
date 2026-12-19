@@ -107,14 +107,16 @@ class ProfileUpdateTest extends TestCase
 
     public function test_accounts_cannot_be_deleted_through_settings()
     {
-        // Users are deactivated, never deleted (ADR 0018): there is no route for it.
+        // Users are deactivated, never deleted (ADR 0018): there is no route for
+        // it. A method no route has is a 404 (the fallback route answers every
+        // method), not a 405.
         $user = User::factory()->create();
 
         $this->assertFalse(Route::has('profile.destroy'));
 
         $this->actingAs($user)
             ->delete('/settings/profile', ['password' => 'password'])
-            ->assertMethodNotAllowed();
+            ->assertNotFound();
 
         $this->assertNotNull($user->fresh());
     }

@@ -11,9 +11,7 @@ use Carbon\CarbonImmutable;
  * token or expiry: it is being sent, not expired ("Expired · Expired on —"
  * right after sending, before this).
  */
-it('is sending until the email goes, then pending, expired, accepted or revoked', function (string $class) {
-    /** @var MemberInvitation|TenantInvitation $invitation */
-    $invitation = new $class;
+it('is sending until the email goes, then pending, expired, accepted or revoked', function (MemberInvitation|TenantInvitation $invitation) {
     expect($invitation->status())->toBe('sending')
         ->and($invitation->isPending())->toBeFalse()
         ->and($invitation->isOpen())->toBeTrue();
@@ -30,4 +28,8 @@ it('is sending until the email goes, then pending, expired, accepted or revoked'
 
     $invitation->accepted_at = CarbonImmutable::now();
     expect($invitation->status())->toBe('accepted');
-})->with([MemberInvitation::class, TenantInvitation::class]);
+})->with([
+    // Closures: Pest reads a dataset of model class names before the app boots.
+    'member invitation' => fn () => new MemberInvitation,
+    'owner invitation' => fn () => new TenantInvitation,
+]);
