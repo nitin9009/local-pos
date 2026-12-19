@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatRupees, formatSignedRupees, rupeesToPaise } from '@/lib/money';
+import { formatRupees, rupeesToPaise } from '@/lib/money';
 
 describe('Rupees and paise typed', () => {
     it('Reads rupees with up to two digits of paise, like the server', () => {
@@ -23,9 +23,15 @@ describe('Rupees and paise typed', () => {
     });
 
     it('Shows a value below zero with a minus sign', () => {
-        expect(formatSignedRupees(-240_000)).toBe('−2,400');
-        expect(formatSignedRupees(-5)).toBe('−0.05');
-        expect(formatSignedRupees(0)).toBe('0');
-        expect(formatSignedRupees(1_23_45_600)).toBe('1,23,456');
+        expect(formatRupees(-240_000)).toBe('−2,400');
+        expect(formatRupees(-5)).toBe('−0.05');
+        expect(formatRupees(0)).toBe('0');
+        expect(formatRupees(1_23_45_600)).toBe('1,23,456');
+    });
+
+    it('Throws in development for anything but whole paise', () => {
+        for (const paise of [12.5, Number.NaN, Infinity, 2 ** 53]) {
+            expect(() => formatRupees(paise)).toThrow(RangeError);
+        }
     });
 });

@@ -55,7 +55,7 @@ final class StockController extends Controller
             'after' => ['nullable', 'uuid'],
         ]);
         $branches = $this->stock->viewableBranches($user);
-        $branch = self::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
+        $branch = BranchOptions::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
         $seeCost = $this->items->canSeeCost($user);
 
         return Inertia::render('stock/summary', [
@@ -83,7 +83,7 @@ final class StockController extends Controller
         }
 
         $branches = $this->stock->viewableBranches($user);
-        $branch = self::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
+        $branch = BranchOptions::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
         $seeCost = $this->items->canSeeCost($user);
 
         return Inertia::render('stock/ledger', [
@@ -266,26 +266,5 @@ final class StockController extends Controller
     private static function variantLabel(ItemVariant $variant): ?string
     {
         return $variant->options === [] ? null : implode(', ', array_values($variant->options));
-    }
-
-    /**
-     * The branch asked for, else the first; 404 for one whose stock the
-     * user can't see.
-     *
-     * @param  list<Branch>  $branches
-     */
-    private static function pick(array $branches, ?string $id): ?Branch
-    {
-        if ($id === null) {
-            return $branches[0] ?? null;
-        }
-
-        foreach ($branches as $branch) {
-            if ($branch->id === $id) {
-                return $branch;
-            }
-        }
-
-        abort(404);
     }
 }

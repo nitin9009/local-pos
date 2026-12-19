@@ -15,6 +15,7 @@ use App\Masters\DefaultMasters;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\Party;
+use App\Models\StockAdjustment;
 use App\Models\StockMove;
 use App\Models\User;
 use App\Models\Voucher;
@@ -79,6 +80,10 @@ final class VouchersController extends Controller
         ]);
         // A line's value is its cost: only for those who may see it.
         $seeCost = $items->canSeeCost($user);
+        // Why stock was adjusted (ADR 0032): one query more, for those only.
+        $adjustment = $voucher->kind === 'stock_adjustment'
+            ? StockAdjustment::query()->where('voucher_id', $voucher->id)->first(['id', 'reason', 'note', 'itc_may_need_reversal'])
+            : null;
 
         return Inertia::render('accounting/voucher', [
             'voucher' => [
@@ -115,6 +120,11 @@ final class VouchersController extends Controller
                     'unit' => DefaultMasters::shownSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
                     'value_paise' => $seeCost ? $move->value_paise : null,
                 ])->values()->all(),
+                'adjustment' => $adjustment === null ? null : [
+                    'reason' => $adjustment->reasonLabel(),
+                    'note' => $adjustment->note,
+                    'itc' => $adjustment->itc_may_need_reversal,
+                ],
             ],
             'canReverse' => ! $voucher->isReversal() && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
             'reverseDefaults' => self::reverseDefaults($voucher, $company),

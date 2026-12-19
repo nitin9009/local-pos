@@ -110,3 +110,11 @@ Rules:
 | below zero (more went out than came in) | माइनस में | शून्य से कम, ऋणात्मक |
 | quantity | मात्रा | परिमाण |
 | rate (per unit), cost | रेट, लागत | दर, लागत मूल्य |
+| stock adjustment | स्टॉक एडजस्टमेंट | भंडार समायोजन |
+| write off (stock), written off | राइट-ऑफ़ | बट्टे खाते डालना, अपलिखित |
+| found extra (in a count) | ज़्यादा मिला | अधिशेष, आधिक्य |
+| average cost | औसत लागत | भारित औसत मूल्य |
+| expiry date, past its expiry | एक्सपायरी, एक्सपायरी निकल गई | समाप्ति तिथि, कालातीत |
+| input tax credit (ITC) | इनपुट टैक्स क्रेडिट (ITC) | आगत कर साख |
+| CA (chartered accountant) | CA | सनदी लेखाकार |
+| note (on an entry) | नोट | टिप्पणी |

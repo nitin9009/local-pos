@@ -63,6 +63,8 @@ class PrivilegeGuard
         'voucher_lines' => ['SELECT', 'INSERT'],
         // The stock ledger, posted with its voucher (ADR 0032).
         'stock_moves' => ['SELECT', 'INSERT'],
+        // Why stock was adjusted, written with its voucher (ADR 0032).
+        'stock_adjustments' => ['SELECT', 'INSERT'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the
@@ -136,6 +138,8 @@ class PrivilegeGuard
         'stock_moves_stock_value' => ['function' => 'check_voucher_stock', 'tables' => ['stock_moves']],
         'stock_moves_valid' => ['function' => 'check_stock_move', 'tables' => ['stock_moves']],
         'stock_moves_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['stock_moves']],
+        // Stock adjustments (ADR 0032): the reason is kept as posted.
+        'stock_adjustments_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['stock_adjustments']],
     ];
 
     public const REQUIRED_FUNCTIONS = [

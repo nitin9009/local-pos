@@ -216,6 +216,7 @@ return [
         'narration' => 'नैरेशन',
         'new_pin' => 'नया पिन',
         'nonce' => 'साइन-इन चैलेंज',
+        'note' => 'नोट',
         'options' => 'विकल्प',
         'options.*.name' => 'विकल्प का नाम',
         'options.*.value' => 'विकल्प का मान',

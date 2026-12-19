@@ -8,24 +8,17 @@ use App\Accounting\AccountingAccess;
 use App\Accounting\FinancialYears;
 use App\Http\Controllers\Controller;
 use App\Items\ItemAccess;
-use App\Items\ItemList;
-use App\Masters\DefaultMasters;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Godown;
-use App\Models\Item;
-use App\Models\ItemPack;
-use App\Models\ItemVariant;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Stock\OpeningStock;
 use App\Stock\StockAccess;
-use App\Support\Decimal;
 use App\Support\FieldErrors;
 use App\Tax\TaxRates;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
@@ -41,9 +34,6 @@ use InvalidArgumentException;
  */
 final class OpeningStockController extends Controller
 {
-    /** Items a search shows. */
-    public const FOUND = 20;
-
     /** Opening stock vouchers listed. */
     public const POSTED = 50;
 
@@ -54,14 +44,14 @@ final class OpeningStockController extends Controller
         private readonly AccountingAccess $accounting,
     ) {}
 
-    public function create(Request $request, #[CurrentUser] User $user, ItemList $list): Response
+    public function create(Request $request, #[CurrentUser] User $user, StockItemFinder $finder): Response
     {
         $input = $request->validate([
             'branch' => ['nullable', 'uuid'],
             'item_search' => ['nullable', 'string', 'max:60'],
         ]);
         $branches = $this->stock->adjustableBranches($user);
-        $branch = self::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
+        $branch = BranchOptions::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
         $seeCost = $this->items->canSeeCost($user);
         $search = trim((string) ($input['item_search'] ?? ''));
 
@@ -73,7 +63,7 @@ final class OpeningStockController extends Controller
             'entryId' => (string) Str::uuid7(),
             'itemLookup' => Inertia::optional(fn (): array => [
                 'search' => $search,
-                'items' => $search === '' ? [] : $this->found($list, $search, $seeCost),
+                'items' => $search === '' ? [] : $finder->find($search, $seeCost),
             ]),
         ]);
     }
@@ -104,27 +94,6 @@ final class OpeningStockController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Opening stock saved as :number.', ['number' => $voucher->number])]);
 
         return to_route('opening-stock.create', ['branch' => $branch->id]);
-    }
-
-    /**
-     * The branch asked for, else the first; 404 for one the user can't
-     * change the stock of.
-     *
-     * @param  list<Branch>  $branches
-     */
-    private static function pick(array $branches, ?string $id): ?Branch
-    {
-        if ($id === null) {
-            return $branches[0] ?? null;
-        }
-
-        foreach ($branches as $branch) {
-            if ($branch->id === $id) {
-                return $branch;
-            }
-        }
-
-        abort(404);
     }
 
     /**
@@ -170,49 +139,5 @@ final class OpeningStockController extends Controller
                 'link' => $canOpen,
             ])->values()->all(),
         ];
-    }
-
-    /**
-     * Goods matching the search (name, or barcode and SKU exactly), with
-     * their variants and packs in use: a fixed number of queries.
-     *
-     * @return list<array<string, mixed>>
-     */
-    private function found(ItemList $list, string $search, bool $seeCost): array
-    {
-        $items = $list->page($search, null, null, false, null, self::FOUND, fn (Builder $query) => $query->where('kind', 'goods'))['items'];
-
-        if ($items->isEmpty()) {
-            return [];
-        }
-
-        $ids = $items->pluck('id')->all();
-        $variants = ItemVariant::query()->whereIn('item_id', $ids)->whereNull('archived_at')
-            ->orderByDesc('is_default')->orderBy('id')
-            ->get(['id', 'item_id', 'sku', 'options', 'cost_paise', 'is_default'])->groupBy('item_id');
-        $packs = ItemPack::query()->with('unit:id,name,symbol,system_key')->whereIn('item_id', $ids)->whereNull('archived_at')
-            ->orderBy('factor')->get(['id', 'item_id', 'unit_id', 'factor'])->groupBy('item_id');
-
-        return array_values($items->map(fn (Item $item): array => [
-            'id' => $item->id,
-            'name' => $item->name,
-            'unit' => DefaultMasters::shownSymbol($item->baseUnit->system_key, $item->baseUnit->symbol),
-            'per_unit' => DefaultMasters::shownPerSymbol($item->baseUnit->system_key, $item->baseUnit->symbol),
-            'decimals' => $item->baseUnit->decimals ?? 0,
-            'variants' => ($variants->get($item->id) ?? collect())->map(fn (ItemVariant $variant): array => [
-                'id' => $variant->id,
-                'label' => $variant->options === [] ? null : implode(', ', array_values($variant->options)),
-                'sku' => $variant->sku,
-                'cost_paise' => $seeCost ? $variant->cost_paise : null,
-                'has_cost' => ($variant->cost_paise ?? 0) > 0,
-            ])->values()->all(),
-            'packs' => ($packs->get($item->id) ?? collect())->map(fn (ItemPack $pack): array => [
-                'id' => $pack->id,
-                'unit' => DefaultMasters::shownName('units', $pack->unit->system_key, $pack->unit->name),
-                // After "/" in a rate: "₹ / bag", as for the base unit.
-                'per_unit' => DefaultMasters::shownPerSymbol($pack->unit->system_key, $pack->unit->symbol),
-                'factor' => Decimal::trim($pack->factor),
-            ])->values()->all(),
-        ])->all());
     }
 }

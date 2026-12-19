@@ -17,12 +17,16 @@ namespace App\Accounting;
  *
  * stockLines: the stock it moves (ADR 0032), worth exactly what its lines
  * move the Stock account by.
+ *
+ * meta: anything else the document says that belongs in its content hash
+ * and audit entry, such as a stock adjustment's reason.
  */
 final readonly class VoucherDraft
 {
     /**
      * @param  list<DraftLine>  $lines
      * @param  list<StockDraftLine>  $stockLines
+     * @param  array<string, string|null>  $meta
      */
     public function __construct(
         public string $kind,
@@ -33,12 +37,13 @@ final readonly class VoucherDraft
         public ?string $narration = null,
         public bool $postOnFirstOpenDay = false,
         public array $stockLines = [],
+        public array $meta = [],
     ) {}
 
     /**
-     * A SHA-256 of everything that was sent, in a fixed order. Stock is
-     * included only when there is some, so a voucher without it hashes as
-     * it did before the stock ledger.
+     * A SHA-256 of everything that was sent, in a fixed order. Stock and
+     * meta are included only when there are some, so a voucher without
+     * them hashes as it did before.
      */
     public function hash(): string
     {
@@ -51,6 +56,7 @@ final readonly class VoucherDraft
             ...($this->stockLines === [] ? [] : [
                 'stock' => array_map(fn (StockDraftLine $line): array => $line->canonical(), $this->stockLines),
             ]),
+            ...($this->meta === [] ? [] : ['meta' => $this->meta]),
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
     }
 }

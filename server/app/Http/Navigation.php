@@ -38,6 +38,8 @@ final class Navigation
         ['Masters', 'E-invoicing', 'einvoicing.index', 'file-check', 'taxes.view'],
         ['Stock', 'Stock summary', 'stock.index', 'warehouse', 'stock.view'],
         ['Stock', 'Opening stock', 'opening-stock.create', 'boxes', 'stock.adjust'],
+        ['Stock', 'Adjust stock', 'stock-adjustments.create', 'clipboard-pen', 'stock.adjust'],
+        ['Stock', 'Stock adjustments', 'stock-adjustments.index', 'clipboard-list', 'stock.view'],
         ['Accounts', 'Chart of accounts', 'accounts.index', 'book-open', 'accounts.view'],
         ['Accounts', 'Financial years', 'financial-years.index', 'calendar', 'accounts.view'],
         ['Accounts', 'Vouchers', 'vouchers.index', 'notebook-pen', 'accounts.view'],

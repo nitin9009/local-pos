@@ -109,6 +109,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
             },
         ],
         stock: [],
+        adjustment: null,
     },
     canReverse: true,
     reverseDefaults: {

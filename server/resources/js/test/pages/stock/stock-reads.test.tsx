@@ -269,9 +269,8 @@ describe('Stock ledger', () => {
                 .getAllByRole('cell')
                 .map((cell) => cell.textContent),
         ).toEqual([
-            '1 Apr 2026OB/26-27/00002Opening stock',
-            'OB/26-27/00002Opening stock',
-            'Main godown',
+            '1 Apr 2026OB/26-27/00002Opening stock · Main godown',
+            'OB/26-27/00002Opening stock · Main godown',
             '50 kg',
             '',
             '50 kg',
@@ -284,8 +283,12 @@ describe('Stock ledger', () => {
             within(rows[3])
                 .getAllByRole('cell')
                 .map((cell) => cell.textContent)
-                .slice(3),
+                .slice(2),
         ).toEqual(['', '50 kg', '0 kg', '−2,400', '0']);
+        // No godown column: the table fits the page from 960px.
+        expect(
+            within(table).queryByRole('columnheader', { name: 'Godown' }),
+        ).toBeNull();
         expect(rows[3].textContent).toContain(
             '2 Apr 2026Dated 1 Apr 2026, reported late',
         );

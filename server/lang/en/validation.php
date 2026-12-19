@@ -221,6 +221,7 @@ return [
         'narration' => 'narration',
         'new_pin' => 'new PIN',
         'nonce' => 'sign-in challenge',
+        'note' => 'note',
         'options' => 'options',
         'options.*.name' => 'option’s name',
         'options.*.value' => 'option’s value',

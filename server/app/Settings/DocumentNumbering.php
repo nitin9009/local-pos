@@ -40,6 +40,7 @@ final readonly class DocumentNumbering
         'journal_voucher' => 'JV',
         'opening_voucher' => 'OB',
         'reversal_voucher' => 'RV',
+        'adjustment_voucher' => 'SA',
     ];
 
     private const COMPANY_WIDTH = 5;

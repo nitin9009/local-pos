@@ -13,7 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
-import { formatSignedRupees } from '@/lib/money';
+import { formatRupees } from '@/lib/money';
 import type { PriceRow } from '@/lib/price-lists';
 import { rowLabel, rupees } from '@/lib/price-lists';
 import { cn } from '@/lib/utils';
@@ -459,7 +459,7 @@ function StockOnHand({ item, stock }: { item: Item; stock: ItemStock }) {
                                             <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                                                 {row.value_paise === null
                                                     ? ''
-                                                    : formatSignedRupees(
+                                                    : formatRupees(
                                                           row.value_paise,
                                                       )}
                                             </td>
