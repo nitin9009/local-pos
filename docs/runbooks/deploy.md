@@ -5,7 +5,9 @@ How releases reach `https://pos.adaptiveenterprisesolutions.com`, and what to do
 ## How a deploy works
 
 ```
-push to main → CI green → Deploy workflow (GitHub Actions)
+push to main → Deploy workflow (GitHub Actions)
+  0. Tested? main must be the tree CI passed on its pull request (ADR 0034);
+       otherwise the whole of CI runs first, and nothing deploys unless it passes
   1. build on the runner: composer --no-dev, npm build, REVISION = commit SHA
   2. upload one archive over SSH          → ~/apps/local-pos/uploads/<sha>.tar.gz
   3. prepare on the server (deploy/remote.sh):

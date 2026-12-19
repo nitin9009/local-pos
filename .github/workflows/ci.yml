@@ -1,8 +1,18 @@
 name: CI
 
+# Runs once per pull request push, on the merge of the branch into main. Not on
+# pushes to main: Deploy checks that main is the tree CI tested here, and runs
+# this workflow itself when it isn't (ADR 0034). By hand from any branch.
+#
+# Minutes: GitHub rounds each job up to a whole minute, so checks share as few
+# jobs as possible, and the tiny ones run on the 1-CPU ubuntu-slim runner (a
+# third of the price). Changes only to docs/ and Markdown skip the tests;
+# "CI passed" is the one check that decides.
+
 on:
-  push:
   pull_request:
+  workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
@@ -24,8 +34,64 @@ env:
   DB_OWNER_PASSWORD: pos_owner_ci
 
 jobs:
+  # What the pull request changes, and ADR 0024's reason for support access.
+  changes:
+    name: Changes
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Anything besides docs/ and Markdown?
+        id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files="$(git diff --name-only "$BASE_SHA"...HEAD)"
+          printf '%s\n' "$files"
+          # Any other file, or none at all, runs everything.
+          if printf '%s\n' "$files" | grep -qvE '^docs/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Only docs/ and Markdown changed: the tests are skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # ADR 0024: what support may change is a security decision. A pull
+      # request that touches config/support.php must say, in its description
+      # under "Support write access:", why each change is safe for support.
+      - name: Support write access needs a reason (ADR 0024)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if git diff --quiet "$BASE_SHA"...HEAD -- server/config/support.php; then
+            echo "config/support.php unchanged."
+            exit 0
+          fi
+          # The template's own <!-- hint --> is not a reason.
+          # Only the rest of that one line counts.
+          reason="$(printf '%s\n' "$PR_BODY" | sed 's/<!--.*-->//g' | grep -m1 '^Support write access:' | sed 's/^Support write access:[[:space:]]*//' | tr -d '[:space:]' || true)"
+          if [ -z "$reason" ]; then
+            echo "::error::This pull request changes server/config/support.php. Add 'Support write access:' to its description, followed by why each change is safe for support to have (ADR 0024)."
+            exit 1
+          fi
+          echo "Reason given."
+
   backend:
     name: Backend (PHP 8.4, PostgreSQL 10.23)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -62,6 +128,17 @@ jobs:
           key: composer-${{ runner.os }}-${{ hashFiles('server/composer.lock') }}
           restore-keys: composer-${{ runner.os }}-
 
+      # Pint's and Larastan's result caches: only files changed since the last
+      # run are checked again. Each run saves its own; the newest is restored.
+      - name: Cache Pint and Larastan results
+        uses: actions/cache@v6
+        with:
+          path: |
+            ${{ runner.temp }}/pint.cache
+            /tmp/phpstan
+          key: php-analysis-${{ runner.os }}-${{ hashFiles('server/composer.lock', 'server/phpstan.neon', 'server/pint.json') }}-${{ github.run_id }}
+          restore-keys: php-analysis-${{ runner.os }}-${{ hashFiles('server/composer.lock', 'server/phpstan.neon', 'server/pint.json') }}-
+
       - name: Install PHP dependencies
         run: composer install --no-interaction --no-progress --prefer-dist
 
@@ -71,10 +148,13 @@ jobs:
           php artisan key:generate --ansi
 
       - name: Code style (Pint)
-        run: vendor/bin/pint --test
+        run: vendor/bin/pint --test --parallel --cache-file="$RUNNER_TEMP/pint.cache"
 
       - name: Static analysis (Larastan level 8)
         run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      - name: Composer audit
+        run: composer audit
 
       - name: Create database roles (mirror of the cPanel layout)
         env:
@@ -108,8 +188,8 @@ jobs:
       - name: The privilege check must pass
         run: php artisan db:privileges:check --no-interaction
 
-      # ADR 0021 amendment: the host's 5-minute repair runs from `current`. While
-      # a deploy runs, and after a rollback, that is the previous release, whose
+      # ADR 0021 amendment: the host's repair runs from `current`. While a
+      # deploy runs, and after a rollback, that is the previous release, whose
       # allowlist doesn't know this schema's triggers. Run main's repair against
       # this schema, as the cron would between `prepare` and `activate`; this
       # release's check must still pass afterwards.
@@ -146,45 +226,26 @@ jobs:
       - name: Tests (Pest, as the runtime role)
         run: php artisan test
 
-      - name: Composer audit
-        run: composer audit
-
+  # One job for everything without a database: the release archive is built
+  # exactly as Deploy builds it (assets, manifest check), then the front end
+  # is checked against that install, the archive is unpacked and booted, and
+  # the deploy scripts are exercised.
   frontend:
-    name: Frontend (Node 24)
+    name: Frontend, release package and deploy scripts
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
-      # Wayfinder generates TypeScript route helpers from the Laravel routes.
-      - uses: shivammathur/setup-php@v2
+      # PHP, Node, production Composer dependencies, npm ci, Wayfinder, the
+      # offline Vite build and the manifest check (every page, no tests).
+      - name: Build and package the release
+        id: package
+        uses: ./.github/actions/build-release
         with:
-          php-version: ${{ env.PHP_VERSION }}
-          extensions: pdo_pgsql, intl, bcmath, zip
-          coverage: none
-          tools: composer:v2
-
-      - name: Install PHP dependencies
-        working-directory: server
-        run: composer install --no-interaction --no-progress --prefer-dist
-
-      - name: Prepare environment file
-        working-directory: server
-        run: |
-          cp .env.example .env
-          php artisan key:generate --ansi
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install Node dependencies
-        run: npm ci
-
-      - name: Generate Wayfinder route helpers
-        working-directory: server
-        run: php artisan wayfinder:generate --with-form --no-interaction
+          sha: ${{ github.sha }}
 
       - name: Type check
         run: npm run types:check
@@ -199,26 +260,35 @@ jobs:
       - name: Front-end tests (Vitest, axe)
         run: npm test
 
-      # With the network blocked: the build must not fetch fonts or anything else.
-      - name: Build (Vite, offline)
-        run: bash scripts/offline.sh npm run build
-
-      # Every page has its own manifest entry and no test is built: a page
-      # missing from the manifest is a 500 in production (/vouchers, #81).
-      - name: Vite manifest (every page, no tests)
-        run: |
-          node scripts/check-vite-manifest.mjs --self-test
-          node scripts/check-vite-manifest.mjs server
+      - name: The manifest check catches what it should
+        run: node scripts/check-vite-manifest.mjs --self-test
 
       - name: npm audit
         run: npm audit
 
-  deploy-scripts:
-    name: Deploy scripts (ShellCheck, remote.sh tests)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
+      # A file missing from the package (lang/ was, once) passes every other
+      # check but breaks production.
+      - name: Unpack into a clean directory
+        id: unpack
+        run: |
+          dir="$RUNNER_TEMP/release-smoke"
+          mkdir -p "$dir"
+          tar -xzf "${{ steps.package.outputs.archive }}" -C "$dir"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+      - name: Required paths are in the archive (remote.sh verify-release)
+        run: bash deploy/remote.sh verify-release "${{ steps.unpack.outputs.dir }}"
+
+      - name: Boot the unpacked release and check Hindi, assets and routes
+        working-directory: ${{ steps.unpack.outputs.dir }}
+        run: |
+          # Stand-ins for what shared/ provides on the server.
+          cp "$GITHUB_WORKSPACE/server/.env.example" .env
+          mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs
+          php artisan key:generate --no-interaction
+          php "$GITHUB_WORKSPACE/deploy/tests/release-smoke.php" .
+          # The caches prepare builds on the server must build from the archive too.
+          php artisan optimize --no-interaction
 
       - name: ShellCheck
         run: shellcheck deploy/*.sh deploy/tests/*.sh scripts/*.sh scripts/tests/*.sh
@@ -250,69 +320,22 @@ jobs:
             bash deploy/tests/health-test.sh
           '
 
-  # Builds the archive exactly as the deploy workflow does, unpacks it, and
-  # tests it from there: a file missing from the package (lang/ was, once)
-  # passes every other job but breaks production.
-  release-package:
-    name: Release package (build as deployed, unpack, smoke test)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  # The one check that decides: every job passed, or was skipped because only
+  # docs/ and Markdown changed.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [changes, backend, frontend]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Build and package the release
-        id: package
-        uses: ./.github/actions/build-release
-        with:
-          sha: ${{ github.sha }}
-
-      - name: Unpack into a clean directory
-        id: unpack
-        run: |
-          dir="$RUNNER_TEMP/release-smoke"
-          mkdir -p "$dir"
-          tar -xzf "${{ steps.package.outputs.archive }}" -C "$dir"
-          echo "dir=$dir" >> "$GITHUB_OUTPUT"
-
-      - name: Required paths are in the archive (remote.sh verify-release)
-        run: bash deploy/remote.sh verify-release "${{ steps.unpack.outputs.dir }}"
-
-      - name: Boot the unpacked release and check Hindi, assets and routes
-        working-directory: ${{ steps.unpack.outputs.dir }}
-        run: |
-          # Stand-ins for what shared/ provides on the server.
-          cp "$GITHUB_WORKSPACE/server/.env.example" .env
-          mkdir -p storage/framework/cache storage/framework/sessions storage/framework/views storage/logs
-          php artisan key:generate --no-interaction
-          php "$GITHUB_WORKSPACE/deploy/tests/release-smoke.php" .
-          # The caches prepare builds on the server must build from the archive too.
-          php artisan optimize --no-interaction
-
-  # ADR 0024: what support may change is a security decision. A pull request
-  # that touches config/support.php must say, in its description under
-  # "Support write access:", why each change is safe for support.
-  support-allowlist:
-    name: Support write access needs a reason (ADR 0024)
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Require a reason for changes to config/support.php
+      - name: Every job passed or was skipped
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PR_BODY: ${{ github.event.pull_request.body }}
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || needs.changes.result != 'success' }}
+          RESULTS: changes=${{ needs.changes.result }} backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }}
         run: |
-          if git diff --quiet "$BASE_SHA"...HEAD -- server/config/support.php; then
-            echo "config/support.php unchanged."
-            exit 0
-          fi
-          # The template's own <!-- hint --> is not a reason.
-          # Only the rest of that one line counts.
-          reason="$(printf '%s\n' "$PR_BODY" | sed 's/<!--.*-->//g' | grep -m1 '^Support write access:' | sed 's/^Support write access:[[:space:]]*//' | tr -d '[:space:]' || true)"
-          if [ -z "$reason" ]; then
-            echo "::error::This pull request changes server/config/support.php. Add 'Support write access:' to its description, followed by why each change is safe for support to have (ADR 0024)."
+          echo "$RESULTS"
+          if [ "$FAILED" = "true" ]; then
+            echo "::error::A CI job failed or was cancelled."
             exit 1
           fi
-          echo "Reason given."

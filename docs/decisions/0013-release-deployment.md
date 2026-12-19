@@ -106,3 +106,7 @@ The host is shared cPanel hosting. It has SSH and no Node.js. Whether rsync is i
 5. `scripts/tests/security-audit-test.sh` runs in CI's deploy-scripts job, with stub `composer`, `npm` and `gh`. It covers clean with and without an open issue, opening a labelled issue, updating on changed findings, and staying quiet on unchanged ones.
 
 **Consequences.** An advisory is noticed within a day, usually before a merge runs into it, and the open issue says what to do. Deploys still wait for the fix: we choose being late over shipping a failed audit.
+
+## Amendment, 19 Dec 2026: CI is not run again on main
+
+Point 9 changes with ADR 0034. Deploys still run only from `main`, automatically on a push or by hand. CI no longer runs a second time on `main` after a merge. Deploy first checks that `main` is exactly the tree CI passed on its pull request (a merge of an up-to-date branch). When it isn't, Deploy runs the whole of CI first, and deploys only if it passes.
