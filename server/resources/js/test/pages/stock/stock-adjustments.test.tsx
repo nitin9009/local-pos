@@ -171,8 +171,13 @@ describe('Adjust stock', () => {
 
     it('Asks for a note for “other”, and warns about input tax credit on goods written off', () => {
         render(<AdjustmentFormPage {...form} />);
-        const notice =
-            'Input tax credit on these goods may need reversing in GSTR-3B; check with your CA.';
+        const notice = () =>
+            screen.getByText(
+                'Input tax credit on these goods may need reversing in GSTR-3B; check with your CA.',
+            );
+        // Its room is kept, hidden, so choosing a reason never moves Find.
+        expect(notice().className).toContain('invisible');
+        expect(notice().getAttribute('aria-hidden')).toBe('true');
 
         expect(screen.getByLabelText('Note (optional)')).toBeTruthy();
         fireEvent.click(screen.getByLabelText(/^Other \(say why\)/));
@@ -180,10 +185,11 @@ describe('Adjust stock', () => {
             screen.getByLabelText<HTMLTextAreaElement>('Note (say why)')
                 .required,
         ).toBe(true);
-        expect(screen.getByText(notice)).toBeTruthy();
+        expect(notice().className).not.toContain('invisible');
+        expect(notice().getAttribute('aria-hidden')).toBe('false');
 
         fireEvent.click(screen.getByLabelText(/^Found extra in a count/));
-        expect(screen.queryByText(notice)).toBeNull();
+        expect(notice().className).toContain('invisible');
     });
 
     it('Hides quantities and costs from those who may not see them', () => {

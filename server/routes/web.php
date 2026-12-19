@@ -13,6 +13,7 @@ use App\Http\Controllers\Invitations\AcceptInvitationController;
 use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\Masters\CustomerGroupsController;
 use App\Http\Controllers\Masters\EInvoicingController;
+use App\Http\Controllers\Masters\ImportsController;
 use App\Http\Controllers\Masters\ItemCategoriesController;
 use App\Http\Controllers\Masters\ItemsController;
 use App\Http\Controllers\Masters\PartiesController;
@@ -199,6 +200,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('customer-groups/{group}/archive', [CustomerGroupsController::class, 'archive'])->whereUuid('group')->name('customer-groups.archive');
             Route::post('customer-groups/{group}/restore', [CustomerGroupsController::class, 'restore'])->whereUuid('group')->name('customer-groups.restore');
         });
+
+        // Imports (ADR 0033): items need items.manage, customers and
+        // suppliers parties.manage. Imports asks again, refuses support
+        // access, and lets only the person who uploaded a file confirm it;
+        // each record's own service checks its rights as it saves. The
+        // controller takes the kind from the route's name.
+        foreach (['items' => 'items.manage', 'parties' => 'parties.manage'] as $kind => $permission) {
+            Route::middleware("can:{$permission}")->prefix("imports/{$kind}")->name("imports.{$kind}.")->group(function () {
+                Route::get('/', [ImportsController::class, 'index'])->name('index');
+                Route::get('{import}', [ImportsController::class, 'show'])->whereUuid('import')->name('show');
+                Route::post('/', [ImportsController::class, 'store'])->middleware('throttle:10,1')->name('store');
+                Route::post('{import}/confirm', [ImportsController::class, 'confirm'])->whereUuid('import')->middleware('throttle:60,1')->name('confirm');
+                Route::post('{import}/carry-on', [ImportsController::class, 'carryOn'])->whereUuid('import')->middleware('throttle:60,1')->name('carry-on');
+            });
+        }
 
         // Price lists (ADR 0030): see with price_lists.view; every change
         // needs price_lists.manage, which PriceListService asks for for the

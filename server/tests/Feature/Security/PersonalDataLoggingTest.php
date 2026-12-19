@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Jobs\QueueProbe;
+use App\Jobs\RunImport;
 use App\Jobs\SendInvitation;
 use App\Logging\PersonalDataProcessor;
 use App\Logging\RedactPersonalData;
@@ -106,7 +107,7 @@ it('reports a database error without the values bound to it or repeated in its d
 
 it('queues no job that carries a party or its contact details', function () {
     // The only queued jobs; a new one is checked here before it is added.
-    $jobs = [QueueProbe::class, SendInvitation::class];
+    $jobs = [QueueProbe::class, RunImport::class, SendInvitation::class];
 
     foreach ($jobs as $job) {
         expect(is_subclass_of($job, ShouldQueue::class))->toBeTrue();

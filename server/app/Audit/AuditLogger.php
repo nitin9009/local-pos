@@ -20,6 +20,7 @@ final class AuditLogger
     public function __construct(
         private readonly TenantContext $tenants,
         private readonly DatabaseManager $db,
+        private readonly AuditSource $source,
     ) {}
 
     /**
@@ -37,6 +38,11 @@ final class AuditLogger
     ): AuditRecord {
         $tenantId = $this->tenants->id()
             ?? throw new LogicException('Tenant audit entries need a tenant context (TenantContext::run).');
+        $source = $this->source->context();
+
+        if ($source !== []) {
+            $context = [...($context ?? []), ...$source];
+        }
 
         return AuditChain::forTenant($tenantId)->append(
             $this->db->connection(),

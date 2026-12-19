@@ -756,10 +756,10 @@ final readonly class ItemService
             $refusals->check('sale_price', fn () => self::assertWithinMrp($data['sale_price_paise'], $data['mrp_paise']));
         }
 
-        $sku = $data['sku'] === null ? '' : strtoupper(trim($data['sku']));
+        $sku = self::skuOrNull($data['sku']) ?? '';
         $data['sku'] = $sku === '' ? null : $sku;
 
-        if ($sku !== '' && preg_match('/^[!-~]{1,40}$/', $sku) !== 1) {
+        if ($sku !== '' && ! self::isSku($sku)) {
             $refusals->add('sku', (string) __('A SKU is up to 40 letters, digits or symbols, with no spaces.'));
         } elseif ($sku !== '') {
             // = only (ADR 0028 §7).
@@ -781,10 +781,14 @@ final readonly class ItemService
     }
 
     /**
+     * A variant's options, trimmed; the import checks a file's with it too.
+     *
      * @param  array<string, string>  $options
      * @return array<string, string>
+     *
+     * @throws InvalidArgumentException with a translated reason
      */
-    private static function validOptions(array $options): array
+    public static function validOptions(array $options): array
     {
         $clean = [];
 
@@ -812,14 +816,38 @@ final readonly class ItemService
 
     private function assertHsn(string $code, string $kind): void
     {
+        self::assertHsnFound($code, $kind, $this->hsn->find($code), $this->hsn->isLoaded());
+    }
+
+    /** A SKU as stored, in capitals; null when blank. */
+    public static function skuOrNull(?string $sku): ?string
+    {
+        $sku = $sku === null ? '' : strtoupper(trim($sku));
+
+        return $sku === '' ? null : $sku;
+    }
+
+    public static function isSku(string $sku): bool
+    {
+        return preg_match('/^[!-~]{1,40}$/', $sku) === 1;
+    }
+
+    /**
+     * An HSN or SAC code for goods or a service, as the library has it
+     * ($found); the import looks codes up together.
+     *
+     * @param  array{code: string, kind: string, description: string, retired: bool}|null  $found
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    public static function assertHsnFound(string $code, string $kind, ?array $found, bool $loaded): void
+    {
         if (preg_match('/^[0-9]{4}([0-9]{2}){0,2}$/', $code) !== 1) {
             throw new InvalidArgumentException((string) __('An HSN or SAC code has 4, 6 or 8 digits.'));
         }
 
-        $found = $this->hsn->find($code);
-
         if ($found === null) {
-            throw new InvalidArgumentException($this->hsn->isLoaded()
+            throw new InvalidArgumentException($loaded
                 ? (string) __('This HSN or SAC code isn’t in the code library.')
                 : (string) __('The HSN library hasn’t been loaded yet, so leave this blank for now.'));
         }
@@ -890,7 +918,10 @@ final readonly class ItemService
         return Decimal::parse(intdiv($thousandths, 1000).'.'.str_pad((string) ($thousandths % 1000), 3, '0', STR_PAD_LEFT), 12, 3);
     }
 
-    private static function assertWithinMrp(int $salePaise, ?int $mrpPaise): void
+    /**
+     * @throws InvalidArgumentException with a translated reason
+     */
+    public static function assertWithinMrp(int $salePaise, ?int $mrpPaise): void
     {
         if ($mrpPaise !== null && $salePaise > $mrpPaise) {
             throw new InvalidArgumentException((string) __('The sale price can’t be more than the MRP when prices include tax.'));
@@ -904,7 +935,7 @@ final readonly class ItemService
         }
     }
 
-    private static function hsnOrNull(?string $code): ?string
+    public static function hsnOrNull(?string $code): ?string
     {
         $code = $code === null ? '' : (string) preg_replace('/\s+/', '', $code);
 

@@ -9,6 +9,7 @@ import {
     ClipboardPen,
     Contact,
     FileCheck,
+    FileUp,
     IndianRupee,
     LayoutGrid,
     LifeBuoy,
@@ -60,6 +61,7 @@ export const navIcons: Record<string, LucideIcon> = {
     warehouse: Warehouse,
     'clipboard-pen': ClipboardPen,
     'clipboard-list': ClipboardList,
+    'file-up': FileUp,
     'life-buoy': LifeBuoy,
     settings: Settings,
 };

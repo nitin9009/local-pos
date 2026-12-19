@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Audit\AuditSource;
 use App\Audit\AuthenticationAuditor;
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
@@ -21,6 +22,7 @@ use App\Models\EinvoiceCoverage;
 use App\Models\EinvoiceCoverageWithdrawal;
 use App\Models\FinancialYear;
 use App\Models\Godown;
+use App\Models\Import;
 use App\Models\Item;
 use App\Models\ItemBarcode;
 use App\Models\ItemCategory;
@@ -71,6 +73,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(TenantAccess::class);
         // The support session of one request (ADR 0024).
         $this->app->scoped(SupportContext::class);
+        $this->app->scoped(AuditSource::class);
         // Settings read once per request or job (ADR 0025).
         $this->app->scoped(Settings::class);
     }
@@ -129,6 +132,7 @@ class AppServiceProvider extends ServiceProvider
             'account_group' => AccountGroup::class,
             'account' => Account::class,
             'voucher' => Voucher::class,
+            'import' => Import::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

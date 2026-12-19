@@ -4,6 +4,35 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (imports, ADR 0033)
+
+- **Masters → Import items, and Import customers and suppliers:** upload a CSV UTF-8 file of up to 2,000 lines to add many records at once.
+  - The file is checked first and nothing is saved. You see every problem by line and column, or what it would add and skip.
+  - Then whoever uploaded it confirms within a day, and the import runs in the background while the page shows its progress.
+  - Records already there are skipped, never changed. The check says how many differ from the file, and in which columns.
+- **Clear reasons for files Excel saves wrongly:** a workbook, a file that isn't UTF-8, semicolons or tabs between columns, and numbers turned into scientific notation ("8.90123E+12"). Each says how to fix it.
+- **A column guide and an empty template** on each page. The guide says to format SKU, barcode, phone and pincode as Text.
+- **Items:**
+  - Lines with the same name make one item with variants.
+  - Units and tax rates are written by name.
+  - A category or brand that isn't there yet is added.
+- **Customers and suppliers:**
+  - Each is placed by its GSTIN or address, as on the form.
+  - A customer group that isn't there yet is added.
+  - Credit columns need the right for the whole business.
+- **Saving:**
+  - Each record is saved through the same checks as the forms, and audited with the import.
+  - An import that stops can carry on from where it got to.
+  - A file imported before says when and by whom.
+- **Rights:**
+  - Imports need "Add and change items, variants and barcodes" or "Add and change customers and suppliers"; a cost column needs cost visibility.
+  - Support access never imports.
+  - A parties file's details are cleared a week after it finishes.
+
+### Fixed
+
+- **Adjust stock:** choosing a write-off reason no longer moves Date and Find down the page, so the first click on Find works. The GSTR-3B notice keeps its place under the reasons.
+
 ### Fixed (after testing #88 on staging)
 
 - **Stock found while it is below zero** now brings it up to zero at the average value it went below zero at, and only the rest at the saved cost or a typed rate. Before, if the saved cost had changed since the write-off, the item ended at nil stock with a value left over.

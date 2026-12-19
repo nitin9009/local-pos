@@ -6,7 +6,8 @@
  *    Tests may change it before rendering.
  *  - <Form> renders a plain <form> and gives its children, and
  *    useFormContext(), `formState.errors` as the form's errors.
- *  - <Link> is an <a>; <Head> renders nothing; router calls do nothing.
+ *  - <Link> is an <a>; <Head> renders nothing; router calls do nothing,
+ *    and usePoll() never polls.
  */
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
@@ -130,6 +131,10 @@ export function Head() {
 }
 
 export function setLayoutProps() {}
+
+export function usePoll() {
+    return { start: () => {}, stop: () => {}, polling: false };
+}
 
 const noop = () => {};
 

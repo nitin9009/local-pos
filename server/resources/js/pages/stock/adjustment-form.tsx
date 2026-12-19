@@ -282,13 +282,19 @@ function AdjustmentForm({
                             </div>
                         ))}
                         <InputError id="reason-error" message={errors.reason} />
-                        {chosen?.itc && (
-                            <p className="text-sm text-muted-foreground">
-                                {t(
-                                    'Input tax credit on these goods may need reversing in GSTR-3B; check with your CA.',
-                                )}
-                            </p>
-                        )}
+                        {/* Always takes its room, so choosing a reason never
+                            moves Find and the rest of the form down. */}
+                        <p
+                            aria-hidden={chosen?.itc !== true}
+                            className={cn(
+                                'text-sm text-muted-foreground',
+                                chosen?.itc !== true && 'invisible',
+                            )}
+                        >
+                            {t(
+                                'Input tax credit on these goods may need reversing in GSTR-3B; check with your CA.',
+                            )}
+                        </p>
                     </fieldset>
 
                     <div className="grid max-w-xl gap-3">

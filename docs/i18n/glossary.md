@@ -118,3 +118,9 @@ Rules:
 | input tax credit (ITC) | इनपुट टैक्स क्रेडिट (ITC) | आगत कर साख |
 | CA (chartered accountant) | CA | सनदी लेखाकार |
 | note (on an entry) | नोट | टिप्पणी |
+| import (from a file) | इम्पोर्ट | आयात |
+| file, CSV file, template | फ़ाइल, CSV फ़ाइल, टेम्पलेट | संचिका, साँचा |
+| upload | अपलोड करना | उद्भारण |
+| column, line (of a file) | कॉलम, लाइन | स्तंभ, पंक्ति |
+| record (one item or party in a file) | रिकॉर्ड | अभिलेख |
+| skip (a record already there) | छोड़ना | परित्याग करना |

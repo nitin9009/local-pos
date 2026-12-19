@@ -38,6 +38,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 
 - Every tenant-owned table has `tenant_id`, `ENABLE` and `FORCE ROW LEVEL SECURITY`, and a policy on `current_setting('app.tenant_id', true)`. It has a composite `(tenant_id, id)` foreign-key target, and `tenant_id` leads every unique index. Create it with `App\Database\TenantSchema::create()`, `::foreignUuid()` and `::unique()`; never hand-roll this. The architecture test `TenantTablesTest` names any table that breaks a rule (ADR 0014).
 - Switch tenants only through `App\Tenancy\TenantContext` (`run()` always restores the previous context). Never add a setting or policy that bypasses tenant isolation: any session can set a custom setting. New policies may only narrow access; the tenant policy is RESTRICTIVE.
+- Controllers take a tenant row's ID as a `string` and load it themselves: route-model binding runs before `InitializeTenantFromSession`, so it sees no tenant's rows and answers 404.
 - Tenant-specific cache keys include the tenant ID; there is no cache bootstrapper (ADR 0014).
 - Under row-level security, only leakproof operators use indexes (ADR 0014, V5). On tenant tables:
   - filter with `=`, date or timestamp ranges, and integer ranges;
@@ -159,6 +160,12 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Never rename or remove a `PriceSource` value: invoice lines and counters store them.
   - A fixed price is never rounded. Other list prices round half up, once, to the paisa or the list's ₹1 (`App\Support\Ratio`).
   - Show a list price both with and without tax (`TaxedPrice`, for display only; billing uses the document's date). Send margin, like cost, only where `see_cost_and_margin` allows it.
+- Imports (ADR 0033):
+  - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.
+  - Imports only create, never update: a record already there is skipped, with the columns that differ.
+  - Read files only through `CsvFile` (CSV UTF-8, 1 MB, 2,000 lines). Never store the file, only its name, size and SHA-256.
+  - The job takes IDs only. Audit entries hold names and counts, never a line's values; a record's own entry carries `import_id` through `AuditSource::during()`.
+  - Support access never imports. `imports:prune` clears a parties file's details 7 days after it finishes.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 
 ## Interface (ADR 0019)

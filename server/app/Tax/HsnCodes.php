@@ -109,6 +109,30 @@ final readonly class HsnCodes
     }
 
     /**
+     * Many codes at once, retired or not, by code as normalised: for a file
+     * of items (ADR 0033). One query.
+     *
+     * @param  list<string>  $codes
+     * @return array<string, HsnRow>
+     */
+    public function findMany(array $codes): array
+    {
+        $codes = array_values(array_unique(array_filter(array_map(HsnImport::normaliseCode(...), $codes), fn (?string $code): bool => $code !== null)));
+
+        if ($codes === []) {
+            return [];
+        }
+
+        $found = [];
+
+        foreach ($this->table()->whereIn('code', $codes)->get(['code', 'kind', 'description', 'retired_at']) as $row) {
+            $found[(string) $row->code] = self::row($row);
+        }
+
+        return $found;
+    }
+
+    /**
      * Which of $codes have been retired since they were set: an item keeps
      * its code and is flagged (ADR 0028 §4). One query.
      *
