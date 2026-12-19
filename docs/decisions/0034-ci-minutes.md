@@ -66,3 +66,10 @@ Each further push to the pull request costs about 7 instead of about 17.
 - **A branch that was behind main** costs a full CI run at deploy time, as before.
 - **Parallel Pest** could take the backend from 4 billed minutes to about 3. It is left out for now, because the tests share one database with the runtime role, and flaky runs would cost more than they save.
 - **Revisit** if the account moves to GitHub Pro: then require "CI passed" and up-to-date branches in branch protection, and keep the deploy check as a second line.
+
+## Amendment, 19 Dec 2026: after Deploy #70
+
+Deploy #70 was the first run under this ADR. "Tested?" passed in 8s, CI was skipped, and the build and deploy took 1m 33s. Nitin decided:
+
+- **"Tested?" also compares trees.** An up-to-date branch wasn't enough: a merge commit made by hand, with changes of its own, would have passed. Main's tree must now equal the branch's tree (`HEAD^{tree}` = `HEAD^2^{tree}`); otherwise CI runs first. The four merges before this amendment all pass both checks.
+- **Dependabot's version updates are monthly and grouped.** Each ecosystem (npm, Composer, GitHub Actions) gets one pull request for minor and patch updates, and majors come in a pull request of their own, reviewed before merging. The two npm majors held back by ADR 0008 stay ignored. Security updates are unchanged: they aren't grouped or scheduled, and still open when an advisory is published.

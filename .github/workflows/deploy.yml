@@ -36,9 +36,10 @@ env:
   APP_DIR: apps/local-pos
 
 jobs:
-  # Main is a merge commit whose first parent is an ancestor of its second:
-  # the branch was up to date, so main is the branch's own tree. And CI passed
-  # on that branch's pull request, which tested its merge into main. Anything
+  # Main is a merge commit whose first parent is an ancestor of its second
+  # (the branch was up to date), and whose tree is the branch's own tree (no
+  # change made in the merge itself). And CI passed on that branch's pull
+  # request, which tested its merge into main. Anything
   # else (a branch that was behind, a squash or rebase, a direct push, a run
   # by hand) is untested, and CI runs below. Any error also means untested.
   tested:
@@ -72,6 +73,10 @@ jobs:
           fi
           if ! git merge-base --is-ancestor HEAD^1 HEAD^2; then
             echo "The branch was behind main when it was merged: CI runs first."
+            exit 0
+          fi
+          if [ "$(git rev-parse 'HEAD^{tree}')" != "$(git rev-parse 'HEAD^2^{tree}')" ]; then
+            echo "The merge commit changes files the branch doesn't have: CI runs first."
             exit 0
           fi
           runs="$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \

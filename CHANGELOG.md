@@ -13,6 +13,9 @@ All notable changes to this project are recorded here. The format follows [Keep 
   - The tiny jobs run on the 1-CPU runner.
   - Changes only to docs and Markdown skip the tests.
   - "CI passed" is the one check to look at before merging.
+- **Deploy runs CI first when main isn't exactly the tested branch:** now also when a merge commit changes files the branch doesn't have.
+- **Dependabot's version updates are monthly:** one pull request per ecosystem, and majors in a pull request of their own. Security updates are unchanged.
+- **A bot challenge from the host is named as such** in Deploy's summary ("the host's bot protection answered instead of the app"), so it isn't taken for a failed release. The deploy runbook says what to ask the host.
 
 ### Fixed (after testing #90 on staging)
 
