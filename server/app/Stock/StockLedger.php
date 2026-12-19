@@ -114,6 +114,37 @@ final readonly class StockLedger
     }
 
     /**
+     * Every variant at a branch of the current business with nothing on
+     * hand on $asOn but a value left over, for books:check: weighted
+     * average leaves none (AdjustmentValue), so one means something valued
+     * stock another way. One query over the business's moves.
+     *
+     * @return list<array{company_id: string, branch_id: string, variant_id: string, value_paise: int}>
+     */
+    public function leftovers(string $asOn): array
+    {
+        $rows = StockMove::query()->toBase()
+            ->join('godowns', fn ($join) => $join->on('godowns.tenant_id', '=', 'stock_moves.tenant_id')->on('godowns.id', '=', 'stock_moves.godown_id'))
+            ->where('stock_moves.posting_date', '<=', $asOn)
+            ->groupBy('stock_moves.company_id', 'godowns.branch_id', 'stock_moves.variant_id')
+            ->havingRaw('sum(stock_moves.quantity) = 0')
+            ->havingRaw('sum(stock_moves.value_paise) <> 0')
+            ->orderBy('stock_moves.company_id')
+            ->orderBy('godowns.branch_id')
+            ->orderBy('stock_moves.variant_id')
+            ->selectRaw('stock_moves.company_id, godowns.branch_id, stock_moves.variant_id, sum(stock_moves.value_paise) AS value_paise')
+            ->get()
+            ->all();
+
+        return array_values(array_map(fn (object $row): array => [
+            'company_id' => (string) ((array) $row)['company_id'],
+            'branch_id' => (string) ((array) $row)['branch_id'],
+            'variant_id' => (string) ((array) $row)['variant_id'],
+            'value_paise' => (int) ((array) $row)['value_paise'],
+        ], $rows));
+    }
+
+    /**
      * A variant's quantity and value at the branch before $from, what came
      * in and went out from $from to $to, the value at $to, and what moved
      * in the period up to and including the line $after (for a later

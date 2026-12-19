@@ -53,6 +53,7 @@ const book = {
             variant: null,
             sku: 'RICE-1',
             unit: 'kg',
+            per_unit: 'kg',
             quantity: '12.5',
             below_zero: false,
             archived: false,
@@ -64,7 +65,8 @@ const book = {
             variant: 'L',
             sku: null,
             unit: 'pcs',
-            quantity: '-3',
+            per_unit: 'pc',
+            quantity: '-1',
             below_zero: true,
             archived: true,
             value_paise: -90_000,
@@ -139,6 +141,7 @@ const ledger: ComponentProps<typeof StockLedgerPage> = {
         variant: null,
         sku: null,
         unit: 'kg',
+        per_unit: 'kg',
         archived: false,
     },
     statement,
@@ -155,7 +158,8 @@ describe('Stock summary', () => {
         expect(rows[1].textContent).toContain('12.5 kg');
         expect(rows[1].textContent).toContain('1,125');
         expect(rows[2].textContent).toContain('Archived');
-        expect(rows[2].textContent).toContain('-3 pcsBelow zero');
+        // A minus sign, as values have, and the singular for one.
+        expect(rows[2].textContent).toContain('−1 pcBelow zero');
         // A value below zero shows with its sign, not blank.
         expect(rows[2].textContent).toContain('−900');
         expect(screen.queryByRole('status')).toBeNull();
@@ -271,11 +275,25 @@ describe('Stock ledger', () => {
         ).toEqual([
             '1 Apr 2026OB/26-27/00002Opening stock · Main godown',
             'OB/26-27/00002Opening stock · Main godown',
-            '50 kg',
+            '50',
             '',
-            '50 kg',
+            '50',
             '2,400',
             '2,400',
+        ]);
+        // The unit is in the headings, as ₹ is, not in every cell.
+        expect(
+            within(table)
+                .getAllByRole('columnheader')
+                .map((cell) => cell.textContent),
+        ).toEqual([
+            'Date',
+            'Voucher',
+            'In (kg)',
+            'Out (kg)',
+            'Balance (kg)',
+            'Value (₹)',
+            'Value on hand (₹)',
         ]);
         // A move out shows its value with a minus sign, and the value on
         // hand falls with it; a voucher reported late shows its own date.
@@ -284,8 +302,8 @@ describe('Stock ledger', () => {
                 .getAllByRole('cell')
                 .map((cell) => cell.textContent)
                 .slice(2),
-        ).toEqual(['', '50 kg', '0 kg', '−2,400', '0']);
-        // No godown column: the table fits the page from 960px.
+        ).toEqual(['', '50', '0', '−2,400', '0']);
+        // No godown column: the godown goes under the voucher.
         expect(
             within(table).queryByRole('columnheader', { name: 'Godown' }),
         ).toBeNull();
@@ -336,9 +354,7 @@ describe('Stock ledger', () => {
         expect(screen.queryByText('Value (₹)')).toBeNull();
         expect(screen.queryByText('Value on hand (₹)')).toBeNull();
         expect(screen.queryByText('Value at the end (₹)')).toBeNull();
-        expect(screen.getByText('-10 kg').className).toContain(
-            'text-destructive',
-        );
+        expect(screen.getByText('−10').className).toContain('text-destructive');
         expect(
             screen
                 .getByRole('link', { name: 'Next page' })
@@ -347,6 +363,41 @@ describe('Stock ledger', () => {
             '/stock/variants/v-1?branch=b-1&from=2026-04-01&to=2026-12-19&after_date=2026-04-02&after=m-9',
         );
         expect(screen.getByRole('link', { name: 'First page' })).toBeTruthy();
+    });
+
+    // jsdom has no layout. Measured in Edge with 9,999.999 kg and
+    // ₹99,99,999 on each line: 694px wide, in the 694px a 1024px window
+    // leaves beside the sidebar. These keep what made that so.
+    it('Fits a 1024px window: the kind and godown and a late badge wrap, and cells are narrow', () => {
+        render(<StockLedgerPage {...ledger} />);
+
+        const table = screen.getByRole('table', {
+            name: 'Stock moves in the order they were posted',
+        });
+        const late = within(table).getByText('Dated 1 Apr 2026, reported late');
+        expect(late.className).toContain('whitespace-normal');
+
+        const kind = within(table).getAllByText(
+            'Opening stock · Main godown',
+        )[1];
+        const voucherCell = kind.closest('td');
+        expect(voucherCell?.className).not.toContain('whitespace-nowrap');
+        expect(
+            screen
+                .getAllByRole('link', { name: 'OB/26-27/00002' })[1]
+                .className.split(' '),
+        ).toContain('whitespace-nowrap');
+
+        for (const cell of within(table).getAllByRole('cell')) {
+            expect(cell.className).not.toContain('px-3');
+            expect(cell.textContent).not.toContain(' kg');
+        }
+
+        for (const name of ['Value (₹)', 'Value on hand (₹)']) {
+            expect(
+                within(table).getByRole('columnheader', { name }).className,
+            ).not.toContain('whitespace-nowrap');
+        }
     });
 
     it('Says when nothing moved, and when no branch can be seen', () => {

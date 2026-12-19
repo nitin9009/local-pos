@@ -251,8 +251,8 @@ it('says what a branch has on hand on a day, and which variants are below zero',
         ->and($props['summary']['as_on'])->toBe('2026-12-10')
         ->and($props['summary']['below_zero_count'])->toBe(1)
         ->and($props['summary']['next'])->toBeNull()
-        ->and(collect($props['summary']['rows'])->keyBy('item')->map(fn (array $row): array => [$row['quantity'], $row['unit'], $row['below_zero'], $row['value_paise']])->all())
-        ->toEqual(['Basmati rice' => ['12.5', 'kg', false, 112_500], 'Neem soap' => ['-2', 'pcs', true, -8_000]]);
+        ->and(collect($props['summary']['rows'])->keyBy('item')->map(fn (array $row): array => [$row['quantity'], $row['unit'], $row['per_unit'], $row['below_zero'], $row['value_paise']])->all())
+        ->toEqual(['Basmati rice' => ['12.5', 'kg', 'kg', false, 112_500], 'Neem soap' => ['-2', 'pcs', 'pc', true, -8_000]]);
 
     // Below zero only; a day before; a search.
     $below = srProps($this->actingAs($this->keeper)->get(route('stock.index', ['below_zero' => 1])));
@@ -328,6 +328,7 @@ it('shows a variant’s moves with a running balance, in and out, and what was o
         'variant' => null,
         'sku' => null,
         'unit' => 'kg',
+        'per_unit' => 'kg',
         'archived' => false,
     ]);
     $statement = $props['statement'];
@@ -465,6 +466,7 @@ it('shows an item’s stock at each branch the user can see stock at', function 
     $keeper = srProps($this->actingAs($this->keeper)->get(route('items.edit', $this->rice->id)));
     expect($keeper['stock'])->toEqual([
         'unit' => 'kg',
+        'per_unit' => 'kg',
         'rows' => [[
             'branch_id' => $this->gwalior->id,
             'branch' => 'Gwalior',

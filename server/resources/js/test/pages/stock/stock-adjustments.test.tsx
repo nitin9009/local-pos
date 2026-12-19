@@ -52,6 +52,8 @@ const variant = {
     on_hand: '12',
     average_paise: 8_500,
     valued_by: 'average' as const,
+    valued_by_in: 'average' as 'average' | 'saved' | 'below_zero' | null,
+    hole_paise: null as number | null,
 };
 
 const items = [
@@ -79,6 +81,7 @@ const items = [
                 on_hand: '0',
                 average_paise: null,
                 valued_by: null,
+                valued_by_in: null,
             },
         ],
         packs: [],
@@ -132,6 +135,7 @@ describe('Adjust stock', () => {
         find('rice');
         // What is on hand shows in the search, for those who can see stock.
         expect(container.textContent).toContain('On hand 12 kg');
+        expect(container.textContent).toContain('On hand 0 kg');
         fireEvent.click(
             screen.getByRole('button', { name: 'Add Basmati rice' }),
         );
@@ -221,6 +225,147 @@ describe('Adjust stock', () => {
         );
         expect(within(sugar).queryByLabelText('Rate (₹ / kg)')).toBeNull();
     });
+
+    it('Says before saving when a write-off takes stock below zero, and asks to confirm it', () => {
+        render(<AdjustmentFormPage {...form} />);
+        find('rice');
+        for (const name of [
+            'Add Basmati rice',
+            'Add Basmati rice',
+            'Add Loose sugar',
+        ]) {
+            fireEvent.click(screen.getByRole('button', { name }));
+        }
+        const quantity = (line: number, value: string) =>
+            fireEvent.change(
+                within(
+                    screen.getByRole('group', { name: `Line ${line}` }),
+                ).getByLabelText('Quantity'),
+                { target: { value } },
+            );
+        const confirm = () =>
+            screen.queryByLabelText('I know, write it off anyway');
+
+        quantity(1, '10');
+        quantity(2, '3');
+        quantity(3, '1');
+        // No reason yet: nothing said.
+        expect(screen.queryAllByRole('status')).toHaveLength(0);
+        expect(confirm()).toBeNull();
+
+        fireEvent.click(screen.getByLabelText(/^Damaged/));
+        // 12 kg on hand: the first line leaves 2 kg for the second.
+        expect(
+            screen.getByRole('group', { name: 'Line 1' }).textContent,
+        ).not.toContain('below zero');
+        expect(
+            within(screen.getByRole('group', { name: 'Line 2' })).getByRole(
+                'status',
+            ).textContent,
+        ).toBe('Only 2 kg on hand: stock will go 1 kg below zero.');
+        expect(
+            within(screen.getByRole('group', { name: 'Line 3' })).getByRole(
+                'status',
+            ).textContent,
+        ).toBe('None on hand: stock will go 1 kg below zero.');
+        expect(confirm()?.getAttribute('name')).toBe('below_zero');
+
+        quantity(2, '2');
+        quantity(3, '');
+        expect(screen.queryAllByRole('status')).toHaveLength(0);
+        expect(confirm()).toBeNull();
+
+        // Found stock never goes below zero.
+        quantity(2, '30');
+        fireEvent.click(screen.getByLabelText(/^Found extra in a count/));
+        expect(screen.queryAllByRole('status')).toHaveLength(0);
+        expect(confirm()).toBeNull();
+    });
+
+    it('Shows the box with its refusal when the stock changed before saving', () => {
+        formState.errors = {
+            below_zero:
+                'If these quantities are right, tick “I know, write it off anyway”.',
+        };
+        render(<AdjustmentFormPage {...form} />);
+
+        expect(
+            screen.getByLabelText('I know, write it off anyway'),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'If these quantities are right, tick “I know, write it off anyway”.',
+                { selector: 'p' },
+            ),
+        ).toBeTruthy();
+    });
+
+    it('Fills stock below zero at its own average, and the rest at the saved cost or a typed rate', () => {
+        const hole = {
+            ...variant,
+            id: 'v-3',
+            on_hand: '-2',
+            average_paise: null,
+            cost_paise: 12_000 as number | null,
+            valued_by: 'saved' as const,
+            valued_by_in: 'below_zero' as const,
+            // 2 kg written off at ₹90.
+            hole_paise: 18_000,
+        };
+        const shown = (one: typeof hole) => ({
+            search: 'rice',
+            items: [{ ...items[0], variants: [one] }],
+        });
+
+        render(<AdjustmentFormPage {...form} itemLookup={shown(hole)} />);
+        find('rice');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add Basmati rice' }),
+        );
+        fireEvent.click(screen.getByLabelText(/^Found extra in a count/));
+        const line = screen.getByRole('group', { name: 'Line 1' });
+        expect(line.textContent).toContain('On hand −2 kg');
+        expect(line.textContent).toContain(
+            'Stock is below zero: up to zero at the average cost it went out at, any more at its saved cost, ₹120 / kg.',
+        );
+        const quantity = within(line).getByLabelText('Quantity');
+        fireEvent.change(quantity, { target: { value: '2' } });
+        expect(line.textContent).toContain('Value about ₹180');
+        fireEvent.change(quantity, { target: { value: '3' } });
+        expect(line.textContent).toContain('Value about ₹300');
+        cleanup();
+
+        // No saved cost: a rate for what is beyond the hole.
+        render(
+            <AdjustmentFormPage
+                {...form}
+                itemLookup={shown({
+                    ...hole,
+                    cost_paise: null,
+                    has_cost: false,
+                })}
+            />,
+        );
+        find('rice');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Add Basmati rice' }),
+        );
+        fireEvent.click(screen.getByLabelText(/^Found extra in a count/));
+        const typed = screen.getByRole('group', { name: 'Line 1' });
+        expect(typed.textContent).toContain(
+            'Stock is below zero: up to zero at the average cost it went out at. Enter a rate for any more.',
+        );
+        fireEvent.change(within(typed).getByLabelText('Quantity'), {
+            target: { value: '3' },
+        });
+        fireEvent.change(
+            within(typed).getByLabelText(
+                'Rate for any more than brings the stock up to zero (₹ / kg)',
+            ),
+            { target: { value: '100' } },
+        );
+        expect(typed.textContent).toContain('Value about ₹280');
+    });
 });
 
 const listed = {
@@ -255,6 +400,7 @@ const listed = {
                     item: 'Basmati rice',
                     variant: null,
                     unit: 'kg',
+                    per_unit: 'kg',
                     quantity: '-1',
                     value_paise: -9_000,
                 },
@@ -264,7 +410,8 @@ const listed = {
                     item: 'Neem soap',
                     variant: null,
                     unit: 'pcs',
-                    quantity: '-2',
+                    per_unit: 'pc',
+                    quantity: '-1',
                     value_paise: -8_000,
                 },
             ],
@@ -295,7 +442,9 @@ describe('Stock adjustments', () => {
         expect(rows[1].textContent).toContain('−90');
         expect(rows[1].textContent).toContain('Wet sack');
         expect(rows[1].textContent).toContain('Ravi Keeper');
-        expect(rows[2].textContent).toContain('−2 pcs');
+        // The singular for one.
+        expect(rows[2].textContent).toContain('−1 pc');
+        expect(rows[2].textContent).not.toContain('pcs');
         expect(rows[2].textContent).toContain('−80');
 
         expect(

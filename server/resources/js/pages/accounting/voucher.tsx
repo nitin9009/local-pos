@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { formatCalendarDate, formatDateTime } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import { formatQuantity } from '@/lib/quantity';
 import {
     account as accountLedger,
     party as partyLedger,
@@ -58,6 +59,8 @@ type StockLine = {
     godown: string;
     quantity: string;
     unit: string;
+    /** The unit for exactly one: "pc". */
+    per_unit: string;
     value_paise: number | null;
 };
 
@@ -338,13 +341,19 @@ function StockTable({ number, lines }: { number: string; lines: StockLine[] }) {
                                 <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                                     {/* In or out, as a balance says Dr or Cr. */}
                                     {line.quantity.startsWith('-')
-                                        ? t(':quantity :unit out', {
-                                              quantity: line.quantity.slice(1),
-                                              unit: line.unit,
+                                        ? t(':quantity out', {
+                                              quantity: formatQuantity(
+                                                  line.quantity.slice(1),
+                                                  line.unit,
+                                                  line.per_unit,
+                                              ),
                                           })
-                                        : t(':quantity :unit in', {
-                                              quantity: line.quantity,
-                                              unit: line.unit,
+                                        : t(':quantity in', {
+                                              quantity: formatQuantity(
+                                                  line.quantity,
+                                                  line.unit,
+                                                  line.per_unit,
+                                              ),
                                           })}
                                 </td>
                                 {showValue && (

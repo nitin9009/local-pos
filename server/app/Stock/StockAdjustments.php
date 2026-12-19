@@ -23,6 +23,7 @@ use App\Tax\TaxRates;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * Stock adjustments (ADR 0032): stock written off with a reason (damaged,
@@ -58,7 +59,7 @@ final readonly class StockAdjustments
      *
      * @throws AuthorizationException|InvalidArgumentException|FieldErrors with translated reasons
      */
-    public function post(User $actor, Branch $branch, string $entryId, string $reason, ?string $note, string $documentDate, bool $firstOpenDay, array $rows): Voucher
+    public function post(User $actor, Branch $branch, string $entryId, string $reason, ?string $note, string $documentDate, bool $firstOpenDay, array $rows, bool $belowZero = false): Voucher
     {
         $this->access->assertCanAdjust($actor, $branch);
 
@@ -149,9 +150,13 @@ final readonly class StockAdjustments
             meta: ['reason' => $reason],
         );
 
-        return $this->db->connection()->transaction(function () use ($actor, $branch, $entryId, $reason, $note, $draft, $out, $variants, $at, $seeCost): Voucher {
+        // Only someone who can see the stock is told it would go below zero,
+        // and asked to confirm it: anyone else would learn what is on hand.
+        $confirm = $out && ! $belowZero && $this->access->canView($actor, $branch);
+
+        return $this->db->connection()->transaction(function () use ($actor, $branch, $entryId, $reason, $note, $draft, $out, $variants, $at, $seeCost, $confirm): Voucher {
             $voucher = $this->posting->postStockAdjustment($actor, $branch, $draft, $out,
-                fn (string $postingDate): array => $this->valued($branch, $draft->stockLines, $at, $variants, $postingDate, $out, $seeCost));
+                fn (string $postingDate): array => $this->valued($branch, $draft->stockLines, $at, $variants, $postingDate, $out, $seeCost, $confirm));
 
             if (! StockAdjustment::query()->where('voucher_id', $voucher->id)->exists()) {
                 $adjustment = new StockAdjustment;
@@ -175,7 +180,8 @@ final readonly class StockAdjustments
     /**
      * The lines asked for, valued from the branch's stock on the posting
      * date: one query for every variant. Two lines of one variant value
-     * the second from what the first leaves.
+     * the second from what the first leaves. With $confirm, a write-off
+     * that would take a variant below zero is refused, saying how far.
      *
      * @param  list<StockDraftLine>  $lines
      * @param  list<int>  $at  each line's row number, for a refusal
@@ -184,7 +190,7 @@ final readonly class StockAdjustments
      *
      * @throws FieldErrors
      */
-    private function valued(Branch $branch, array $lines, array $at, array $variants, string $postingDate, bool $out, bool $seeCost): array
+    private function valued(Branch $branch, array $lines, array $at, array $variants, string $postingDate, bool $out, bool $seeCost, bool $confirm): array
     {
         $positions = [];
 
@@ -194,20 +200,35 @@ final readonly class StockAdjustments
 
         $refusals = new Refusals;
         $valued = [];
+        $below = false;
 
         foreach ($lines as $n => $line) {
             [$quantity, $value] = $positions[$line->variantId] ?? [0, 0];
             $milli = Decimal::scaled(ltrim($line->quantity, '-'), 3);
-            $found = AdjustmentValue::of($out, $quantity, $value, $milli, $variants[$line->variantId]->cost_paise ?? null);
+            $variant = $variants[$line->variantId] ?? null;
+            $cost = $variant?->cost_paise;
+            $needsRate = AdjustmentValue::needsRate($out, $quantity, $value, $milli, $cost);
             $i = $at[$n] ?? $n;
 
-            if ($found !== null && $line->valuePaise !== 0) {
+            if ($confirm && $milli > $quantity && $variant instanceof ItemVariant) {
+                $unit = $variant->item->baseUnit;
+                $amounts = [
+                    'quantity' => Quantity::shown($quantity, $unit->system_key, $unit->symbol),
+                    'below' => Quantity::shown($milli - $quantity, $unit->system_key, $unit->symbol),
+                ];
+                $refusals->add("lines.{$i}.quantity", $quantity > 0
+                    ? (string) __('Only :quantity on hand: stock will go :below below zero.', $amounts)
+                    : (string) __('None on hand: stock will go :below below zero.', $amounts));
+                $below = true;
+            }
+
+            if (! $needsRate && $line->valuePaise !== 0) {
                 $refusals->add("lines.{$i}.rate", (string) __('This item is valued from its stock on hand or its saved cost. Leave the rate empty.'));
 
                 continue;
             }
 
-            if ($found === null && $line->valuePaise === 0) {
+            if ($needsRate && $line->valuePaise === 0) {
                 $refusals->add("lines.{$i}.rate", $seeCost
                     ? (string) __('There is none of this item on hand to value it by, and it has no saved cost. Enter its rate.')
                     : (string) __('There is none of this item on hand to value it by, and it has no saved cost. Ask someone who can see costs to enter its rate.'));
@@ -215,7 +236,9 @@ final readonly class StockAdjustments
                 continue;
             }
 
-            $paise = $found === null ? abs($line->valuePaise) : $found[0];
+            $found = AdjustmentValue::of($out, $quantity, $value, $milli, $cost, $needsRate ? abs($line->valuePaise) : null)
+                ?? throw new LogicException('A line with a rate where one is needed is valued.');
+            $paise = $found[0];
 
             if ($paise > PostingService::MAX_PAISE) {
                 $refusals->add("lines.{$i}.quantity", (string) __('That line is worth more than one voucher can hold. Enter it in parts.'));
@@ -228,8 +251,13 @@ final readonly class StockAdjustments
             $valued[] = new StockDraftLine($line->godownId, $line->variantId, $line->quantity, $signed, [
                 'quantity' => $line->entered['quantity'] ?? $line->quantity,
                 'pack_id' => $line->entered['pack_id'] ?? null,
-                'rate' => $found === null ? 'typed' : $found[1],
+                'rate' => $found[1],
             ]);
+        }
+
+        if ($below) {
+            // Usually a typo: the box is ticked only once the quantities are checked.
+            $refusals->add('below_zero', (string) __('If these quantities are right, tick “I know, write it off anyway”.'));
         }
 
         $refusals->throwIfAny();

@@ -17,7 +17,6 @@ use App\Models\StockAdjustment;
 use App\Models\StockMove;
 use App\Models\User;
 use App\Stock\AdjustmentReasons;
-use App\Stock\AdjustmentValue;
 use App\Stock\Quantity;
 use App\Stock\StockAccess;
 use App\Stock\StockAdjustments;
@@ -118,6 +117,7 @@ final class StockAdjustmentsController extends Controller
             'note' => ['nullable', 'string', 'max:500'],
             'document_date' => ['nullable', 'string', 'max:10'],
             'first_open_day' => ['boolean'],
+            'below_zero' => ['boolean'],
             'lines' => ['required', 'array', 'min:1', 'max:500'],
             'lines.*.variant_id' => ['nullable', 'string', 'max:36'],
             'lines.*.quantity' => ['nullable', 'string', 'max:20'],
@@ -136,6 +136,7 @@ final class StockAdjustmentsController extends Controller
                 (string) ($input['document_date'] ?? ''),
                 (bool) ($input['first_open_day'] ?? false),
                 is_array($input['lines']) ? array_values($input['lines']) : [],
+                (bool) ($input['below_zero'] ?? false),
             );
         } catch (FieldErrors $e) {
             return back()->withErrors($e->errors);
@@ -200,14 +201,21 @@ final class StockAdjustmentsController extends Controller
             'variants' => array_map(function (array $variant) use ($onHand, $canView, $seeCost): array {
                 [$quantity, $value] = $onHand[$variant['id']] ?? [0, 0];
                 $average = $quantity > 0 && $value > 0;
+                $saved = $variant['has_cost'] ? 'saved' : null;
 
                 return [
                     ...$variant,
                     'on_hand' => $canView ? Quantity::fromMilli($quantity) : null,
                     // Per base unit, as the saved cost is.
                     'average_paise' => $seeCost && $average ? Ratio::halfUp($value, 1000, $quantity) : null,
-                    // How a line is valued today; a typed rate only when neither.
-                    'valued_by' => AdjustmentValue::of(true, $quantity, $value, 1000, $variant['has_cost'] ? 1 : null)[1] ?? null,
+                    // How a line is valued today (AdjustmentValue), going out
+                    // and coming in; a typed rate only where it says null, or
+                    // for more than fills stock below zero without a saved cost.
+                    'valued_by' => $average ? 'average' : $saved,
+                    'valued_by_in' => $average ? 'average' : ($quantity < 0 && $value < 0 ? 'below_zero' : $saved),
+                    // What stock below zero is worth, to fill it at its own
+                    // average: to whoever sees both the stock and its cost.
+                    'hole_paise' => $seeCost && $canView && $quantity < 0 && $value < 0 ? -$value : null,
                 ];
             }, $item['variants']),
         ], $items);
@@ -310,6 +318,7 @@ final class StockAdjustmentsController extends Controller
                     'item' => $move->variant->item->name,
                     'variant' => $move->variant->options === [] ? null : implode(', ', array_values($move->variant->options)),
                     'unit' => DefaultMasters::shownSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
+                    'per_unit' => DefaultMasters::shownPerSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
                     'quantity' => Quantity::fromMilli(Quantity::toMilli($move->quantity)),
                     'value_paise' => $seeCost ? $move->value_paise : null,
                 ])->values()->all(),

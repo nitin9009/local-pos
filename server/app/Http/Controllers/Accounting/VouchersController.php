@@ -118,6 +118,7 @@ final class VouchersController extends Controller
                     'godown' => $move->godown->shownName(),
                     'quantity' => str_starts_with($move->quantity, '-') ? '-'.Decimal::trim(substr($move->quantity, 1)) : Decimal::trim($move->quantity),
                     'unit' => DefaultMasters::shownSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
+                    'per_unit' => DefaultMasters::shownPerSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
                     'value_paise' => $seeCost ? $move->value_paise : null,
                 ])->values()->all(),
                 'adjustment' => $adjustment === null ? null : [

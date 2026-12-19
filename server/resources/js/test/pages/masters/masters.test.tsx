@@ -274,13 +274,14 @@ describe('masters pages', () => {
     it('An item’s stock on hand at each branch, with a link to each stock ledger', async () => {
         const stock = {
             unit: 'pcs',
+            per_unit: 'pc',
             rows: [
                 {
                     branch_id: 'br-1',
                     branch: 'Gwalior',
                     variant_id: 'v-1',
                     variant: null,
-                    quantity: '12',
+                    quantity: '1',
                     below_zero: false,
                     value_paise: 480_000,
                 },
@@ -304,9 +305,9 @@ describe('masters pages', () => {
         const table = screen.getByRole('table', {
             name: 'On hand today at each branch',
         });
-        expect(table.textContent).toContain('12 pcs');
+        expect(table.textContent).toContain('1 pc');
         expect(table.textContent).toContain('4,800');
-        expect(table.textContent).toContain('-2 pcsBelow zero');
+        expect(table.textContent).toContain('−2 pcsBelow zero');
         expect(table.textContent).toContain('−800');
         expect(
             screen
@@ -322,7 +323,7 @@ describe('masters pages', () => {
             <ItemPage
                 {...itemProps}
                 item={shirt}
-                stock={{ unit: 'pcs', rows: [] }}
+                stock={{ unit: 'pcs', per_unit: 'pc', rows: [] }}
             />,
         );
         expect(

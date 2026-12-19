@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import { formatQuantity } from '@/lib/quantity';
 import { cn } from '@/lib/utils';
 import { index, ledger } from '@/routes/stock';
 
@@ -22,6 +23,8 @@ type Row = {
     variant: string | null;
     sku: string | null;
     unit: string;
+    /** The unit for exactly one: "pc". */
+    per_unit: string;
     quantity: string;
     below_zero: boolean;
     archived: boolean;
@@ -336,10 +339,11 @@ export default function StockSummaryPage({
                                                     'font-semibold text-destructive',
                                             )}
                                         >
-                                            {t(':quantity :unit', {
-                                                quantity: row.quantity,
-                                                unit: row.unit,
-                                            })}
+                                            {formatQuantity(
+                                                row.quantity,
+                                                row.unit,
+                                                row.per_unit,
+                                            )}
                                             {row.below_zero && (
                                                 <span className="block text-xs font-normal">
                                                     {t('Below zero')}

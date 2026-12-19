@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import { formatQuantity, signedQuantity } from '@/lib/quantity';
 import { cn } from '@/lib/utils';
 import type { VoucherKind } from '@/pages/accounting/vouchers';
 import { kindLabel } from '@/pages/accounting/vouchers';
@@ -24,6 +25,8 @@ type Subject = {
     variant: string | null;
     sku: string | null;
     unit: string;
+    /** The unit for exactly one: "pc". */
+    per_unit: string;
     archived: boolean;
 };
 
@@ -91,7 +94,7 @@ export default function StockLedgerPage({
               });
     const title = t('Stock ledger: :name', { name });
     const amount = (quantity: string) =>
-        t(':quantity :unit', { quantity, unit: subject.unit });
+        formatQuantity(quantity, subject.unit, subject.per_unit);
     const money = (paise: number | null) =>
         paise === null ? '' : formatRupees(paise);
 
@@ -279,45 +282,51 @@ export default function StockLedgerPage({
                                 <tr>
                                     <th
                                         scope="col"
-                                        className="px-3 py-2 font-medium"
+                                        className="px-2 py-2 font-medium"
                                     >
                                         {t('Date')}
                                     </th>
                                     <th
                                         scope="col"
-                                        className="hidden px-3 py-2 font-medium sm:table-cell"
+                                        className="hidden px-2 py-2 font-medium sm:table-cell"
                                     >
                                         {t('Voucher')}
                                     </th>
                                     <th
                                         scope="col"
-                                        className="px-3 py-2 text-right font-medium whitespace-nowrap"
+                                        className="px-2 py-2 text-right font-medium whitespace-nowrap"
                                     >
-                                        {t('In')}
+                                        {t('In (:unit)', {
+                                            unit: subject.unit,
+                                        })}
                                     </th>
                                     <th
                                         scope="col"
-                                        className="px-3 py-2 text-right font-medium whitespace-nowrap"
+                                        className="px-2 py-2 text-right font-medium whitespace-nowrap"
                                     >
-                                        {t('Out')}
+                                        {t('Out (:unit)', {
+                                            unit: subject.unit,
+                                        })}
                                     </th>
                                     <th
                                         scope="col"
-                                        className="px-3 py-2 text-right font-medium whitespace-nowrap"
+                                        className="px-2 py-2 text-right font-medium whitespace-nowrap"
                                     >
-                                        {t('Balance')}
+                                        {t('Balance (:unit)', {
+                                            unit: subject.unit,
+                                        })}
                                     </th>
                                     {canSeeCost && (
                                         <>
                                             <th
                                                 scope="col"
-                                                className="hidden px-3 py-2 text-right font-medium whitespace-nowrap md:table-cell"
+                                                className="hidden px-2 py-2 text-right font-medium md:table-cell"
                                             >
                                                 {t('Value (₹)')}
                                             </th>
                                             <th
                                                 scope="col"
-                                                className="hidden px-3 py-2 text-right font-medium whitespace-nowrap md:table-cell"
+                                                className="hidden px-2 py-2 text-right font-medium md:table-cell"
                                             >
                                                 {t('Value on hand (₹)')}
                                             </th>
@@ -336,7 +345,7 @@ export default function StockLedgerPage({
                                               )
                                     }
                                     canSeeCost={canSeeCost}
-                                    balance={amount(
+                                    balance={signedQuantity(
                                         statement.brought_forward ??
                                             statement.opening,
                                     )}
@@ -359,16 +368,16 @@ export default function StockLedgerPage({
                                                     href={show.url(
                                                         line.voucher_id,
                                                     )}
-                                                    className="font-medium underline-offset-4 hover:underline"
+                                                    className="font-medium whitespace-nowrap underline-offset-4 hover:underline"
                                                 >
                                                     {line.number}
                                                 </Link>
                                             ) : (
-                                                <span className="font-medium">
+                                                <span className="font-medium whitespace-nowrap">
                                                     {line.number}
                                                 </span>
                                             )}
-                                            {/* The godown goes here, not in a column of its own, so the table fits from 960px. */}
+                                            {/* The kind and godown go under the number, and wrap, so the table fits a 1024px window. */}
                                             <span className="block text-muted-foreground">
                                                 {t(kindLabel(line.kind))}
                                                 {' · '}
@@ -382,7 +391,7 @@ export default function StockLedgerPage({
                                             key={line.id}
                                             className="border-t align-top"
                                         >
-                                            <td className="px-3 py-2">
+                                            <td className="px-2 py-2">
                                                 <span className="whitespace-nowrap">
                                                     {formatCalendarDate(
                                                         line.posting_date,
@@ -391,7 +400,10 @@ export default function StockLedgerPage({
                                                 </span>
                                                 {line.reported_late && (
                                                     <span className="mt-1 block">
-                                                        <Badge variant="outline">
+                                                        <Badge
+                                                            variant="outline"
+                                                            className="whitespace-normal"
+                                                        >
                                                             {t(
                                                                 'Dated :date, reported late',
                                                                 {
@@ -408,36 +420,36 @@ export default function StockLedgerPage({
                                                     {voucher}
                                                 </span>
                                             </td>
-                                            <td className="hidden px-3 py-2 whitespace-nowrap sm:table-cell">
+                                            <td className="hidden px-2 py-2 sm:table-cell">
                                                 {voucher}
                                             </td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                                                {out ? '' : amount(size)}
+                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                {out ? '' : size}
                                             </td>
-                                            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                                                {out ? amount(size) : ''}
+                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                {out ? size : ''}
                                             </td>
                                             <td
                                                 className={cn(
-                                                    'px-3 py-2 text-right whitespace-nowrap tabular-nums',
+                                                    'px-2 py-2 text-right whitespace-nowrap tabular-nums',
                                                     line.balance.startsWith(
                                                         '-',
                                                     ) &&
                                                         'font-semibold text-destructive',
                                                 )}
                                             >
-                                                {amount(line.balance)}
+                                                {signedQuantity(line.balance)}
                                             </td>
                                             {canSeeCost && (
                                                 <>
-                                                    <td className="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell">
+                                                    <td className="hidden px-2 py-2 text-right whitespace-nowrap tabular-nums md:table-cell">
                                                         {money(
                                                             line.value_paise,
                                                         )}
                                                     </td>
                                                     <td
                                                         className={cn(
-                                                            'hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell',
+                                                            'hidden px-2 py-2 text-right whitespace-nowrap tabular-nums md:table-cell',
                                                             (line.value_balance_paise ??
                                                                 0) < 0 &&
                                                                 'text-destructive',
@@ -459,9 +471,11 @@ export default function StockLedgerPage({
                                         date={statement.to}
                                         label={t('On hand at the end')}
                                         canSeeCost={canSeeCost}
-                                        quantityIn={amount(statement.in)}
-                                        quantityOut={amount(statement.out)}
-                                        balance={amount(statement.closing)}
+                                        quantityIn={statement.in}
+                                        quantityOut={statement.out}
+                                        balance={signedQuantity(
+                                            statement.closing,
+                                        )}
                                         worth={money(
                                             statement.closing_value_paise,
                                         )}
@@ -533,7 +547,7 @@ function SummaryRow({
 
     return (
         <tr className={cn('border-t align-top', className)}>
-            <td className="px-3 py-2">
+            <td className="px-2 py-2">
                 {date !== null && (
                     <span className="whitespace-nowrap">
                         {formatCalendarDate(date, locale)}
@@ -543,20 +557,20 @@ function SummaryRow({
             </td>
             <th
                 scope="row"
-                className="hidden px-3 py-2 font-medium sm:table-cell"
+                className="hidden px-2 py-2 font-medium sm:table-cell"
             >
                 {label}
             </th>
-            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                 {quantityIn}
             </td>
-            <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
+            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                 {quantityOut}
             </td>
             <td
                 className={cn(
-                    'px-3 py-2 text-right whitespace-nowrap tabular-nums',
-                    balance.startsWith('-') && 'text-destructive',
+                    'px-2 py-2 text-right whitespace-nowrap tabular-nums',
+                    balance.startsWith('−') && 'text-destructive',
                 )}
             >
                 {balance}
@@ -566,7 +580,7 @@ function SummaryRow({
                     <td className="hidden md:table-cell" />
                     <td
                         className={cn(
-                            'hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell',
+                            'hidden px-2 py-2 text-right whitespace-nowrap tabular-nums md:table-cell',
                             worth.startsWith('−') && 'text-destructive',
                         )}
                     >

@@ -277,6 +277,8 @@ final class ItemsController extends Controller
 
         return [
             'unit' => self::unitSymbol($item->baseUnit),
+            // For exactly one: "1 pc".
+            'per_unit' => DefaultMasters::shownPerSymbol($item->baseUnit->system_key, $item->baseUnit->symbol),
             'rows' => array_map(fn (array $row): array => [
                 'branch_id' => $row['branch_id'],
                 'branch' => $names[$row['branch_id']] ?? '',

@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Accounting\TrialBalance;
 use App\Models\Company;
 use App\Models\Tenant;
+use App\Stock\StockLedger;
 use App\Tax\TaxRates;
 use App\Tenancy\TenantContext;
 use App\Tenancy\TenantSession;
@@ -17,7 +18,9 @@ use Illuminate\Support\Facades\Log;
 /**
  * Checks every company's trial balance as on today (ADR 0031): the debits
  * must equal the credits. The database makes every voucher balance, so a
- * difference means something reached the books another way. Logs the
+ * difference means something reached the books another way. Also flags
+ * any variant at a branch with nothing on hand but a value left over
+ * (ADR 0032), which weighted average never leaves. Logs the
  * business and company by ID only, never an account's name or a party.
  * Read only; one business's failure never stops the others.
  *
@@ -39,7 +42,7 @@ final class BooksCheckCommand extends Command
     /** @var string */
     protected $description = 'Check that every company’s trial balance balances';
 
-    public function handle(TenantContext $tenants, TrialBalance $trialBalance): int
+    public function handle(TenantContext $tenants, TrialBalance $trialBalance, StockLedger $stock): int
     {
         $today = TaxRates::today()->toDateString();
         $businesses = 0;
@@ -57,7 +60,7 @@ final class BooksCheckCommand extends Command
                 /** @var array{checked: int, problems: int} $result */
                 $result = DB::transaction(fn (): array => $tenants->run(
                     $tenant,
-                    fn (): array => $this->checkBusiness($tenant, $trialBalance, $today),
+                    fn (): array => $this->checkBusiness($tenant, $trialBalance, $stock, $today),
                 ));
                 $checked += $result['checked'];
                 $problems += $result['problems'];
@@ -77,7 +80,7 @@ final class BooksCheckCommand extends Command
      *
      * @return array{checked: int, problems: int}
      */
-    private function checkBusiness(Tenant $tenant, TrialBalance $trialBalance, string $today): array
+    private function checkBusiness(Tenant $tenant, TrialBalance $trialBalance, StockLedger $stock, string $today): array
     {
         if (TenantSession::current(DB::connection()) !== $tenant->id) {
             Log::critical('books:check could not set the business on the database session, so row-level security would hide its books.', [
@@ -102,6 +105,16 @@ final class BooksCheckCommand extends Command
                     'difference_paise' => $balance['debits'] - $balance['credits'],
                 ]);
             }
+        }
+
+        // Stock with nothing on hand is worth nothing (ADR 0032): a value
+        // left over means something valued it another way.
+        foreach ($stock->leftovers($today) as $leftover) {
+            $problems++;
+            Log::error('books:check found stock with nothing on hand but a value left over.', [
+                'tenant_id' => $tenant->id,
+                ...$leftover,
+            ]);
         }
 
         return ['checked' => $checked, 'problems' => $problems];
