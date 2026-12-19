@@ -13,6 +13,7 @@ use App\Items\ItemService;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\FinancialYear;
 use App\Models\Godown;
 use App\Models\Item;
 use App\Models\ItemPack;
@@ -259,7 +260,10 @@ it('takes a typed rate only from someone who may see costs, the saved cost other
         expect(osRefusals($this->blind, $this->gwalior, [osRow($this->rice, '1', null, '80')]))
             ->toBe(['lines.0.rate' => 'Your role doesn’t allow “Cost and margin visibility”, so the saved cost is used. Leave the rate empty.'])
             ->and(osRefusals($this->blind, $this->gwalior, [osRow($this->nocost, '1')]))
-            ->toBe(['lines.0.rate' => 'This item has no saved cost. Ask someone who can see costs to enter its rate.']);
+            ->toBe(['lines.0.rate' => 'This item has no saved cost. Ask someone who can see costs to enter its rate.'])
+            // Someone who can see costs is asked for the rate themselves.
+            ->and(osRefusals($this->keeper, $this->gwalior, [osRow($this->nocost, '1')]))
+            ->toBe(['lines.0.rate' => 'This item has no saved cost. Enter its rate.']);
 
         // Someone who can see costs prices it.
         $voucher = osPost($this->keeper, $this->gwalior, [osRow($this->nocost, '3', null, '42.50')]);
@@ -286,7 +290,12 @@ it('refuses once the day the books begin is locked, and never posts opening stoc
 
     $this->actingAs($this->keeper)->get(route('opening-stock.create'))
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->where('book.locked', true)->where('book.begin_on', '2026-04-01'));
+        ->assertInertia(fn (Assert $page) => $page->where('book.locked', true)->where('book.can_unlock', false)->where('book.begin_on', '2026-04-01'));
+
+    // The owner (an Admin) can unlock, so the page links to Financial years.
+    $this->actingAs($this->owner)->get(route('opening-stock.create'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('book.locked', true)->where('book.can_unlock', true));
 });
 
 it('posts the same entry once', function () {
@@ -328,20 +337,61 @@ it('has the database keep a voucher’s stock worth what it moves the Stock acco
             osCheckNow();
         });
 
-        // One worth nothing passes the value check...
-        DB::transaction(function () use ($voucher, $main) {
+        // Nor one worth nothing, nor a pair worth nothing in all: a voucher's
+        // moves are fixed when it is posted, as its lines are.
+        expectSqlState('23514', function () use ($voucher, $main) {
             osRawMove($voucher, $main, osVariant($this->rice), ['value_paise' => 0]);
             osCheckNow();
         });
-
-        // ...but not when the rows can't be seen: no business set.
         expectSqlState('23514', function () use ($voucher, $main) {
-            osRawMove($voucher, $main, osVariant($this->rice), ['line_no' => 10, 'value_paise' => 0]);
+            osRawMove($voucher, $main, osVariant($this->rice), ['quantity' => '5', 'value_paise' => 500]);
+            osRawMove($voucher, $main, osVariant($this->rice), ['line_no' => 10, 'quantity' => '-5', 'value_paise' => -500]);
+            osCheckNow();
+        });
+        expect($voucher->refresh()->stock_move_count)->toBe(1)
+            ->and($voucher->stockMoves()->count())->toBe(1);
+
+        // A voucher with no stock passes the check, but not when its rows
+        // can't be seen: no business set.
+        DB::transaction(function () {
+            osRawVoucher($this->company);
+            osCheckNow();
+        });
+        expectSqlState('23514', function () {
+            osRawVoucher($this->company);
             DB::select("SELECT set_config('app.tenant_id', '', true)");
             osCheckNow();
         });
     });
 });
+
+/** A voucher row written straight into the table, with no lines or moves. */
+function osRawVoucher(Company $company): void
+{
+    $id = (string) Str::uuid7();
+
+    DB::table('vouchers')->insert([
+        'id' => $id,
+        'tenant_id' => $company->tenant_id,
+        'company_id' => $company->id,
+        'financial_year_id' => FinancialYear::query()->where('company_id', $company->id)->value('id'),
+        'kind' => 'journal',
+        'number' => 'T/'.substr($id, -8),
+        'document_date' => '2026-12-01',
+        'posting_date' => '2026-12-01',
+        'reported_late' => false,
+        'source_type' => 'journal_entry',
+        'source_id' => (string) Str::uuid7(),
+        'action' => 'post',
+        'content_hash' => str_repeat('a', 64),
+        'line_count' => 2,
+        'stock_move_count' => 0,
+        'total_paise' => 100,
+        'posted_at' => now(),
+        'created_at' => now(),
+        'updated_at' => now(),
+    ]);
+}
 
 it('has the database refuse a move into another company’s godown, of a service, of no quantity, and any change', function () {
     $this->context->run($this->tenant, function () {
@@ -361,26 +411,42 @@ it('has the database refuse a move into another company’s godown, of a service
     });
 });
 
-it('never lets a journal or opening balances touch the Stock account', function () {
+it('never lets a journal touch the Stock account or the Difference in opening balances, and still reverses an opening entry', function () {
     $this->context->run($this->tenant, function () {
         $stock = osAccount($this->company, 'stock')->id;
+        $difference = osAccount($this->company, 'opening_difference')->id;
         $cash = osAccount($this->company, 'cash')->id;
 
         try {
             app(PostingService::class)->post($this->accountant, $this->company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), '2026-12-01', [
                 new DraftLine($stock, 10_000, 0),
-                new DraftLine($cash, 0, 10_000),
+                new DraftLine($difference, 0, 10_000),
+                new DraftLine($cash, 5_000, 0),
+                new DraftLine($difference, 0, 5_000),
             ], null, false));
-            $this->fail('A journal on the Stock account was posted.');
+            $this->fail('A journal on the Stock account or the opening difference was posted.');
         } catch (FieldErrors $e) {
-            expect($e->errors['lines.0.account_id'] ?? null)->toContain('Stock changes only with stock entries, such as opening stock, so the books and the stock agree. Choose another account.');
+            expect($e->errors['lines.0.account_id'] ?? null)->toContain('Stock changes only with stock entries, such as opening stock, so the books and the stock agree. Choose another account.')
+                ->and($e->errors['lines.1.account_id'] ?? null)->toContain('Difference in opening balances changes only with opening balances and opening stock. Correct those instead.')
+                ->and($e->errors['lines.3.account_id'] ?? null)->toContain('Difference in opening balances changes only with opening balances and opening stock. Correct those instead.')
+                ->and($e->errors)->not->toHaveKey('lines.2.account_id');
         }
+
+        // Opening balances still put what's left over there, and a reversal
+        // of an opening entry still takes it back out.
+        $posting = app(PostingService::class);
+        $opening = $posting->post($this->accountant, $this->company, new VoucherDraft('opening', 'opening_entry', (string) Str::uuid7(), '', [
+            new DraftLine($cash, 20_000, 0),
+        ]));
+        $reversal = $posting->reverse($this->accountant, $opening, '2026-04-01', 'Entered twice');
+        expect($opening->lines()->where('account_id', $difference)->value('credit_paise'))->toBe(20_000)
+            ->and($reversal->lines()->where('account_id', $difference)->value('debit_paise'))->toBe(20_000);
     });
 
-    // Nor is it offered.
+    // Neither is offered for a journal.
     $this->actingAs($this->accountant)->get(route('journals.create'))
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->where('book.accounts', fn ($accounts) => collect($accounts)->every(fn (array $account): bool => $account['name'] !== 'Stock')));
+        ->assertInertia(fn (Assert $page) => $page->where('book.accounts', fn ($accounts) => collect($accounts)->pluck('name')->intersect(['Stock', 'Difference in opening balances'])->isEmpty()));
 });
 
 it('makes a main godown with each branch, and for older branches on deploy', function () {

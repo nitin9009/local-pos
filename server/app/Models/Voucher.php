@@ -41,6 +41,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $content_hash
  * @property string|null $reverses_voucher_id
  * @property int $line_count
+ * @property int|null $stock_move_count the moves it carries; null only if an older release posted it during a deploy or rollback
  * @property int $total_paise
  * @property string|null $posted_by
  * @property CarbonImmutable $posted_at
@@ -144,6 +145,7 @@ class Voucher extends Model
             'posting_date' => 'immutable_date',
             'reported_late' => 'boolean',
             'line_count' => 'integer',
+            'stock_move_count' => 'integer',
             'total_paise' => 'integer',
             'posted_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',

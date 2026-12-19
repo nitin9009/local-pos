@@ -536,6 +536,14 @@ final readonly class PostingService
                     : (string) __('Stock changes only with stock entries, such as opening stock, so the books and the stock agree. Choose another account.'));
             }
 
+            // It takes only what the opening entries leave over; a difference
+            // is cleared by correcting them, never by a journal (ADR 0032 §1).
+            // Opening balances add it themselves (withOpeningDifference), and
+            // reversals mirror an opening entry without these checks.
+            if (! $opening && $account->system_key === 'opening_difference') {
+                $refusals->add("lines.{$i}.account_id", (string) __('Difference in opening balances changes only with opening balances and opening stock. Correct those instead.'));
+            }
+
             $wants = match ($account->system_key) {
                 'customers' => 'customer',
                 'suppliers' => 'supplier',
@@ -628,6 +636,8 @@ final readonly class PostingService
                     'reported_late' => $values['posting_date'] > $values['document_date'],
                     'content_hash' => $hash,
                     'line_count' => count($lines),
+                    // Moves added to the voucher later are refused (ADR 0032 §1).
+                    'stock_move_count' => count($stockLines),
                     'total_paise' => $total,
                     'posted_by' => $actor->id,
                     'posted_at' => $now,

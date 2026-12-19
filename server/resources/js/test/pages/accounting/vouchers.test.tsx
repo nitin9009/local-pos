@@ -262,8 +262,27 @@ describe('One voucher', () => {
             }),
         ).toBeTruthy();
         const row = screen.getByText('Basmati rice').closest('tr');
-        expect(row?.textContent).toContain('12.5 kg');
+        expect(row?.textContent).toContain('12.5 kg in');
         expect(row?.textContent).toContain('1,250');
+        cleanup();
+
+        // A reversal takes it out: "out", never a minus sign.
+        render(
+            <VoucherPage
+                {...opening}
+                voucher={{
+                    ...opening.voucher,
+                    kind: 'reversal',
+                    stock: [
+                        { ...stockLine, quantity: '-50', value_paise: -240000 },
+                    ],
+                }}
+            />,
+        );
+        const out = screen.getByText('Basmati rice').closest('tr');
+        expect(out?.textContent).toContain('50 kg out');
+        expect(out?.textContent).toContain('2,400');
+        expect(out?.textContent).not.toContain('-');
         cleanup();
 
         render(

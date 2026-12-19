@@ -35,6 +35,7 @@ const book = {
     godown: 'Main godown',
     begin_on: '2026-04-01',
     locked: false,
+    can_unlock: false,
     today: '2026-12-18',
     posted: [
         {
@@ -116,7 +117,11 @@ describe('Opening stock', () => {
         fireEvent.change(screen.getByLabelText('Unit'), {
             target: { value: 'p-1' },
         });
-        expect(screen.getByLabelText('Rate (₹ per Bag)')).toBeTruthy();
+        // ...and per pack: 25 kg at ₹90.
+        expect(
+            screen.getByLabelText<HTMLInputElement>('Rate (₹ per Bag)')
+                .placeholder,
+        ).toBe('2,250');
         expect(
             screen.getByRole('option', { name: 'Bag of 25 kg' }),
         ).toBeTruthy();
@@ -137,6 +142,81 @@ describe('Opening stock', () => {
         cleanup();
 
         expect(await violations(<OpeningStockPage {...page} />)).toEqual([]);
+    });
+
+    it('Tells similar items apart, and shows each line’s value and the total as it will be saved', () => {
+        render(
+            <OpeningStockPage
+                {...page}
+                itemLookup={{
+                    search: 'rice',
+                    items: [
+                        rice,
+                        {
+                            ...rice,
+                            id: 'i-2',
+                            name: 'Sona rice',
+                            variants: [
+                                {
+                                    id: 'var-2',
+                                    label: null,
+                                    sku: null,
+                                    cost_paise: null,
+                                    has_cost: false,
+                                },
+                            ],
+                            packs: [],
+                        },
+                    ],
+                }}
+            />,
+        );
+        fireEvent.change(screen.getByLabelText('Find an item'), {
+            target: { value: 'rice' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+
+        const basmati = screen.getByRole('button', {
+            name: 'Add Basmati rice',
+        });
+        expect(
+            document.getElementById(
+                basmati.getAttribute('aria-describedby') ?? '',
+            )?.textContent,
+        ).toBe('Counted in kg · SKU RICE-1 · Saved cost ₹90 per kg');
+        expect(screen.getByText('Counted in kg · No saved cost')).toBeTruthy();
+
+        fireEvent.click(basmati);
+        fireEvent.click(screen.getByRole('button', { name: 'Add Sona rice' }));
+
+        // 2 bags of 25 kg at the saved ₹90 a kg.
+        fireEvent.change(screen.getAllByLabelText('Quantity')[0], {
+            target: { value: '2' },
+        });
+        fireEvent.change(screen.getAllByLabelText('Unit')[0], {
+            target: { value: 'p-1' },
+        });
+        const first = screen.getByRole('group', { name: 'Line 1' });
+        expect(first.textContent).toContain('Value ₹4,500');
+
+        // No saved cost: marked until a rate is typed.
+        const second = screen.getByRole('group', { name: 'Line 2' });
+        expect(second.textContent).toContain('No saved cost: enter a rate');
+        fireEvent.change(screen.getAllByLabelText('Quantity')[1], {
+            target: { value: '12.5' },
+        });
+        expect(screen.getByRole('status').textContent).toContain(
+            'Total ₹4,500',
+        );
+        expect(screen.getByRole('status').textContent).toContain(
+            '1 line(s) not counted yet',
+        );
+        fireEvent.change(screen.getByLabelText('Rate (₹ per kg)'), {
+            target: { value: '42.50' },
+        });
+        expect(second.textContent).not.toContain('No saved cost: enter a rate');
+        expect(second.textContent).toContain('Value ₹531.25');
+        expect(screen.getByRole('status').textContent).toBe('Total ₹5,031.25');
     });
 
     it('Lists what was entered, with a link and its value', () => {
@@ -198,6 +278,21 @@ describe('Opening stock', () => {
             'The books are locked on 1 Apr 2026, the day they begin. Ask an Admin to unlock them to enter opening stock.',
         );
         expect(screen.queryByLabelText('Find an item')).toBeNull();
+        cleanup();
+
+        // Someone who can unlock is sent to Financial years.
+        render(
+            <OpeningStockPage
+                {...page}
+                book={{ ...book, locked: true, can_unlock: true }}
+            />,
+        );
+        expect(screen.getByRole('status').textContent).toContain(
+            'Unlock them to enter opening stock.',
+        );
+        expect(
+            screen.getByRole('link', { name: 'Go to Financial years' }),
+        ).toBeTruthy();
         cleanup();
 
         render(<OpeningStockPage {...page} branches={[]} book={null} />);
