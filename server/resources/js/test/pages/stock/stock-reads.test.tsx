@@ -43,6 +43,7 @@ const book = {
     as_on: '2026-12-19',
     today: '2026-12-19',
     search: '',
+    search_limited: null,
     below_zero: false,
     below_zero_count: 1,
     rows: [
@@ -85,14 +86,19 @@ const statement = {
     to: '2026-12-19',
     today: '2026-12-19',
     opening: '0',
+    opening_value_paise: 0,
     brought_forward: null,
+    brought_forward_value_paise: null,
     in: '50',
     out: '50',
     closing: '0',
+    closing_value_paise: 0,
     lines: [
         {
             id: 'm-1',
             posting_date: '2026-04-01',
+            document_date: '2026-04-01',
+            reported_late: false,
             voucher_id: 'vo-1',
             number: 'OB/26-27/00002',
             kind: 'opening_stock' as const,
@@ -100,11 +106,15 @@ const statement = {
             godown: 'Main godown',
             quantity: '50',
             balance: '50',
-            value_paise: 450_000,
+            value_paise: 240_000,
+            value_balance_paise: 240_000,
         },
         {
+            // Dated 1 Apr, entered on 2 Apr.
             id: 'm-2',
-            posting_date: '2026-04-01',
+            posting_date: '2026-04-02',
+            document_date: '2026-04-01',
+            reported_late: true,
             voucher_id: 'vo-2',
             number: 'RV/26-27/00003',
             kind: 'reversal' as const,
@@ -112,7 +122,8 @@ const statement = {
             godown: 'Main godown',
             quantity: '-50',
             balance: '0',
-            value_paise: -450_000,
+            value_paise: -240_000,
+            value_balance_paise: 0,
         },
     ],
     next: null,
@@ -145,6 +156,9 @@ describe('Stock summary', () => {
         expect(rows[1].textContent).toContain('1,125');
         expect(rows[2].textContent).toContain('Archived');
         expect(rows[2].textContent).toContain('-3 pcsBelow zero');
+        // A value below zero shows with its sign, not blank.
+        expect(rows[2].textContent).toContain('−900');
+        expect(screen.queryByRole('status')).toBeNull();
         expect(
             screen
                 .getByRole('link', { name: 'Cotton T-shirt (L)' })
@@ -188,6 +202,19 @@ describe('Stock summary', () => {
         );
 
         expect(screen.queryByText('Value (₹)')).toBeNull();
+    });
+
+    it('Says when a search found more items than it shows stock for', () => {
+        render(
+            <StockSummaryPage
+                {...summary}
+                summary={{ ...book, search: 'rice', search_limited: 50 }}
+            />,
+        );
+
+        expect(screen.getByRole('status').textContent).toBe(
+            'Showing stock for the first 50 items the search found. Search for something more exact to see the rest.',
+        );
     });
 
     it('Says why nothing shows', () => {
@@ -248,15 +275,23 @@ describe('Stock ledger', () => {
             '50 kg',
             '',
             '50 kg',
-            '4,500',
+            '2,400',
+            '2,400',
         ]);
+        // A move out shows its value with a minus sign, and the value on
+        // hand falls with it; a voucher reported late shows its own date.
         expect(
             within(rows[3])
                 .getAllByRole('cell')
                 .map((cell) => cell.textContent)
-                .slice(3, 6),
-        ).toEqual(['', '50 kg', '0 kg']);
+                .slice(3),
+        ).toEqual(['', '50 kg', '0 kg', '−2,400', '0']);
+        expect(rows[3].textContent).toContain(
+            '2 Apr 2026Dated 1 Apr 2026, reported late',
+        );
+        expect(rows[2].textContent).not.toContain('reported late');
         expect(rows[4].textContent).toContain('On hand at the end');
+        expect(screen.getByText('Value at the end (₹)')).toBeTruthy();
 
         // A voucher the user can't open is named, not linked.
         expect(
@@ -282,8 +317,11 @@ describe('Stock ledger', () => {
                             quantity: '-5',
                             balance: '-10',
                             value_paise: null,
+                            value_balance_paise: null,
                         },
                     ],
+                    opening_value_paise: null,
+                    closing_value_paise: null,
                     next: { date: '2026-04-02', id: 'm-9' },
                 }}
             />,
@@ -293,6 +331,8 @@ describe('Stock ledger', () => {
             screen.getAllByText('Brought forward from the page before'),
         ).not.toHaveLength(0);
         expect(screen.queryByText('Value (₹)')).toBeNull();
+        expect(screen.queryByText('Value on hand (₹)')).toBeNull();
+        expect(screen.queryByText('Value at the end (₹)')).toBeNull();
         expect(screen.getByText('-10 kg').className).toContain(
             'text-destructive',
         );

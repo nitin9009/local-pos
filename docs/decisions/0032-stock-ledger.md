@@ -107,3 +107,7 @@ Nitin asked for these after testing 14a on staging.
 - **Below zero can't be reached on staging yet:** nothing posts stock out except a reversal of opening stock, which returns to zero. Sales, purchase returns and stock adjustments will. The tests write raw moves out to cover it.
 - **Units in rates** read "₹300 / pc": the unit's singular symbol where the default has one (`DefaultMasters::shownPerSymbol`), never "per pcs". Opening stock search results group an item's variants under its name, because stock is kept by variant.
 - **Still to do (contract step):** count any voucher whose `stock_move_count` is null, then make the column NOT NULL. Every voucher on staging has one, but the previous release still posts without it until this release has been live for one deploy.
+- **After testing on staging (19 Dec 2026):**
+  - The summary lists items by name (A to Z, any case), then variant options, then ID. A later page starts after a variant ID, compared by those three. Comparing names with text `>` filters after the scan under row-level security; the sums read every move of the branch anyway.
+  - A stock ledger shows each move's value with its sign, and, where costs can be seen, the value on hand after each move and at the end: the running sum of the moves' values (§2).
+  - A summary search narrows to at most 50 items, and says so when it found more.

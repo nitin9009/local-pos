@@ -10,7 +10,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
-import { formatRupees } from '@/lib/money';
+import { formatSignedRupees } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import type { VoucherKind } from '@/pages/accounting/vouchers';
 import { kindLabel } from '@/pages/accounting/vouchers';
@@ -30,6 +30,8 @@ type Subject = {
 type Line = {
     id: string;
     posting_date: string;
+    document_date: string;
+    reported_late: boolean;
     voucher_id: string;
     number: string;
     kind: VoucherKind;
@@ -38,7 +40,10 @@ type Line = {
     /** Signed: in above zero, out below. */
     quantity: string;
     balance: string;
+    /** Signed, as the quantity; null without the right to see costs. */
     value_paise: number | null;
+    /** The value on hand after this move. */
+    value_balance_paise: number | null;
 };
 
 type Statement = {
@@ -47,10 +52,13 @@ type Statement = {
     to: string;
     today: string;
     opening: string;
+    opening_value_paise: number | null;
     brought_forward: string | null;
+    brought_forward_value_paise: number | null;
     in: string;
     out: string;
     closing: string;
+    closing_value_paise: number | null;
     lines: Line[];
     next: { date: string; id: string } | null;
 };
@@ -84,6 +92,8 @@ export default function StockLedgerPage({
     const title = t('Stock ledger: :name', { name });
     const amount = (quantity: string) =>
         t(':quantity :unit', { quantity, unit: subject.unit });
+    const money = (paise: number | null) =>
+        paise === null ? '' : formatSignedRupees(paise);
 
     setLayoutProps({
         breadcrumbs: [
@@ -218,10 +228,21 @@ export default function StockLedgerPage({
                     {t(
                         'By the day each move was posted to the books, in :unit.',
                         { unit: subject.unit },
-                    )}
+                    )}{' '}
+                    {t('A voucher reported late shows its own date beside it.')}
+                    {canSeeCost &&
+                        ' ' +
+                            t(
+                                'Values are at cost: what came in adds to the value on hand, what went out takes from it.',
+                            )}
                 </p>
 
-                <dl className="grid grid-cols-2 gap-4 rounded-xl border p-4 text-sm md:grid-cols-4">
+                <dl
+                    className={cn(
+                        'grid grid-cols-2 gap-4 rounded-xl border p-4 text-sm md:grid-cols-4',
+                        canSeeCost && 'lg:grid-cols-5',
+                    )}
+                >
                     <Figure
                         label={t('On hand before')}
                         value={amount(statement.opening)}
@@ -233,6 +254,13 @@ export default function StockLedgerPage({
                         value={amount(statement.closing)}
                         below={statement.closing.startsWith('-')}
                     />
+                    {statement.closing_value_paise !== null && (
+                        <Figure
+                            label={t('Value at the end (₹)')}
+                            value={money(statement.closing_value_paise)}
+                            below={statement.closing_value_paise < 0}
+                        />
+                    )}
                 </dl>
 
                 {statement.lines.length === 0 ? (
@@ -286,12 +314,20 @@ export default function StockLedgerPage({
                                         {t('Balance')}
                                     </th>
                                     {canSeeCost && (
-                                        <th
-                                            scope="col"
-                                            className="hidden px-3 py-2 text-right font-medium whitespace-nowrap md:table-cell"
-                                        >
-                                            {t('Value (₹)')}
-                                        </th>
+                                        <>
+                                            <th
+                                                scope="col"
+                                                className="hidden px-3 py-2 text-right font-medium whitespace-nowrap md:table-cell"
+                                            >
+                                                {t('Value (₹)')}
+                                            </th>
+                                            <th
+                                                scope="col"
+                                                className="hidden px-3 py-2 text-right font-medium whitespace-nowrap md:table-cell"
+                                            >
+                                                {t('Value on hand (₹)')}
+                                            </th>
+                                        </>
                                     )}
                                 </tr>
                             </thead>
@@ -309,6 +345,11 @@ export default function StockLedgerPage({
                                     balance={amount(
                                         statement.brought_forward ??
                                             statement.opening,
+                                    )}
+                                    worth={money(
+                                        first
+                                            ? statement.opening_value_paise
+                                            : statement.brought_forward_value_paise,
                                     )}
                                     className="bg-muted/40"
                                 />
@@ -351,6 +392,21 @@ export default function StockLedgerPage({
                                                         locale,
                                                     )}
                                                 </span>
+                                                {line.reported_late && (
+                                                    <span className="mt-1 block">
+                                                        <Badge variant="outline">
+                                                            {t(
+                                                                'Dated :date, reported late',
+                                                                {
+                                                                    date: formatCalendarDate(
+                                                                        line.document_date,
+                                                                        locale,
+                                                                    ),
+                                                                },
+                                                            )}
+                                                        </Badge>
+                                                    </span>
+                                                )}
                                                 <span className="mt-1 block sm:hidden">
                                                     {voucher}
                                                 </span>
@@ -379,13 +435,25 @@ export default function StockLedgerPage({
                                                 {amount(line.balance)}
                                             </td>
                                             {canSeeCost && (
-                                                <td className="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell">
-                                                    {line.value_paise === null
-                                                        ? ''
-                                                        : formatRupees(
-                                                              line.value_paise,
-                                                          )}
-                                                </td>
+                                                <>
+                                                    <td className="hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell">
+                                                        {money(
+                                                            line.value_paise,
+                                                        )}
+                                                    </td>
+                                                    <td
+                                                        className={cn(
+                                                            'hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell',
+                                                            (line.value_balance_paise ??
+                                                                0) < 0 &&
+                                                                'text-destructive',
+                                                        )}
+                                                    >
+                                                        {money(
+                                                            line.value_balance_paise,
+                                                        )}
+                                                    </td>
+                                                </>
                                             )}
                                         </tr>
                                     );
@@ -400,6 +468,9 @@ export default function StockLedgerPage({
                                         quantityIn={amount(statement.in)}
                                         quantityOut={amount(statement.out)}
                                         balance={amount(statement.closing)}
+                                        worth={money(
+                                            statement.closing_value_paise,
+                                        )}
                                         className="font-semibold"
                                     />
                                 </tfoot>
@@ -451,6 +522,7 @@ function SummaryRow({
     quantityIn = '',
     quantityOut = '',
     balance,
+    worth,
     className,
 }: {
     date: string | null;
@@ -459,6 +531,8 @@ function SummaryRow({
     quantityIn?: string;
     quantityOut?: string;
     balance: string;
+    /** The value on hand, for those who can see costs. */
+    worth: string;
     className?: string;
 }) {
     const { locale } = useTrans();
@@ -494,7 +568,19 @@ function SummaryRow({
             >
                 {balance}
             </td>
-            {canSeeCost && <td className="hidden md:table-cell" />}
+            {canSeeCost && (
+                <>
+                    <td className="hidden md:table-cell" />
+                    <td
+                        className={cn(
+                            'hidden px-3 py-2 text-right whitespace-nowrap tabular-nums md:table-cell',
+                            worth.startsWith('−') && 'text-destructive',
+                        )}
+                    >
+                        {worth}
+                    </td>
+                </>
+            )}
         </tr>
     );
 }

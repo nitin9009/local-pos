@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ComponentProps, ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -41,6 +41,7 @@ const pcs = {
     id: 'u-pcs',
     name: 'Pieces',
     symbol: 'pcs',
+    per_symbol: 'pc',
     decimals: 0,
     kind: 'count' as const,
 };
@@ -48,6 +49,7 @@ const kg = {
     id: 'u-kg',
     name: 'Kilogram',
     symbol: 'kg',
+    per_symbol: 'kg',
     decimals: 3,
     kind: 'weight' as const,
 };
@@ -55,6 +57,7 @@ const box = {
     id: 'u-box',
     name: 'Box',
     symbol: 'box',
+    per_symbol: 'box',
     decimals: 0,
     kind: 'count' as const,
 };
@@ -63,6 +66,7 @@ const gram = {
     id: 'u-g',
     name: 'Gram',
     symbol: 'g',
+    per_symbol: 'g',
     decimals: 0,
     kind: 'weight' as const,
 };
@@ -70,6 +74,7 @@ const litre = {
     id: 'u-l',
     name: 'Litre',
     symbol: 'l',
+    per_symbol: 'l',
     decimals: 3,
     kind: 'volume' as const,
 };
@@ -234,6 +239,16 @@ describe('masters pages', () => {
                 'The HSN library hasn’t been loaded yet, so leave this blank for now.',
             ),
         ).toBeTruthy();
+
+        // The cost says per what once the unit is chosen.
+        expect(screen.getByLabelText('Cost (₹, optional)')).toBeTruthy();
+        fireEvent.change(
+            screen.getByRole('combobox', {
+                name: 'Unit the item is counted in',
+            }),
+            { target: { value: kg.id } },
+        );
+        expect(screen.getByLabelText('Cost per kg (₹, optional)')).toBeTruthy();
     });
 
     it('An item, with variants, packs, archived ones to restore, and the main variant’s options asked for', async () => {
@@ -242,6 +257,10 @@ describe('masters pages', () => {
         ).toEqual([]);
         expect(screen.getByText('Archived variants')).toBeTruthy();
         expect(screen.getByText('Archived packs')).toBeTruthy();
+        // Cost is per the unit the item is counted in.
+        expect(
+            screen.getAllByLabelText('Cost per pc (₹, optional)'),
+        ).not.toHaveLength(0);
         // Pack units: an item counted in pieces offers counted units only.
         const packUnit = screen.getByRole('combobox', { name: 'Pack unit' });
         const offered = Array.from(
@@ -272,7 +291,7 @@ describe('masters pages', () => {
                     variant: 'XL',
                     quantity: '-2',
                     below_zero: true,
-                    value_paise: null,
+                    value_paise: -80_000,
                 },
             ],
         };
@@ -288,6 +307,7 @@ describe('masters pages', () => {
         expect(table.textContent).toContain('12 pcs');
         expect(table.textContent).toContain('4,800');
         expect(table.textContent).toContain('-2 pcsBelow zero');
+        expect(table.textContent).toContain('−800');
         expect(
             screen
                 .getByRole('link', {

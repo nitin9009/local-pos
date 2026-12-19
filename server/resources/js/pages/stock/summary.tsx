@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
-import { formatRupees } from '@/lib/money';
+import { formatSignedRupees } from '@/lib/money';
 import { cn } from '@/lib/utils';
 import { index, ledger } from '@/routes/stock';
 
@@ -34,6 +34,8 @@ type Summary = {
     as_on: string;
     today: string;
     search: string;
+    /** How many items the search narrowed to, when it found more. */
+    search_limited: number | null;
     below_zero: boolean;
     below_zero_count: number;
     rows: Row[];
@@ -191,6 +193,15 @@ export default function StockSummaryPage({
                     )}
                 </Form>
 
+                {summary.search_limited !== null && (
+                    <p role="status" className="text-sm">
+                        {t(
+                            'Showing stock for the first :count items the search found. Search for something more exact to see the rest.',
+                            { count: String(summary.search_limited) },
+                        )}
+                    </p>
+                )}
+
                 <nav aria-label={t('Which stock')} className="text-sm">
                     <ul className="flex flex-wrap gap-2">
                         <li>
@@ -339,7 +350,7 @@ export default function StockSummaryPage({
                                             <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
                                                 {row.value_paise === null
                                                     ? ''
-                                                    : formatRupees(
+                                                    : formatSignedRupees(
                                                           row.value_paise,
                                                       )}
                                             </td>

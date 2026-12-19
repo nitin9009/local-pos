@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after testing #86 on staging)
+
+- **Stock values below zero showed blank:** a move out in the stock ledger, and a variant below zero on the summary and the item page. They now show with a minus sign ("−2,400").
+- **A late-reported voucher in a stock ledger** now shows "Dated 1 Apr 2026, reported late", as in account ledgers.
+
+### Changed (after testing #86 on staging)
+
+- **Stock ledger, for those who can see costs:** a running "Value on hand" column, and the value at the end beside the totals.
+- **The stock summary lists items A to Z,** then by variant, rather than in the order they were added.
+- **A stock summary search that finds more than 50 items** says it shows the first 50.
+- **Pack units in rates follow the base unit's rule:** "Rate (₹ / bag)", not "Rate (₹ / Bag)".
+- **The item form's cost says per what:** "Cost per kg (₹, optional)", in the unit the item is counted in.
+
 ### Added (PR-14b: reading stock, ADR 0032 amendment)
 
 - **Stock → Stock summary:** what a branch has on hand on any day, each variant in its base unit, with its value for those who can see costs. Search by name, barcode or SKU, and pick the branch.

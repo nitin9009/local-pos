@@ -114,7 +114,8 @@ final class StockController extends Controller
         $belowZero = (bool) ($input['below_zero'] ?? false);
         $after = isset($input['after']) ? (string) $input['after'] : null;
 
-        $rows = $this->ledger->onHand($branch, $asOn, $belowZero, $search === '' ? null : $this->searched($list, $search), $after, StockLedger::SUMMARY_PAGE + 1);
+        [$searched, $limited] = $search === '' ? [null, false] : $this->searched($list, $search);
+        $rows = $this->ledger->onHand($branch, $asOn, $belowZero, $searched, $after, StockLedger::SUMMARY_PAGE + 1);
         $next = null;
 
         if (count($rows) > StockLedger::SUMMARY_PAGE) {
@@ -134,6 +135,8 @@ final class StockController extends Controller
             'as_on' => $asOn,
             'today' => $today,
             'search' => $search,
+            // How many goods the search narrowed to, when it found more.
+            'search_limited' => $limited ? self::SEARCHED : null,
             'below_zero' => $belowZero,
             'below_zero_count' => $this->ledger->belowZeroCount($branch, $asOn),
             'rows' => array_values(array_filter(array_map(function (array $row) use ($variants, $seeCost): ?array {
@@ -191,6 +194,8 @@ final class StockController extends Controller
         $company = $branch->company;
         $canOpen = $company instanceof Company && $this->accounting->can($user, 'accounts.view', $company);
         $balance = $totals['opening'] + $totals['carried'];
+        $worth = $totals['opening_value'] + $totals['carried_value'];
+        $cost = fn (int $paise): ?int => $seeCost ? $paise : null;
 
         return [
             'branch_id' => $branch->id,
@@ -198,16 +203,23 @@ final class StockController extends Controller
             'to' => $to,
             'today' => $today,
             'opening' => Quantity::fromMilli($totals['opening']),
+            'opening_value_paise' => $cost($totals['opening_value']),
             'brought_forward' => $after === null ? null : Quantity::fromMilli($balance),
+            'brought_forward_value_paise' => $after === null ? null : $cost($worth),
             'in' => Quantity::fromMilli($totals['in']),
             'out' => Quantity::fromMilli($totals['out']),
             'closing' => Quantity::fromMilli($totals['opening'] + $totals['in'] - $totals['out']),
-            'lines' => $lines->values()->map(function (StockMove $move) use (&$balance, $seeCost, $canOpen): array {
+            'closing_value_paise' => $cost($totals['closing_value']),
+            'lines' => $lines->values()->map(function (StockMove $move) use (&$balance, &$worth, $cost, $canOpen): array {
                 $balance += Quantity::toMilli($move->quantity);
+                $worth += $move->value_paise;
 
                 return [
                     'id' => $move->id,
                     'posting_date' => $move->posting_date->toDateString(),
+                    // A voucher reported late shows its own date beside it.
+                    'document_date' => $move->voucher->document_date->toDateString(),
+                    'reported_late' => $move->voucher->reported_late,
                     'voucher_id' => $move->voucher_id,
                     'number' => $move->voucher->number,
                     'kind' => $move->voucher->kind,
@@ -215,7 +227,8 @@ final class StockController extends Controller
                     'godown' => $move->godown->shownName(),
                     'quantity' => Quantity::fromMilli(Quantity::toMilli($move->quantity)),
                     'balance' => Quantity::fromMilli($balance),
-                    'value_paise' => $seeCost ? $move->value_paise : null,
+                    'value_paise' => $cost($move->value_paise),
+                    'value_balance_paise' => $cost($worth),
                 ];
             })->all(),
             'next' => $next,
@@ -224,22 +237,30 @@ final class StockController extends Controller
 
     /**
      * The variants of the goods a search finds (name, or barcode and SKU
-     * exactly), archived ones too: they may still have stock.
+     * exactly), archived ones too: they may still have stock. At most
+     * SEARCHED items of each; true when it found more.
      *
-     * @return list<string>
+     * @return array{0: list<string>, 1: bool}
      */
     private function searched(ItemList $list, string $search): array
     {
         $narrow = fn (Builder $query) => $query->where('kind', 'goods');
         $ids = [];
+        $limited = false;
 
         foreach ([false, true] as $archived) {
-            foreach ($list->page($search, null, null, $archived, null, self::SEARCHED, $narrow)['items'] as $item) {
+            $found = $list->page($search, null, null, $archived, null, self::SEARCHED, $narrow);
+            $limited = $limited || $found['next'] !== null;
+
+            foreach ($found['items'] as $item) {
                 $ids[] = $item->id;
             }
         }
 
-        return $ids === [] ? [] : array_values(ItemVariant::query()->whereIn('item_id', $ids)->pluck('id')->map(fn (mixed $id): string => (string) $id)->all());
+        return [
+            $ids === [] ? [] : array_values(ItemVariant::query()->whereIn('item_id', $ids)->pluck('id')->map(fn (mixed $id): string => (string) $id)->all()),
+            $limited,
+        ];
     }
 
     private static function variantLabel(ItemVariant $variant): ?string

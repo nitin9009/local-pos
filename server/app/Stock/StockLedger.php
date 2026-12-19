@@ -31,9 +31,14 @@ final readonly class StockLedger
     public const LEDGER_PAGE = 100;
 
     /**
-     * On hand at the branch on $asOn, a variant a row, ordered by variant
-     * ID (keyset on $after): those with any move, or only those below
+     * On hand at the branch on $asOn, a variant a row, by item name (A to
+     * Z, any case), then variant options, then ID; a later page starts
+     * after the variant $after. Those with any move, or only those below
      * zero. $variantIds narrows it to a search.
+     *
+     * Names compare with text < and >, which under row-level security
+     * filter after the scan (ADR 0014): the sums read every move of the
+     * branch anyway.
      *
      * @param  list<string>|null  $variantIds
      * @return list<array{variant_id: string, quantity: int, value_paise: int}>
@@ -44,15 +49,21 @@ final readonly class StockLedger
             return [];
         }
 
+        $order = 'lower(items.name), item_variants.options::text, stock_moves.variant_id';
         $rows = $this->moves($branch)
-            ->where('posting_date', '<=', $asOn)
-            ->when($variantIds !== null, fn (QueryBuilder $query) => $query->whereIn('variant_id', $variantIds ?? []))
-            ->when($after !== null, fn (QueryBuilder $query) => $query->where('variant_id', '>', $after))
-            ->groupBy('variant_id')
-            ->when($belowZero, fn (QueryBuilder $query) => $query->havingRaw('sum(quantity) < 0'))
-            ->orderBy('variant_id')
+            ->join('item_variants', fn ($join) => $join->on('item_variants.tenant_id', '=', 'stock_moves.tenant_id')->on('item_variants.id', '=', 'stock_moves.variant_id'))
+            ->join('items', fn ($join) => $join->on('items.tenant_id', '=', 'item_variants.tenant_id')->on('items.id', '=', 'item_variants.item_id'))
+            ->where('stock_moves.posting_date', '<=', $asOn)
+            ->when($variantIds !== null, fn (QueryBuilder $query) => $query->whereIn('stock_moves.variant_id', $variantIds ?? []))
+            ->when($after !== null, fn (QueryBuilder $query) => $query->whereRaw(
+                "({$order}) > (SELECT lower(i.name), v.options::text, v.id FROM public.item_variants v JOIN public.items i ON i.tenant_id = v.tenant_id AND i.id = v.item_id WHERE v.id = ?)",
+                [$after],
+            ))
+            ->groupBy('stock_moves.variant_id', 'items.name', 'item_variants.options')
+            ->when($belowZero, fn (QueryBuilder $query) => $query->havingRaw('sum(stock_moves.quantity) < 0'))
+            ->orderByRaw($order)
             ->limit($size)
-            ->addSelect('variant_id')
+            ->addSelect('stock_moves.variant_id')
             ->get()
             ->all();
 
@@ -63,10 +74,10 @@ final readonly class StockLedger
     public function belowZeroCount(Branch $branch, string $asOn): int
     {
         $below = $this->moves($branch)
-            ->where('posting_date', '<=', $asOn)
-            ->groupBy('variant_id')
-            ->havingRaw('sum(quantity) < 0')
-            ->select('variant_id');
+            ->where('stock_moves.posting_date', '<=', $asOn)
+            ->groupBy('stock_moves.variant_id')
+            ->havingRaw('sum(stock_moves.quantity) < 0')
+            ->select('stock_moves.variant_id');
 
         return (int) $branch->getConnection()->query()->fromSub($below, 'below')->count();
     }
@@ -103,29 +114,31 @@ final readonly class StockLedger
     }
 
     /**
-     * A variant's quantity at the branch before $from, what came in and
-     * went out from $from to $to, and what moved in the period up to and
-     * including the line $after (for a later page's brought-forward line).
+     * A variant's quantity and value at the branch before $from, what came
+     * in and went out from $from to $to, the value at $to, and what moved
+     * in the period up to and including the line $after (for a later
+     * page's brought-forward line).
      *
      * @param  array{0: string, 1: string}|null  $after
-     * @return array{opening: int, in: int, out: int, carried: int}
+     * @return array{opening: int, in: int, out: int, carried: int, opening_value: int, closing_value: int, carried_value: int}
      */
     public function totals(Branch $branch, string $variantId, string $from, string $to, ?array $after = null): array
     {
         $query = $this->moves($branch)
-            ->where('variant_id', $variantId)
-            ->where('posting_date', '<=', $to)
+            ->where('stock_moves.variant_id', $variantId)
+            ->where('stock_moves.posting_date', '<=', $to)
             ->selectRaw('coalesce(sum(quantity) FILTER (WHERE posting_date < ?), 0) AS opening', [$from])
             ->selectRaw('coalesce(sum(quantity) FILTER (WHERE posting_date >= ? AND quantity > 0), 0) AS qty_in', [$from])
-            ->selectRaw('coalesce(sum(quantity) FILTER (WHERE posting_date >= ? AND quantity < 0), 0) AS qty_out', [$from]);
+            ->selectRaw('coalesce(sum(quantity) FILTER (WHERE posting_date >= ? AND quantity < 0), 0) AS qty_out', [$from])
+            ->selectRaw('coalesce(sum(value_paise) FILTER (WHERE posting_date < ?), 0) AS opening_value', [$from])
+            ->selectRaw('coalesce(sum(value_paise), 0) AS closing_value');
 
         if ($after === null) {
-            $query->selectRaw('0 AS carried');
+            $query->selectRaw('0 AS carried, 0 AS carried_value');
         } else {
-            $query->selectRaw(
-                'coalesce(sum(quantity) FILTER (WHERE posting_date >= ? AND (posting_date, id) <= (?::date, ?::uuid)), 0) AS carried',
-                [$from, $after[0], $after[1]],
-            );
+            $carried = 'posting_date >= ? AND (posting_date, id) <= (?::date, ?::uuid)';
+            $query->selectRaw("coalesce(sum(quantity) FILTER (WHERE {$carried}), 0) AS carried", [$from, $after[0], $after[1]])
+                ->selectRaw("coalesce(sum(value_paise) FILTER (WHERE {$carried}), 0) AS carried_value", [$from, $after[0], $after[1]]);
         }
 
         $row = (array) $query->first();
@@ -135,6 +148,9 @@ final readonly class StockLedger
             'in' => Quantity::toMilli((string) ($row['qty_in'] ?? '0')),
             'out' => -Quantity::toMilli((string) ($row['qty_out'] ?? '0')),
             'carried' => Quantity::toMilli((string) ($row['carried'] ?? '0')),
+            'opening_value' => (int) ($row['opening_value'] ?? 0),
+            'closing_value' => (int) ($row['closing_value'] ?? 0),
+            'carried_value' => (int) ($row['carried_value'] ?? 0),
         ];
     }
 
@@ -168,9 +184,9 @@ final readonly class StockLedger
     private function moves(Branch $branch): QueryBuilder
     {
         return StockMove::query()->toBase()
-            ->where('company_id', $branch->company_id)
-            ->whereIn('godown_id', $this->godownIds($branch))
-            ->selectRaw('sum(quantity) AS quantity, sum(value_paise) AS value_paise');
+            ->where('stock_moves.company_id', $branch->company_id)
+            ->whereIn('stock_moves.godown_id', $this->godownIds($branch))
+            ->selectRaw('sum(stock_moves.quantity) AS quantity, sum(stock_moves.value_paise) AS value_paise');
     }
 
     /**
