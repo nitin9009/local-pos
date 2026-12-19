@@ -220,13 +220,13 @@ it('logs a repaired drift of rights seen before as a WARNING, and a new kind of 
         && $context['new_rights'] === ['sequence SELECT']);
     expect(lastPlatformValues('database.privileges.repaired')['known_recurrence'])->toBeFalse();
 
-    // The same kind again: cPanel's twice-daily re-grant, not news.
-    Log::spy();
+    // The same kind again: cPanel's twice-daily re-grant, not news. (A
+    // second Log::spy() keeps the first spy, so count across both runs.)
     $this->app->instance(PrivilegeGuard::class, scriptedGuard([[$new], []]));
     $this->artisan('db:privileges:check --repair')->assertSuccessful();
 
-    Log::shouldNotHaveReceived('critical');
-    Log::shouldHaveReceived('warning')->withArgs(fn (string $message, array $context = []): bool => $message === 'Database privilege drift repaired (known recurrence)'
+    Log::shouldHaveReceived('critical')->once();
+    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context = []): bool => $message === 'Database privilege drift repaired (known recurrence)'
         && $context['rights'] === ['sequence SELECT' => 1]
         && is_string($context['detected_at']) && is_string($context['repaired_at']));
     expect(lastPlatformValues('database.privileges.repaired')['known_recurrence'])->toBeTrue();
@@ -235,14 +235,15 @@ it('logs a repaired drift of rights seen before as a WARNING, and a new kind of 
 it('keeps CRITICAL for anything but extra rights, even when the repair fixes it', function () {
     $unknown = 'trigger sneaky on users (function guard_truncate) is not in the allowlist';
 
+    Log::spy();
     foreach ([1, 2] as $_) {
-        Log::spy();
         $this->app->instance(PrivilegeGuard::class, scriptedGuard([[$unknown], []]));
         $this->artisan('db:privileges:check --repair')->assertSuccessful();
-
-        Log::shouldHaveReceived('critical')->withArgs(fn (string $message, array $context = []): bool => $message === 'Database privilege drift repaired, with problems other than extra rights'
-            && $context['problems'] === [$unknown]);
     }
+
+    // Both times: a trigger nobody made is never routine.
+    Log::shouldHaveReceived('critical')->twice()->withArgs(fn (string $message, array $context = []): bool => $message === 'Database privilege drift repaired, with problems other than extra rights'
+        && $context['problems'] === [$unknown]);
 
     expect(lastPlatformValues('database.privileges.drift')['problems'])->toBe([$unknown]);
 });
