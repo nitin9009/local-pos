@@ -73,6 +73,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Write-offs, damage and shortages are stock adjustments with a reason, never journals.
   - Enter stock only with `stock.adjust` at the branch (`StockAccess`); accept a rate and show values only where `see_cost_and_margin` allows. Opening stock goes through `App\Stock\OpeningStock`, never on a locked day.
   - Every branch has a main godown (`App\Stock\Godowns`, code `MAIN`). Stock may go below zero; outward valuation (weighted average by default) is decided before the first outward move.
+  - Read stock only through `App\Stock\StockLedger` (by company and the branch's godowns, `=` and `IN`; keyset pages). See it with `stock.view` at the branch (`StockAccess::canView`); show a rate after "/" with `DefaultMasters::shownPerSymbol` ("₹300 / pc").
 - The audit log is append-only, with a hash chain per tenant (ADR 0015).
   - Write it only through `App\Audit\AuditLogger`, or `PlatformAuditLogger` for actions that belong to no tenant, inside the same transaction as the change.
   - Never write `audit_log` or `platform_audit_log` with SQL.

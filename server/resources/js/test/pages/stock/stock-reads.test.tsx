@@ -1,0 +1,324 @@
+import { cleanup, render, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ComponentProps, ReactElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import StockLedgerPage from '@/pages/stock/ledger';
+import StockSummaryPage from '@/pages/stock/summary';
+import { formState } from '@/test/inertia';
+
+vi.mock('@inertiajs/react', () => import('@/test/inertia'));
+
+/*
+ * The stock summary and a variant's stock ledger (ADR 0032) with axe, as
+ * the other pages: every control labelled, ids unique, ARIA valid.
+ */
+async function violations(ui: ReactElement): Promise<string[]> {
+    const { container } = render(ui);
+    const result = await axe.run(container, {
+        rules: {
+            region: { enabled: false },
+            'color-contrast': { enabled: false },
+        },
+    });
+
+    return result.violations.map(
+        (violation) =>
+            `${violation.id}: ${violation.nodes.map((node) => node.target.join(' ')).join(', ')}`,
+    );
+}
+
+afterEach(() => {
+    cleanup();
+    formState.errors = {};
+});
+
+const branches = [
+    { id: 'b-1', name: 'Gwalior' },
+    { id: 'b-2', name: 'Indore' },
+];
+
+const book = {
+    branch_id: 'b-1',
+    company: 'Asha Stores',
+    as_on: '2026-12-19',
+    today: '2026-12-19',
+    search: '',
+    below_zero: false,
+    below_zero_count: 1,
+    rows: [
+        {
+            variant_id: 'v-1',
+            item: 'Basmati rice',
+            variant: null,
+            sku: 'RICE-1',
+            unit: 'kg',
+            quantity: '12.5',
+            below_zero: false,
+            archived: false,
+            value_paise: 112_500,
+        },
+        {
+            variant_id: 'v-2',
+            item: 'Cotton T-shirt',
+            variant: 'L',
+            sku: null,
+            unit: 'pcs',
+            quantity: '-3',
+            below_zero: true,
+            archived: true,
+            value_paise: -90_000,
+        },
+    ],
+    next: 'v-2',
+    later_page: false,
+};
+
+const summary: ComponentProps<typeof StockSummaryPage> = {
+    branches,
+    canSeeCost: true,
+    summary: book,
+};
+
+const statement = {
+    branch_id: 'b-1',
+    from: '2026-04-01',
+    to: '2026-12-19',
+    today: '2026-12-19',
+    opening: '0',
+    brought_forward: null,
+    in: '50',
+    out: '50',
+    closing: '0',
+    lines: [
+        {
+            id: 'm-1',
+            posting_date: '2026-04-01',
+            voucher_id: 'vo-1',
+            number: 'OB/26-27/00002',
+            kind: 'opening_stock' as const,
+            link: true,
+            godown: 'Main godown',
+            quantity: '50',
+            balance: '50',
+            value_paise: 450_000,
+        },
+        {
+            id: 'm-2',
+            posting_date: '2026-04-01',
+            voucher_id: 'vo-2',
+            number: 'RV/26-27/00003',
+            kind: 'reversal' as const,
+            link: false,
+            godown: 'Main godown',
+            quantity: '-50',
+            balance: '0',
+            value_paise: -450_000,
+        },
+    ],
+    next: null,
+};
+
+const ledger: ComponentProps<typeof StockLedgerPage> = {
+    branches,
+    canSeeCost: true,
+    subject: {
+        variant_id: 'v-1',
+        item_id: 'i-1',
+        item: 'QA Loose Rice',
+        variant: null,
+        sku: null,
+        unit: 'kg',
+        archived: false,
+    },
+    statement,
+};
+
+describe('Stock summary', () => {
+    it('Lists what is on hand, with values, links to each ledger, and the below-zero filter', async () => {
+        expect(await violations(<StockSummaryPage {...summary} />)).toEqual([]);
+
+        const table = screen.getByRole('table', { name: 'Stock on hand' });
+        const rows = within(table).getAllByRole('row');
+        expect(rows[1].textContent).toContain('Basmati rice');
+        expect(rows[1].textContent).toContain('SKU RICE-1');
+        expect(rows[1].textContent).toContain('12.5 kg');
+        expect(rows[1].textContent).toContain('1,125');
+        expect(rows[2].textContent).toContain('Archived');
+        expect(rows[2].textContent).toContain('-3 pcsBelow zero');
+        expect(
+            screen
+                .getByRole('link', { name: 'Cotton T-shirt (L)' })
+                .getAttribute('href'),
+        ).toBe('/stock/variants/v-2?branch=b-1');
+
+        const filter = screen.getByRole('navigation', { name: 'Which stock' });
+        expect(
+            within(filter)
+                .getByRole('link', { name: 'Everything with stock moves' })
+                .getAttribute('aria-current'),
+        ).toBe('page');
+        expect(
+            within(filter)
+                .getByRole('link', { name: 'Below zero (1)' })
+                .getAttribute('href'),
+        ).toBe('/stock?branch=b-1&below_zero=1');
+
+        // A branch picker, and the next page.
+        expect(screen.getByRole('link', { name: 'Indore' })).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'Next page' })
+                .getAttribute('href'),
+        ).toBe('/stock?branch=b-1&after=v-2');
+    });
+
+    it('Hides values without the right to see costs', () => {
+        render(
+            <StockSummaryPage
+                {...summary}
+                canSeeCost={false}
+                summary={{
+                    ...book,
+                    rows: book.rows.map((row) => ({
+                        ...row,
+                        value_paise: null,
+                    })),
+                }}
+            />,
+        );
+
+        expect(screen.queryByText('Value (₹)')).toBeNull();
+    });
+
+    it('Says why nothing shows', () => {
+        const base = book;
+        render(
+            <StockSummaryPage
+                {...summary}
+                summary={{ ...base, rows: [], below_zero: true, next: null }}
+            />,
+        );
+        expect(screen.getByText('Nothing below zero')).toBeTruthy();
+        cleanup();
+
+        render(
+            <StockSummaryPage
+                {...summary}
+                summary={{ ...base, rows: [], search: 'soap', next: null }}
+            />,
+        );
+        expect(screen.getByText('No stock found')).toBeTruthy();
+        cleanup();
+
+        render(
+            <StockSummaryPage
+                {...summary}
+                summary={{ ...base, rows: [], next: null }}
+            />,
+        );
+        expect(screen.getByText('No stock yet')).toBeTruthy();
+        cleanup();
+
+        render(<StockSummaryPage branches={[]} summary={null} canSeeCost />);
+        expect(
+            screen.getByText('No branch whose stock you can see'),
+        ).toBeTruthy();
+    });
+});
+
+describe('Stock ledger', () => {
+    it('Shows each move in or out with a running balance and the totals', async () => {
+        expect(await violations(<StockLedgerPage {...ledger} />)).toEqual([]);
+
+        const table = screen.getByRole('table', {
+            name: 'Stock moves in the order they were posted',
+        });
+        const rows = within(table).getAllByRole('row');
+        // Header, on hand before, two moves, on hand at the end.
+        expect(rows).toHaveLength(5);
+        expect(rows[1].textContent).toContain('On hand before');
+        expect(
+            within(rows[2])
+                .getAllByRole('cell')
+                .map((cell) => cell.textContent),
+        ).toEqual([
+            '1 Apr 2026OB/26-27/00002Opening stock',
+            'OB/26-27/00002Opening stock',
+            'Main godown',
+            '50 kg',
+            '',
+            '50 kg',
+            '4,500',
+        ]);
+        expect(
+            within(rows[3])
+                .getAllByRole('cell')
+                .map((cell) => cell.textContent)
+                .slice(3, 6),
+        ).toEqual(['', '50 kg', '0 kg']);
+        expect(rows[4].textContent).toContain('On hand at the end');
+
+        // A voucher the user can't open is named, not linked.
+        expect(
+            screen.getAllByRole('link', { name: 'OB/26-27/00002' }),
+        ).toHaveLength(2);
+        expect(
+            screen.queryByRole('link', { name: 'RV/26-27/00003' }),
+        ).toBeNull();
+    });
+
+    it('Marks a balance below zero, carries a later page forward, and hides values', () => {
+        render(
+            <StockLedgerPage
+                {...ledger}
+                canSeeCost={false}
+                statement={{
+                    ...statement,
+                    brought_forward: '-5',
+                    closing: '-5',
+                    lines: [
+                        {
+                            ...statement.lines[1],
+                            quantity: '-5',
+                            balance: '-10',
+                            value_paise: null,
+                        },
+                    ],
+                    next: { date: '2026-04-02', id: 'm-9' },
+                }}
+            />,
+        );
+
+        expect(
+            screen.getAllByText('Brought forward from the page before'),
+        ).not.toHaveLength(0);
+        expect(screen.queryByText('Value (₹)')).toBeNull();
+        expect(screen.getByText('-10 kg').className).toContain(
+            'text-destructive',
+        );
+        expect(
+            screen
+                .getByRole('link', { name: 'Next page' })
+                .getAttribute('href'),
+        ).toBe(
+            '/stock/variants/v-1?branch=b-1&from=2026-04-01&to=2026-12-19&after_date=2026-04-02&after=m-9',
+        );
+        expect(screen.getByRole('link', { name: 'First page' })).toBeTruthy();
+    });
+
+    it('Says when nothing moved, and when no branch can be seen', () => {
+        render(
+            <StockLedgerPage
+                {...ledger}
+                statement={{ ...statement, lines: [] }}
+            />,
+        );
+        expect(screen.getByText('No stock moves in these days')).toBeTruthy();
+        cleanup();
+
+        render(<StockLedgerPage {...ledger} branches={[]} statement={null} />);
+        expect(
+            screen.getByText('No branch whose stock you can see'),
+        ).toBeTruthy();
+    });
+});

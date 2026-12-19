@@ -226,3 +226,16 @@ it('restores an archived unit, audited, unless its name is taken', function () {
         ->and(fn () => app(UnitService::class)->restore($this->admin, $tin->fresh() ?? $tin))
         ->toThrow(InvalidArgumentException::class, 'This unit is in use.'));
 });
+
+it('shows a unit after "/" in its singular where the default has one, in the reader’s language', function () {
+    expect(DefaultMasters::shownPerSymbol('pcs', 'pcs'))->toBe('pc')
+        ->and(DefaultMasters::shownPerSymbol('nos', 'nos'))->toBe('no.')
+        ->and(DefaultMasters::shownPerSymbol('kg', 'kg'))->toBe('kg')
+        // A symbol the business changed is as it wrote it.
+        ->and(DefaultMasters::shownPerSymbol('pcs', 'pieces'))->toBe('pieces')
+        ->and(DefaultMasters::shownPerSymbol(null, 'tin'))->toBe('tin');
+
+    app()->setLocale('hi');
+    expect(DefaultMasters::shownPerSymbol('pcs', 'pcs'))->toBe('पीस');
+    app()->setLocale('en');
+});

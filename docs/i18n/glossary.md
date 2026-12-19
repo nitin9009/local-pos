@@ -104,6 +104,9 @@ Rules:
 | profit and loss | प्रॉफ़िट और लॉस | लाभ-हानि |
 | stock, opening stock | स्टॉक, ओपनिंग स्टॉक | भंडार, प्रारंभिक भंडार |
 | godown, main godown | गोदाम, मेन गोदाम | भंडारगृह, मुख्य भंडारगृह |
-| stock in, stock out (on a voucher) | आया, गया (":quantity :unit आया") | आवक, जावक, अंतर्वाह |
+| stock in, stock out (on a voucher); In, Out (stock ledger columns) | आया, गया (":quantity :unit आया") | आवक, जावक, अंतर्वाह |
+| stock summary, stock ledger | स्टॉक समरी, स्टॉक लेजर | भंडार सारांश, भंडार बही |
+| on hand (stock) | स्टॉक में ("12 kg स्टॉक में") | हाथ में, उपलब्ध मात्रा |
+| below zero (more went out than came in) | माइनस में | शून्य से कम, ऋणात्मक |
 | quantity | मात्रा | परिमाण |
 | rate (per unit), cost | रेट, लागत | दर, लागत मूल्य |

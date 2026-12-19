@@ -252,6 +252,69 @@ describe('masters pages', () => {
         expect(offered.some((text) => text?.includes('Kilogram'))).toBe(false);
     });
 
+    it('An item’s stock on hand at each branch, with a link to each stock ledger', async () => {
+        const stock = {
+            unit: 'pcs',
+            rows: [
+                {
+                    branch_id: 'br-1',
+                    branch: 'Gwalior',
+                    variant_id: 'v-1',
+                    variant: null,
+                    quantity: '12',
+                    below_zero: false,
+                    value_paise: 480_000,
+                },
+                {
+                    branch_id: 'br-2',
+                    branch: 'Indore',
+                    variant_id: 'v-old',
+                    variant: 'XL',
+                    quantity: '-2',
+                    below_zero: true,
+                    value_paise: null,
+                },
+            ],
+        };
+        expect(
+            await violations(
+                <ItemPage {...itemProps} item={shirt} stock={stock} />,
+            ),
+        ).toEqual([]);
+
+        const table = screen.getByRole('table', {
+            name: 'On hand today at each branch',
+        });
+        expect(table.textContent).toContain('12 pcs');
+        expect(table.textContent).toContain('4,800');
+        expect(table.textContent).toContain('-2 pcsBelow zero');
+        expect(
+            screen
+                .getByRole('link', {
+                    name: 'Stock ledger of Cotton shirt, XL at Indore',
+                })
+                .getAttribute('href'),
+        ).toBe('/stock/variants/v-old?branch=br-2');
+        cleanup();
+
+        // Nothing moved yet; and no section without the right to see stock.
+        render(
+            <ItemPage
+                {...itemProps}
+                item={shirt}
+                stock={{ unit: 'pcs', rows: [] }}
+            />,
+        );
+        expect(
+            screen.getByText(
+                'No stock has come in or gone out at the branches you can see.',
+            ),
+        ).toBeTruthy();
+        cleanup();
+        render(<ItemPage {...itemProps} item={shirt} stock={null} />);
+        expect(screen.queryByText('Stock on hand')).toBeNull();
+    });
+
     it('An item on price lists, and the lists a lower MRP left above it', async () => {
         const row = {
             variant_id: 'v-1',

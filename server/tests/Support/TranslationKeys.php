@@ -99,6 +99,9 @@ final class TranslationKeys
         foreach (DefaultMasters::UNIT_PLURALS as $plural) {
             $keys[$plural] = true;
         }
+        foreach (DefaultMasters::UNIT_SINGULAR_SYMBOLS as $singular) {
+            $keys[$singular] = true;
+        }
 
         // The built-in chart of accounts (ADR 0031), while a business hasn't
         // renamed it: names, and each group's plain words.

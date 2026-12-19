@@ -54,6 +54,7 @@ const rice = {
     id: 'i-1',
     name: 'Basmati rice',
     unit: 'kg',
+    per_unit: 'kg',
     decimals: 3,
     variants: [
         {
@@ -111,7 +112,7 @@ describe('Opening stock', () => {
 
         // The saved cost is offered for the base unit.
         expect(
-            screen.getByLabelText<HTMLInputElement>('Rate (₹ per kg)')
+            screen.getByLabelText<HTMLInputElement>('Rate (₹ / kg)')
                 .placeholder,
         ).toBe('90');
         fireEvent.change(screen.getByLabelText('Unit'), {
@@ -119,7 +120,7 @@ describe('Opening stock', () => {
         });
         // ...and per pack: 25 kg at ₹90.
         expect(
-            screen.getByLabelText<HTMLInputElement>('Rate (₹ per Bag)')
+            screen.getByLabelText<HTMLInputElement>('Rate (₹ / Bag)')
                 .placeholder,
         ).toBe('2,250');
         expect(
@@ -183,7 +184,7 @@ describe('Opening stock', () => {
             document.getElementById(
                 basmati.getAttribute('aria-describedby') ?? '',
             )?.textContent,
-        ).toBe('Counted in kg · SKU RICE-1 · Saved cost ₹90 per kg');
+        ).toBe('Counted in kg · SKU RICE-1 · Saved cost ₹90 / kg');
         expect(screen.getByText('Counted in kg · No saved cost')).toBeTruthy();
 
         fireEvent.click(basmati);
@@ -211,7 +212,7 @@ describe('Opening stock', () => {
         expect(screen.getByRole('status').textContent).toContain(
             '1 line(s) not counted yet',
         );
-        fireEvent.change(screen.getByLabelText('Rate (₹ per kg)'), {
+        fireEvent.change(screen.getByLabelText('Rate (₹ / kg)'), {
             target: { value: '42.50' },
         });
         expect(second.textContent).not.toContain('No saved cost: enter a rate');
@@ -269,6 +270,67 @@ describe('Opening stock', () => {
             ),
         ).toBeTruthy();
         expect(screen.queryByText('Value (₹)')).toBeNull();
+    });
+
+    it('Lists an item’s variants under its name, each with its SKU and cost', async () => {
+        const shirt = {
+            id: 'i-3',
+            name: 'Cotton T-shirt',
+            unit: 'pcs',
+            per_unit: 'pc',
+            decimals: 0,
+            variants: [
+                {
+                    id: 'var-m',
+                    label: 'M',
+                    sku: 'TS-M',
+                    cost_paise: 30_000,
+                    has_cost: true,
+                },
+                {
+                    id: 'var-l',
+                    label: 'L',
+                    sku: null,
+                    cost_paise: null,
+                    has_cost: false,
+                },
+            ],
+            packs: [],
+        };
+        const ui = (
+            <OpeningStockPage
+                {...page}
+                itemLookup={{ search: 'shirt', items: [shirt] }}
+            />
+        );
+        expect(await violations(ui)).toEqual([]);
+        cleanup();
+        render(ui);
+        fireEvent.change(screen.getByLabelText('Find an item'), {
+            target: { value: 'shirt' },
+        });
+        fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+
+        const variants = screen.getByRole('list', {
+            name: 'Variants of Cotton T-shirt',
+        });
+        expect(variants.parentElement?.textContent).toContain(
+            'Cotton T-shirt Counted in pcs',
+        );
+        const medium = screen.getByRole('button', {
+            name: 'Add Cotton T-shirt (M)',
+        });
+        expect(
+            document.getElementById(
+                medium.getAttribute('aria-describedby') ?? '',
+            )?.textContent,
+        ).toBe('SKU TS-M · Saved cost ₹300 / pc');
+        expect(
+            screen
+                .getByRole('button', { name: 'Add Cotton T-shirt (L)' })
+                .getAttribute('aria-describedby'),
+        ).not.toBeNull();
+        expect(screen.getByText('No saved cost')).toBeTruthy();
     });
 
     it('Refuses when the day the books begin is locked, and when there is no branch', () => {

@@ -36,6 +36,7 @@ final class Navigation
         ['Masters', 'Units', 'units.index', 'ruler', 'units.view'],
         ['Masters', 'Tax rates', 'tax-rates.index', 'percent', 'taxes.view'],
         ['Masters', 'E-invoicing', 'einvoicing.index', 'file-check', 'taxes.view'],
+        ['Stock', 'Stock summary', 'stock.index', 'warehouse', 'stock.view'],
         ['Stock', 'Opening stock', 'opening-stock.create', 'boxes', 'stock.adjust'],
         ['Accounts', 'Chart of accounts', 'accounts.index', 'book-open', 'accounts.view'],
         ['Accounts', 'Financial years', 'financial-years.index', 'calendar', 'accounts.view'],
