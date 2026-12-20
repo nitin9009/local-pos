@@ -37,14 +37,14 @@ it('verifies and anchors the audit chains every night', function () {
         ->and($verify->withoutOverlapping)->toBeTrue();
 });
 
-it('checks and repairs the runtime user\'s database privileges every 5 minutes', function () {
+it('checks and repairs the runtime user\'s database privileges every minute', function () {
     /** @var Event|null $check */
     $check = collect(app(Schedule::class)->events())
         ->first(fn (Event $event): bool => str_contains((string) $event->command, 'db:privileges:check'));
 
     expect($check)->not->toBeNull()
         ->and((string) $check->command)->toContain('--repair')
-        ->and($check->expression)->toBe('*/5 * * * *')
+        ->and($check->expression)->toBe('* * * * *')
         ->and($check->withoutOverlapping)->toBeTrue();
 });
 

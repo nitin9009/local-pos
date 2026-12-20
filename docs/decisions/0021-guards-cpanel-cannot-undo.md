@@ -66,3 +66,49 @@ The `audit_log` append-only trigger (ADR 0015) already held through these window
 - Point 2 protects a deploy only once the release being replaced has it, so from the deploy after this one. Until then, points 1, 4 and 5 put a dropped guard back within the same deploy.
 - A PR that adds a trigger fails CI if `main`'s repair would drop it. That is the deploy race, caught before merge.
 - After a rollback, the CRITICAL repeats every 5 minutes until the newer release is live again. That is deliberate: a rollback is a state to resolve, not to forget.
+
+## Amendment, 19 December 2026: every minute, a record of each window, and guards for UPDATE and INSERT
+
+**What happened.** `laravel.log` on the host has 132 "Database privilege drift" CRITICAL lines since 8 Dec, mostly at 06:20 and 18:20 UTC, sometimes between 00:00 and 00:30. Each is followed by "Database privilege drift repaired" with `grants_removed: 441`, no guard installed and no trigger dropped. The re-grant is now ALL on every table: DELETE, TRUNCATE, REFERENCES and TRIGGER came back on every table (for example `account_groups`), and so did UPDATE and INSERT where the matrix withholds them. The repair works, and `guard_truncate` and `guard_delete` held in between.
+
+**What the re-grant exposed.** Several tables were kept insert-only or read-only by their missing grants alone, so during a window the runtime user could have:
+
+- **updated** `device_enrolments`, `pin_peppers`, `turnover_declarations`, `einvoice_coverage` and `einvoice_coverage_withdrawals`;
+- **inserted into or updated** `tenants`, `gst_states`, `uqc_codes`, `hsn_codes`, `migrations` and `user_tenant_directory`;
+- **deleted** from `migrations` and `user_tenant_directory`, the two tables the runtime user may not write that had no `guard_delete`.
+
+The books (`vouchers`, `voucher_lines`, `stock_moves`, `stock_adjustments`), `document_numbers` and both audit logs were safe: their own BEFORE UPDATE triggers refuse everyone, the owner included.
+
+**Decision.**
+
+1. **Repair every minute** instead of every 5 minutes. When nothing has changed, the check is a few catalog queries and one cache write.
+2. **Record each window.** Every detection records:
+   - `clean_at`, the last clean check; the cPanel job ran after it;
+   - `detected_at` and `repaired_at`, in UTC;
+   - the rights that came back by kind, with the number of tables for each (`{"DELETE": <tables>, "TRIGGER": <tables>, …}`), not every table;
+   - any other problem in full.
+
+   The record goes into the platform audit entries `database.privileges.drift` and `database.privileges.repaired`, and the log line. `php artisan db:privileges:history` lists the windows for the host, from the audit chain, which outlives the rotating log.
+3. **CRITICAL only for something new.** A repaired drift whose kinds of right all appear in the last 20 repairs is a known recurrence and logs one WARNING, "Database privilege drift repaired (known recurrence)". Three cases still log CRITICAL:
+   - a new kind of right ("… a new kind of right", naming it);
+   - any problem other than a right gained, such as an unknown trigger, an owner or a missing guard, even when the repair fixed it;
+   - a drift the repair can't fix, or a failed repair.
+
+   Without `--repair` (the deploy), drift stays CRITICAL and fails as before.
+4. **New guards that cPanel can't undo**, owned by the table owner, statement-level, refusing anyone but the owner, like `guard_truncate`:
+   - `guard_update` on `TableGuards::NEVER_UPDATE` (the five insert-only tables above) and `TableGuards::OWNER_WRITES`;
+   - `guard_insert` on `OWNER_WRITES` (`migrations`, `tenants`, `user_tenant_directory`, `gst_states`, `uqc_codes`, `hsn_codes`);
+   - `guard_delete` now also on `OWNER_WRITES`.
+
+   The owner writes those tables by migration, by `hsn:import`, or through SECURITY DEFINER functions and triggers it owns, so nothing the application does changes. `TableGuardsTest` derives from the matrix that every INSERT, UPDATE or DELETE it withholds has a BEFORE trigger that refuses it, and proves the refusals under a full re-grant.
+5. **The TRIGGER privilege can't undo a trigger.** On PostgreSQL, TRIGGER only lets a role create a trigger. Disabling, dropping or renaming a trigger, disabling row-level security, and replacing or renaming a trigger function all need the owner. `session_replication_role` needs a superuser, and `CREATE OR REPLACE TRIGGER` doesn't exist before PostgreSQL 14. `TableGuardsTest` checks each refusal with TRIGGER granted. A trigger the runtime user creates is flagged and dropped by the next repair, now within a minute. A function it creates stays flagged, CRITICAL, until someone removes it.
+
+**Consequences.**
+
+- The rights a window still exposes are SELECT and REFERENCES; a trigger created in a window lasts until the next repair, within a minute. SELECT on tenant tables stays filtered by row-level security. Three tables have no row-level security and no SELECT for the runtime user. None of them holds a secret:
+  - `device_enrolments`: code hashes and IDs;
+  - `user_tenant_directory`: user and tenant IDs;
+  - `migrations`: migration names.
+- The CRITICAL lines stop for the twice-daily recurrence once it has been repaired with this release: the first drift after the deploy has no earlier record of its kinds and logs CRITICAL once.
+- `migrations` refuses writes from anyone but the owner. Deploys and CI migrate as the owner (ADR 0006), so nothing changes.
+- The host is asked which job re-grants at 06:20 and 18:20 UTC, and whether it can skip the application's runtime user (runbook `deploy.md`).

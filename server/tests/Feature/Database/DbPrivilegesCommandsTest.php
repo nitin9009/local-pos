@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\DbPrivilegesCheckCommand;
 use App\Database\Privileges\PrivilegeGuard;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -163,6 +165,116 @@ it('names the command and the migration that fix a guard repair could not instal
             && str_contains($fix, 'DB_OWNER_USERNAME')
             && str_contains($fix, '2026_12_14_100000_reinstall_missing_guards');
     });
+});
+
+/**
+ * The newest platform audit entry for $action, decoded.
+ *
+ * @return array<string, mixed>
+ */
+function lastPlatformValues(string $action): array
+{
+    $row = DB::selectOne('SELECT new_values::text AS v FROM public.platform_audit_log WHERE action = ? ORDER BY seq DESC LIMIT 1', [$action]);
+
+    return (array) json_decode((string) $row->v, true);
+}
+
+it('records the drift window: the last clean check, when it was found and repaired, and the rights by kind', function () {
+    $this->app->instance(PrivilegeGuard::class, scriptedGuard([[]]));
+    $this->artisan('db:privileges:check --repair')->assertSuccessful();
+    $cleanAt = Cache::get(DbPrivilegesCheckCommand::LAST_CLEAN_KEY);
+    expect($cleanAt)->toBeString();
+
+    $this->app->instance(PrivilegeGuard::class, scriptedGuard([[
+        'table account_groups: has DELETE, TRUNCATE, REFERENCES, TRIGGER (not allowed)',
+        'table accounts: has DELETE, TRUNCATE (not allowed)',
+    ], []], 441));
+    $this->artisan('db:privileges:check --repair')->assertSuccessful();
+
+    $drift = lastPlatformValues('database.privileges.drift');
+    $repaired = lastPlatformValues('database.privileges.repaired');
+
+    // By kind, not every table: the host needs the times and the kinds.
+    // toEqual: jsonb keeps its own key order.
+    expect($drift['rights'])->toEqual(['DELETE' => 2, 'REFERENCES' => 1, 'TRIGGER' => 1, 'TRUNCATE' => 2])
+        ->and($drift['relations'])->toBe(2)
+        ->and($drift['problems'])->toBe([])
+        ->and($drift['clean_at'])->toBe($cleanAt)
+        ->and($repaired['clean_at'])->toBe($cleanAt)
+        ->and($repaired['detected_at'])->toBe($drift['detected_at'])
+        ->and($repaired['repaired_at'])->toBeString()
+        ->and($repaired['rights'])->toEqual($drift['rights'])
+        ->and($repaired['grants_removed'])->toBe(441);
+});
+
+it('logs a repaired drift of rights seen before as a WARNING, and a new kind of right as CRITICAL', function () {
+    // Not a right cPanel's re-grant adds (sequences already have SELECT),
+    // so no earlier repair on this database knows it.
+    $new = 'sequence jobs_id_seq: has SELECT (not allowed)';
+
+    Log::spy();
+    $this->app->instance(PrivilegeGuard::class, scriptedGuard([[$new], []]));
+    $this->artisan('db:privileges:check --repair')->assertSuccessful();
+
+    Log::shouldHaveReceived('critical')->once()->withArgs(fn (string $message, array $context = []): bool => $message === 'Database privilege drift repaired: a new kind of right'
+        && $context['new_rights'] === ['sequence SELECT']);
+    expect(lastPlatformValues('database.privileges.repaired')['known_recurrence'])->toBeFalse();
+
+    // The same kind again: cPanel's twice-daily re-grant, not news. (A
+    // second Log::spy() keeps the first spy, so count across both runs.)
+    $this->app->instance(PrivilegeGuard::class, scriptedGuard([[$new], []]));
+    $this->artisan('db:privileges:check --repair')->assertSuccessful();
+
+    Log::shouldHaveReceived('critical')->once();
+    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context = []): bool => $message === 'Database privilege drift repaired (known recurrence)'
+        && $context['rights'] === ['sequence SELECT' => 1]
+        && is_string($context['detected_at']) && is_string($context['repaired_at']));
+    expect(lastPlatformValues('database.privileges.repaired')['known_recurrence'])->toBeTrue();
+});
+
+it('keeps CRITICAL for anything but extra rights, even when the repair fixes it', function () {
+    $unknown = 'trigger sneaky on users (function guard_truncate) is not in the allowlist';
+
+    Log::spy();
+    foreach ([1, 2] as $_) {
+        $this->app->instance(PrivilegeGuard::class, scriptedGuard([[$unknown], []]));
+        $this->artisan('db:privileges:check --repair')->assertSuccessful();
+    }
+
+    // Both times: a trigger nobody made is never routine.
+    Log::shouldHaveReceived('critical')->twice()->withArgs(fn (string $message, array $context = []): bool => $message === 'Database privilege drift repaired, with problems other than extra rights'
+        && $context['problems'] === [$unknown]);
+
+    expect(lastPlatformValues('database.privileges.drift')['problems'])->toBe([$unknown]);
+});
+
+it('summarises a drift by kind of right, and keeps every other problem in full', function () {
+    expect(PrivilegeGuard::summarise([
+        'table account_groups: has DELETE, TRUNCATE (not allowed)',
+        'table vouchers: has UPDATE, DELETE (not allowed)',
+        'sequence jobs_id_seq: has UPDATE (not allowed)',
+        'table tenants: has UPDATE (not allowed) lacks SELECT',
+        'table hsn_codes: lacks SELECT',
+        'function public.backdoor() is owned by pos_app, not pos_owner',
+    ]))->toBe([
+        'rights' => ['DELETE' => 2, 'TRUNCATE' => 1, 'UPDATE' => 1, 'sequence UPDATE' => 1],
+        'relations' => 3,
+        'other' => [
+            'table tenants: has UPDATE (not allowed) lacks SELECT',
+            'table hsn_codes: lacks SELECT',
+            'function public.backdoor() is owned by pos_app, not pos_owner',
+        ],
+    ]);
+});
+
+it('lists the recorded drift windows for the host', function () {
+    $this->app->instance(PrivilegeGuard::class, scriptedGuard([['table account_groups: has DELETE, TRUNCATE (not allowed)'], []], 441));
+    $this->artisan('db:privileges:check --repair')->assertSuccessful();
+
+    $this->artisan('db:privileges:history --limit=1')
+        ->expectsOutputToContain('DELETE (1), TRUNCATE (1)')
+        ->expectsOutputToContain(' UTC')
+        ->assertSuccessful();
 });
 
 it('enforces idempotently: nothing to revoke after CI has already revoked', function () {

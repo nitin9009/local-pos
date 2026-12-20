@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security
+
+- **Privilege drift is repaired every minute**, instead of every 5 minutes. cPanel's grant synchronisation re-grants ALL on every table to its group role about twice a day, at 06:20 and 18:20 UTC (441 grants).
+- **Each drift window is recorded:** the last clean check, when it was found and when it was repaired (UTC), and the rights that came back by kind, not every table. The record is in the log and the platform audit chain. `php artisan db:privileges:history` lists the windows, for the host.
+- **CRITICAL only for something new.** A repaired drift of kinds already seen logs one WARNING, "Database privilege drift repaired (known recurrence)". A new kind of right, any other problem (a trigger, an owner, a missing guard), and a drift the repair can't fix stay CRITICAL.
+- **No table relies on a missing grant alone.** These were append-only or read-only only because the runtime user lacked UPDATE or INSERT, which the re-grant brings back:
+  - `device_enrolments`, `pin_peppers`, `turnover_declarations`, `einvoice_coverage` and `einvoice_coverage_withdrawals`;
+  - `tenants`, `gst_states`, `uqc_codes`, `hsn_codes`, `migrations` and `user_tenant_directory`.
+
+  New table-owner triggers `guard_update` and `guard_insert`, and `guard_delete` on the last two, refuse anyone but the owner, as `guard_truncate` does. The TRIGGER right can't disable, drop, rename or replace a trigger; `TableGuardsTest` proves both (ADR 0021, amendment of 19 Dec 2026).
+- The deploy runbook explains the drift, how to read the log, and what to ask the host (section 8).
+
 ### Changed
 
 - **Local front-end tests need Node 24 from now on**, the version CI already uses (`.nvmrc`). `engines` in the root `package.json` is `>=24`, and the local development runbook explains installing Node 24 on Windows (nvm-windows or the nodejs.org installer). It prepares for Dependabot's #96 (jsdom 31 and Vitest 5, which don't start on Node 20).

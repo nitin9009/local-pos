@@ -15,7 +15,7 @@ use InvalidArgumentException;
  * drift() compares the runtime user's EFFECTIVE privileges, including those
  * inherited from group roles, with the matrix below. revokeGroupRole() removes
  * whatever the cPanel group role has been granted. Used by every deploy, by
- * the hourly scheduler, and by RuntimePrivilegesTest.
+ * the scheduler every minute, and by RuntimePrivilegesTest.
  */
 class PrivilegeGuard
 {
@@ -116,7 +116,9 @@ class PrivilegeGuard
      */
     public const TRIGGERS = [
         'guard_truncate' => ['function' => 'guard_truncate', 'tables' => '*'],
-        'guard_delete' => ['function' => 'guard_delete', 'tables' => TableGuards::NEVER_DELETE],
+        'guard_delete' => ['function' => 'guard_delete', 'tables' => TableGuards::DELETE_GUARDED],
+        'guard_update' => ['function' => 'guard_update', 'tables' => TableGuards::UPDATE_GUARDED],
+        'guard_insert' => ['function' => 'guard_insert', 'tables' => TableGuards::INSERT_GUARDED],
         'audit_log_no_update_or_delete' => ['function' => 'reject_audit_change', 'tables' => ['audit_log']],
         'audit_log_no_truncate' => ['function' => 'reject_audit_change', 'tables' => ['audit_log']],
         'platform_audit_log_no_update_or_delete' => ['function' => 'reject_audit_change', 'tables' => ['platform_audit_log']],
@@ -391,8 +393,10 @@ class PrivilegeGuard
                 $problems[] = "table {$table} has no guard_truncate trigger";
             }
 
-            if (in_array($table, TableGuards::NEVER_DELETE, true) && ! isset($guarded[$table]['guard_delete'])) {
-                $problems[] = "table {$table} has no guard_delete trigger";
+            foreach (TableGuards::WRITE_GUARDS as $guard => ['tables' => $guardedTables]) {
+                if (in_array($table, $guardedTables, true) && ! isset($guarded[$table][$guard])) {
+                    $problems[] = "table {$table} has no {$guard} trigger";
+                }
             }
         }
 
@@ -533,6 +537,41 @@ class PrivilegeGuard
         }
 
         return $result;
+    }
+
+    /**
+     * A drift by kind of right, for the log and the platform audit entry
+     * (ADR 0021 amendment of 19 Dec 2026): how many tables (or sequences)
+     * gained each right, and every problem that isn't a right gained (a
+     * right lost, an owner, a trigger, a function) in full. Reads the
+     * problems mismatch() writes.
+     *
+     * @param  list<string>  $problems
+     * @return array{rights: array<string, int>, relations: int, other: list<string>}
+     */
+    public static function summarise(array $problems): array
+    {
+        $rights = [];
+        $relations = 0;
+        $other = [];
+
+        foreach ($problems as $problem) {
+            if (preg_match('/^(table|sequence) [a-z0-9_]+: has ([A-Z]+(?:, [A-Z]+)*) \(not allowed\)$/', $problem, $match) !== 1) {
+                $other[] = $problem;
+
+                continue;
+            }
+
+            $relations++;
+            foreach (explode(', ', $match[2]) as $right) {
+                $kind = $match[1] === 'table' ? $right : "sequence {$right}";
+                $rights[$kind] = ($rights[$kind] ?? 0) + 1;
+            }
+        }
+
+        ksort($rights);
+
+        return ['rights' => $rights, 'relations' => $relations, 'other' => $other];
     }
 
     /**

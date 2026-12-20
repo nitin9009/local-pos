@@ -20,8 +20,17 @@ use InvalidArgumentException;
  *    also protects every tenant's rows.
  *  - guard_delete: tables whose rows are never deleted (users, memberships,
  *    roles, permissions, tenants, invitations, counters, devices, sign-up
- *    codes, PINs, pepper checks). DELETE is refused unless the caller owns
- *    the table.
+ *    codes, PINs, pepper checks), and the tables only the owner writes.
+ *    DELETE is refused unless the caller owns the table.
+ *  - guard_update: tables the runtime user adds to but never changes, and
+ *    the tables only the owner writes. cPanel's re-grant includes UPDATE,
+ *    so a missing grant alone never keeps a row as it was (ADR 0021
+ *    amendment of 19 Dec 2026). The books, document numbers and the audit
+ *    logs have their own BEFORE UPDATE triggers, which refuse the owner too.
+ *  - guard_insert: the tables only the owner writes.
+ *
+ * Every guard is statement-level: it refuses even a statement that would
+ * touch no row.
  *
  * TenantSchema::create adds guard_truncate itself. Platform tables call
  * protect() in their migration. TableGuardsTest and db:privileges:check
@@ -81,13 +90,78 @@ final class TableGuards
     ];
 
     /**
+     * Tables only the owner role writes: by migration, by an owner-run
+     * command (hsn:import), or through a SECURITY DEFINER function or
+     * trigger it owns (tenants, the tenant directory). The runtime user has
+     * no INSERT, UPDATE or DELETE on them.
+     */
+    public const OWNER_WRITES = [
+        'migrations',
+        'tenants',
+        'user_tenant_directory',
+        'gst_states',
+        'uqc_codes',
+        'hsn_codes',
+    ];
+
+    /**
+     * Tables the runtime user adds rows to but never changes, beyond those
+     * with their own BEFORE UPDATE trigger (vouchers, voucher_lines,
+     * stock_moves, stock_adjustments, document_numbers, the audit logs).
+     */
+    public const NEVER_UPDATE = [
+        'device_enrolments',
+        'pin_peppers',
+        'turnover_declarations',
+        'einvoice_coverage',
+        'einvoice_coverage_withdrawals',
+    ];
+
+    /** Tables with guard_delete (a table may be in both lists). */
+    public const DELETE_GUARDED = [...self::NEVER_DELETE, ...self::OWNER_WRITES];
+
+    /** Tables with guard_update. */
+    public const UPDATE_GUARDED = [...self::NEVER_UPDATE, ...self::OWNER_WRITES];
+
+    /** Tables with guard_insert. */
+    public const INSERT_GUARDED = self::OWNER_WRITES;
+
+    /**
+     * The guards that refuse row changes: trigger and function name => the
+     * operation it refuses and the tables it sits on. guard_truncate sits
+     * on every table.
+     */
+    public const WRITE_GUARDS = [
+        'guard_delete' => ['operation' => 'DELETE', 'tables' => self::DELETE_GUARDED],
+        'guard_update' => ['operation' => 'UPDATE', 'tables' => self::UPDATE_GUARDED],
+        'guard_insert' => ['operation' => 'INSERT', 'tables' => self::INSERT_GUARDED],
+    ];
+
+    /**
      * Creates the two guard functions. Run once, by the migration that
      * introduced them; later migrations only call protect().
      */
     public static function createFunctions(): void
     {
+        self::createGuardFunctions(['guard_truncate' => 'TRUNCATE', 'guard_delete' => 'DELETE']);
+    }
+
+    /**
+     * Creates guard_update and guard_insert (ADR 0021 amendment of 19 Dec
+     * 2026). Run once, by the migration that introduced them.
+     */
+    public static function createWriteFunctions(): void
+    {
+        self::createGuardFunctions(['guard_update' => 'UPDATE', 'guard_insert' => 'INSERT']);
+    }
+
+    /**
+     * @param  array<string, string>  $functions  function name => the operation it refuses
+     */
+    private static function createGuardFunctions(array $functions): void
+    {
         // Invoker's rights on purpose: current_user is whoever runs the statement.
-        foreach (['guard_truncate' => 'TRUNCATE', 'guard_delete' => 'DELETE'] as $function => $operation) {
+        foreach ($functions as $function => $operation) {
             DB::statement(<<<SQL
                 CREATE FUNCTION public.{$function}() RETURNS trigger
                     LANGUAGE plpgsql
@@ -121,7 +195,10 @@ final class TableGuards
     }
 
     /**
-     * Adds guard_truncate, and guard_delete for a never-delete table.
+     * Adds the guards a new table needs: guard_truncate, and each write
+     * guard whose list names it. A guard whose function doesn't exist yet
+     * (an earlier migration, run from scratch) is left to the migration
+     * that creates the function.
      */
     public static function protect(string $table): void
     {
@@ -129,30 +206,25 @@ final class TableGuards
             throw new InvalidArgumentException("Invalid table name [{$table}].");
         }
 
-        // Statement level: one check per statement, whatever the row count.
-        DB::statement("CREATE TRIGGER guard_truncate BEFORE TRUNCATE ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_truncate()");
-
-        if (in_array($table, self::NEVER_DELETE, true)) {
-            DB::statement("CREATE TRIGGER guard_delete BEFORE DELETE ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_delete()");
+        $connection = DB::connection();
+        foreach (self::guardsFor($table, self::presentFunctions($connection)) as $guard => $operation) {
+            self::install($connection, $table, $guard, $operation);
         }
     }
 
     /**
      * Installs every missing guard: guard_truncate on each table in public,
-     * guard_delete on each never-delete table. Run as the owner, who owns
-     * every table. Guards only refuse, so adding one is always safe; an
-     * older release adds only the guards it knows of. Idempotent.
+     * and each write guard on the tables its list names. Run as the owner,
+     * who owns every table. Guards only refuse, so adding one is always
+     * safe; an older release adds only the guards it knows of. Idempotent.
      *
      * @return list<string> what was installed, as "guard_delete on roles"
      */
     public static function installMissing(ConnectionInterface $owner): array
     {
-        $functions = $owner->selectOne(<<<'SQL'
-            SELECT pg_catalog.to_regprocedure('public.guard_truncate()') IS NOT NULL
-               AND pg_catalog.to_regprocedure('public.guard_delete()') IS NOT NULL AS present
-            SQL);
+        $functions = self::presentFunctions($owner);
 
-        if (! is_object($functions) || ((array) $functions)['present'] !== true) {
+        if ($functions === []) {
             return [];
         }
 
@@ -162,7 +234,8 @@ final class TableGuards
             FROM pg_catalog.pg_trigger t
             JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
             JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = 'public' AND NOT t.tgisinternal AND t.tgname IN ('guard_truncate', 'guard_delete')
+            WHERE n.nspname = 'public' AND NOT t.tgisinternal
+              AND t.tgname IN ('guard_truncate', 'guard_delete', 'guard_update', 'guard_insert')
             SQL) as $row) {
             $row = (array) $row;
             $have[(string) $row['table']][(string) $row['trigger']] = true;
@@ -184,17 +257,55 @@ final class TableGuards
                 continue;
             }
 
-            if (! isset($have[$table]['guard_truncate'])) {
-                $owner->statement("CREATE TRIGGER guard_truncate BEFORE TRUNCATE ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_truncate()");
-                $installed[] = "guard_truncate on {$table}";
-            }
-
-            if (in_array($table, self::NEVER_DELETE, true) && ! isset($have[$table]['guard_delete'])) {
-                $owner->statement("CREATE TRIGGER guard_delete BEFORE DELETE ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.guard_delete()");
-                $installed[] = "guard_delete on {$table}";
+            foreach (self::guardsFor($table, $functions) as $guard => $operation) {
+                if (! isset($have[$table][$guard])) {
+                    self::install($owner, $table, $guard, $operation);
+                    $installed[] = "{$guard} on {$table}";
+                }
             }
         }
 
         return $installed;
+    }
+
+    /**
+     * The guards $table needs, among those whose function exists.
+     *
+     * @param  list<string>  $functions
+     * @return array<string, string> guard => the operation it refuses
+     */
+    private static function guardsFor(string $table, array $functions): array
+    {
+        $guards = ['guard_truncate' => 'TRUNCATE'];
+        foreach (self::WRITE_GUARDS as $guard => ['operation' => $operation, 'tables' => $tables]) {
+            if (in_array($table, $tables, true)) {
+                $guards[$guard] = $operation;
+            }
+        }
+
+        return array_filter($guards, fn (string $guard): bool => in_array($guard, $functions, true), ARRAY_FILTER_USE_KEY);
+    }
+
+    /**
+     * Statement level: one check per statement, whatever the row count.
+     */
+    private static function install(ConnectionInterface $connection, string $table, string $guard, string $operation): void
+    {
+        $connection->statement("CREATE TRIGGER {$guard} BEFORE {$operation} ON public.{$table} FOR EACH STATEMENT EXECUTE PROCEDURE public.{$guard}()");
+    }
+
+    /**
+     * The guard functions that exist (they arrive in 2026_12_02 and 2026_12_27).
+     *
+     * @return list<string>
+     */
+    private static function presentFunctions(ConnectionInterface $connection): array
+    {
+        $rows = $connection->select(<<<'SQL'
+            SELECT f.name FROM unnest(ARRAY['guard_truncate', 'guard_delete', 'guard_update', 'guard_insert']) AS f(name)
+            WHERE pg_catalog.to_regprocedure('public.' || f.name || '()') IS NOT NULL
+            SQL);
+
+        return array_values(array_map(fn (mixed $row): string => (string) ((array) $row)['name'], $rows));
     }
 }

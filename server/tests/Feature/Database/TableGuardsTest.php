@@ -72,6 +72,8 @@ it('pins the trigger allowlist', function () {
     expect(array_keys(PrivilegeGuard::TRIGGERS))->toBe([
         'guard_truncate',
         'guard_delete',
+        'guard_update',
+        'guard_insert',
         'audit_log_no_update_or_delete',
         'audit_log_no_truncate',
         'platform_audit_log_no_update_or_delete',
@@ -94,6 +96,129 @@ it('pins the trigger allowlist', function () {
         'stock_adjustments_immutable',
     ]);
 });
+
+it('never leaves a write the runtime user may not make to its missing grant alone', function () {
+    // cPanel's re-grant brings back INSERT, UPDATE and DELETE with the rest
+    // (ADR 0021 amendment of 19 Dec 2026). Every one the matrix withholds
+    // needs a BEFORE trigger that refuses it.
+    $refusing = ['guard_insert', 'guard_update', 'guard_delete', 'reject_audit_change', 'reject_voucher_change', 'reject_document_number_change'];
+    // pg_trigger.tgtype: BEFORE is 2; INSERT 4, DELETE 8, UPDATE 16.
+    $events = ['INSERT' => 4, 'UPDATE' => 16, 'DELETE' => 8];
+
+    $before = [];
+    foreach (DB::select(<<<'SQL'
+        SELECT c.relname AS table_name, t.tgtype, p.proname
+        FROM pg_catalog.pg_trigger t
+        JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid
+        JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid
+        WHERE n.nspname = 'public' AND NOT t.tgisinternal AND (t.tgtype & 2) = 2
+        SQL) as $row) {
+        foreach ($events as $event => $bit) {
+            if (((int) $row->tgtype & $bit) === $bit && in_array($row->proname, $refusing, true)) {
+                $before[$row->table_name][$event] = true;
+            }
+        }
+    }
+
+    $tables = array_map(fn ($row) => $row->relname, DB::select("SELECT c.relname FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')"));
+
+    $grantsAlone = [];
+    foreach (PrivilegeGuard::TABLE_EXCEPTIONS as $table => $rights) {
+        if (! in_array($table, $tables, true)) {
+            continue;
+        }
+
+        foreach (array_keys($events) as $event) {
+            if (! in_array($event, $rights, true) && ! isset($before[$table][$event])) {
+                $grantsAlone[] = "{$event} on {$table}";
+            }
+        }
+    }
+
+    expect($grantsAlone)->toBe([])
+        ->and(TableGuards::OWNER_WRITES)->toBe(['migrations', 'tenants', 'user_tenant_directory', 'gst_states', 'uqc_codes', 'hsn_codes'])
+        ->and(TableGuards::NEVER_UPDATE)->toBe(['device_enrolments', 'pin_peppers', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals']);
+});
+
+it('stops the runtime role inserting into or updating guarded tables while cPanel has re-granted everything', function () {
+    $owner = DB::connection('pgsql_owner');
+    $group = groupRole();
+    $tables = array_values(array_unique([...TableGuards::UPDATE_GUARDED, ...TableGuards::INSERT_GUARDED]));
+    $list = implode(', ', array_map(fn (string $table): string => "public.{$table}", $tables));
+
+    $owner->statement("GRANT ALL ON {$list} TO \"{$group}\"");
+
+    $refusal = function (string $sql): string {
+        try {
+            DB::transaction(fn () => DB::statement($sql));
+        } catch (QueryException $e) {
+            return (string) $e->getCode().' '.$e->getMessage();
+        }
+
+        return 'not refused';
+    };
+
+    try {
+        // Statement level: refused even when no row would change.
+        foreach (TableGuards::UPDATE_GUARDED as $table) {
+            $column = DB::selectOne("SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position LIMIT 1", [$table])->column_name;
+            expect(DB::selectOne('SELECT has_table_privilege(?, ?) AS granted', ["public.{$table}", 'UPDATE'])->granted)->toBeTrue()
+                ->and($refusal("UPDATE public.{$table} SET \"{$column}\" = \"{$column}\" WHERE false"))
+                ->toStartWith('42501')
+                ->toContain("UPDATE on public.{$table} is not allowed");
+        }
+
+        foreach (TableGuards::INSERT_GUARDED as $table) {
+            expect($refusal("INSERT INTO public.{$table} SELECT * FROM public.{$table} WHERE false"))
+                ->toStartWith('42501')
+                ->toContain("INSERT on public.{$table} is not allowed");
+        }
+
+        foreach (['migrations', 'user_tenant_directory'] as $table) {
+            expect($refusal("DELETE FROM public.{$table} WHERE false"))
+                ->toStartWith('42501')
+                ->toContain("DELETE on public.{$table} is not allowed");
+        }
+    } finally {
+        $owner->statement("REVOKE ALL ON {$list} FROM \"{$group}\"");
+    }
+})->skip(fn () => ! groupRoleExists(), 'no cPanel group role in this database');
+
+it('lets no TRIGGER grant disable, drop, rename or replace a trigger, or switch them off', function () {
+    // TRIGGER only lets a role create a trigger, which the check flags and
+    // the repair drops. Everything that would undo ours needs the owner.
+    $owner = DB::connection('pgsql_owner');
+    $group = groupRole();
+    $owner->statement("GRANT ALL ON public.users TO \"{$group}\"");
+    $owner->statement("GRANT ALL ON ALL FUNCTIONS IN SCHEMA public TO \"{$group}\"");
+
+    $refusal = function (string $sql): string {
+        try {
+            DB::transaction(fn () => DB::statement($sql));
+        } catch (QueryException $e) {
+            return (string) $e->getCode();
+        }
+
+        return 'not refused';
+    };
+
+    try {
+        expect(DB::selectOne("SELECT has_table_privilege('public.users', 'TRIGGER') AS granted")->granted)->toBeTrue()
+            ->and($refusal('ALTER TABLE public.users DISABLE TRIGGER guard_delete'))->toBe('42501')
+            ->and($refusal('ALTER TABLE public.users DISABLE TRIGGER ALL'))->toBe('42501')
+            ->and($refusal('DROP TRIGGER guard_delete ON public.users'))->toBe('42501')
+            ->and($refusal('ALTER TRIGGER guard_delete ON public.users RENAME TO guard_gone'))->toBe('42501')
+            ->and($refusal('ALTER TABLE public.users DISABLE ROW LEVEL SECURITY'))->toBe('42501')
+            ->and($refusal('ALTER FUNCTION public.guard_delete() RENAME TO guard_gone'))->toBe('42501')
+            ->and($refusal('CREATE OR REPLACE FUNCTION public.guard_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NULL; END $$'))->toBe('42501')
+            // Replica mode skips ordinary triggers: superusers only.
+            ->and($refusal('SET LOCAL session_replication_role = replica'))->toBe('42501');
+    } finally {
+        $owner->statement("REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM \"{$group}\"");
+        $owner->statement("REVOKE ALL ON public.users FROM \"{$group}\"");
+    }
+})->skip(fn () => ! groupRoleExists(), 'no cPanel group role in this database');
 
 it('finds no trigger, function or relation that shouldn\'t be there', function () {
     expect(PrivilegeGuard::triggerProblems(DB::connection()))->toBe([])

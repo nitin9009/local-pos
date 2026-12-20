@@ -283,9 +283,10 @@ Keep a copy of the value in your password manager. Without it, a lost `.env` mea
 | `permissions:sync failed` | `config/permissions.php` is malformed (the command prints each problem), or a tenant's system roles couldn't be installed | Nothing went live. Run `php artisan permissions:sync` in the release folder to see the error, fix the catalogue in code, and deploy again (ADR 0018) |
 | `the release is missing: …` | `deploy/package.sh` left something out of the archive (once, `lang/`, so Hindi fell back to English) | Nothing went live. Add the path to `deploy/package.sh`. CI's "Release package" job checks the same list (`remote.sh verify-release`), so the pull request should have failed first; if it didn't, add the path to `REQUIRED_RELEASE_PATHS` too |
 | CI on `main` fails at `composer audit` or `npm audit`, and Deploy is skipped | A new advisory was published for a package we use (an issue labelled `security-advisory` says which; the daily Security audit opens it) | **Fix PR first**: a small PR that updates the package, lock file only, no `--force`, all four CI jobs green. Merge it before anything else; its deploy carries everything merged since. The issue closes itself on the next clean daily run (or run **Security audit** by hand) (ADR 0013, amendment of 1 Dec 2026) |
-| A CRITICAL `Database privilege drift` line in `laravel.log` | cPanel re-granted ALL to its group role (it does this from time to time, and on **Synchronize Grants**) | The 5-minute `db:privileges:check --repair` revokes it and audits the repair. Don't click **Synchronize Grants** in cPanel → PostgreSQL Databases. If it reports `remains after repair`, run `php artisan db:privileges:check` and fix it by hand |
-| Drift at 01:00, 07:00 or 19:00 UTC, about 154 grants each time | cPanel's scheduled grant synchronisation (ADR 0021) | Expected until the host stops it; the 5-minute repair revokes it and the table-owner guards hold meanwhile. **Ask the host to disable PostgreSQL grant synchronisation for `adaptiv1_pos`.** A `trigger … is not in the allowlist` line means a trigger appeared that we didn't make: the repair drops it; find out who created it |
-| `drift remains after repair` with `table … has no guard_delete trigger` (or `guard_truncate`) | A guard was dropped. On 8 Dec 2026 the previous release's 5-minute repair ran between Deploy #45's `prepare` and `activate`, and dropped `guard_delete` on the new table `einvoice_coverage_withdrawals` as "not in the allowlist" | Since the ADR 0021 amendment of 8 Dec 2026, repair reinstalls missing guards as the owner, and the CRITICAL line's `fix` says how. By hand: `php artisan db:privileges:check --repair` in `current` (needs `DB_OWNER_USERNAME` and `DB_OWNER_PASSWORD` in the shared `.env`), or `php artisan migrate --database=pgsql_owner --force` with a release that has `2026_12_14_100000_reinstall_missing_guards` |
+| A WARNING `Database privilege drift repaired (known recurrence)` in `laravel.log` | cPanel's scheduled grant synchronisation re-granted ALL to its group role, as it does about twice a day | Nothing to do. Section 8 |
+| A CRITICAL `Database privilege drift …` line in `laravel.log` | A new kind of right came back, something other than a right (a trigger, an owner, a missing guard), or the repair couldn't fix it | Section 8. Don't click **Synchronize Grants** in cPanel → PostgreSQL Databases. If it says `remains after repair`, run `php artisan db:privileges:check` and fix it by hand |
+| Drift at 06:20 and 18:20 UTC, sometimes 00:00 to 00:30, 441 grants each time (earlier 01:00, 07:00 or 19:00 UTC, 154 grants) | cPanel's scheduled grant synchronisation (ADR 0021) | Expected until the host stops it; section 8. A `trigger … is not in the allowlist` line means a trigger appeared that we didn't make: the repair drops it; find out who created it |
+| `drift remains after repair` with `table … has no guard_delete trigger` (or `guard_truncate`, `guard_update`, `guard_insert`) | A guard was dropped. On 8 Dec 2026 the previous release's 5-minute repair ran between Deploy #45's `prepare` and `activate`, and dropped `guard_delete` on the new table `einvoice_coverage_withdrawals` as "not in the allowlist" | Since the ADR 0021 amendment of 8 Dec 2026, repair reinstalls missing guards as the owner, and the CRITICAL line's `fix` says how. By hand: `php artisan db:privileges:check --repair` in `current` (needs `DB_OWNER_USERNAME` and `DB_OWNER_PASSWORD` in the shared `.env`), or `php artisan migrate --database=pgsql_owner --force` with a release that has `2026_12_14_100000_reinstall_missing_guards` |
 
 ## 7. The host's bot protection and GitHub's runners
 
@@ -308,6 +309,42 @@ They do cost a re-run, and they hide a real outage from the public check.
 1. "Please exempt the path `/up` on pos.adaptiveenterprisesolutions.com from the Imunify360 / LiteSpeed bot challenge (captcha or JavaScript check). It's a health check that returns JSON to our deploy pipeline, and it carries no personal data."
 2. "Our deploys connect over SSH with a key, from GitHub Actions runners. Please make sure SSH from GitHub's Actions IP ranges isn't rate-limited, greylisted or blocked by cPHulk or Imunify360 for our account. The current list is the `actions` key of https://api.github.com/meta. If allowing those ranges is too broad, please tell us what you can allow instead (for example key-only SSH for our user)."
 3. "Is anything else on the server challenging or limiting requests from those ranges, so we can expect it?"
+
+Record the host's answer and the date here.
+
+## 8. Privilege drift (cPanel's grant synchronisation)
+
+**What it is.** cPanel keeps a group role per database (`adaptiv1_pos`), and the runtime user (`posapp`) is a member of it. A scheduled cPanel job re-grants ALL on every table to that group, so for a while the runtime user inherits rights the matrix in `PrivilegeGuard` withholds: DELETE, TRUNCATE, REFERENCES and TRIGGER on every table, and INSERT and UPDATE where they're withheld. It has run at 06:20 and 18:20 UTC, sometimes between 00:00 and 00:30, adding 441 grants each time (ADR 0016, ADR 0021).
+
+**It's expected on this host, and it's handled.**
+
+- The scheduler runs `db:privileges:check --repair` every minute. It revokes the group's grants and records the repair, so a window lasts under a minute.
+- Within the window, triggers owned by the table owner refuse what the grants would allow:
+  - `guard_truncate` on every table;
+  - `guard_delete`, `guard_update` and `guard_insert` where the matrix withholds them;
+  - the books', document numbers' and audit logs' own triggers.
+
+  cPanel's grants can't remove a trigger, and neither can the TRIGGER right (ADR 0021, amendment of 19 Dec 2026).
+
+**Reading the log** (`shared/storage/logs/laravel.log`):
+
+| Line | Level | Meaning |
+| --- | --- | --- |
+| `Database privilege drift repaired (known recurrence)` | WARNING | The usual re-grant, repaired. `clean_at` is the last clean check (the job ran after it), `detected_at` when it was found, and `repaired_at` when it was fixed, all UTC. `rights` gives each kind of right that came back, with its number of tables. Nothing to do |
+| `Database privilege drift repaired: a new kind of right` | CRITICAL | Repaired, but a right no earlier repair saw (`new_rights`). Find out what changed on the host. Later windows with the same kinds are WARNINGs |
+| `Database privilege drift repaired, with problems other than extra rights` | CRITICAL | Repaired, but something besides rights was wrong (`problems`): an unknown trigger (dropped), a missing guard (installed), an owner. Find out who did it |
+| `Database privilege drift remains after repair` or `Database privilege repair failed` | CRITICAL | Not fixed. Follow `fix` in the same line, or the troubleshooting rows above |
+| `Database privilege drift: the runtime user has rights it must not have` | CRITICAL | From the deploy's check (no repair): the deploy stops. See the troubleshooting row for `the runtime user's database privileges don't match the matrix` |
+
+The first drift after the deploy that brought this logging is CRITICAL once, because no earlier repair recorded its kinds.
+
+**Times for the host.** `php artisan db:privileges:history` (in `current`) lists the recorded windows from the platform audit chain, newest first, in UTC. The chain outlives the rotating log. Add `--limit=100` for more.
+
+**What to ask the host** (send it as written, with a few lines from `db:privileges:history`):
+
+1. "On our account's PostgreSQL database `adaptiv1_pos`, something re-grants ALL privileges on every table to the group role `adaptiv1_pos`, at about 06:20 and 18:20 UTC every day, and sometimes between 00:00 and 00:30 UTC. The exact times are below. Which job does this: cPanel's grant synchronisation, a backup or restore, or something else?"
+2. "Can that job skip our application's runtime user `adaptiv1_posapp`, or not make it a member of the group role, or not re-grant at all for this database? We manage this database's privileges ourselves; the owner user `adaptiv1_posown` owns every object."
+3. "Is there anything we should know before we stop it: for example, would cPanel's backups or the database list in cPanel stop working without those grants?"
 
 Record the host's answer and the date here.
 
