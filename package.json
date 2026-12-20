@@ -7,7 +7,7 @@
         "packages/*"
     ],
     "engines": {
-        "node": ">=20.19"
+        "node": ">=24"
     },
     "scripts": {
         "build": "npm run build --workspace @local-pos/server",
@@ -24,7 +24,7 @@
         }
     },
     "devDependencies": {
-        "prettier": "^3.10.1",
+        "prettier": "^3.10.3",
         "prettier-plugin-tailwindcss": "^0.8.1"
     }
 }

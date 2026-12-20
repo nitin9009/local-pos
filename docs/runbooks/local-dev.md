@@ -8,11 +8,24 @@ How to set up this Windows PC to work on Local POS against the hosted PostgreSQL
 | --- | --- | --- |
 | Git | 2.4x or later | 2.52 installed |
 | GitHub CLI (`gh`) | Any recent | Installed and logged in |
-| Node.js | 24 recommended (CI uses 24, `.nvmrc`); 20.19 or later works | 20.19.0 installed (end of life; upgrade to 24 when convenient) |
+| Node.js | **24** (`.nvmrc`, CI, and `engines` in `package.json`) | 20.19.0 installed (19 Dec 2026): upgrade to 24 before running the front-end tests |
 | Composer | 2.8 or later | 2.8.8 installed |
 | PHP | **8.4**, beside XAMPP | 8.4.22 at `D:\php84`, with `pdo_pgsql`, `pgsql` and a CA bundle enabled (24 Nov 2026; `php.ini` backed up as `php.ini.bak-20261124-141203`) |
 | OpenSSH client | Windows built-in | Installed |
 | Docker Desktop | Not needed yet | Tests run in CI only (ADR 0009) |
+
+### Node.js 24
+
+The front-end tests need Node 24, the version CI uses: Vitest 5 and jsdom 31 don't start on Node 20. Install it either way:
+
+- **nvm-windows** (to keep more than one Node version): install it from <https://github.com/coreybutler/nvm-windows/releases> (`nvm-setup.exe`), after uninstalling the existing Node.js from Windows Settings → Apps, as nvm-windows asks. Then, in a new terminal:
+  ```powershell
+  nvm install 24
+  nvm use 24
+  ```
+- **The nodejs.org installer** (one version): download the **24.x LTS Windows Installer (.msi)** from <https://nodejs.org/en/download>, compare its SHA-256 with `SHASUMS256.txt` on the same site (`Get-FileHash .\node-v24.*-x64.msi -Algorithm SHA256`), and run it. It replaces Node 20.
+
+Then check `node -v` (v24.x) in a new VS Code terminal, and run `npm ci` and `npm test` from the repository root.
 
 ## 2. Install PHP 8.4 beside XAMPP
 
@@ -111,7 +124,8 @@ Run these in a VS Code terminal in this workspace, so that `php` is 8.4.
 | Static analysis | `server/` | `vendor/bin/phpstan analyse` |
 | Type check, lint, build | repository root | `npm run types:check`, `npm run lint`, `npm run build` |
 | Front-end dev server | repository root | `npm run dev` |
-| Tests | GitHub Actions | Push the branch. Tests need PostgreSQL 10, which runs only in CI for now (ADR 0009) |
+| Front-end tests (Vitest, Node 24) | repository root | `npm test` |
+| Back-end tests | GitHub Actions | Push the branch. Pest needs PostgreSQL 10, which runs only in CI for now (ADR 0009) |
 
 ## 7. Safety rules for the hosted database
 
