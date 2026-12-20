@@ -180,6 +180,7 @@ return [
         'fingerprint_start' => 'first characters of the key code',
         'first_open_day' => '“first open day” choice',
         'below_zero' => '“I know, write it off anyway” choice',
+        'acknowledge' => '“I know: add to what is already there” choice',
         'format' => 'invoice number format',
         'from' => 'start date',
         'fixed' => 'fixed price filter',

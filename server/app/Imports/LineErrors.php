@@ -13,7 +13,7 @@ final class LineErrors
 {
     public const KEPT = 500;
 
-    /** @var list<array{line: int|null, column: string|null, message: string}> */
+    /** @var list<array{line: int|null, column: string|null, message: string, help?: string}> */
     private array $errors = [];
 
     private int $count = 0;
@@ -22,7 +22,10 @@ final class LineErrors
     private array $lines = [];
 
     /** A problem with a line's column, or with the whole file when $line is null. */
-    public function add(?int $line, ?string $column, string $message): void
+    /**
+     * @param  'financial_years'|null  $help  a page that puts it right, linked for those who may use it
+     */
+    public function add(?int $line, ?string $column, string $message, ?string $help = null): void
     {
         $this->count++;
 
@@ -31,7 +34,7 @@ final class LineErrors
         }
 
         if (count($this->errors) < self::KEPT) {
-            $this->errors[] = ['line' => $line, 'column' => $column, 'message' => $message];
+            $this->errors[] = ['line' => $line, 'column' => $column, 'message' => $message, ...($help === null ? [] : ['help' => $help])];
         }
     }
 
@@ -45,7 +48,7 @@ final class LineErrors
         return $this->count;
     }
 
-    /** @return list<array{line: int|null, column: string|null, message: string}> in file order */
+    /** @return list<array{line: int|null, column: string|null, message: string, help?: string}> in file order */
     public function all(): array
     {
         $errors = $this->errors;

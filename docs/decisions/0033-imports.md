@@ -145,3 +145,68 @@ Nitin tested #90 on staging and decided the following.
   - `Preview` carries such counts as `notes`, kept in the import's summary.
 - **Nothing to add.** A check that would add nothing says so and has no Import button.
 - **Plurals.** The front end has `tc()`, in Laravel's `trans_choice` format ("…:count problem|…:count problems", optionally with `{0}`, `{1}` or `[2,*]`). Every form repeats `:count`, so the Hindi can too. Hindi takes the first form for 0 and 1, as Laravel does.
+
+## Amendment, 20 Dec 2026: opening stock and party opening balances (16b)
+
+Nitin agreed the following for the first two import kinds that post vouchers. Packs follow in 16c.
+
+### Opening stock (`opening_stock`, Stock → Import opening stock)
+
+- **Permission:** `stock.adjust` somewhere for the page; each branch in the file is checked again, and refused once on its first line where the user lacks it.
+- **Columns:**
+  - `branch`: the branch's code. It may be left out when the business has one branch.
+  - The item: `sku`, else `barcode`, else `item` with `option1_name` … `option3_value` (as in the items file). A pack's barcode counts that pack unless `unit` says otherwise.
+  - `quantity`.
+  - `unit`: the base unit or the unit of one of the item's packs, by symbol or name. Empty means the base unit; an item with two packs in one unit is a problem.
+  - `rate`: per unit written.
+- **Rules, as on the page (`StockLines`, `OpeningStock`):**
+  - goods only; an archived item or variant is a problem;
+  - quantities keep to the unit's decimals; `StockLines::baseQuantity` is now public, so the check and the page use one rule.
+- **Rate and cost:**
+  - A rate needs `see_cost_and_margin`. Without it, a filled `rate` column is a problem for the whole file.
+  - No rate means the saved cost per base unit, times the pack factor. No saved cost is a problem: "No saved cost: add a rate, or set the item's cost first" (for those who can't see costs, "…or ask someone who can see costs to add a rate").
+- **Saved only through `OpeningStock::post`**, dated the day the books begin, into the branch's main godown. A locked first day is a problem in the check, with a link to Financial years for those who hold `financial_years.lock`.
+- **What the check shows:**
+  - for each line, the quantity as written and in the base unit, and whether it uses the saved cost;
+  - for each branch, its lines and how many use the saved cost;
+  - to those who may see costs, each line's value and each branch's total. Values are stripped from the page for everyone else.
+  - The effect on Difference in opening balances: credited with each branch's value.
+
+### Party opening balances (`opening_balances`, Accounts → Import opening balances)
+
+- **Permission:** `vouchers.post` somewhere for the page; each company is checked again, and refused once on its first line where the user lacks it.
+- **Columns:**
+  - `company`: GSTIN or name. It may be left out with one company.
+  - The party: `gstin`, else `name` and `phone`, else the exact `name`.
+  - `amount` in rupees.
+  - `dr_cr`: Dr or Cr (also Debit, Credit).
+- **Finding the party:**
+  - The party must exist: "Import customers and suppliers first".
+  - Two parties in use with the name, and no phone to tell them apart, is a problem, never a guess. So is an archived party, or the same party twice in one company.
+- **Saved through `PostingService::post`** as opening balances (`opening_entry`), as the page posts them. Each line is on Customers or Suppliers with its party, and what is left over goes on Difference in opening balances.
+- **The account follows the party's flags when posted:**
+  - a customer goes on Customers, and a supplier on Suppliers;
+  - a party that is both goes on Customers when Dr (they owe you) and on Suppliers when Cr (you owe them).
+- **What the check shows:** for each company, Dr and Cr totals and the net effect on Difference in opening balances.
+- **Personal data:** refusals name no party, and no phone is kept with the lines. The lines' details are cleared 7 days after the import finishes, as a parties file's are (`Imports::PERSONAL_KINDS`).
+
+### Common to both
+
+- **One voucher per branch or company:**
+  - up to 500 lines each; beyond that, consecutive parts;
+  - each part's entry ID (its idempotency key, with the company and action) is fixed at the check;
+  - each part's narration names the file: "Imported from opening.csv", or "…, part 1 of 3".
+  - Each part is one import record. A record is the unit the framework saves, so its first and last lines span the part's lines.
+- **Never a half-posted voucher (`StopsOnFailure`):**
+  - A part is posted whole or not at all.
+  - When a part is refused, the import stops there with the reason, by the file's lines ("Line 502: …"), and the part stays pending. Earlier parts stay posted.
+  - Carry on posts the part again once the cause is put right. A part already posted is found by its entry ID and never posted twice.
+  - Other kinds keep failing line by line and going on.
+- **Adding to what is there:** a line for a variant with opening stock at that branch, or a party with an opening balance in that company, is counted (`notes.again`, ignoring reversed vouchers). Confirming then needs the uploader's tick (`acknowledge`), and `import.confirmed` records `adds_to_existing`.
+- **"This file was imported before"** says that importing it again posts its entries again, adding to them.
+- **Problems can carry a help link:** `LineErrors::add()` takes an optional page (`financial_years`), linked for those who may use it.
+- **The summary carries `totals`:** one entry per branch or company.
+- **Schema:** `imports_kind_check` accepts the two kinds (expand-only). The previous release has no pages for them, and a queued job for one fails and stops the import, so it carries on once the new release is back.
+- **Queries:** the check still runs a fixed number of queries.
+  - Opening stock: branches, companies, financial years, variants by SKU, barcodes, items by name, packs, units, godowns, and existing opening stock.
+  - Opening balances: companies, financial years, parties by GSTIN and by name, and existing opening balances.

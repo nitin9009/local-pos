@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **Import opening stock** (Stock menu) and **Import opening balances** (Accounts menu) from CSV files, on the import framework (ADR 0033, amendment of 20 Dec 2026). The file is checked first, with nothing posted, and confirmed by the uploader within 24 hours.
+  - Opening stock: by branch code, an item’s SKU, barcode, or name and options, and a quantity in its base unit or a pack. The rate is optional, and only for roles that see costs; otherwise the saved cost is used.
+  - Opening balances: by company, a party’s GSTIN, or name and phone, or exact name, with an amount and Dr or Cr. A party that is both a customer and a supplier goes on Customers when Dr and on Suppliers when Cr.
+  - One opening voucher per branch or company, in parts of up to 500 lines, each posted whole. A refused part stops the import, and Carry on posts it once put right, never twice.
+  - The check shows quantities in the base unit, values only to those who see costs, totals and the effect on Difference in opening balances. Adding to opening entries already there needs a tick.
+
 ### Security
 
 - **Privilege drift is repaired every minute**, instead of every 5 minutes. cPanel's grant synchronisation re-grants ALL on every table to its group role about twice a day, at 06:20 and 18:20 UTC (441 grants).

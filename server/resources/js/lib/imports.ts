@@ -1,11 +1,19 @@
 import type { Replacements } from '@/lib/i18n';
 
 /**
- * Imports (ADR 0033): the two kinds, what each status is called, and the
- * empty template a user fills in.
+ * Imports (ADR 0033): the kinds, what each status is called, and the empty
+ * template a user fills in.
  */
 
-export type ImportKind = 'items' | 'parties';
+export type ImportKind =
+    'items' | 'parties' | 'opening_stock' | 'opening_balances';
+
+/** Kinds whose records are opening vouchers, each posted whole. */
+export function isOpeningKind(
+    kind: ImportKind,
+): kind is 'opening_stock' | 'opening_balances' {
+    return kind === 'opening_stock' || kind === 'opening_balances';
+}
 
 export type ImportStatus =
     'invalid' | 'ready' | 'expired' | 'running' | 'done' | 'stopped';
@@ -13,9 +21,30 @@ export type ImportStatus =
 type T = (key: string, replacements?: Replacements) => string;
 
 export function kindTitle(kind: ImportKind, t: T): string {
-    return kind === 'items'
-        ? t('Import items')
-        : t('Import customers and suppliers');
+    switch (kind) {
+        case 'items':
+            return t('Import items');
+        case 'parties':
+            return t('Import customers and suppliers');
+        case 'opening_stock':
+            return t('Import opening stock');
+        case 'opening_balances':
+            return t('Import opening balances');
+    }
+}
+
+/** The empty template's file name. */
+export function templateName(kind: ImportKind): string {
+    switch (kind) {
+        case 'items':
+            return 'items-template.csv';
+        case 'parties':
+            return 'customers-and-suppliers-template.csv';
+        case 'opening_stock':
+            return 'opening-stock-template.csv';
+        case 'opening_balances':
+            return 'opening-balances-template.csv';
+    }
 }
 
 export function importStatusLabel(status: ImportStatus, t: T): string {

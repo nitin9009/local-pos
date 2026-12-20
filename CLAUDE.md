@@ -165,7 +165,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Imports only create, never update: a record already there is skipped, with the columns that differ.
   - Read files only through `CsvFile` (CSV UTF-8, 1 MB, 2,000 lines). Never store the file, only its name, size and SHA-256.
   - The job takes IDs only. Audit entries hold names and counts, never a line's values; a record's own entry carries `import_id` through `AuditSource::during()`.
-  - Support access never imports. `imports:prune` clears a parties file's details 7 days after it finishes.
+  - Support access never imports. `imports:prune` clears a parties or opening balances file's details 7 days after it finishes.
+  - Opening entries (opening stock, party opening balances) are `StopsOnFailure` kinds: one voucher per branch or company, in parts of up to 500 lines, each with its entry ID fixed at the check, posted only through `OpeningStock` or `PostingService`. A refused part stops the import; Carry on posts it again, never twice. Adding to opening entries already there needs the uploader's tick (`acknowledge`). Refusals of party lines name no party.
 - In-app notices go only through `App\Notices\Notices` into the tenant table `notices` (never Laravel's `notifications` table). Data holds names and counts, never a secret.
 
 ## Interface (ADR 0019)

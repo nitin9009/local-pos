@@ -16,12 +16,14 @@ final readonly class Preview
     /**
      * @param  list<Record>  $records
      * @param  array<string, list<string>>  $new  names to be created first: categories, brands, groups
-     * @param  array<string, int>  $notes  counts the check points out, such as same_name: parties added beside one of the same name
+     * @param  array<string, int>  $notes  counts the check points out, such as same_name: parties added beside one of the same name, or again: lines adding to opening entries already there, which the uploader must tick to confirm
+     * @param  list<array<string, string|int|null>>  $totals  opening entries: the totals for each branch or company
      */
     public function __construct(
         public array $records,
         public LineErrors $errors,
         public array $new = [],
         public array $notes = [],
+        public array $totals = [],
     ) {}
 }
