@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **Local front-end tests need Node 24 from now on**, the version CI already uses (`.nvmrc`). `engines` in the root `package.json` is `>=24`, and the local development runbook explains installing Node 24 on Windows (nvm-windows or the nodejs.org installer). It prepares for Dependabot's #96 (jsdom 31 and Vitest 5, which don't start on Node 20).
+- The support access tests move their own authenticator clock on between step-ups, instead of reusing an older code. Fortify 1.45 (Dependabot's #94) refuses a code from the step it last accepted, or an earlier one; 1.44 refused only the same code.
 - The trial balance page builds its book only when there is a company. Larastan 3.16 found the second null check unreachable, which held back Dependabot's Composer group (#94). No change in what the page shows.
 
 ### Fixed (after the role tests on staging)

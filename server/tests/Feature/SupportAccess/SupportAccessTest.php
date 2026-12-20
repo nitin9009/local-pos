@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use PragmaRX\Google2FA\Google2FA;
+use RuntimeException;
+use Tests\Support\SteppingGoogle2FA;
 
 /*
  * Super Admin support access (ADR 0024): the owner approves, a password
@@ -30,6 +32,10 @@ use PragmaRX\Google2FA\Google2FA;
  */
 
 beforeEach(function () {
+    // An authenticator clock the test moves on between step-ups (nextCodeStep()).
+    $this->app->instance(Google2FA::class, new SteppingGoogle2FA);
+    $this->app->forgetInstance(TwoFactorAuthenticationProvider::class);
+
     $this->tenant = tenantWithRoles('Help shop');
     $this->context = app(TenantContext::class);
     $this->owner = User::factory()->withTwoFactor()->create(['name' => 'Asha Owner']);
@@ -54,6 +60,21 @@ beforeEach(function () {
  * neighbouring one: Fortify refuses a code used before, so two step-ups
  * within one window need different codes.
  */
+/**
+ * The next 30-second step, as a person waits for the next code: Fortify
+ * refuses a code from the step it last accepted, or an earlier one.
+ */
+function nextCodeStep(): void
+{
+    $totp = app(Google2FA::class);
+
+    if (! $totp instanceof SteppingGoogle2FA) {
+        throw new RuntimeException('The authenticator clock is not the test\'s own (see beforeEach).');
+    }
+
+    $totp->nextStep();
+}
+
 function supportCode(int $window = 0): string
 {
     $totp = app(Google2FA::class);
@@ -252,12 +273,14 @@ it('gives write access only after its own approval, for allowlisted permissions,
     // Not without a fresh step-up, and only from the allowlist.
     $ask = fn (array $permissions) => $this->post(route('platform.support.elevations.store'), ['permissions' => $permissions, 'reason' => 'Fixing the invoice series setting for the owner', 'minutes' => 30]);
     $ask(['settings.manage'])->assertSessionHasErrors('support');
-    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(-1)])->assertSessionHasNoErrors();
+    nextCodeStep();
+    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode()])->assertSessionHasNoErrors();
     expect(session(StepUp::SESSION_KEY))->toBeInt();
     $ask(['users.manage'])->assertSessionHasErrors('support');
     expect(sessionError('support'))->toBe('Choose write permissions from the support list.')
         ->and(session(StepUp::SESSION_KEY))->toBeNull();
-    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode(1)])->assertSessionHasNoErrors();
+    nextCodeStep();
+    $this->post(route('platform.support.step-up'), ['password' => 'password', 'code' => supportCode()])->assertSessionHasNoErrors();
     expect(session(StepUp::SESSION_KEY))->toBeInt();
     $ask(['settings.manage'])->assertSessionHasNoErrors();
 
