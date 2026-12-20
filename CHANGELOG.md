@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- The support access tests move their own authenticator clock on between step-ups, instead of reusing an older code. Fortify 1.45 (Dependabot's #94) refuses a code from the step it last accepted, or an earlier one; 1.44 refused only the same code.
 - The trial balance page builds its book only when there is a company. Larastan 3.16 found the second null check unreachable, which held back Dependabot's Composer group (#94). No change in what the page shows.
 
 ### Fixed (after the role tests on staging)
