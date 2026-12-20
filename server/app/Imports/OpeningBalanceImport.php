@@ -306,7 +306,7 @@ final readonly class OpeningBalanceImport implements StopsOnFailure
         }
 
         if ($paise === null || $paise <= 0) {
-            $add('amount', (string) __('Enter an amount in rupees above zero, such as 1,250.50. Say whether it is Dr or Cr in the dr_cr column.'));
+            $add('amount', (string) __('Enter an amount in rupees above zero, such as 1,250.50. Dr or Cr goes in its own column.'));
         } elseif ($paise > PostingService::MAX_PAISE) {
             $add('amount', (string) __('That amount is more than one voucher can hold.'));
         }

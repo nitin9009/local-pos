@@ -647,7 +647,7 @@
     "Enter a rate in rupees, such as 12.50.": "रेट रुपयों में लिखें, जैसे 12.50।",
     "Enter a valid email address.": "एक मान्य ईमेल पता दर्ज करें।",
     "Enter a whole number of minutes.": "मिनट पूर्ण संख्या में दर्ज करें।",
-    "Enter an amount in rupees above zero, such as 1,250.50. Say whether it is Dr or Cr in the dr_cr column.": "शून्य से ज़्यादा रकम रुपयों में लिखें, जैसे 1,250.50। Dr है या Cr, यह dr_cr कॉलम में बताएँ।",
+    "Enter an amount in rupees above zero, such as 1,250.50. Dr or Cr goes in its own column.": "शून्य से ज़्यादा रकम रुपयों में लिखें, जैसे 1,250.50। Dr या Cr अलग कॉलम में लिखें।",
     "Enter an amount in rupees and paise, such as 49.50.": "रुपये और पैसे में रकम लिखें, जैसे 49.50।",
     "Enter an amount in rupees, like 500.50.": "रकम रुपये में दर्ज करें, जैसे 500.50।",
     "Enter an amount in rupees, such as 1250.50.": "रुपयों में रकम डालें, जैसे 1250.50।",
