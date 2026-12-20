@@ -5,9 +5,9 @@ declare(strict_types=1);
 namespace App\Stock;
 
 use App\Masters\DefaultMasters;
-use App\Models\Item;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
+use App\Models\Unit;
 use App\Support\Decimal;
 use App\Support\Refusals;
 use Illuminate\Support\Str;
@@ -101,7 +101,7 @@ final readonly class StockLines
         }
 
         $typed = self::text($row['quantity'] ?? null);
-        $milli = $refusals->check("lines.{$i}.quantity", fn (): int => $this->baseQuantity($typed, $pack, $item));
+        $milli = $refusals->check("lines.{$i}.quantity", fn (): int => self::baseQuantity($typed, $pack?->factor, $item->baseUnit));
 
         return is_int($milli) ? [
             'variant' => $variant,
@@ -113,11 +113,12 @@ final readonly class StockLines
     }
 
     /**
-     * The quantity in the base unit, in thousandths.
+     * The quantity in the base unit, in thousandths: typed in that unit, or
+     * in a pack of $factor base units. Imports check quantities with it too.
      *
      * @throws InvalidArgumentException with a translated reason
      */
-    private function baseQuantity(string $typed, ?ItemPack $pack, Item $item): int
+    public static function baseQuantity(string $typed, ?string $factor, Unit $unit): int
     {
         $quantity = Decimal::parse($typed, self::QUANTITY_DIGITS, 3);
 
@@ -126,14 +127,13 @@ final readonly class StockLines
         }
 
         $milli = Decimal::scaled($quantity, 3);
-        $factor = $pack === null ? 1000 : Decimal::scaled($pack->factor, 3);
+        $factor = $factor === null ? 1000 : Decimal::scaled($factor, 3);
 
         if ($milli > intdiv(PHP_INT_MAX, max($factor, 1)) || intdiv($milli * $factor, 1000) > self::MAX_MILLI) {
             throw new InvalidArgumentException((string) __('That quantity is too large.'));
         }
 
         $product = $milli * $factor;
-        $unit = $item->baseUnit;
         $symbol = DefaultMasters::shownSymbol($unit->system_key, $unit->symbol);
 
         if ($product % 1000 !== 0) {

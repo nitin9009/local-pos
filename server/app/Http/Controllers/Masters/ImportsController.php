@@ -9,6 +9,8 @@ use App\Http\Controllers\Controller;
 use App\Imports\Imports;
 use App\Items\ItemAccess;
 use App\Masters\DefaultMasters;
+use App\Models\Branch;
+use App\Models\Company;
 use App\Models\Import;
 use App\Models\ImportRow;
 use App\Models\Unit;
@@ -17,6 +19,7 @@ use App\Parties\PartyAccess;
 use App\Tax\TaxRateLabels;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -25,10 +28,12 @@ use Inertia\Response;
 use InvalidArgumentException;
 
 /**
- * Masters → Import items, and Import customers and suppliers (ADR 0033).
- * One page per kind: the route's name says which, and its `can:` asks for that
- * kind's manage permission. Imports asks for it again, and refuses support
+ * Masters → Import items, and Import customers and suppliers; Stock →
+ * Import opening stock; Accounts → Import opening balances (ADR 0033).
+ * One page per kind: the route's name says which, and its `can:` asks for
+ * that kind's permission. Imports asks for it again, and refuses support
  * access; each record's own service checks it once more as it saves.
+ * Costs and stock values are sent only where see_cost_and_margin allows.
  */
 final class ImportsController extends Controller
 {
@@ -48,6 +53,7 @@ final class ImportsController extends Controller
         private readonly ItemAccess $items,
         private readonly PartyAccess $parties,
         private readonly TaxRateLabels $taxRates,
+        private readonly Gate $gate,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -68,14 +74,16 @@ final class ImportsController extends Controller
                 'required' => in_array($column, $reader->required(), true),
             ], $reader->columns()),
             'canImport' => $this->imports->may($user, $kind),
-            'canSeeCost' => $kind === 'items' && $this->items->canSeeCost($user),
+            'canSeeCost' => in_array($kind, ['items', 'opening_stock'], true) && $this->items->canSeeCost($user),
             'canSetCredit' => $kind === 'parties' && $this->parties->canManageWholeBusiness($user),
-            // What the tax_rate and unit columns accept, to copy from.
+            // What the tax_rate, unit, branch and company columns accept, to copy from.
             'taxRateNames' => $kind === 'items' ? array_column($this->taxRates->today(), 'label') : [],
-            'unitNames' => $kind === 'items' ? Unit::query()->whereNull('archived_at')->orderBy('name')->get(['name', 'symbol', 'system_key'])->map(fn (Unit $unit): array => [
+            'unitNames' => in_array($kind, ['items', 'opening_stock'], true) ? Unit::query()->whereNull('archived_at')->orderBy('name')->get(['name', 'symbol', 'system_key'])->map(fn (Unit $unit): array => [
                 'name' => DefaultMasters::shownName('units', $unit->system_key, $unit->name),
                 'symbol' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
             ])->values()->all() : [],
+            'branchCodes' => $kind === 'opening_stock' ? Branch::query()->whereNull('archived_at')->orderBy('code')->get(['code', 'name'])->map(fn (Branch $branch): string => "{$branch->code} ({$branch->name})")->values()->all() : [],
+            'companyNames' => $kind === 'opening_balances' ? Company::query()->whereNull('archived_at')->orderBy('name')->get(['name', 'gstin'])->map(fn (Company $company): string => $company->gstin === null ? $company->name : "{$company->name} ({$company->gstin})")->values()->all() : [],
             'recent' => $recent->map(fn (Import $import): array => [
                 'id' => $import->id,
                 'status' => Imports::status($import),
@@ -120,7 +128,7 @@ final class ImportsController extends Controller
         $import = self::find($kind, $import);
         $import->loadMissing('creator:id,name');
         $status = Imports::status($import);
-        $seeCost = $kind === 'items' && $this->items->canSeeCost($user);
+        $seeCost = in_array($kind, ['items', 'opening_stock'], true) && $this->items->canSeeCost($user);
         $earlier = Import::query()
             ->where('kind', $kind)
             ->where('sha256', $import->sha256)
@@ -161,7 +169,8 @@ final class ImportsController extends Controller
                 'failed' => $import->failed_count,
                 'error_count' => $import->error_count,
                 'errors' => $errors,
-                'summary' => $import->summary,
+                'summary' => self::summary($kind, $import->summary, $seeCost),
+                'adds_to_existing' => Imports::addsToExisting($import),
                 'stopped_because' => $import->stopped_because,
                 'details_cleared' => $import->contacts_cleared_at !== null,
                 'can_confirm' => $status === Import::STATUS_READY && $import->created_by === $user->id && $this->imports->may($user, $kind),
@@ -175,6 +184,8 @@ final class ImportsController extends Controller
             'rows' => $rows->map(fn (ImportRow $row): array => $this->row($kind, $row, $seeCost))->values()->all(),
             'failedRows' => $failed->map(fn (ImportRow $row): array => $this->row($kind, $row, $seeCost))->values()->all(),
             'canSeeCost' => $seeCost,
+            // A locked first day links to Financial years for those who may unlock it.
+            'canUnlock' => $this->gate->forUser($user)->allows('financial_years.lock'),
         ]);
     }
 
@@ -183,7 +194,7 @@ final class ImportsController extends Controller
         $import = self::find(self::kindOf($request), $import);
 
         return $this->attemptChange(
-            fn () => $this->imports->confirm($user, $import),
+            fn () => $this->imports->confirm($user, $import, $request->boolean('acknowledge')),
             __('Import started. You can leave this page: it carries on without you.'),
             'import',
         );
@@ -217,7 +228,91 @@ final class ImportsController extends Controller
             'record_id' => $row->record_id,
             'differs' => $row->differs ?? [],
             'message' => $row->message,
-            'shown' => $row->data === null ? null : ($kind === 'items' ? self::item($row->data, $seeCost) : self::party($row->data)),
+            'shown' => $row->data === null ? null : match ($kind) {
+                'items' => self::item($row->data, $seeCost),
+                'parties' => self::party($row->data),
+                'opening_stock' => self::openingStock($row->data, $seeCost),
+                default => self::openingBalances($row->data),
+            },
+        ];
+    }
+
+    /**
+     * The check's summary; opening stock's values only where cost may be
+     * seen.
+     *
+     * @param  array<string, mixed>|null  $summary
+     * @return array<string, mixed>|null
+     */
+    private static function summary(string $kind, ?array $summary, bool $seeCost): ?array
+    {
+        if ($summary === null || $kind !== 'opening_stock' || $seeCost || ! is_array($summary['totals'] ?? null)) {
+            return $summary;
+        }
+
+        $summary['totals'] = array_map(fn (mixed $total): mixed => is_array($total) ? ['value_paise' => null] + $total : $total, $summary['totals']);
+
+        return $summary;
+    }
+
+    /**
+     * One opening stock voucher of a file: its branch, part, and lines, each
+     * in the unit written and the base unit. Values only where cost may be
+     * seen.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private static function openingStock(array $data, bool $seeCost): array
+    {
+        $lines = is_array($data['lines'] ?? null) ? $data['lines'] : [];
+
+        return [
+            'name' => $data['branch'] ?? null,
+            'code' => $data['code'] ?? null,
+            'company' => $data['company'] ?? null,
+            'part' => $data['part'] ?? 1,
+            'parts' => $data['parts'] ?? 1,
+            'value_paise' => $seeCost ? ($data['value_paise'] ?? null) : null,
+            'lines' => array_values(array_map(fn (mixed $line): array => is_array($line) ? [
+                'line' => $line['line'] ?? null,
+                'item' => $line['item'] ?? null,
+                'options' => $line['options'] ?? [],
+                'quantity' => $line['quantity_shown'] ?? null,
+                'base_quantity' => $line['base_shown'] ?? null,
+                'value_paise' => $seeCost ? ($line['value_paise'] ?? null) : null,
+                'saved_cost' => (bool) ($line['saved_cost'] ?? false),
+                'again' => (bool) ($line['again'] ?? false),
+            ] : [], $lines)),
+        ];
+    }
+
+    /**
+     * One opening balance voucher of a file: its company, part, and lines.
+     * Parties by name and GSTIN, never their contact details.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private static function openingBalances(array $data): array
+    {
+        $lines = is_array($data['lines'] ?? null) ? $data['lines'] : [];
+
+        return [
+            'name' => $data['company'] ?? null,
+            'part' => $data['part'] ?? 1,
+            'parts' => $data['parts'] ?? 1,
+            'debit_paise' => $data['debit_paise'] ?? null,
+            'credit_paise' => $data['credit_paise'] ?? null,
+            'lines' => array_values(array_map(fn (mixed $line): array => is_array($line) ? [
+                'line' => $line['line'] ?? null,
+                'party' => $line['party'] ?? null,
+                'gstin' => $line['gstin'] ?? null,
+                'account' => $line['account'] ?? null,
+                'side' => $line['side'] ?? null,
+                'paise' => $line['paise'] ?? null,
+                'again' => (bool) ($line['again'] ?? false),
+            ] : [], $lines)),
         ];
     }
 

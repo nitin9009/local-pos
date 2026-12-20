@@ -2,13 +2,19 @@ import { Form, Head, Link, setLayoutProps, usePoll } from '@inertiajs/react';
 import { useEffect } from 'react';
 import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
+import {
+    OpeningRows,
+    OpeningSummary,
+} from '@/components/imports/opening-entries';
+import type { OpeningTotal } from '@/components/imports/opening-entries';
 import { Button } from '@/components/ui/button';
 import { formatDateTime } from '@/lib/dates';
-import { importStatusLabel, kindTitle } from '@/lib/imports';
+import { importStatusLabel, isOpeningKind, kindTitle } from '@/lib/imports';
 import type { ImportKind, ImportStatus } from '@/lib/imports';
 import { useTrans } from '@/lib/i18n';
 import type { Replacements } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
+import { index as financialYears } from '@/routes/financial-years';
 import imports from '@/routes/imports';
 import { edit as editItem } from '@/routes/items';
 import { edit as editParty } from '@/routes/parties';
@@ -17,6 +23,8 @@ type LineError = {
     line: number | null;
     column: string | null;
     message: string;
+    /** A page that puts it right, linked for those who may use it. */
+    help?: 'financial_years';
 };
 
 type Summary = {
@@ -25,7 +33,9 @@ type Summary = {
     differ: number;
     new: { categories?: string[]; brands?: string[]; groups?: string[] };
     /** Counts the check points out; an empty list when there are none. */
-    notes?: { same_name?: number };
+    notes?: { same_name?: number; again?: number };
+    /** Opening entries: the totals for each branch or company. */
+    totals?: OpeningTotal[];
 };
 
 type Import = {
@@ -46,6 +56,8 @@ type Import = {
     error_count: number;
     errors: LineError[];
     summary: Summary | null;
+    /** Opening entries: lines adding to those already there; confirming needs a tick. */
+    adds_to_existing: number;
     stopped_because: string | null;
     details_cleared: boolean;
     can_confirm: boolean;
@@ -91,7 +103,8 @@ type Row = {
     record_id: string | null;
     differs: string[];
     message: string | null;
-    shown: ItemShown | PartyShown | null;
+    /** Items and parties as typed here; opening entries in their component. */
+    shown: unknown;
 };
 
 type Props = {
@@ -100,6 +113,8 @@ type Props = {
     rows: Row[];
     failedRows: Row[];
     canSeeCost: boolean;
+    /** May unlock the books: a locked first day links to Financial years. */
+    canUnlock: boolean;
 };
 
 type T = (key: string, replacements?: Replacements) => string;
@@ -116,6 +131,7 @@ export default function ImportShow({
     rows,
     failedRows,
     canSeeCost,
+    canUnlock,
 }: Props) {
     const { t, tc, locale } = useTrans();
     const routes = imports[kind];
@@ -184,9 +200,13 @@ export default function ImportShow({
                                     },
                                 )}
                             </Link>{' '}
-                            {t(
-                                'Importing it again adds only what isn’t there yet.',
-                            )}
+                            {isOpeningKind(kind)
+                                ? t(
+                                      'Importing it again posts its entries again, adding to them.',
+                                  )
+                                : t(
+                                      'Importing it again adds only what isn’t there yet.',
+                                  )}
                         </p>
                     )}
 
@@ -216,16 +236,37 @@ export default function ImportShow({
                         </p>
                     )}
 
-                    {run.status === 'ready' && run.summary !== null && (
-                        <ReadySummary
-                            run={run}
-                            summary={run.summary}
-                            kind={kind}
-                            t={t}
-                            tc={tc}
-                            locale={locale}
-                        />
-                    )}
+                    {run.status === 'ready' &&
+                        run.summary !== null &&
+                        isOpeningKind(kind) && (
+                            <OpeningSummary
+                                kind={kind}
+                                importId={run.id}
+                                create={run.summary.create}
+                                totals={run.summary.totals ?? []}
+                                addsToExisting={run.adds_to_existing}
+                                canConfirm={run.can_confirm}
+                                canSeeCost={canSeeCost}
+                                expiresAt={run.expires_at}
+                                uploadedBy={run.uploaded_by}
+                                t={t}
+                                tc={tc}
+                                locale={locale}
+                            />
+                        )}
+
+                    {run.status === 'ready' &&
+                        run.summary !== null &&
+                        !isOpeningKind(kind) && (
+                            <ReadySummary
+                                run={run}
+                                summary={run.summary}
+                                kind={kind}
+                                t={t}
+                                tc={tc}
+                                locale={locale}
+                            />
+                        )}
 
                     {(run.status === 'running' ||
                         run.status === 'stopped' ||
@@ -368,6 +409,21 @@ export default function ImportShow({
                                             </td>
                                             <td className="py-2">
                                                 {error.message}
+                                                {error.help ===
+                                                    'financial_years' &&
+                                                    canUnlock && (
+                                                        <>
+                                                            {' '}
+                                                            <Link
+                                                                href={financialYears()}
+                                                                className="underline underline-offset-4"
+                                                            >
+                                                                {t(
+                                                                    'Go to Financial years',
+                                                                )}
+                                                            </Link>
+                                                        </>
+                                                    )}
                                             </td>
                                         </tr>
                                     ))}
@@ -377,7 +433,26 @@ export default function ImportShow({
                     </section>
                 )}
 
-                {failedRows.length > 0 && (
+                {isOpeningKind(kind) &&
+                    rows.length > 0 &&
+                    rows.some((row) => row.shown !== null) && (
+                        <OpeningRows
+                            kind={kind}
+                            heading={
+                                run.records > rows.length
+                                    ? t('The first :shown of :count vouchers', {
+                                          shown: rows.length,
+                                          count: run.records,
+                                      })
+                                    : t('Vouchers')
+                            }
+                            rows={rows}
+                            canSeeCost={canSeeCost}
+                            t={t}
+                        />
+                    )}
+
+                {!isOpeningKind(kind) && failedRows.length > 0 && (
                     <Rows
                         id="import-failed"
                         heading={t('Not added')}
@@ -388,23 +463,25 @@ export default function ImportShow({
                     />
                 )}
 
-                {rows.length > 0 && rows.some((row) => row.shown !== null) && (
-                    <Rows
-                        id="import-rows"
-                        heading={
-                            run.records > rows.length
-                                ? t('The first :shown of :count records', {
-                                      shown: rows.length,
-                                      count: run.records,
-                                  })
-                                : t('Records')
-                        }
-                        rows={rows}
-                        kind={kind}
-                        canSeeCost={canSeeCost}
-                        t={t}
-                    />
-                )}
+                {!isOpeningKind(kind) &&
+                    rows.length > 0 &&
+                    rows.some((row) => row.shown !== null) && (
+                        <Rows
+                            id="import-rows"
+                            heading={
+                                run.records > rows.length
+                                    ? t('The first :shown of :count records', {
+                                          shown: rows.length,
+                                          count: run.records,
+                                      })
+                                    : t('Records')
+                            }
+                            rows={rows}
+                            kind={kind}
+                            canSeeCost={canSeeCost}
+                            t={t}
+                        />
+                    )}
             </div>
         </>
     );
@@ -590,18 +667,16 @@ function Rows({
                                         : `${row.first_line}–${row.last_line}`}
                                 </td>
                                 <td className="py-2 pr-4">
-                                    {row.shown?.name ?? '—'}
+                                    {isItem(row.shown) || isParty(row.shown)
+                                        ? (row.shown.name ?? '—')
+                                        : '—'}
                                 </td>
                                 <td className="py-2 pr-4">
-                                    {row.shown === null
-                                        ? '—'
-                                        : isItem(row.shown)
-                                          ? itemDetails(
-                                                row.shown,
-                                                canSeeCost,
-                                                t,
-                                            )
-                                          : partyDetails(row.shown, t)}
+                                    {isItem(row.shown)
+                                        ? itemDetails(row.shown, canSeeCost, t)
+                                        : isParty(row.shown)
+                                          ? partyDetails(row.shown, t)
+                                          : '—'}
                                 </td>
                                 <td className="py-2">
                                     <RowResult row={row} kind={kind} t={t} />
@@ -615,8 +690,12 @@ function Rows({
     );
 }
 
-function isItem(shown: ItemShown | PartyShown): shown is ItemShown {
-    return 'variants' in shown;
+function isItem(shown: unknown): shown is ItemShown {
+    return typeof shown === 'object' && shown !== null && 'variants' in shown;
+}
+
+function isParty(shown: unknown): shown is PartyShown {
+    return typeof shown === 'object' && shown !== null && 'customer' in shown;
 }
 
 function itemDetails(item: ItemShown, canSeeCost: boolean, t: T) {
@@ -685,7 +764,7 @@ function RowResult({ row, kind, t }: { row: Row; kind: ImportKind; t: T }) {
         kind === 'items' ? editItem.url(id) : editParty.url(id);
 
     const sameName =
-        row.shown !== null && !isItem(row.shown) && row.shown.same_name ? (
+        isParty(row.shown) && row.shown.same_name ? (
             <span className="text-muted-foreground">
                 {t(
                     'Same name as an existing party, different phone: added as a new party.',

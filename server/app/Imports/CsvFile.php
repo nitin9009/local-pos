@@ -28,11 +28,19 @@ final readonly class CsvFile
     /**
      * @param  list<string>  $headers  as known columns, in the file's order
      * @param  list<Row>  $rows
+     * @param  string  $name  the file's name as uploaded, without its folder
      */
     private function __construct(
         public array $headers,
         public array $rows,
+        public string $name = '',
     ) {}
+
+    /** The same file, with the name it was uploaded as. */
+    public function named(string $name): self
+    {
+        return new self($this->headers, $this->rows, $name);
+    }
 
     /**
      * @param  list<string>  $known  the columns this import reads

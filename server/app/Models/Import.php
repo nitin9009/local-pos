@@ -45,7 +45,7 @@ class Import extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    public const KINDS = ['items', 'parties'];
+    public const KINDS = ['items', 'parties', 'opening_stock', 'opening_balances'];
 
     /** The file has errors: nothing can be imported from it. */
     public const STATUS_INVALID = 'invalid';

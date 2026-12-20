@@ -34,9 +34,13 @@ use LogicException;
  *  - confirm: only by whoever uploaded it, within EXPIRES_HOURS, once.
  *    A queued job then saves CHUNK records at a time, each through the
  *    service the forms use, and queues itself again until all are done.
- *  - Rights are the kind's permission (items.manage, parties.manage),
- *    checked again by the services for every record. Support access never
- *    imports.
+ *  - Rights are the kind's permission (items.manage, parties.manage,
+ *    stock.adjust, vouchers.post), checked again by the services for every
+ *    record. Support access never imports.
+ *  - Opening entries (StopsOnFailure) post one voucher per record: a
+ *    refusal stops the import there, and Carry on posts that record again.
+ *    A check that adds to opening entries already there is confirmed only
+ *    with a tick.
  *  - Audited: import.confirmed, then import.completed or import.stopped,
  *    with names and counts, never a line's values. Each record created is
  *    audited by its own service, with the import's ID.
@@ -51,12 +55,17 @@ final readonly class Imports
     /** A party's contact details stay this long after the import finishes. */
     public const CONTACTS_KEPT_DAYS = 7;
 
+    /** Kinds whose lines carry parties' details, cleared after CONTACTS_KEPT_DAYS. */
+    public const PERSONAL_KINDS = ['parties', 'opening_balances'];
+
     /** A running import with no progress for this long can be carried on. */
     public const STALLED_MINUTES = 15;
 
     public function __construct(
         private ItemImport $items,
         private PartyImport $parties,
+        private OpeningStockImport $openingStock,
+        private OpeningBalanceImport $openingBalances,
         private Gate $gate,
         private PermissionCatalogue $permissions,
         private SupportContext $support,
@@ -71,6 +80,8 @@ final readonly class Imports
         return match ($kind) {
             'items' => $this->items,
             'parties' => $this->parties,
+            'opening_stock' => $this->openingStock,
+            'opening_balances' => $this->openingBalances,
             default => throw new LogicException("Unknown import kind [{$kind}]."),
         };
     }
@@ -112,7 +123,8 @@ final readonly class Imports
         }
 
         $reader = $this->kind($kind);
-        $file = CsvFile::read($bytes, $reader->columns(), $reader->required());
+        $fileName = mb_substr(basename(str_replace('\\', '/', $fileName)), 0, 255);
+        $file = CsvFile::read($bytes, $reader->columns(), $reader->required())->named($fileName);
         $preview = $reader->preview($actor, $file);
         $valid = $preview->errors->count() === 0;
         $skipping = array_filter($preview->records, fn (array $record): bool => $record['skip']);
@@ -123,7 +135,7 @@ final readonly class Imports
                 'tenant_id' => $this->tenants->id() ?? throw new LogicException('An import belongs to a business.'),
                 'kind' => $kind,
                 'status' => $valid ? Import::STATUS_READY : Import::STATUS_INVALID,
-                'file_name' => mb_substr(basename(str_replace('\\', '/', $fileName)), 0, 255),
+                'file_name' => $fileName,
                 'file_bytes' => strlen($bytes),
                 'sha256' => hash('sha256', $bytes),
                 'locale' => app()->getLocale(),
@@ -137,6 +149,7 @@ final readonly class Imports
                     'differ' => count(array_filter($skipping, fn (array $record): bool => $record['differs'] !== [])),
                     'new' => $preview->new,
                     'notes' => $preview->notes,
+                    ...($preview->totals === [] ? [] : ['totals' => $preview->totals]),
                 ] : null,
                 'created_by' => $actor->id,
             ])->save();
@@ -150,11 +163,12 @@ final readonly class Imports
     }
 
     /**
-     * Starts saving a checked file, once.
+     * Starts saving a checked file, once. A check that adds to opening
+     * entries already there needs $acknowledged: the tick.
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function confirm(User $actor, Import $import): void
+    public function confirm(User $actor, Import $import, bool $acknowledged = false): void
     {
         $this->assertMay($actor, $import->kind);
 
@@ -166,7 +180,13 @@ final readonly class Imports
             throw new InvalidArgumentException((string) __('This check is more than :hours hours old. Upload the file again to check it afresh.', ['hours' => self::EXPIRES_HOURS]));
         }
 
-        $this->db->connection()->transaction(function () use ($actor, $import): void {
+        $again = self::addsToExisting($import);
+
+        if ($again > 0 && ! $acknowledged) {
+            throw FieldErrors::of('acknowledge', (string) __('Tick the box to say you mean to add to the opening entries already there.'));
+        }
+
+        $this->db->connection()->transaction(function () use ($actor, $import, $again): void {
             $started = Import::query()
                 ->whereKey($import->id)
                 ->where('status', Import::STATUS_READY)
@@ -183,6 +203,7 @@ final readonly class Imports
                 'sha256' => $import->sha256,
                 'lines' => $import->line_count,
                 'records' => $import->record_count,
+                ...($again > 0 ? ['adds_to_existing' => $again] : []),
             ], RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             RunImport::dispatch($import->id, $import->tenant_id)->afterCommit();
@@ -244,9 +265,13 @@ final readonly class Imports
                     }
 
                     try {
-                        $this->saveRow($import, $row, $reader, $actor);
+                        $stopped = $this->saveRow($import, $row, $reader, $actor);
                     } catch (AuthorizationException $e) {
-                        $this->stop($import, $e->getMessage());
+                        $stopped = $e->getMessage();
+                    }
+
+                    if ($stopped !== null) {
+                        $this->stop($import, $stopped);
 
                         return false;
                     }
@@ -310,7 +335,7 @@ final readonly class Imports
         }
 
         $old = Import::query()
-            ->where('kind', 'parties')
+            ->whereIn('kind', self::PERSONAL_KINDS)
             ->whereNull('contacts_cleared_at')
             ->whereIn('status', [Import::STATUS_DONE, Import::STATUS_STOPPED])
             ->where('updated_at', '<', $now->subDays(self::CONTACTS_KEPT_DAYS))
@@ -344,6 +369,18 @@ final readonly class Imports
         return $expired ? Import::STATUS_EXPIRED : $import->status;
     }
 
+    /**
+     * The lines of a check that add to opening entries already there: the
+     * uploader ticks to confirm them.
+     */
+    public static function addsToExisting(Import $import): int
+    {
+        $notes = $import->summary['notes'] ?? null;
+        $again = is_array($notes) ? ($notes['again'] ?? 0) : 0;
+
+        return is_int($again) ? $again : 0;
+    }
+
     public static function canCarryOn(Import $import): bool
     {
         return $import->status === Import::STATUS_STOPPED
@@ -354,18 +391,20 @@ final readonly class Imports
     /**
      * One record, in its own savepoint: created, skipped as already there,
      * or failed with the service's reason. A refusal of rights stops the
-     * whole import (thrown).
+     * whole import (thrown). So does any refusal of an opening entry
+     * (StopsOnFailure): the record stays to be saved, and the reason to
+     * stop is returned.
      *
      * @throws AuthorizationException
      */
-    private function saveRow(Import $import, ImportRow $row, ImportKind $reader, User $actor): void
+    private function saveRow(Import $import, ImportRow $row, ImportKind $reader, User $actor): ?string
     {
         if ($row->status === ImportRow::STATUS_SKIP) {
             $row->status = ImportRow::STATUS_SKIPPED;
             $import->skipped_count++;
             $row->save();
 
-            return;
+            return null;
         }
 
         try {
@@ -378,18 +417,30 @@ final readonly class Imports
             $row->status = $outcome === 'created' ? ImportRow::STATUS_CREATED : ImportRow::STATUS_SKIPPED;
             $row->record_id = $outcome === 'created' ? $id : null;
             $row->existing_id = $outcome === 'created' ? null : $id;
+            $row->message = null;
             $outcome === 'created' ? $import->created_count++ : $import->skipped_count++;
-        } catch (FieldErrors $e) {
-            $row->status = ImportRow::STATUS_FAILED;
-            $row->message = mb_substr(implode(' ', array_unique(array_values($e->errors))), 0, 500);
-            $import->failed_count++;
         } catch (InvalidArgumentException $e) {
+            $reason = mb_substr($e instanceof FieldErrors ? implode(' ', array_unique(array_values($e->errors))) : $e->getMessage(), 0, 500);
+
+            if ($reader instanceof StopsOnFailure) {
+                $row->message = $reason;
+                $row->save();
+
+                return (string) __('Lines :first to :last weren’t posted, and nothing of them was saved: :reason Put this right, then carry on.', [
+                    'first' => $row->first_line,
+                    'last' => $row->last_line,
+                    'reason' => $reason,
+                ]);
+            }
+
             $row->status = ImportRow::STATUS_FAILED;
-            $row->message = mb_substr($e->getMessage(), 0, 500);
+            $row->message = $reason;
             $import->failed_count++;
         }
 
         $row->save();
+
+        return null;
     }
 
     private function stop(Import $import, string $reason): void

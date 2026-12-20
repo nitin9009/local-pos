@@ -62,6 +62,8 @@ const index: ComponentProps<typeof ImportIndex> = {
         { name: 'Kilogram', symbol: 'kg' },
         { name: 'Pieces', symbol: 'pcs' },
     ],
+    branchCodes: [],
+    companyNames: [],
     recent: [
         {
             id: 'i-1',
@@ -117,6 +119,7 @@ const ready: ShowProps['import'] = {
     },
     stopped_because: null,
     details_cleared: false,
+    adds_to_existing: 0,
     can_confirm: true,
     can_carry_on: false,
     earlier: null,
@@ -260,6 +263,7 @@ describe('import pages', () => {
                     rows={rows}
                     failedRows={[]}
                     canSeeCost={false}
+                    canUnlock={false}
                 />,
             ),
         ).toEqual([]);
@@ -295,6 +299,7 @@ describe('import pages', () => {
                 rows={rows}
                 failedRows={[]}
                 canSeeCost={false}
+                canUnlock={false}
             />,
         );
         expect(screen.queryByRole('button', { name: 'Import' })).toBeNull();
@@ -315,6 +320,7 @@ describe('import pages', () => {
                 rows={rows}
                 failedRows={[]}
                 canSeeCost={false}
+                canUnlock={false}
             />,
         );
         expect(screen.getByText('3 items will be added.')).toBeTruthy();
@@ -336,6 +342,7 @@ describe('import pages', () => {
                 rows={[]}
                 failedRows={[]}
                 canSeeCost={false}
+                canUnlock={false}
             />,
         );
 
@@ -391,6 +398,7 @@ describe('import pages', () => {
                     ]}
                     failedRows={[]}
                     canSeeCost={false}
+                    canUnlock={false}
                 />,
             ),
         ).toEqual([]);
@@ -440,6 +448,7 @@ describe('import pages', () => {
                     rows={[]}
                     failedRows={[]}
                     canSeeCost={false}
+                    canUnlock={false}
                 />,
             ),
         ).toEqual([]);
@@ -474,6 +483,7 @@ describe('import pages', () => {
                     rows={[]}
                     failedRows={[]}
                     canSeeCost={false}
+                    canUnlock={false}
                 />,
             ),
         ).toEqual([]);
@@ -497,6 +507,7 @@ describe('import pages', () => {
                 rows={[]}
                 failedRows={[]}
                 canSeeCost={false}
+                canUnlock={false}
             />,
         );
         expect(
@@ -534,6 +545,7 @@ describe('import pages', () => {
                         },
                     ]}
                     canSeeCost={false}
+                    canUnlock={false}
                 />,
             ),
         ).toEqual([]);
@@ -547,5 +559,340 @@ describe('import pages', () => {
             ),
         ).toBeTruthy();
         expect(screen.queryByRole('button', { name: 'Carry on' })).toBeNull();
+    });
+});
+
+const stockTotal = {
+    branch: 'Gwalior',
+    code: 'GWL',
+    company: 'Asha Stores',
+    lines: 2,
+    saved_cost: 1,
+    again: 1,
+    value_paise: 300_000,
+};
+
+const stockSummary = {
+    create: 1,
+    skip: 0,
+    differ: 0,
+    new: {},
+    notes: { again: 1 },
+    totals: [stockTotal],
+};
+
+const stockReady: ShowProps['import'] = {
+    ...ready,
+    file_name: 'opening.csv',
+    records: 1,
+    summary: stockSummary,
+    adds_to_existing: 1,
+};
+
+const stockRows: ShowProps['rows'] = [
+    {
+        position: 0,
+        first_line: 2,
+        last_line: 3,
+        status: 'pending',
+        existing_id: null,
+        record_id: null,
+        differs: [],
+        message: null,
+        shown: {
+            name: 'Gwalior',
+            code: 'GWL',
+            company: 'Asha Stores',
+            part: 1,
+            parts: 1,
+            value_paise: 300_000,
+            lines: [
+                {
+                    line: 2,
+                    item: 'Toor dal',
+                    options: {},
+                    quantity: '12.5 kg',
+                    base_quantity: '12.5 kg',
+                    value_paise: 150_000,
+                    saved_cost: true,
+                    again: true,
+                },
+                {
+                    line: 3,
+                    item: 'Cotton shirt',
+                    options: { Size: 'L' },
+                    quantity: '3 pcs',
+                    base_quantity: '3 pcs',
+                    value_paise: 150_000,
+                    saved_cost: false,
+                    again: false,
+                },
+            ],
+        },
+    },
+];
+
+describe('opening entry imports', () => {
+    it('Upload: the guide lists the branches and units to copy, and refuses a rate without costs', async () => {
+        expect(
+            await violations(
+                <ImportIndex
+                    {...index}
+                    kind="opening_stock"
+                    columns={[
+                        'branch',
+                        'sku',
+                        'item',
+                        'quantity',
+                        'unit',
+                        'rate',
+                    ].map((key) => ({ key, required: key === 'quantity' }))}
+                    taxRateNames={[]}
+                    branchCodes={['GWL (Gwalior)', 'IND (Indore)']}
+                    recent={[]}
+                />,
+            ),
+        ).toEqual([]);
+
+        expect(
+            screen.getByRole('heading', { name: 'Import opening stock' }),
+        ).toBeTruthy();
+        expect(screen.getByText('GWL (Gwalior)').tagName).toBe('CODE');
+        expect(screen.getByText('kg (Kilogram)')).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Leave this column out: your role doesn’t show costs, so the saved cost is used.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('A checked opening stock file: vouchers, totals and values, and a tick for stock already there', async () => {
+        expect(
+            await violations(
+                <ImportShow
+                    kind="opening_stock"
+                    import={stockReady}
+                    rows={stockRows}
+                    failedRows={[]}
+                    canSeeCost
+                    canUnlock={false}
+                />,
+            ),
+        ).toEqual([]);
+
+        expect(
+            screen.getByText(
+                '1 opening stock voucher will be posted, dated the day the books begin.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                '1 line adds to opening stock already there for its item at that branch.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('rowheader', {
+                name: 'Gwalior (GWL), Asha Stores',
+            }),
+        ).toBeTruthy();
+        expect(screen.getAllByText('₹3,000').length).toBe(2);
+        expect(screen.getByText('Cotton shirt · Size: L')).toBeTruthy();
+        expect(
+            screen.getByText(
+                'At the saved cost · Adds to opening stock already there',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByLabelText(
+                'I know: add this stock to the opening stock already there',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('button', { name: 'Post opening stock' }),
+        ).toBeTruthy();
+
+        // Without cost visibility: no values anywhere.
+        cleanup();
+        render(
+            <ImportShow
+                kind="opening_stock"
+                import={{
+                    ...stockReady,
+                    summary: {
+                        ...stockSummary,
+                        totals: [{ ...stockTotal, value_paise: null }],
+                    },
+                }}
+                rows={stockRows}
+                failedRows={[]}
+                canSeeCost={false}
+                canUnlock={false}
+            />,
+        );
+        expect(
+            screen.queryByRole('columnheader', { name: 'Value' }),
+        ).toBeNull();
+        expect(screen.queryByText('₹3,000')).toBeNull();
+    });
+
+    it('A checked opening balances file: Dr and Cr totals and the difference, with no tick when nothing is there already', async () => {
+        const balances: ShowProps['import'] = {
+            ...ready,
+            file_name: 'balances.csv',
+            records: 1,
+            adds_to_existing: 0,
+            summary: {
+                create: 1,
+                skip: 0,
+                differ: 0,
+                new: {},
+                totals: [
+                    {
+                        company: 'Asha Stores',
+                        lines: 2,
+                        again: 0,
+                        debit_paise: 620_000,
+                        credit_paise: 330_050,
+                    },
+                ],
+            },
+        };
+
+        expect(
+            await violations(
+                <ImportShow
+                    kind="opening_balances"
+                    import={balances}
+                    rows={[
+                        {
+                            position: 0,
+                            first_line: 2,
+                            last_line: 3,
+                            status: 'created',
+                            existing_id: null,
+                            record_id: 'v-1',
+                            differs: [],
+                            message: null,
+                            shown: {
+                                name: 'Asha Stores',
+                                part: 1,
+                                parts: 1,
+                                debit_paise: 620_000,
+                                credit_paise: 330_050,
+                                lines: [
+                                    {
+                                        line: 2,
+                                        party: 'QA Mumbai Traders',
+                                        gstin: '27AAACM1234A1Z5',
+                                        account: 'customers',
+                                        side: 'dr',
+                                        paise: 620_000,
+                                        again: false,
+                                    },
+                                    {
+                                        line: 3,
+                                        party: 'QA Import Local Supplier',
+                                        gstin: null,
+                                        account: 'suppliers',
+                                        side: 'cr',
+                                        paise: 330_050,
+                                        again: false,
+                                    },
+                                ],
+                            },
+                        },
+                    ]}
+                    failedRows={[]}
+                    canSeeCost={false}
+                    canUnlock={false}
+                />,
+            ),
+        ).toEqual([]);
+
+        expect(screen.getByText('Cr ₹2,899.50')).toBeTruthy();
+        expect(
+            screen.getByText('QA Mumbai Traders · 27AAACM1234A1Z5'),
+        ).toBeTruthy();
+        expect(screen.getByText('Suppliers')).toBeTruthy();
+        expect(
+            screen.getByRole('link', { name: 'Posted: see the voucher' }),
+        ).toBeTruthy();
+        expect(screen.queryByRole('checkbox')).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Post opening balances' }),
+        ).toBeTruthy();
+    });
+
+    it('A locked first day links to Financial years for those who may unlock it; a stopped part says why', async () => {
+        const locked: ShowProps['import'] = {
+            ...ready,
+            status: 'invalid',
+            records: 0,
+            summary: null,
+            can_confirm: false,
+            error_count: 1,
+            errors: [
+                {
+                    line: 2,
+                    column: 'branch',
+                    message:
+                        'The books of Asha Stores are locked on the day they begin.',
+                    help: 'financial_years',
+                },
+            ],
+        };
+
+        expect(
+            await violations(
+                <ImportShow
+                    kind="opening_stock"
+                    import={locked}
+                    rows={[]}
+                    failedRows={[]}
+                    canSeeCost={false}
+                    canUnlock
+                />,
+            ),
+        ).toEqual([]);
+        expect(
+            screen.getByRole('link', { name: 'Go to Financial years' }),
+        ).toBeTruthy();
+
+        cleanup();
+        render(
+            <ImportShow
+                kind="opening_stock"
+                import={locked}
+                rows={[]}
+                failedRows={[]}
+                canSeeCost={false}
+                canUnlock={false}
+            />,
+        );
+        expect(
+            screen.queryByRole('link', { name: 'Go to Financial years' }),
+        ).toBeNull();
+
+        cleanup();
+        render(
+            <ImportShow
+                kind="opening_stock"
+                import={{
+                    ...stockReady,
+                    status: 'stopped',
+                    can_confirm: false,
+                    can_carry_on: true,
+                    stopped_because: 'Lines 2 to 3 weren’t posted.',
+                }}
+                rows={[{ ...stockRows[0], message: 'Line 3: archived.' }]}
+                failedRows={[]}
+                canSeeCost={false}
+                canUnlock={false}
+            />,
+        );
+        expect(
+            screen.getByText('Not posted yet: Line 3: archived.'),
+        ).toBeTruthy();
+        expect(screen.getByRole('button', { name: 'Carry on' })).toBeTruthy();
     });
 });
