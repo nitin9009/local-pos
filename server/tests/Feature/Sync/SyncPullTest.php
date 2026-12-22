@@ -86,6 +86,10 @@ function spItem(User $admin, string $name): Item
  */
 function spPull(string $token, ?string $cursor = null): TestResponse
 {
+    // A failure inside the pull surfaces as itself, not as the tenant
+    // clean-up that follows it in the same aborted transaction.
+    test()->withoutExceptionHandling();
+
     return test()->getJson(route('api.v1.sync.pull', $cursor === null ? [] : ['cursor' => $cursor]), ['Authorization' => "Bearer {$token}"]);
 }
 
@@ -402,6 +406,6 @@ it('tells the counter who may no longer sign in, first in every pull', function 
 it('refuses a device without the sync ability, and one without a token', function () {
     [, $token] = approvedCounterDevice($this->tenant, $this->counter, ['device', 'pin-login']);
 
-    spPull($token)->assertForbidden();
+    $this->getJson(route('api.v1.sync.pull'), ['Authorization' => "Bearer {$token}"])->assertForbidden();
     $this->getJson(route('api.v1.sync.pull'))->assertUnauthorized();
 });
