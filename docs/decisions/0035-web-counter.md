@@ -187,9 +187,9 @@ Nitin answered the sample receipts' questions 3 to 7 (`docs/ca/sample-receipts.m
 
 **Bills of supply have their own series per counter (question 3).**
 
-- A new setting, `billing.bill_of_supply_series_format`, default `{CTR}/B{FY}/{SEQ:5}` (for example `WEB1/B2627/00001`, 16 characters). A bill of supply is numbered from it; a tax invoice and an invoice-cum-bill of supply use the tax invoice series (`billing.series_format`).
+- A new setting, `billing.bill_of_supply_series_format`, default `{CTR}/B{FY}/{SEQ:4}` (for example `WEB1/B2627/0001`, 15 characters; 16 with a 5-character counter code). A bill of supply is numbered from it; a tax invoice and an invoice-cum-bill of supply use the tax invoice series (`billing.series_format`).
 - `SeriesCheck` treats it like the other two formats: every possible number at most 16 characters with the company's longest codes, unique per year across the company's counters, and no prefix overlapping another document's series. `document_series` gets a bill of supply kind, `issue()` for web counters and `record()` for device counters (ADR 0037), with the same Rule 46 checks in the database.
-- **Open point:** with a counter code of 5 characters (the most allowed), the default makes 17 characters (`ABCDE/B2627/00001`). `SeriesCheck` refuses that, as it would any format: such a counter code is refused until the company sets a shorter format, such as `{CTR}/B{FY}/{SEQ:4}`. Nitin decides whether the default stays or becomes `{SEQ:4}`, like the credit notes'.
+- **Four digits, like the credit notes'** (Nitin, 22 Dec 2026). With five, a counter code of 5 characters (the most allowed) would make 17 characters (`ABCDE/B2627/00001`), which `SeriesCheck` refuses. Four digits allow 9,999 bills of supply per counter a year; a busier counter's company sets a longer format with shorter counter codes.
 - This replaces §10's "a web counter numbers every document from its one series". It is built before W2 saves a bill.
 
 **A registered buyer's mixed bill is refused (question 4).** §10 stands.

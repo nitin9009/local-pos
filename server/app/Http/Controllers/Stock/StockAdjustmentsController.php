@@ -212,10 +212,11 @@ final class StockAdjustmentsController extends Controller
                     // and coming in; a typed rate only where it says null, or
                     // for more than fills stock below zero without a saved cost.
                     'valued_by' => $average ? 'average' : $saved,
-                    'valued_by_in' => $average ? 'average' : ($quantity < 0 && $value < 0 ? 'below_zero' : $saved),
+                    'valued_by_in' => $average ? 'average' : ($quantity < 0 ? 'below_zero' : $saved),
                     // What stock below zero is worth, to fill it at its own
-                    // average: to whoever sees both the stock and its cost.
-                    'hole_paise' => $seeCost && $canView && $quantity < 0 && $value < 0 ? -$value : null,
+                    // average (nil when it went out without a cost): to
+                    // whoever sees both the stock and its cost.
+                    'hole_paise' => $seeCost && $canView && $quantity < 0 ? max(-$value, 0) : null,
                 ];
             }, $item['variants']),
         ], $items);

@@ -10,6 +10,11 @@ namespace App\Accounting;
  * item's base unit with up to three decimals, and its value in paise with
  * the same sign. How it was worked out (the quantity and unit typed, and
  * whether the rate was typed or the saved cost) goes into the audit entry.
+ *
+ * costOfSalesPaise: for a move in that filled a hole below zero (ADR 0040
+ * §5), what its incoming cost corrected in Cost of goods sold: positive
+ * debits it, negative credits it. The move's own value is the incoming
+ * value less this.
  */
 final readonly class StockDraftLine
 {
@@ -23,6 +28,7 @@ final readonly class StockDraftLine
         public string $quantity,
         public int $valuePaise,
         public ?array $entered = null,
+        public int $costOfSalesPaise = 0,
     ) {}
 
     /** The same move the other way, for a reversal. */
@@ -30,7 +36,7 @@ final readonly class StockDraftLine
     {
         $quantity = str_starts_with($this->quantity, '-') ? substr($this->quantity, 1) : '-'.$this->quantity;
 
-        return new self($this->godownId, $this->variantId, $quantity, -$this->valuePaise);
+        return new self($this->godownId, $this->variantId, $quantity, -$this->valuePaise, null, -$this->costOfSalesPaise);
     }
 
     /**
@@ -40,6 +46,9 @@ final readonly class StockDraftLine
      */
     public function canonical(): array
     {
-        return [$this->godownId, $this->variantId, $this->quantity, $this->valuePaise, $this->entered['pack_id'] ?? null, $this->entered['rate'] ?? null];
+        $canonical = [$this->godownId, $this->variantId, $this->quantity, $this->valuePaise, $this->entered['pack_id'] ?? null, $this->entered['rate'] ?? null];
+
+        // Only when there is one, so a move without it hashes as it did before.
+        return $this->costOfSalesPaise === 0 ? $canonical : [...$canonical, $this->costOfSalesPaise];
     }
 }

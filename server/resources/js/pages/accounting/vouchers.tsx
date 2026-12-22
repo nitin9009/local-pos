@@ -14,7 +14,12 @@ import { create as createOpening } from '@/routes/opening-balances';
 import { index, show } from '@/routes/vouchers';
 
 export type VoucherKind =
-    'opening' | 'opening_stock' | 'stock_adjustment' | 'journal' | 'reversal';
+    | 'opening'
+    | 'opening_stock'
+    | 'stock_adjustment'
+    | 'journal'
+    | 'reversal'
+    | 'sale';
 
 type Book = {
     company_id: string;
@@ -45,6 +50,7 @@ const KIND_LABELS: Record<VoucherKind, string> = {
     stock_adjustment: tk('Stock adjustment'),
     journal: tk('Journal'),
     reversal: tk('Reversal'),
+    sale: tk('Sale'),
 };
 
 export function kindLabel(kind: VoucherKind): string {

@@ -89,6 +89,8 @@ final class TableGuards
         'stock_adjustments',
         'sales_invoices',
         'sales_invoice_lines',
+        'sales_invoice_payments',
+        'voucher_flags',
         'counter_handovers',
         'document_number_gaps',
         'document_number_conflicts',

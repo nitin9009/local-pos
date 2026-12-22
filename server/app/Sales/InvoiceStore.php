@@ -7,7 +7,10 @@ namespace App\Sales;
 use App\Models\Device;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceLine;
+use App\Models\SalesInvoicePayment;
 use App\Models\User;
+use App\Support\FieldErrors;
+use App\Support\Rupees;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -20,10 +23,22 @@ use LogicException;
  * issues its number and posts its voucher (S3, W2, S7): an invoice is
  * never saved on its own. Each line keeps what it was taxed at, so a later
  * rate change or a reprint never alters it.
+ *
+ * Its payments are saved with it (ADR 0040 §3): they add up to its total
+ * exactly, and a credit payment needs the bill's customer. The database
+ * checks both too, here rather than at commit.
  */
 final class InvoiceStore
 {
-    public function insert(InvoiceDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt): SalesInvoice
+    /** A bill split more ways than this is refused. */
+    public const MAX_PAYMENTS = 20;
+
+    /**
+     * @param  list<Payment>  $payments
+     *
+     * @throws FieldErrors with a translated reason, under "payments"
+     */
+    public function insert(InvoiceDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $payments): SalesInvoice
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('An invoice is saved inside the transaction that numbers and posts it.');
@@ -32,6 +47,8 @@ final class InvoiceStore
         if (($user === null) === ($device === null)) {
             throw new InvalidArgumentException('An invoice is issued by a user or by a device.');
         }
+
+        self::checkPayments($payments, $draft->tax->totalPaise, $draft->party !== null);
 
         $now = CarbonImmutable::now();
         $tax = $draft->tax;
@@ -118,7 +135,67 @@ final class InvoiceStore
             'updated_at' => $now,
         ], $draft->lines, array_keys($draft->lines)));
 
-        return SalesInvoice::query()->with('lines')->findOrFail($draft->id);
+        if ($payments !== []) {
+            SalesInvoicePayment::query()->insert(array_map(fn (Payment $payment, int $index): array => [
+                'id' => (string) Str::uuid7(),
+                'tenant_id' => $draft->company->tenant_id,
+                'invoice_id' => $draft->id,
+                'line_no' => $index + 1,
+                'mode' => $payment->mode,
+                'amount_paise' => $payment->amountPaise,
+                'tendered_paise' => $payment->tenderedPaise,
+                'party_id' => $payment->mode === 'credit' ? $party?->id : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], $payments, array_keys($payments)));
+        }
+
+        // The database's own check, now rather than at commit.
+        DB::statement('SET CONSTRAINTS public.sales_invoices_paid, public.sales_invoice_payments_paid IMMEDIATE');
+        DB::statement('SET CONSTRAINTS public.sales_invoices_paid, public.sales_invoice_payments_paid DEFERRED');
+
+        return SalesInvoice::query()->with(['lines', 'payments'])->findOrFail($draft->id);
+    }
+
+    /**
+     * The payments come to the bill's total exactly, each above nil in a
+     * known mode; cash tendered is at least its amount; credit only with
+     * the bill's customer.
+     *
+     * @param  list<Payment>  $payments
+     *
+     * @throws FieldErrors
+     */
+    public static function checkPayments(array $payments, int $totalPaise, bool $hasCustomer): void
+    {
+        if (count($payments) > self::MAX_PAYMENTS) {
+            throw FieldErrors::of('payments', (string) __('A bill can be split into at most 20 payments.'));
+        }
+
+        $paid = 0;
+
+        foreach ($payments as $payment) {
+            if (! in_array($payment->mode, SalesInvoicePayment::MODES, true) || $payment->amountPaise <= 0) {
+                throw FieldErrors::of('payments', (string) __('Each payment needs a mode (cash, UPI, card or credit) and an amount above zero.'));
+            }
+
+            if ($payment->tenderedPaise !== null && ($payment->mode !== 'cash' || $payment->tenderedPaise < $payment->amountPaise)) {
+                throw FieldErrors::of('payments', (string) __('Cash handed over can’t be less than the amount it pays.'));
+            }
+
+            if ($payment->mode === 'credit' && ! $hasCustomer) {
+                throw FieldErrors::of('payments', (string) __('Choose the customer to sell on credit.'));
+            }
+
+            $paid += $payment->amountPaise;
+        }
+
+        if ($paid !== $totalPaise) {
+            throw FieldErrors::of('payments', (string) __('The payments come to ₹:paid, but the bill is ₹:total. They must match exactly.', [
+                'paid' => Rupees::fromPaise($paid),
+                'total' => Rupees::fromPaise($totalPaise),
+            ]));
+        }
     }
 
     /**

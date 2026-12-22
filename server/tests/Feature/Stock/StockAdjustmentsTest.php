@@ -216,15 +216,18 @@ it('writes off more than is on hand, below zero, the rest at the same average, a
             ->and(saOnHand($this->gwalior, $this->rice))->toBe(['quantity' => -2_000, 'value_paise' => -18_000])
             ->and(app(StockLedger::class)->belowZeroCount($this->gwalior, '2026-12-10'))->toBe(1);
 
-        // The saved cost changed since: the hole is still filled at its own
-        // average, ₹90 a kg, so nothing is left over at nil stock.
+        // The saved cost changed since, to ₹120 a kg: the hole is filled at
+        // its own average, ₹90 a kg, so nothing is left over at nil stock,
+        // and the ₹30 a kg more corrects Cost of goods sold (ADR 0040 §5).
+        // Stock found is credited at the whole ₹240.
         DB::table('item_variants')->where('id', saVariant($this->rice)->id)->update(['cost_paise' => 12_000]);
         $found = saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->rice, '2')]);
-        expect($found->total_paise)->toBe(18_000)
+        expect($found->total_paise)->toBe(24_000)
             ->and($found->lines()->get()->map(fn (VoucherLine $line): array => [$line->account_id, $line->debit_paise, $line->credit_paise])->all())
             ->toBe([
                 [saAccount($this->company, 'stock')->id, 18_000, 0],
-                [saAccount($this->company, 'stock_found')->id, 0, 18_000],
+                [saAccount($this->company, 'cost_of_goods_sold')->id, 6_000, 0],
+                [saAccount($this->company, 'stock_found')->id, 0, 24_000],
             ])
             ->and(StockAdjustment::query()->where('voucher_id', $found->id)->sole()->itc_may_need_reversal)->toBeFalse()
             ->and(saOnHand($this->gwalior, $this->rice))->toBe(['quantity' => 0, 'value_paise' => 0])
@@ -243,19 +246,24 @@ it('fills a hole below zero at its average and values only the rest at the saved
         saAdjust($this->keeper, $this->gwalior, 'shortage', [saRow($this->soap, '5')], belowZero: true);
         DB::table('item_variants')->where('id', saVariant($this->soap)->id)->update(['cost_paise' => 5_000]);
 
-        // One piece fills a third of the hole, at its average.
-        expect(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->soap, '1')])->total_paise)->toBe(4_000)
+        // One piece fills a third of the hole, at its average (₹40); the ₹10
+        // more it costs now corrects Cost of goods sold. Each voucher's total
+        // is its debits: Stock and the correction.
+        expect(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->soap, '1')])->total_paise)->toBe(4_000 + 1_000)
             // The two left fill it, and two more go at the new saved cost.
-            ->and(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->soap, '4')])->total_paise)->toBe(8_000 + 10_000)
-            ->and(saOnHand($this->gwalior, $this->soap))->toBe(['quantity' => 2_000, 'value_paise' => 10_000]);
+            ->and(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->soap, '4')])->total_paise)->toBe(8_000 + 10_000 + 2_000)
+            ->and(saOnHand($this->gwalior, $this->soap))->toBe(['quantity' => 2_000, 'value_paise' => 10_000])
+            // With stock on hand, a rate is refused: the average values it.
+            ->and(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->soap, '1', '45')]))
+            ->toBe(['lines.0.rate' => 'This item is valued from its stock on hand or its saved cost. Leave the rate empty.']);
 
-        // Loose sugar has no saved cost: a typed rate for what is beyond the hole, and only for that.
+        // Loose sugar has no saved cost: a typed rate is needed for what is
+        // beyond the hole, and may correct the cost of what filled it.
         saOpening($this->keeper, $this->gwalior, [saRow($this->sugar, '1', '40')]);
         saAdjust($this->keeper, $this->gwalior, 'damage', [saRow($this->sugar, '3')], belowZero: true);
-        expect(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '2', '45')]))
-            ->toBe(['lines.0.rate' => 'This item is valued from its stock on hand or its saved cost. Leave the rate empty.'])
-            ->and(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '3')]))->toHaveKey('lines.0.rate')
-            ->and(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '3', '45')])->total_paise)->toBe(8_000 + 4_500)
+        expect(saRefusals($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '3')]))->toHaveKey('lines.0.rate')
+            // 3 kg at ₹45: 2 fill the hole at its ₹40 average, ₹10 corrected; 1 more at ₹45.
+            ->and(saAdjust($this->keeper, $this->gwalior, 'found', [saRow($this->sugar, '3', '45')])->total_paise)->toBe(8_000 + 4_500 + 1_000)
             ->and(saOnHand($this->gwalior, $this->sugar))->toBe(['quantity' => 1_000, 'value_paise' => 4_500]);
     });
 });

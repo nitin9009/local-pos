@@ -6,6 +6,7 @@ namespace App\Notices;
 
 use App\Models\Membership;
 use App\Models\Notice;
+use App\Models\Role;
 use Illuminate\Database\Eloquent\Builder;
 use InvalidArgumentException;
 
@@ -56,6 +57,13 @@ final class Notices
     /** A counter added a customer whose phone another party has. */
     public const PARTIES_POSSIBLE_DUPLICATE = 'parties.possible_duplicate';
 
+    /**
+     * A sale dated in a locked period posted on the first open day (ADR
+     * 0040 §2): told to the owner and the Accountants, with the bill's
+     * number and tax period, for the return.
+     */
+    public const SALES_REPORTED_LATE = 'sales.reported_late';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -72,6 +80,7 @@ final class Notices
         self::SYNC_SEQUENCE_JUMPED,
         self::SYNC_HELD,
         self::PARTIES_POSSIBLE_DUPLICATE,
+        self::SALES_REPORTED_LATE,
     ];
 
     /**
@@ -118,6 +127,31 @@ final class Notices
         $this->create($owner, $kind, $data);
 
         return true;
+    }
+
+    /**
+     * Notifies the business's owner and every active Accountant, once each.
+     *
+     * @param  array<string, string|int|bool|null>  $data  names and counts, never a secret
+     * @return int how many were notified
+     */
+    public function toOwnerAndAccountants(string $kind, array $data): int
+    {
+        $this->assertKind($kind);
+
+        $members = Membership::query()
+            ->where('status', Membership::STATUS_ACTIVE)
+            ->whereHas('user', fn (Builder $query) => $query->whereNull('deactivated_at'))
+            ->where(fn (Builder $query) => $query
+                ->where('is_owner', true)
+                ->orWhereHas('assignments.role', fn (Builder $query) => $query->where('system_key', Role::ACCOUNTANT)->whereNull('archived_at')))
+            ->pluck('id');
+
+        foreach ($members as $membershipId) {
+            $this->create((string) $membershipId, $kind, $data);
+        }
+
+        return $members->count();
     }
 
     public function unreadCount(Membership $membership): int

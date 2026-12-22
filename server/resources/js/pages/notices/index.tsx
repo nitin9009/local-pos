@@ -11,7 +11,7 @@ import { index as financialYearsIndex } from '@/routes/financial-years';
 import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
 import { index as supportAccessIndex } from '@/routes/support-access';
-import { formatCalendarDate, formatDateTime } from '@/lib/dates';
+import { formatCalendarDate, formatDateTime, formatMonth } from '@/lib/dates';
 
 type Notice = {
     id: string;
@@ -283,6 +283,32 @@ function NoticeText({ notice }: { notice: Notice }) {
                 >
                     {t('Open Counters and devices')}
                 </Link>
+            </p>
+        );
+    }
+
+    if (notice.kind === 'sales.reported_late') {
+        return (
+            <p className="text-sm">
+                {t(
+                    'Bill :number of :company, dated :date, was posted on :posted because the books were locked. Report it in the return for :period.',
+                    {
+                        number: String(notice.data.number ?? ''),
+                        company: String(notice.data.company ?? ''),
+                        date: formatCalendarDate(
+                            String(notice.data.document_date ?? ''),
+                            locale,
+                        ),
+                        posted: formatCalendarDate(
+                            String(notice.data.posting_date ?? ''),
+                            locale,
+                        ),
+                        period: formatMonth(
+                            String(notice.data.period ?? ''),
+                            locale,
+                        ),
+                    },
+                )}
             </p>
         );
     }

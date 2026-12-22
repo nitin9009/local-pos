@@ -47,8 +47,8 @@ The server goes first, one PR at a time, as now. The web counter (W1, W2) follow
 | --- | --- |
 | S0 | Done: #105 |
 | S1 | Done: #106, #107 |
-| S2 | Done: #109 (ADR 0037). Bills of supply get their own series (`billing.bill_of_supply_series_format`, ADR 0035 §11) in a follow-up PR before W2 |
-| S3 | Next: the CA answers are in, provisionally (22 Dec 2026) |
+| S2 | Done: #109 (ADR 0037). Bills of supply get their own series (`billing.bill_of_supply_series_format`, default `{CTR}/B{FY}/{SEQ:4}`, ADR 0035 §11) in a follow-up PR before W2 |
+| S3 | In review (ADR 0040): sales posted with their payments and cost; stock coming in below zero corrects the cost of sales |
 | S4 | Waiting for S3 |
 | S5 | Not started |
 | S6 | Done: #110 (ADR 0038) |

@@ -483,7 +483,10 @@ function shortfalls(lines: Line[]): Map<number, Shortfall> {
 
 /**
  * About what a line will be worth: the server works it out again when
- * saved. Found stock below zero fills the hole at its own average first.
+ * saved. Found stock below zero is worth its incoming cost, the saved cost
+ * or a typed rate, and the hole's share of it corrects Cost of goods sold
+ * (ADR 0040); with neither, only a line that no more than fills the hole
+ * has a value, the hole's own average.
  */
 function estimate(
     line: Line,
@@ -519,19 +522,8 @@ function estimate(
         return null;
     }
 
-    const filled = Math.min(base, -onHand);
-    const hole =
-        filled === -onHand
-            ? variant.hole_paise
-            : ratioHalfUp(variant.hole_paise, filled, -onHand);
-    const rest = base - filled;
-
-    if (rest === 0) {
-        return hole;
-    }
-
     if (variant.cost_paise !== null && variant.cost_paise > 0) {
-        return hole + ratioHalfUp(variant.cost_paise, rest, 1000);
+        return ratioHalfUp(variant.cost_paise, base, 1000);
     }
 
     const typed = lineValue({
@@ -541,7 +533,17 @@ function estimate(
         costPaise: null,
     });
 
-    return typed === null ? null : hole + ratioHalfUp(typed, rest, base);
+    if (typed !== null) {
+        return typed;
+    }
+
+    if (base > -onHand) {
+        return null;
+    }
+
+    return base === -onHand
+        ? variant.hole_paise
+        : ratioHalfUp(variant.hole_paise, base, -onHand);
 }
 
 function LineFields({
@@ -570,7 +572,7 @@ function LineFields({
     const pack = line.item.packs.find((one) => one.id === line.packId);
     const unit = pack === undefined ? line.item.per_unit : pack.per_unit;
     const valuedBy = out ? line.variant.valued_by : line.variant.valued_by_in;
-    // Below zero without a saved cost, a rate for any more than fills it.
+    // Below zero without a saved cost, a rate for what comes in (ADR 0040).
     const holeRate = valuedBy === 'below_zero' && !line.variant.has_cost;
     const typesRate = canSeeCost && (valuedBy === null || holeRate);
     const value = canSeeCost ? estimate(line, valuedBy, typesRate) : null;
@@ -703,12 +705,7 @@ function LineFields({
                 {typesRate && (
                     <>
                         <Label htmlFor={`${prefix}-rate`}>
-                            {holeRate
-                                ? t(
-                                      'Rate for any more than brings the stock up to zero (₹ / :unit)',
-                                      { unit },
-                                  )
-                                : t('Rate (₹ / :unit)', { unit })}
+                            {t('Rate (₹ / :unit)', { unit })}
                         </Label>
                         <Input
                             id={`${prefix}-rate`}
@@ -769,20 +766,20 @@ function Valuation({
         if (variant.has_cost) {
             return canSeeCost && variant.cost_paise !== null
                 ? t(
-                      'Stock is below zero: up to zero at the average cost it went out at, any more at its saved cost, ₹:amount / :unit.',
+                      'Stock is below zero: it comes in at its saved cost, ₹:amount / :unit, and what went out below zero is corrected to that cost in Cost of goods sold.',
                       {
                           amount: formatRupees(variant.cost_paise),
                           unit: item.per_unit,
                       },
                   )
                 : t(
-                      'Stock is below zero: up to zero at the average cost it went out at, any more at its saved cost.',
+                      'Stock is below zero: it comes in at its saved cost, and what went out below zero is corrected to that cost in Cost of goods sold.',
                   );
         }
 
         return canSeeCost
             ? t(
-                  'Stock is below zero: up to zero at the average cost it went out at. Enter a rate for any more.',
+                  'Stock is below zero. Enter a rate to correct what went out below zero to that cost in Cost of goods sold; it is needed for any more than brings stock up to zero.',
               )
             : t(
                   'Stock is below zero: up to zero at the average cost it went out at. For any more, ask someone who can see costs to enter its rate.',

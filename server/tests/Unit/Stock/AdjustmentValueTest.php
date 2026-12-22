@@ -33,9 +33,13 @@ it('uses the saved cost when nothing is on hand to average, and nothing when the
 
     foreach ([[0, 0], [5_000, 0], [5_000, -10], [-1_000, 500]] as [$quantity, $value]) {
         expect(AdjustmentValue::of(true, $quantity, $value, 2_500, 9_000))->toBe([22_500, 'saved'])
-            ->and(AdjustmentValue::of(false, $quantity, $value, 2_500, 9_000))->toBe([22_500, 'saved'])
             ->and(AdjustmentValue::of(true, $quantity, $value, 2_500, null))->toBeNull()
             ->and(AdjustmentValue::of(true, $quantity, $value, 2_500, 0))->toBeNull();
+    }
+
+    foreach ([[0, 0], [5_000, 0], [5_000, -10]] as [$quantity, $value]) {
+        expect(AdjustmentValue::of(false, $quantity, $value, 2_500, 9_000))->toBe([22_500, 'saved'])
+            ->and(AdjustmentValue::correction(false, $quantity, $value, 2_500, 9_000))->toBe(0);
     }
 });
 
@@ -70,6 +74,53 @@ it('fills part of a hole at its average, leaving the rest of the hole at the sam
         ->and(AdjustmentValue::needsRate(false, -4_000, -20_000, 1_000, null))->toBeFalse()
         // Writing off from a hole still goes at the saved cost: there is nothing to average.
         ->and(AdjustmentValue::of(true, -4_000, -20_000, 1_000, 6_000))->toBe([6_000, AdjustmentValue::SAVED])
-        // A hole with no value to fill (quantity below zero, value not) follows the saved cost.
-        ->and(AdjustmentValue::of(false, -4_000, 0, 1_000, 6_000))->toBe([6_000, AdjustmentValue::SAVED]);
+        // A hole with nothing taken out for it (sold without a cost): the
+        // move fills it at nil, and the whole incoming cost corrects Cost of goods sold.
+        ->and(AdjustmentValue::of(false, -4_000, 0, 1_000, 6_000))->toBe([0, AdjustmentValue::AVERAGE])
+        ->and(AdjustmentValue::correction(false, -4_000, 0, 1_000, 6_000))->toBe(6_000);
+});
+
+/*
+ * ADR 0040 §5: stock coming in while the branch is below zero corrects the
+ * cost of what was taken out for the hole, in Cost of goods sold.
+ */
+
+it('corrects the cost of goods sold without a cost when stock comes in', function () {
+    // Sold 2 pcs at nil (no cost known), then 5 pcs come in at ₹100.
+    expect(AdjustmentValue::of(false, -2_000, 0, 5_000, 10_000))->toBe([30_000, AdjustmentValue::AVERAGE_AND_SAVED])
+        ->and(AdjustmentValue::correction(false, -2_000, 0, 5_000, 10_000))->toBe(20_000)
+        // The same at a typed ₹500 for the 5.
+        ->and(AdjustmentValue::of(false, -2_000, 0, 5_000, null, 50_000))->toBe([30_000, AdjustmentValue::AVERAGE_AND_TYPED])
+        ->and(AdjustmentValue::correction(false, -2_000, 0, 5_000, null, 50_000))->toBe(20_000);
+});
+
+it('corrects a stale average, up or down, and leaves nil with nil when the hole is filled exactly', function () {
+    // −3 pcs worth −₹150 (a ₹50 average), then 5 come in at ₹80 (typed ₹400):
+    // the 3 cost ₹240, ₹90 more than was taken out. 2 pcs left, worth ₹160.
+    expect(AdjustmentValue::of(false, -3_000, -15_000, 5_000, null, 40_000))->toBe([31_000, AdjustmentValue::AVERAGE_AND_TYPED])
+        ->and(AdjustmentValue::correction(false, -3_000, -15_000, 5_000, null, 40_000))->toBe(9_000)
+        ->and(-15_000 + 31_000)->toBe(16_000);
+
+    // −2 pcs worth −₹300, filled exactly at ₹100: ₹100 too much was taken out.
+    expect(AdjustmentValue::of(false, -2_000, -30_000, 2_000, 10_000))->toBe([30_000, AdjustmentValue::AVERAGE])
+        ->and(AdjustmentValue::correction(false, -2_000, -30_000, 2_000, 10_000))->toBe(-10_000)
+        ->and(-30_000 + 30_000)->toBe(0);
+});
+
+it('corrects nothing going out, with no hole, or with no incoming value', function () {
+    expect(AdjustmentValue::correction(true, -2_000, 0, 1_000, 10_000))->toBe(0)
+        ->and(AdjustmentValue::correction(false, 2_000, 20_000, 1_000, 10_000))->toBe(0)
+        // A move only filling the hole with no cost goes at the hole's average, as before.
+        ->and(AdjustmentValue::of(false, -2_000, -9_600, 1_000, null))->toBe([4_800, AdjustmentValue::AVERAGE])
+        ->and(AdjustmentValue::correction(false, -2_000, -9_600, 1_000, null))->toBe(0)
+        ->and(AdjustmentValue::holeCorrection(-2_000, 0, 5_000, 50_000))->toBe(20_000)
+        ->and(AdjustmentValue::holeCorrection(0, 0, 5_000, 50_000))->toBe(0);
+});
+
+it('takes a typed rate where it corrects a hole without a saved cost, and nowhere it isn’t used', function () {
+    expect(AdjustmentValue::acceptsRate(false, -2_000, -9_600, 1_000, null))->toBeTrue()
+        ->and(AdjustmentValue::acceptsRate(false, -2_000, -9_600, 1_000, 6_000))->toBeFalse()
+        ->and(AdjustmentValue::acceptsRate(false, 2_000, 9_600, 1_000, null))->toBeFalse()
+        ->and(AdjustmentValue::acceptsRate(true, -2_000, -9_600, 1_000, null))->toBeTrue()
+        ->and(AdjustmentValue::acceptsRate(true, 2_000, 9_600, 1_000, null))->toBeFalse();
 });

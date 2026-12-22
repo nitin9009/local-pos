@@ -10,7 +10,7 @@ The counter chooses the document from the items on the bill:
 
 The prices include GST. Tax is worked out per line, and each tax is rounded to the paisa. The bill total is rounded to the rupee, with any difference shown as "Round off". The shirt's rate is 5% because it costs up to ₹2,500 a piece; above that, the rate would be 18%.
 
-Each counter numbers its documents consecutively within the financial year, in the format counter code / year / sequence. For example, the first invoice at the counter coded WEB1 in 2026-27 is WEB1/2627/00001 (15 characters; Rule 46(b) allows 16). Bills of supply have their own series per counter, for example WEB1/B2627/00001 (16 characters). Invoice-cum-bills of supply use the tax invoice series. Credit notes have their own series, for example WEB1/R2627/0001. Numbers are given when a bill is saved. The samples show the numbers the three bills would get if they were the counter's first bills of the year.
+Each counter numbers its documents consecutively within the financial year, in the format counter code / year / sequence. For example, the first invoice at the counter coded WEB1 in 2026-27 is WEB1/2627/00001 (15 characters; Rule 46(b) allows 16). Bills of supply have their own series per counter, for example WEB1/B2627/0001 (15 characters). Invoice-cum-bills of supply use the tax invoice series. Credit notes have their own series, for example WEB1/R2627/0001. Numbers are given when a bill is saved. The samples show the numbers the three bills would get if they were the counter's first bills of the year.
 
 
 ## 1. Tax invoice: one shirt at ₹799, GST 5%
@@ -61,7 +61,7 @@ HSN 6205 is for woven shirts. A knitted shirt would be 6105.
           Madhya Pradesh 474001
        State: Madhya Pradesh (23)
 ------------------------------------------
-Bill no.         WEB1/B2627/00001
+Bill no.         WEB1/B2627/0001
 Date             22 Dec 2026
 Counter          Web counter 1
 ------------------------------------------
@@ -133,7 +133,7 @@ Questions 1 and 2 are open. For questions 3 to 7 we have working answers, which 
 
 1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
 2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
-3. **Series.** Bills of supply have their own series per counter (WEB1/B2627/00001, as in the samples). Invoice-cum-bills of supply use the tax invoice series.
+3. **Series.** Bills of supply have their own series per counter (WEB1/B2627/0001, as in the samples). Invoice-cum-bills of supply use the tax invoice series.
 4. **Registered buyers' mixed bills.** For a GST-registered buyer, a bill that mixes taxable and exempt items is refused, and the cashier bills the exempt items separately.
 5. **B2B bills.** They print the buyer's name, address and GSTIN; the place of supply with the state's name and code; and an HSN code on every line (4 digits up to ₹5 crore turnover, 6 above), refusing a line without one. E-way bills for delivered goods over ₹50,000 are not handled by the counter.
 6. **Signature.** A "Signatory name" setting prints the name under "Authorised signatory". For B2B bills, the counter offers an A4 copy to sign.

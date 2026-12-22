@@ -127,7 +127,8 @@ final class VouchersController extends Controller
                     'itc' => $adjustment->itc_may_need_reversal,
                 ],
             ],
-            'canReverse' => ! $voucher->isReversal() && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
+            // A sale is credited with a credit note, never reversed (ADR 0040).
+            'canReverse' => ! $voucher->isReversal() && $voucher->kind !== 'sale' && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
             'reverseDefaults' => self::reverseDefaults($voucher, $company),
         ]);
     }

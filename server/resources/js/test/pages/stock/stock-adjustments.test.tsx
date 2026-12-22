@@ -306,7 +306,7 @@ describe('Adjust stock', () => {
         ).toBeTruthy();
     });
 
-    it('Fills stock below zero at its own average, and the rest at the saved cost or a typed rate', () => {
+    it('Values stock found below zero at its saved cost or a typed rate, else the hole’s own average', () => {
         const hole = {
             ...variant,
             id: 'v-3',
@@ -332,16 +332,17 @@ describe('Adjust stock', () => {
         const line = screen.getByRole('group', { name: 'Line 1' });
         expect(line.textContent).toContain('On hand −2 kg');
         expect(line.textContent).toContain(
-            'Stock is below zero: up to zero at the average cost it went out at, any more at its saved cost, ₹120 / kg.',
+            'Stock is below zero: it comes in at its saved cost, ₹120 / kg, and what went out below zero is corrected to that cost in Cost of goods sold.',
         );
         const quantity = within(line).getByLabelText('Quantity');
         fireEvent.change(quantity, { target: { value: '2' } });
-        expect(line.textContent).toContain('Value about ₹180');
+        expect(line.textContent).toContain('Value about ₹240');
         fireEvent.change(quantity, { target: { value: '3' } });
-        expect(line.textContent).toContain('Value about ₹300');
+        expect(line.textContent).toContain('Value about ₹360');
         cleanup();
 
-        // No saved cost: a rate for what is beyond the hole.
+        // No saved cost: a rate for what comes in; without one, only what
+        // fills the hole has a value, at the hole's own average.
         render(
             <AdjustmentFormPage
                 {...form}
@@ -359,18 +360,19 @@ describe('Adjust stock', () => {
         fireEvent.click(screen.getByLabelText(/^Found extra in a count/));
         const typed = screen.getByRole('group', { name: 'Line 1' });
         expect(typed.textContent).toContain(
-            'Stock is below zero: up to zero at the average cost it went out at. Enter a rate for any more.',
+            'Stock is below zero. Enter a rate to correct what went out below zero to that cost in Cost of goods sold; it is needed for any more than brings stock up to zero.',
         );
+        fireEvent.change(within(typed).getByLabelText('Quantity'), {
+            target: { value: '1' },
+        });
+        expect(typed.textContent).toContain('Value about ₹90');
         fireEvent.change(within(typed).getByLabelText('Quantity'), {
             target: { value: '3' },
         });
-        fireEvent.change(
-            within(typed).getByLabelText(
-                'Rate for any more than brings the stock up to zero (₹ / kg)',
-            ),
-            { target: { value: '100' } },
-        );
-        expect(typed.textContent).toContain('Value about ₹280');
+        fireEvent.change(within(typed).getByLabelText('Rate (₹ / kg)'), {
+            target: { value: '100' },
+        });
+        expect(typed.textContent).toContain('Value about ₹300');
     });
 });
 
