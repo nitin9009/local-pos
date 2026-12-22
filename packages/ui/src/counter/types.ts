@@ -125,6 +125,8 @@ export type ReceiptHeader = {
     state_name: string;
     /** SGST, or UTGST in a union territory. */
     intra_state_levy: string;
+    /** Printed under "Authorised signatory"; empty leaves the line out. */
+    signatory: string;
 };
 
 export type Till = {

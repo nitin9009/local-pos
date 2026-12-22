@@ -21,6 +21,7 @@ const header = {
     state_code: '27',
     state_name: 'Maharashtra',
     intra_state_levy: 'SGST',
+    signatory: '',
 };
 
 const shirt: PreviewLine = {
@@ -107,10 +108,11 @@ function receipt(
     kind: DocumentKind,
     lines: PreviewLine[],
     address = header.address,
+    signatory = header.signatory,
 ): HTMLElement {
     render(
         <ReceiptPreview
-            header={{ ...header, address }}
+            header={{ ...header, address, signatory }}
             bill={bill(kind, lines)}
             counterName="Web 1"
             paper="80mm"
@@ -160,6 +162,31 @@ describe('ReceiptPreview', () => {
         expect(headerLines(article)).toContain(
             'No address set. An Admin adds it in Settings → Business profile.',
         );
+    });
+
+    it('prints the signatory name under “Authorised signatory”, and leaves the line out when there is none', () => {
+        const footer = (article: HTMLElement): string[] =>
+            Array.from(
+                article.querySelectorAll('footer p'),
+                (one) => one.textContent ?? '',
+            );
+
+        expect(
+            footer(
+                receipt('tax_invoice', [shirt], header.address, 'Asha Verma'),
+            ).slice(0, 3),
+        ).toEqual([
+            'For Asha Stores Private Limited',
+            'Authorised signatory',
+            'Asha Verma',
+        ]);
+        cleanup();
+        // Without one: "For …", "Authorised signatory", then the preview note.
+        expect(footer(receipt('tax_invoice', [shirt]))).toEqual([
+            'For Asha Stores Private Limited',
+            'Authorised signatory',
+            'Preview only: not saved, and no number yet.',
+        ]);
     });
 
     it('titles an all-exempt bill a bill of supply, without tax', () => {

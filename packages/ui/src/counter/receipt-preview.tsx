@@ -325,6 +325,7 @@ export function ReceiptPreview({
             <footer className="mt-3 space-y-0.5 border-t border-dashed border-border pt-1 text-center">
                 <p>{t('For :name', { name: header.legal_name })}</p>
                 <p>{t('Authorised signatory')}</p>
+                {header.signatory !== '' && <p>{header.signatory}</p>}
                 <p className="mt-1 font-semibold">
                     {t('Preview only: not saved, and no number yet.')}
                 </p>

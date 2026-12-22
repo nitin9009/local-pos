@@ -40,7 +40,10 @@ final class BusinessSettingsController extends Controller
     private const HIDDEN = ['setup.completed_steps'];
 
     /** Settings a company's business profile shows instead (a branch still overrides them in the list). */
-    private const IN_PROFILE = ['business.address'];
+    private const IN_PROFILE = ['business.address', 'business.signatory_name'];
+
+    /** The profile's fields kept as settings, printed on bills: field => setting. */
+    private const PROFILE_SETTINGS = ['address' => 'business.address', 'signatory_name' => 'business.signatory_name'];
 
     public function __construct(
         private readonly Settings $settings,
@@ -111,8 +114,8 @@ final class BusinessSettingsController extends Controller
     /**
      * The business profile (ADR 0035 §10): the company's name, legal name,
      * state and GSTIN, changed through CompanyService (companies.manage at
-     * the company), and the address printed on its bills, through
-     * SettingsService. One transaction, each part audited.
+     * the company), and the address and signatory name printed on its
+     * bills, through SettingsService. One transaction, each part audited.
      */
     public function profile(Request $request, #[CurrentUser] User $user, string $company): RedirectResponse
     {
@@ -122,12 +125,12 @@ final class BusinessSettingsController extends Controller
             'gstin' => ['nullable', 'string', 'max:15'],
             'state_code' => ['required', 'string', 'size:2'],
             'address' => ['nullable', 'string', 'max:200'],
+            'signatory_name' => ['nullable', 'string', 'max:60'],
         ]);
         $target = Company::query()->whereNull('archived_at')->findOrFail($company);
-        $address = trim((string) ($input['address'] ?? ''));
 
         try {
-            DB::transaction(function () use ($user, $target, $input, $address): void {
+            DB::transaction(function () use ($user, $target, $input): void {
                 $this->companies->update($user, $target, [
                     'name' => (string) $input['name'],
                     'legal_name' => isset($input['legal_name']) ? (string) $input['legal_name'] : null,
@@ -135,11 +138,17 @@ final class BusinessSettingsController extends Controller
                     'state_code' => (string) $input['state_code'],
                 ]);
 
-                if ($address !== (string) $this->settings->get('business.address', $target)) {
-                    $refusals = new Refusals;
-                    $refusals->check('address', fn () => $this->service->set($user, 'business.address', $target, $address));
-                    $refusals->throwIfAny();
+                $refusals = new Refusals;
+
+                foreach (self::PROFILE_SETTINGS as $field => $key) {
+                    $value = trim((string) ($input[$field] ?? ''));
+
+                    if ($value !== (string) $this->settings->get($key, $target)) {
+                        $refusals->check($field, fn () => $this->service->set($user, $key, $target, $value));
+                    }
                 }
+
+                $refusals->throwIfAny();
             });
         } catch (FieldErrors $e) {
             return back()->withErrors($e->errors)->withInput();
@@ -175,9 +184,12 @@ final class BusinessSettingsController extends Controller
             'gstin' => $company->gstin,
             'state_code' => $company->state_code,
             'address' => (string) $this->settings->get('business.address', $company),
+            'signatory_name' => (string) $this->settings->get('business.signatory_name', $company),
             // With several companies, the page says which one this is.
             'one_of' => $companies,
-            'can_change' => $gate->allows('companies.manage', [$company]) && $this->service->canChange($user, 'business.address', $company),
+            'can_change' => $gate->allows('companies.manage', [$company])
+                && $this->service->canChange($user, 'business.address', $company)
+                && $this->service->canChange($user, 'business.signatory_name', $company),
             // In code order, as a list. A legacy state stays on offer to the
             // company that already has it (ADR 0026 §1).
             'states' => GstState::query()

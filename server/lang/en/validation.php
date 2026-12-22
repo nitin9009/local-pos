@@ -273,6 +273,7 @@ return [
         'round_to_rupee' => 'rounding choice',
         'sale_price' => 'sale price',
         'scope_type' => 'place the role applies to',
+        'signatory_name' => 'signatory name',
         'signature' => 'device’s signature',
         'sku' => 'SKU',
         'slab_threshold' => 'price for the slab',

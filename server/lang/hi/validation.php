@@ -268,6 +268,7 @@ return [
         'round_to_rupee' => 'राउंड करने का चुनाव',
         'sale_price' => 'बिक्री कीमत',
         'scope_type' => 'भूमिका लागू होने की जगह',
+        'signatory_name' => 'हस्ताक्षरकर्ता का नाम',
         'signature' => 'डिवाइस का सिग्नेचर',
         'sku' => 'SKU',
         'slab_threshold' => 'स्लैब की कीमत',

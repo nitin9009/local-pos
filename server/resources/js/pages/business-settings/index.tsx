@@ -40,6 +40,7 @@ type BusinessProfile = {
     gstin: string | null;
     state_code: string;
     address: string;
+    signatory_name: string;
     /** How many companies the business has. */
     one_of: number;
     can_change: boolean;
@@ -154,8 +155,9 @@ export default function BusinessSettings({
 }
 
 /**
- * The company's name, legal name, state and GSTIN, and the address
- * printed on its bills (ADR 0035 §10), as set up in Set up your business.
+ * The company's name, legal name, state and GSTIN, and the address and
+ * signatory name printed on its bills (ADR 0035 §10, §11), as set up in
+ * Set up your business.
  */
 function ProfileSection({ profile }: { profile: BusinessProfile }) {
     const { t } = useTrans();
@@ -263,6 +265,29 @@ function ProfileSection({ profile }: { profile: BusinessProfile }) {
                         <InputError
                             id="profile-address-error"
                             message={errors.address}
+                        />
+                        <Label htmlFor="profile-signatory">
+                            {t('Signatory name printed on bills')}
+                        </Label>
+                        <Input
+                            id="profile-signatory"
+                            name="signatory_name"
+                            maxLength={60}
+                            disabled={disabled}
+                            defaultValue={profile.signatory_name}
+                            aria-describedby="profile-signatory-hint"
+                        />
+                        <p
+                            id="profile-signatory-hint"
+                            className="text-sm text-muted-foreground"
+                        >
+                            {t(
+                                'Printed under “Authorised signatory”. Leave it empty to leave the line out.',
+                            )}
+                        </p>
+                        <InputError
+                            id="profile-signatory-error"
+                            message={errors.signatory_name}
                         />
                         {profile.can_change ? (
                             <div>
