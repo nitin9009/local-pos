@@ -187,8 +187,9 @@ final readonly class SyncHeldEntries
 
     private function assertUndecided(SyncHeldEntry $held): void
     {
-        // The decision's unique key settles a race; this gives the reason.
-        if (SyncHeldDecision::query()->where('held_entry_id', $held->id)->lockForUpdate()->exists()) {
+        // The decision's unique key settles a race (deciding() answers it);
+        // no row lock, which would need UPDATE on an insert-only table.
+        if (SyncHeldDecision::query()->where('held_entry_id', $held->id)->exists()) {
             throw new InvalidArgumentException((string) __('This entry was already decided.'));
         }
     }

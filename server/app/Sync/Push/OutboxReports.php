@@ -25,7 +25,7 @@ final class OutboxReports
         $values = [$when === self::PUSH ? 'sync_last_push_at' : 'sync_last_pull_at' => $now];
 
         if ($count !== null) {
-            $values += ['outbox_count' => $count, 'outbox_oldest_at' => $count === 0 ? null : $oldestAt, 'outbox_reported_at' => $now];
+            $values += ['outbox_count' => $count, 'outbox_oldest_at' => $count === 0 ? null : PushBatch::stored($oldestAt), 'outbox_reported_at' => $now];
         }
 
         // Without touching updated_at: this isn't a change to the device.

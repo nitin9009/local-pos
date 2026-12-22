@@ -67,3 +67,17 @@ it('names no claimant for a body that doesn\'t', function (string $body) {
     'no device' => ['{"tenant_id":"0190a1b2-0000-7000-8000-000000000001"}'],
     'not UUIDs' => ['{"tenant_id":"1","device_id":"2"}'],
 ]);
+
+it('stores a device time in the application time zone, as the same instant', function () {
+    $previous = date_default_timezone_get();
+    date_default_timezone_set('UTC');
+
+    try {
+        $stored = PushBatch::stored(PushBatch::time('2026-12-10T10:30:00+05:30'));
+
+        expect($stored?->format('Y-m-d H:i:s P'))->toBe('2026-12-10 05:00:00 +00:00')
+            ->and(PushBatch::stored(null))->toBeNull();
+    } finally {
+        date_default_timezone_set($previous);
+    }
+});

@@ -282,7 +282,7 @@ final readonly class SyncPush
             'kind' => $pushed->kind,
             'payload' => $pushed->canonical,
             'payload_sha256' => $pushed->sha256,
-            'device_time' => $pushed->deviceTime,
+            'device_time' => PushBatch::stored($pushed->deviceTime),
         ])->save();
 
         $outcome = match ($pushed->kind) {
@@ -333,7 +333,7 @@ final readonly class SyncPush
             'kind' => $entry->kind,
             'payload' => $entry->canonical,
             'payload_sha256' => $entry->sha256,
-            'device_time' => $entry->deviceTime,
+            'device_time' => PushBatch::stored($entry->deviceTime),
             'reason' => $reason,
             'detail' => $detail,
             'sync_entry_id' => $syncEntryId,

@@ -105,7 +105,7 @@
     "A PIN can’t repeat a short pattern, like 121212 or 123123.": "पिन में छोटा पैटर्न दोहराया नहीं जा सकता, जैसे 121212 या 123123।",
     "A PIN code is 6 digits, such as 110001.": "पिन कोड 6 अंकों का होता है, जैसे 110001।",
     "A PIN code is for an address in India. Leave it blank for a party outside India.": "पिन कोड भारत के पते के लिए होता है। भारत से बाहर की पार्टी के लिए इसे ख़ाली छोड़ें।",
-    "A PIN event is one of: failed, locked, session_started, session_ended.": "PIN घटना इनमें से एक होती है: failed, locked, session_started, session_ended।",
+    "A PIN event is a failed PIN, a lockout, or a session started or ended.": "PIN घटना या तो ग़लत PIN होती है, या लॉकआउट, या सेशन का शुरू या ख़त्म होना।",
     "A PIN event names the cashier’s membership, and its session by UUID.": "PIN घटना में कैशियर की मेंबरशिप और उसका सेशन UUID से बताया जाता है।",
     "A PIN event needs the counter’s time.": "PIN घटना के साथ काउंटर का समय होना चाहिए।",
     "A PIN is 6 to 8 digits.": "पिन 6 से 8 अंकों का होता है।",

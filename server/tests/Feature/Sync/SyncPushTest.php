@@ -398,7 +398,7 @@ it('creates counter customers by their own ID, links a GSTIN on file, flags a sh
             ->and($links[$fresh]->match)->toBe(CounterCustomerLink::CREATED)
             ->and(Party::query()->findOrFail($fresh)->phone)->toBe('+919876543210')
             ->and(Party::query()->count())->toBe(4)
-            ->and(Notice::query()->where('kind', Notices::PARTIES_POSSIBLE_DUPLICATE)->sole()->data)->toBe(['counter' => 'Front', 'device' => $this->device->name])
+            ->and(Notice::query()->where('kind', Notices::PARTIES_POSSIBLE_DUPLICATE)->sole()->data)->toEqual(['counter' => 'Front', 'device' => $this->device->name])
             ->and(SyncHeldEntry::query()->sole()->detail)->toBe('Enter a 10-digit Indian phone number, such as 98123 45621.')
             ->and(DB::table('audit_log')->where('action', 'party.created')->where('actor_type', 'device')->count())->toBe(2);
     });

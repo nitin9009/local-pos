@@ -42,7 +42,7 @@ final readonly class PinEvents
         $sessionId = $pushed->data['session_id'] ?? null;
 
         if (! is_string($event) || ! isset(self::ACTIONS[$event])) {
-            return EntryOutcome::held(SyncHeldEntry::INVALID_ENTRY, (string) __('A PIN event is one of: failed, locked, session_started, session_ended.'));
+            return EntryOutcome::held(SyncHeldEntry::INVALID_ENTRY, (string) __('A PIN event is a failed PIN, a lockout, or a session started or ended.'));
         }
 
         if (! is_string($membershipId) || ! Str::isUuid($membershipId) || ($sessionId !== null && (! is_string($sessionId) || ! Str::isUuid($sessionId)))) {

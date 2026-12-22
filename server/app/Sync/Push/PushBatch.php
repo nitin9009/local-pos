@@ -138,6 +138,16 @@ final readonly class PushBatch
     }
 
     /**
+     * A device's time as the database stores it: in the application's time
+     * zone, because a timestamp is written without its offset. The audit
+     * keeps the device's own offset; this is only for columns.
+     */
+    public static function stored(?CarbonImmutable $time): ?CarbonImmutable
+    {
+        return $time?->setTimezone(date_default_timezone_get());
+    }
+
+    /**
      * @throws PushRefused
      */
     private static function entry(mixed $entry, int $index): PushEntry
