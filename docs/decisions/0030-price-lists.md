@@ -117,7 +117,7 @@ Nitin answered the CA question on the apparel band on 22 Dec 2026. The answer is
 - **The band comes from the rate's own slab,** not from fixed figures: above the threshold plus tax at the lower rate, and up to the threshold plus tax at the higher rate, from `TaxRateVersion` in force today. A rate without a slab never warns. The warning names the two prices either side of the band, worked out the same way.
 - It is built in its own small PR, before the counter bills apparel. List prices and pack prices keep §5's display (both with and without tax); whether they warn too is decided with that PR.
 
-*Built before W2a (23 Dec 2026):*
+*Built before W2a (22 Dec 2026):*
 
 - **`App\Sales\SlabBand`** works the band out from a version's `TaxTerms`, with cess. Its lower edge is billing's own test (InvoiceMath: the value before tax at the lower rate, half up, within the threshold), so the warning and billing never disagree; a unit test checks the edge against InvoiceMath itself. The upper side is one paisa past the threshold plus tax at the higher rate. Prices are typed in rupees and paise, so for apparel the warning reads "₹2,950.01 or more is clear of the band", not the "₹2,951" of the example above.
 - **What warns:** a variant's own price that includes tax, when an item is added, a variant is added, a variant's price changes, or the item's tax rate or "prices include tax" changes (then every active variant in the band is named). Saving without those changes doesn't warn again. The rate is the version in force today.
