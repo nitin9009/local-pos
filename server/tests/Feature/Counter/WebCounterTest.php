@@ -220,7 +220,7 @@ it('finds things to sell by barcode, by SKU, and by name', function () {
         ->json('matches');
     expect(array_column($found, 'name'))->toBe(['Mint toothpaste'])
         // Never a cost or margin at the counter.
-        ->and(array_keys($found[0]))->toBe(['variant_id', 'name', 'sku', 'unit', 'decimals', 'pack_id', 'packs']);
+        ->and(array_keys($found[0]))->toBe(['variant_id', 'name', 'sku', 'unit', 'per_unit', 'decimals', 'pack_id', 'packs']);
 });
 
 it('works out the bill from the builder, dated today, and saves nothing', function () {

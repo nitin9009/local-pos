@@ -1,11 +1,35 @@
 {
     "about": "Which document a sale is, by its lines' tax rate kinds (CGST Rules 46, 46A, 49), for a registered supplier and an unregistered buyer. App\\Sales\\DocumentKind and the counter app read these cases.",
     "cases": [
-        { "name": "every line taxable", "kinds": ["taxable", "taxable"], "kind": "tax_invoice" },
-        { "name": "one taxable line, at 0% too", "kinds": ["taxable"], "kind": "tax_invoice" },
-        { "name": "every line exempt", "kinds": ["exempt"], "kind": "bill_of_supply" },
-        { "name": "nil-rated and non-GST lines", "kinds": ["nil_rated", "non_gst"], "kind": "bill_of_supply" },
-        { "name": "taxable and exempt lines", "kinds": ["taxable", "exempt"], "kind": "invoice_cum_bill_of_supply" },
-        { "name": "nil-rated then taxable lines", "kinds": ["nil_rated", "taxable", "taxable"], "kind": "invoice_cum_bill_of_supply" }
+        {
+            "name": "every line taxable",
+            "kinds": ["taxable", "taxable"],
+            "kind": "tax_invoice"
+        },
+        {
+            "name": "one taxable line, at 0% too",
+            "kinds": ["taxable"],
+            "kind": "tax_invoice"
+        },
+        {
+            "name": "every line exempt",
+            "kinds": ["exempt"],
+            "kind": "bill_of_supply"
+        },
+        {
+            "name": "nil-rated and non-GST lines",
+            "kinds": ["nil_rated", "non_gst"],
+            "kind": "bill_of_supply"
+        },
+        {
+            "name": "taxable and exempt lines",
+            "kinds": ["taxable", "exempt"],
+            "kind": "invoice_cum_bill_of_supply"
+        },
+        {
+            "name": "nil-rated then taxable lines",
+            "kinds": ["nil_rated", "taxable", "taxable"],
+            "kind": "invoice_cum_bill_of_supply"
+        }
     ]
 }
