@@ -11,6 +11,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Documentation
 
 - **The Phase 2 plan's order from S3 on:** three small PRs (the bill of supply series, the signatory name, the band warning), then W2a (saving and printing at the web counter), then S4, W2b (returns at the web counter), S5, S8 and S7b. W2 is split into W2a and W2b.
+- **W2a's prints and UPI QR decided** (ADR 0035 §12, ADR 0008 amendment): A4 and A5 copies are pages the browser prints or saves as PDF, with no PDF library (a server-made PDF for email or WhatsApp is for Phase 3 or later); the 80 mm and 58 mm receipts both stay; the UPI QR is drawn on the server as SVG with `bacon/bacon-qr-code`, a pinned direct dependency from W2a; C0 names the Tauri counter's offline QR generator.
 
 ### Added (S3: posting a sale, ADR 0040)
 
