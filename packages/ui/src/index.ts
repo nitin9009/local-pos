@@ -24,6 +24,7 @@ export {
     DOCUMENT_TITLES,
     ReceiptPreview,
     taxText,
+    valueRows,
 } from './counter/receipt-preview';
 export {
     addToBill,

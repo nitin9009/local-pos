@@ -6,7 +6,9 @@ namespace App\Sales;
 
 /**
  * One line's figures, in paise. `rate` is the rate applied (after any
- * slab), without cess. totalPaise = taxable + every tax.
+ * slab), without cess. totalPaise = taxable + every tax. For a line without
+ * GST (exempt, nil-rated or non-GST, `taxKind`), taxablePaise is its value
+ * after discounts, and the bill's totals count it apart from taxable value.
  */
 final readonly class LineTax
 {
@@ -22,5 +24,6 @@ final readonly class LineTax
         public int $igstPaise,
         public int $cessPaise,
         public int $totalPaise,
+        public string $taxKind = 'taxable',
     ) {}
 }

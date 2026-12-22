@@ -93,7 +93,11 @@ export type PreviewBill = {
     totals: {
         gross_paise: number;
         discount_paise: number;
+        /** Only what GST is charged on. */
         taxable_paise: number;
+        exempt_paise: number;
+        nil_rated_paise: number;
+        non_gst_paise: number;
         cgst_paise: number;
         sgst_paise: number;
         igst_paise: number;

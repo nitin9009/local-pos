@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\User;
+use App\Settings\Gstin;
 use App\Settings\Settings;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\DB;
@@ -77,17 +78,68 @@ it('shows each level\'s settings, where they come from, and lets an Admin set an
     $response = assertMaxQueries(25, fn () => $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id])));
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('business-settings/index')
-        ->where('settings', fn ($settings) => collect($settings)->pluck('key')->all() === ['business.display_name', 'business.address', 'billing.series_format', 'billing.credit_note_series_format', 'billing.rounding', 'billing.payment_modes'])
-        ->where('settings.4.source', 'default')
-        ->where('settings.4.can_change', true));
+        ->where('settings', fn ($settings) => collect($settings)->pluck('key')->all() === ['business.display_name', 'billing.series_format', 'billing.credit_note_series_format', 'billing.rounding', 'billing.payment_modes'])
+        ->where('settings.3.source', 'default')
+        ->where('settings.3.can_change', true));
 
     $this->actingAs($this->admin)->put(route('business-settings.update'), ['key' => 'billing.rounding', 'level' => 'company:'.$company->id, 'value' => 'none'])->assertSessionHasNoErrors();
     $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id]))
-        ->assertInertia(fn (Assert $page) => $page->where('settings.4.value', 'none')->where('settings.4.set_here', true));
+        ->assertInertia(fn (Assert $page) => $page->where('settings.3.value', 'none')->where('settings.3.set_here', true));
 
     $this->actingAs($this->admin)->post(route('business-settings.reset'), ['key' => 'billing.rounding', 'level' => 'company:'.$company->id])->assertSessionHasNoErrors();
     $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id]))
-        ->assertInertia(fn (Assert $page) => $page->where('settings.4.set_here', false));
+        ->assertInertia(fn (Assert $page) => $page->where('settings.3.set_here', false));
+});
+
+it('shows the business profile and lets an Admin change it, the address printed on bills too', function () {
+    $company = withCompany();
+    $this->context->run($this->tenant, fn () => giveRole($this->admin, 'admin', owner: true));
+    $gstin = '07AAACA1234A1Z'.Gstin::checkCharacter('07AAACA1234A1Z');
+
+    // The whole business shows the main company's profile; a company's
+    // level shows its own, without the address again in the list.
+    $this->actingAs($this->admin)->get(route('business-settings.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('businessProfile.company_id', $company->id)
+            ->where('businessProfile.name', 'Main company')
+            ->where('businessProfile.address', '')
+            ->where('businessProfile.can_change', true)
+            ->where('businessProfile.states', fn ($states) => collect($states)->contains('code', '07')));
+
+    $profile = ['name' => 'Asha Stores', 'legal_name' => 'Asha Stores Pvt Ltd', 'gstin' => strtolower($gstin), 'state_code' => '07', 'address' => '12 Main Road, Delhi'];
+    $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), $profile)->assertSessionHasNoErrors();
+
+    $this->context->run($this->tenant, function () use ($company, $gstin) {
+        $saved = Company::query()->findOrFail($company->id);
+
+        expect($saved->only(['name', 'legal_name', 'gstin']))->toBe(['name' => 'Asha Stores', 'legal_name' => 'Asha Stores Pvt Ltd', 'gstin' => $gstin])
+            ->and(app(Settings::class)->get('business.address', $saved))->toBe('12 Main Road, Delhi')
+            ->and(DB::table('audit_log')->where('action', 'company.changed')->count())->toBe(1);
+    });
+
+    // Saved again unchanged: nothing more to audit.
+    $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), $profile)->assertSessionHasNoErrors();
+    expect($this->context->run($this->tenant, fn () => DB::table('audit_log')->where('action', 'company.changed')->count()))->toBe(1);
+
+    $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('businessProfile.address', '12 Main Road, Delhi')
+            ->where('settings', fn ($settings) => ! collect($settings)->contains('key', 'business.address')));
+});
+
+it('refuses a business profile by its fields, all at once', function () {
+    $company = withCompany();
+    $this->context->run($this->tenant, fn () => giveRole($this->admin, 'admin', owner: true));
+
+    $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), ['name' => ' ', 'state_code' => '07', 'gstin' => '27AAACA1234A1Z5', 'address' => ''])
+        ->assertSessionHasErrors(['name']);
+    $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), ['name' => 'Asha Stores', 'state_code' => '07', 'gstin' => '27AAACA1234A1Z5', 'address' => str_repeat('x', 201)])
+        ->assertSessionHasErrors(['address']);
+    $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), ['name' => 'Asha Stores', 'state_code' => '07', 'gstin' => '27AAACA1234A1Z5', 'address' => ''])
+        ->assertSessionHasErrors(['gstin'])
+        ->assertSessionDoesntHaveErrors(['name', 'state_code']);
+
+    expect($this->context->run($this->tenant, fn () => Company::query()->findOrFail($company->id)->name))->toBe('Main company');
 });
 
 it('lets a Manager see settings but not change them', function () {
@@ -97,6 +149,10 @@ it('lets a Manager see settings but not change them', function () {
     $this->actingAs($this->manager)->get(route('business-settings.index'))->assertOk()
         ->assertInertia(fn (Assert $page) => $page->where('settings', fn ($settings) => collect($settings)->every(fn ($setting) => $setting['can_change'] === false)));
     $this->actingAs($this->manager)->put(route('business-settings.update'), ['key' => 'billing.rounding', 'level' => 'tenant', 'value' => 'none'])->assertForbidden();
+
+    $this->actingAs($this->manager)->get(route('business-settings.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('businessProfile.can_change', false));
+    $this->actingAs($this->manager)->put(route('business-settings.profile', $company->id), ['name' => 'Mine now', 'state_code' => '07'])->assertForbidden();
 });
 
 it('lets only a Super Admin change platform defaults, recorded in the platform chain', function () {

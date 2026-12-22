@@ -12,7 +12,7 @@ import { formatCalendarDate } from '@/lib/dates';
 import { useTrans } from '@/lib/i18n';
 import { jsonCall } from '@/lib/json';
 import { dashboard, logout } from '@/routes';
-import { show as setupShow } from '@/routes/setup';
+
 import {
     items as itemsRoute,
     preview as previewRoute,
@@ -43,7 +43,8 @@ export default function CounterPage({
     counters: CounterChoice[];
     till: Till | null;
     backOffice: boolean;
-    profileLink: boolean;
+    /** The company's business profile in Settings, for those who may change it. */
+    profileLink: string | null;
 }) {
     const { t, tc, locale } = useTrans();
     const text = useMemo(() => ({ t, tc }), [t, tc]);
@@ -154,9 +155,9 @@ export default function CounterPage({
                                 'It has no GSTIN, so it can’t charge GST or issue a tax invoice. Add the GSTIN to the business profile first.',
                             )}
                         </p>
-                        {profileLink ? (
+                        {profileLink !== null ? (
                             <Link
-                                href={setupShow()}
+                                href={profileLink}
                                 className="text-sm font-medium underline underline-offset-4"
                             >
                                 {t('Add the GSTIN in Business profile')}
@@ -164,7 +165,7 @@ export default function CounterPage({
                         ) : (
                             <p className="text-sm text-muted-foreground">
                                 {t(
-                                    'Ask an Admin to add it under Business profile, in Set up your business.',
+                                    'Ask an Admin to add it under Settings, in Business profile.',
                                 )}
                             </p>
                         )}

@@ -4,20 +4,26 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Settings;
 
+use App\Business\CompanyService;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Counter;
+use App\Models\GstState;
 use App\Models\User;
 use App\Settings\SeriesCheck;
 use App\Settings\Settings;
 use App\Settings\SettingsCatalogue;
 use App\Settings\SettingsService;
+use App\Support\FieldErrors;
+use App\Support\Refusals;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -33,11 +39,15 @@ final class BusinessSettingsController extends Controller
     /** Settings the page doesn't show: the wizard keeps its own progress. */
     private const HIDDEN = ['setup.completed_steps'];
 
+    /** Settings a company's business profile shows instead (a branch still overrides them in the list). */
+    private const IN_PROFILE = ['business.address'];
+
     public function __construct(
         private readonly Settings $settings,
         private readonly SettingsCatalogue $catalogue,
         private readonly SettingsService $service,
         private readonly SeriesCheck $series,
+        private readonly CompanyService $companies,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -46,14 +56,15 @@ final class BusinessSettingsController extends Controller
         $scope = $this->scope($level);
         [$type] = SettingsService::scopeOf($scope);
 
-        $companies = Company::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name']);
+        $companies = Company::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'created_at']);
         $branches = Branch::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'company_id', 'code']);
         $counters = Counter::query()->whereNull('archived_at')->orderBy('name')->get(['id', 'name', 'branch_id', 'code']);
         $groups = $this->catalogue->groups();
 
         $settings = [];
         foreach ($this->catalogue->all() as $key => $definition) {
-            if (($definition['retired'] ?? false) || in_array($key, self::HIDDEN, true) || ! in_array($type, $definition['scopes'], true)) {
+            if (($definition['retired'] ?? false) || in_array($key, self::HIDDEN, true) || ! in_array($type, $definition['scopes'], true)
+                || ($type === 'company' && in_array($key, self::IN_PROFILE, true))) {
                 continue;
             }
 
@@ -93,7 +104,90 @@ final class BusinessSettingsController extends Controller
                 'counter' => $scope instanceof Counter ? ($scope->code ?? 'C1') : ($counters->first()->code ?? 'C1'),
             ],
             'seriesProblem' => $company === null ? null : $this->series->problem($company),
+            'businessProfile' => $this->profileOf($company ?? $companies->sortBy('created_at')->first(), $user, $companies->count()),
         ]);
+    }
+
+    /**
+     * The business profile (ADR 0035 §10): the company's name, legal name,
+     * state and GSTIN, changed through CompanyService (companies.manage at
+     * the company), and the address printed on its bills, through
+     * SettingsService. One transaction, each part audited.
+     */
+    public function profile(Request $request, #[CurrentUser] User $user, string $company): RedirectResponse
+    {
+        $input = $request->validate([
+            'name' => ['required', 'string', 'max:150'],
+            'legal_name' => ['nullable', 'string', 'max:200'],
+            'gstin' => ['nullable', 'string', 'max:15'],
+            'state_code' => ['required', 'string', 'size:2'],
+            'address' => ['nullable', 'string', 'max:200'],
+        ]);
+        $target = Company::query()->whereNull('archived_at')->findOrFail($company);
+        $address = trim((string) ($input['address'] ?? ''));
+
+        try {
+            DB::transaction(function () use ($user, $target, $input, $address): void {
+                $this->companies->update($user, $target, [
+                    'name' => (string) $input['name'],
+                    'legal_name' => isset($input['legal_name']) ? (string) $input['legal_name'] : null,
+                    'gstin' => isset($input['gstin']) ? (string) $input['gstin'] : null,
+                    'state_code' => (string) $input['state_code'],
+                ]);
+
+                if ($address !== (string) $this->settings->get('business.address', $target)) {
+                    $refusals = new Refusals;
+                    $refusals->check('address', fn () => $this->service->set($user, 'business.address', $target, $address));
+                    $refusals->throwIfAny();
+                }
+            });
+        } catch (FieldErrors $e) {
+            return back()->withErrors($e->errors)->withInput();
+        } catch (AuthorizationException $e) {
+            return back()->withErrors(['profile' => $e->getMessage()])->withInput();
+        } catch (InvalidArgumentException $e) {
+            // Only the GSTIN is unique among a business's companies.
+            return back()->withErrors(['gstin' => $e->getMessage()])->withInput();
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Business profile saved.')]);
+
+        return back();
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    private function profileOf(?Company $company, User $user, int $companies): ?array
+    {
+        if ($company === null) {
+            return null;
+        }
+
+        $company = Company::query()->findOrFail($company->id, ['id', 'name', 'legal_name', 'gstin', 'state_code']);
+        $currentState = $company->state_code;
+        $gate = Gate::forUser($user);
+
+        return [
+            'company_id' => $company->id,
+            'name' => $company->name,
+            'legal_name' => $company->legal_name,
+            'gstin' => $company->gstin,
+            'state_code' => $company->state_code,
+            'address' => (string) $this->settings->get('business.address', $company),
+            // With several companies, the page says which one this is.
+            'one_of' => $companies,
+            'can_change' => $gate->allows('companies.manage', [$company]) && $this->service->canChange($user, 'business.address', $company),
+            // In code order, as a list. A legacy state stays on offer to the
+            // company that already has it (ADR 0026 §1).
+            'states' => GstState::query()
+                ->where('place_of_supply_only', false)
+                ->where(fn ($query) => $query->where('legacy', false)->orWhere('code', $currentState))
+                ->orderBy('code')
+                ->get(['code', 'name'])
+                ->map(fn (GstState $state): array => ['code' => $state->code, 'name' => $state->name])
+                ->all(),
+        ];
     }
 
     public function update(Request $request, #[CurrentUser] User $user): RedirectResponse

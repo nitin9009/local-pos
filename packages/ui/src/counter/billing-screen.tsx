@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import {
+    Fragment,
+    useCallback,
+    useEffect,
+    useId,
+    useRef,
+    useState,
+} from 'react';
 import type {
     FormEvent,
     KeyboardEvent as ReactKeyboardEvent,
@@ -19,7 +26,7 @@ import {
 } from './bill';
 import type { BillLine } from './bill';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
-import { ReceiptPreview, taxText } from './receipt-preview';
+import { ReceiptPreview, taxText, valueRows } from './receipt-preview';
 import type {
     BillDiscount,
     CounterLookup,
@@ -98,6 +105,8 @@ export function BillingScreen({
     const [errors, setErrors] = useState<Record<string, string> | null>(null);
     const [updating, setUpdating] = useState(false);
     const [unreachable, setUnreachable] = useState(false);
+    // A line or the bill is refused: nothing updates until it is fixed.
+    const refused = errors !== null;
     const [mode, setMode] = useState(till.payment_modes[0] ?? 'cash');
     const [receivedPaise, setReceivedPaise] = useState<number | null>(null);
 
@@ -296,6 +305,14 @@ export function BillingScreen({
                 case 'payment':
                     if (lines.length === 0) {
                         setMessage(t('Add an item first.'));
+                    } else if (refused) {
+                        // Nothing is paid for while a line or the bill is
+                        // refused; W2's save refuses it on the server too.
+                        setMessage(
+                            t(
+                                'Correct the bill first: see what needs attention.',
+                            ),
+                        );
                     } else {
                         setMatches(null);
                         setPanel('payment');
@@ -315,7 +332,7 @@ export function BillingScreen({
         window.addEventListener('keydown', onKey);
 
         return () => window.removeEventListener('keydown', onKey);
-    }, [focusScan, lines.length, openForLine, t]);
+    }, [focusScan, lines.length, openForLine, refused, t]);
 
     const moveSelection = (by: number) => {
         if (lines.length === 0) {
@@ -367,7 +384,7 @@ export function BillingScreen({
     const listId = `${ids}-matches`;
     // Figures shown are the last good ones; dimmed until they are current.
     const totals = good?.totals ?? null;
-    const stale = updating || errors !== null || unreachable;
+    const stale = updating || refused || unreachable;
 
     return (
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_22rem]">
@@ -516,7 +533,7 @@ export function BillingScreen({
                                 </span>
                                 <span className="text-right text-muted-foreground tabular-nums">
                                     {figures !== undefined &&
-                                        (stale
+                                        (updating
                                             ? t('updating…')
                                             : taxText(figures, t))}
                                 </span>
@@ -556,7 +573,9 @@ export function BillingScreen({
                     </p>
                     {stale && totals !== null && (
                         <p className="text-sm text-muted-foreground">
-                            {t('updating…')}
+                            {refused && !updating
+                                ? t('Last good total: fix the line to update')
+                                : t('updating…')}
                         </p>
                     )}
                     {totals !== null && (
@@ -576,18 +595,26 @@ export function BillingScreen({
                                     </dd>
                                 </>
                             )}
-                            <dt>{t('Taxable value')}</dt>
-                            <dd>₹{formatRupees(totals.taxable_paise)}</dd>
-                            <dt>{t('GST')}</dt>
-                            <dd>
-                                ₹
-                                {formatRupees(
-                                    totals.cgst_paise +
-                                        totals.sgst_paise +
-                                        totals.igst_paise +
-                                        totals.cess_paise,
-                                )}
-                            </dd>
+                            {valueRows(totals, t).map(([label, paise]) => (
+                                <Fragment key={label}>
+                                    <dt>{label}</dt>
+                                    <dd>₹{formatRupees(paise)}</dd>
+                                </Fragment>
+                            ))}
+                            {totals.taxable_paise > 0 && (
+                                <>
+                                    <dt>{t('GST')}</dt>
+                                    <dd>
+                                        ₹
+                                        {formatRupees(
+                                            totals.cgst_paise +
+                                                totals.sgst_paise +
+                                                totals.igst_paise +
+                                                totals.cess_paise,
+                                        )}
+                                    </dd>
+                                </>
+                            )}
                             {totals.round_off_paise !== 0 && (
                                 <>
                                     <dt>{t('Round off')}</dt>
@@ -712,7 +739,7 @@ export function BillingScreen({
                         totalPaise={
                             updating ? null : (bill?.totals.total_paise ?? null)
                         }
-                        refused={errors !== null}
+                        refused={refused}
                         modes={till.payment_modes}
                         modeLabels={modeLabels}
                         mode={mode}

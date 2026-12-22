@@ -28,11 +28,21 @@ use InvalidArgumentException;
  * The bill's total is then rounded half up to the setting's step, and the
  * difference is the round-off. Every line has the same tax basis: prices
  * that include tax, or prices before tax.
+ *
+ * A line without GST (exempt, nil-rated or non-GST) takes no tax, and its
+ * rate must be 0. The bill's taxable value counts taxable lines only; the
+ * others' values are totalled by kind (ADR 0035 §10).
  */
 final class InvoiceMath
 {
     /** 100% at the scale of a rate (four places). */
     private const WHOLE = 1_000_000;
+
+    /** The kind of tax rate that charges GST; the others never do. */
+    private const TAXABLE = 'taxable';
+
+    /** Every tax rate kind (TaxRate::KINDS). */
+    private const TAX_KINDS = ['taxable', 'exempt', 'nil_rated', 'non_gst'];
 
     /**
      * @param  list<InvoiceLineInput>  $lines
@@ -81,12 +91,19 @@ final class InvoiceMath
 
         $total = array_sum(array_map(fn (LineTax $tax): int => $tax->totalPaise, $results));
         $rounded = self::round($total, $rounding);
+        $valueOf = fn (string $kind): int => array_sum(array_map(
+            fn (LineTax $tax): int => $tax->taxKind === $kind ? $tax->taxablePaise : 0,
+            $results,
+        ));
 
         return new InvoiceTax(
             lines: $results,
             grossPaise: array_sum(array_map(fn (LineTax $tax): int => $tax->grossPaise, $results)),
             discountPaise: array_sum($lineDiscounts) + $billTotal,
-            taxablePaise: array_sum(array_map(fn (LineTax $tax): int => $tax->taxablePaise, $results)),
+            taxablePaise: $valueOf(self::TAXABLE),
+            exemptPaise: $valueOf('exempt'),
+            nilRatedPaise: $valueOf('nil_rated'),
+            nonGstPaise: $valueOf('non_gst'),
             cgstPaise: array_sum(array_map(fn (LineTax $tax): int => $tax->cgstPaise, $results)),
             sgstPaise: array_sum(array_map(fn (LineTax $tax): int => $tax->sgstPaise, $results)),
             igstPaise: array_sum(array_map(fn (LineTax $tax): int => $tax->igstPaise, $results)),
@@ -162,6 +179,15 @@ final class InvoiceMath
     {
         $net = $gross - $lineDiscount - $billShare;
         $terms = $line->terms;
+
+        if (! in_array($line->taxKind, self::TAX_KINDS, true)) {
+            throw new InvalidArgumentException("Unknown tax kind [{$line->taxKind}].");
+        }
+
+        if ($line->taxKind !== self::TAXABLE && (Decimal::scaled($terms->rate, 4) !== 0 || Decimal::scaled($terms->cessRate, 4) !== 0
+            || ($terms->rateAbove !== null && Decimal::scaled($terms->rateAbove, 4) !== 0))) {
+            throw new InvalidArgumentException('A line without GST has no rate.');
+        }
         $cess = Decimal::scaled($terms->cessRate, 4);
 
         $beforeTax = $line->pricesIncludeTax
@@ -197,6 +223,7 @@ final class InvoiceMath
             igstPaise: $igst,
             cessPaise: $cessPaise,
             totalPaise: $taxable + $cgst + $sgst + $igst + $cessPaise,
+            taxKind: $line->taxKind,
         );
     }
 

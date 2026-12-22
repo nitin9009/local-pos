@@ -34,6 +34,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property bool $prices_include_tax
  * @property string $tax_rate_id
  * @property string $tax_rate_version_id
+ * @property string $tax_kind taxable, exempt, nil_rated or non_gst, as billed
  * @property string $tax_rate numeric(7,4), the rate applied, without cess
  * @property string $cess_rate numeric(7,4)
  * @property int|null $slab_threshold_paise
@@ -42,7 +43,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property int $gross_paise
  * @property int $line_discount_paise
  * @property int $bill_discount_paise
- * @property int $taxable_paise
+ * @property int $taxable_paise the line's value after discount (a line without GST: its value)
  * @property int $cgst_paise
  * @property int $sgst_paise
  * @property int $igst_paise

@@ -41,7 +41,10 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property int $bill_discount_paise
  * @property int $gross_paise
  * @property int $discount_paise
- * @property int $taxable_paise
+ * @property int $taxable_paise what GST is charged on, only
+ * @property int $exempt_paise
+ * @property int $nil_rated_paise
+ * @property int $non_gst_paise
  * @property int $cgst_paise
  * @property int $sgst_paise
  * @property int $igst_paise
@@ -90,6 +93,9 @@ class SalesInvoice extends Model
             'gross_paise' => 'integer',
             'discount_paise' => 'integer',
             'taxable_paise' => 'integer',
+            'exempt_paise' => 'integer',
+            'nil_rated_paise' => 'integer',
+            'non_gst_paise' => 'integer',
             'cgst_paise' => 'integer',
             'sgst_paise' => 'integer',
             'igst_paise' => 'integer',

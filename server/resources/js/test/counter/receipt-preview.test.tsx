@@ -64,6 +64,10 @@ function bill(kind: DocumentKind, lines: PreviewLine[]): PreviewBill {
     const taxed = lines.filter((line) => line.tax_kind === 'taxable');
     const tax = taxed.reduce((sum, line) => sum + line.tax_paise, 0);
     const total = lines.reduce((sum, line) => sum + line.total_paise, 0);
+    const valueOf = (kind: string) =>
+        lines
+            .filter((line) => line.tax_kind === kind)
+            .reduce((sum, line) => sum + line.taxable_paise, 0);
 
     return {
         date: '2026-12-10',
@@ -85,7 +89,10 @@ function bill(kind: DocumentKind, lines: PreviewLine[]): PreviewBill {
         totals: {
             gross_paise: total,
             discount_paise: 0,
-            taxable_paise: total - tax,
+            taxable_paise: valueOf('taxable'),
+            exempt_paise: valueOf('exempt'),
+            nil_rated_paise: valueOf('nil_rated'),
+            non_gst_paise: valueOf('non_gst'),
             cgst_paise: tax / 2,
             sgst_paise: tax / 2,
             igst_paise: 0,
@@ -109,6 +116,14 @@ function receipt(kind: DocumentKind, lines: PreviewLine[]): HTMLElement {
     );
 
     return screen.getByRole('article', { name: 'Receipt preview' });
+}
+
+/** Each label of the receipt with what follows it. */
+function totalRows(article: HTMLElement): [string, string][] {
+    return Array.from(article.querySelectorAll('dl dt'), (dt) => [
+        dt.textContent ?? '',
+        dt.nextElementSibling?.textContent ?? '',
+    ]);
 }
 
 function headerLines(article: HTMLElement): string[] {
@@ -142,6 +157,7 @@ describe('ReceiptPreview', () => {
         expect(article.textContent).toContain('Bill no.');
         expect(article.textContent).toContain('Value, Exempt');
         expect(article.textContent).toContain('2 kg (KGS) × ₹60');
+        expect(totalRows(article)).toContainEqual(['Exempt', '₹120']);
         for (const absent of [
             'CGST',
             'Taxable value',
@@ -164,5 +180,10 @@ describe('ReceiptPreview', () => {
             (cell) => cell.textContent,
         );
         expect(rows).toEqual(['5%', 'Exempt']);
+        // The taxable value is only the shirt's; the rice is exempt, apart.
+        const totals = totalRows(article);
+        expect(totals).toContainEqual(['Taxable value', '₹760.96']);
+        expect(totals).toContainEqual(['Exempt', '₹120']);
+        expect(totals.map(([label]) => label)).not.toContain('Nil-rated');
     });
 });

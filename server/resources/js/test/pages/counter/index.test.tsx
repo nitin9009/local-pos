@@ -61,7 +61,7 @@ describe('counter/index', () => {
                 counters={choices}
                 till={till}
                 backOffice={false}
-                profileLink={false}
+                profileLink={null}
             />,
         );
 
@@ -91,7 +91,7 @@ describe('counter/index', () => {
                 counters={choices}
                 till={null}
                 backOffice
-                profileLink={false}
+                profileLink={null}
             />,
         );
 
@@ -110,7 +110,7 @@ describe('counter/index', () => {
                 counters={[]}
                 till={null}
                 backOffice
-                profileLink={false}
+                profileLink={null}
             />,
         );
 
@@ -126,7 +126,7 @@ describe('counter/index for a business without a GSTIN', () => {
                 counters={choices}
                 till={{ ...till, registered: false }}
                 backOffice
-                profileLink
+                profileLink="/business-settings?level=company%3Ac-1#business-profile"
             />,
         );
 
@@ -142,7 +142,7 @@ describe('counter/index for a business without a GSTIN', () => {
                     name: 'Add the GSTIN in Business profile',
                 })
                 .getAttribute('href'),
-        ).toBe('/setup');
+        ).toBe('/business-settings?level=company%3Ac-1#business-profile');
         expect(await violations()).toEqual([]);
     });
 
@@ -152,13 +152,13 @@ describe('counter/index for a business without a GSTIN', () => {
                 counters={choices}
                 till={{ ...till, registered: false }}
                 backOffice={false}
-                profileLink={false}
+                profileLink={null}
             />,
         );
 
         expect(
             screen.getByText(
-                'Ask an Admin to add it under Business profile, in Set up your business.',
+                'Ask an Admin to add it under Settings, in Business profile.',
             ),
         ).toBeTruthy();
     });

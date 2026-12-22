@@ -1,5 +1,5 @@
 {
-    "about": "The invoice tax rules of ADR 0036. App\\Sales\\InvoiceMath passes every case; the counter's TypeScript calculator must too. Paise are integers; quantities, factors and rates are decimal strings. A discount is null, {\"basis_points\": n} or {\"paise\": n}. Every expected figure was worked out by hand from the rules.",
+    "about": "The invoice tax rules of ADR 0036. App\\Sales\\InvoiceMath passes every case; the counter's TypeScript calculator must too. Paise are integers; quantities, factors and rates are decimal strings. A discount is null, {\"basis_points\": n} or {\"paise\": n}. Every expected figure was worked out by hand from the rules. A line's tax_kind is taxable, exempt, nil_rated or non_gst; a line without GST has rate 0, and the bill's taxable value counts taxable lines only, with exempt, nil-rated and non-GST values totalled apart.",
     "cases": [
         {
             "name": "within the state, price before tax: CGST and SGST at half the rate each",
@@ -18,7 +18,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -34,12 +35,16 @@
                         "sgst": 1800,
                         "igst": 0,
                         "cess": 0,
-                        "total": 23600
+                        "total": 23600,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 20000,
                 "discount": 0,
                 "taxable": 20000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 1800,
                 "sgst": 1800,
                 "igst": 0,
@@ -66,7 +71,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -82,12 +88,16 @@
                         "sgst": 900,
                         "igst": 0,
                         "cess": 0,
-                        "total": 11800
+                        "total": 11800,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 11800,
                 "discount": 0,
                 "taxable": 10000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 900,
                 "sgst": 900,
                 "igst": 0,
@@ -114,7 +124,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -130,12 +141,16 @@
                         "sgst": 714,
                         "igst": 0,
                         "cess": 0,
-                        "total": 29997
+                        "total": 29997,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 29997,
                 "discount": 0,
                 "taxable": 28569,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 714,
                 "sgst": 714,
                 "igst": 0,
@@ -162,7 +177,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -178,12 +194,16 @@
                         "sgst": 0,
                         "igst": 2160,
                         "cess": 0,
-                        "total": 14160
+                        "total": 14160,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 12000,
                 "discount": 0,
                 "taxable": 12000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 0,
                 "sgst": 0,
                 "igst": 2160,
@@ -210,7 +230,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -226,12 +247,16 @@
                         "sgst": 0,
                         "igst": 714,
                         "cess": 0,
-                        "total": 15000
+                        "total": 15000,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 15000,
                 "discount": 0,
                 "taxable": 14286,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 0,
                 "sgst": 0,
                 "igst": 714,
@@ -260,7 +285,8 @@
                     },
                     "discount": {
                         "basis_points": 1000
-                    }
+                    },
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -276,12 +302,16 @@
                         "sgst": 2250,
                         "igst": 0,
                         "cess": 0,
-                        "total": 94500
+                        "total": 94500,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 105000,
                 "discount": 10500,
                 "taxable": 90000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 2250,
                 "sgst": 2250,
                 "igst": 0,
@@ -310,7 +340,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 },
                 {
                     "quantity": "1",
@@ -323,7 +354,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -339,7 +371,8 @@
                         "sgst": 2231,
                         "igst": 0,
                         "cess": 0,
-                        "total": 29250
+                        "total": 29250,
+                        "tax_kind": "taxable"
                     },
                     {
                         "gross": 10000,
@@ -352,12 +385,16 @@
                         "sgst": 744,
                         "igst": 0,
                         "cess": 0,
-                        "total": 9750
+                        "total": 9750,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 40000,
                 "discount": 1000,
                 "taxable": 33050,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 2975,
                 "sgst": 2975,
                 "igst": 0,
@@ -386,7 +423,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 },
                 {
                     "quantity": "1",
@@ -399,7 +437,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 },
                 {
                     "quantity": "1",
@@ -412,7 +451,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -428,7 +468,8 @@
                         "sgst": 0,
                         "igst": 0,
                         "cess": 0,
-                        "total": 966
+                        "total": 966,
+                        "tax_kind": "taxable"
                     },
                     {
                         "gross": 1000,
@@ -441,7 +482,8 @@
                         "sgst": 0,
                         "igst": 0,
                         "cess": 0,
-                        "total": 967
+                        "total": 967,
+                        "tax_kind": "taxable"
                     },
                     {
                         "gross": 1000,
@@ -454,12 +496,16 @@
                         "sgst": 0,
                         "igst": 0,
                         "cess": 0,
-                        "total": 967
+                        "total": 967,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 3000,
                 "discount": 100,
                 "taxable": 2900,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 0,
                 "sgst": 0,
                 "igst": 0,
@@ -488,7 +534,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 },
                 {
                     "quantity": "1",
@@ -501,7 +548,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -517,7 +565,8 @@
                         "sgst": 855,
                         "igst": 0,
                         "cess": 0,
-                        "total": 11208
+                        "total": 11208,
+                        "tax_kind": "taxable"
                     },
                     {
                         "gross": 2,
@@ -530,12 +579,16 @@
                         "sgst": 0,
                         "igst": 0,
                         "cess": 0,
-                        "total": 2
+                        "total": 2,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 10000,
                 "discount": 500,
                 "taxable": 9500,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 855,
                 "sgst": 855,
                 "igst": 0,
@@ -562,7 +615,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -578,12 +632,16 @@
                         "sgst": 12000,
                         "igst": 0,
                         "cess": 0,
-                        "total": 504000
+                        "total": 504000,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 480000,
                 "discount": 0,
                 "taxable": 480000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 12000,
                 "sgst": 12000,
                 "igst": 0,
@@ -610,7 +668,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -626,12 +685,16 @@
                         "sgst": 21356,
                         "igst": 0,
                         "cess": 0,
-                        "total": 280000
+                        "total": 280000,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 280000,
                 "discount": 0,
                 "taxable": 237288,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 21356,
                 "sgst": 21356,
                 "igst": 0,
@@ -660,7 +723,8 @@
                     },
                     "discount": {
                         "paise": 20000
-                    }
+                    },
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -676,12 +740,16 @@
                         "sgst": 6000,
                         "igst": 0,
                         "cess": 0,
-                        "total": 252000
+                        "total": 252000,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 260000,
                 "discount": 20000,
                 "taxable": 240000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 6000,
                 "sgst": 6000,
                 "igst": 0,
@@ -708,7 +776,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -724,12 +793,16 @@
                         "sgst": 15000,
                         "igst": 0,
                         "cess": 0,
-                        "total": 630000
+                        "total": 630000,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 600000,
                 "discount": 0,
                 "taxable": 600000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 15000,
                 "sgst": 15000,
                 "igst": 0,
@@ -756,7 +829,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -772,12 +846,16 @@
                         "sgst": 0,
                         "igst": 2800,
                         "cess": 1200,
-                        "total": 14000
+                        "total": 14000,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 10000,
                 "discount": 0,
                 "taxable": 10000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 0,
                 "sgst": 0,
                 "igst": 2800,
@@ -804,7 +882,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -820,12 +899,16 @@
                         "sgst": 0,
                         "igst": 0,
                         "cess": 0,
-                        "total": 10050
+                        "total": 10050,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 10050,
                 "discount": 0,
                 "taxable": 10050,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 0,
                 "sgst": 0,
                 "igst": 0,
@@ -852,7 +935,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -868,12 +952,16 @@
                         "sgst": 6250,
                         "igst": 0,
                         "cess": 0,
-                        "total": 262500
+                        "total": 262500,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 250000,
                 "discount": 0,
                 "taxable": 250000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 6250,
                 "sgst": 6250,
                 "igst": 0,
@@ -900,7 +988,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -916,12 +1005,16 @@
                         "sgst": 22500,
                         "igst": 0,
                         "cess": 0,
-                        "total": 295001
+                        "total": 295001,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 250001,
                 "discount": 0,
                 "taxable": 250001,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 22500,
                 "sgst": 22500,
                 "igst": 0,
@@ -948,7 +1041,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -964,12 +1058,16 @@
                         "sgst": 6250,
                         "igst": 0,
                         "cess": 0,
-                        "total": 262500
+                        "total": 262500,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 262500,
                 "discount": 0,
                 "taxable": 250000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 6250,
                 "sgst": 6250,
                 "igst": 0,
@@ -996,7 +1094,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -1012,12 +1111,16 @@
                         "sgst": 20021,
                         "igst": 0,
                         "cess": 0,
-                        "total": 262501
+                        "total": 262501,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 262501,
                 "discount": 0,
                 "taxable": 222459,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 20021,
                 "sgst": 20021,
                 "igst": 0,
@@ -1046,7 +1149,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 },
                 {
                     "quantity": "1",
@@ -1059,7 +1163,8 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -1075,7 +1180,8 @@
                         "sgst": 6240,
                         "igst": 0,
                         "cess": 0,
-                        "total": 262080
+                        "total": 262080,
+                        "tax_kind": "taxable"
                     },
                     {
                         "gross": 49900,
@@ -1088,12 +1194,16 @@
                         "sgst": 4482,
                         "igst": 0,
                         "cess": 0,
-                        "total": 58764
+                        "total": 58764,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 300000,
                 "discount": 600,
                 "taxable": 299400,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 10722,
                 "sgst": 10722,
                 "igst": 0,
@@ -1120,7 +1230,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -1136,12 +1247,16 @@
                         "sgst": 0,
                         "igst": 12500,
                         "cess": 2500,
-                        "total": 265000
+                        "total": 265000,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 265000,
                 "discount": 0,
                 "taxable": 250000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 0,
                 "sgst": 0,
                 "igst": 12500,
@@ -1168,7 +1283,8 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": null
+                    "discount": null,
+                    "tax_kind": "taxable"
                 }
             ],
             "expect": {
@@ -1184,12 +1300,16 @@
                         "sgst": 0,
                         "igst": 40084,
                         "cess": 2227,
-                        "total": 265001
+                        "total": 265001,
+                        "tax_kind": "taxable"
                     }
                 ],
                 "gross": 265001,
                 "discount": 0,
                 "taxable": 222690,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
                 "cgst": 0,
                 "sgst": 0,
                 "igst": 40084,
@@ -1197,6 +1317,198 @@
                 "before_rounding": 265001,
                 "round_off": 0,
                 "total": 265001
+            }
+        },
+        {
+            "name": "a taxable and an exempt line: taxable value counts the taxable line only",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 79900,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null,
+                    "tax_kind": "taxable"
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 14000,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "0",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null,
+                    "tax_kind": "exempt"
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 79900,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 76096,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 1902,
+                        "sgst": 1902,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 79900,
+                        "tax_kind": "taxable"
+                    },
+                    {
+                        "gross": 14000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 14000,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 14000,
+                        "tax_kind": "exempt"
+                    }
+                ],
+                "gross": 93900,
+                "discount": 0,
+                "taxable": 76096,
+                "exempt": 14000,
+                "nil_rated": 0,
+                "non_gst": 0,
+                "cgst": 1902,
+                "sgst": 1902,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 93900,
+                "round_off": 0,
+                "total": 93900
+            }
+        },
+        {
+            "name": "nil-rated and non-GST lines take their share of the bill discount and are totalled apart",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": {
+                "paise": 1700
+            },
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 10000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null,
+                    "tax_kind": "taxable"
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 5000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "0",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null,
+                    "tax_kind": "nil_rated"
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 2000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "0",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null,
+                    "tax_kind": "non_gst"
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 10000,
+                        "line_discount": 0,
+                        "bill_discount": 1000,
+                        "taxable": 9000,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 810,
+                        "sgst": 810,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 10620,
+                        "tax_kind": "taxable"
+                    },
+                    {
+                        "gross": 5000,
+                        "line_discount": 0,
+                        "bill_discount": 500,
+                        "taxable": 4500,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 4500,
+                        "tax_kind": "nil_rated"
+                    },
+                    {
+                        "gross": 2000,
+                        "line_discount": 0,
+                        "bill_discount": 200,
+                        "taxable": 1800,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 1800,
+                        "tax_kind": "non_gst"
+                    }
+                ],
+                "gross": 17000,
+                "discount": 1700,
+                "taxable": 9000,
+                "exempt": 0,
+                "nil_rated": 4500,
+                "non_gst": 1800,
+                "cgst": 810,
+                "sgst": 810,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 16920,
+                "round_off": -20,
+                "total": 16900
             }
         }
     ]

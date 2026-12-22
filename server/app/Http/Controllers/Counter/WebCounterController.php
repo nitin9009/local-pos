@@ -13,7 +13,6 @@ use App\Models\GstState;
 use App\Models\Item;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
-use App\Models\TaxRate;
 use App\Models\User;
 use App\Sales\Discount;
 use App\Sales\DocumentKind;
@@ -81,8 +80,11 @@ final class WebCounterController extends Controller
             'till' => $chosen === null ? null : $this->till($user, $chosen, $settings),
             // "Back to back office" only for those with rights beyond billing.
             'backOffice' => ! $this->webCounters->onlyBills($user),
-            // Where the GSTIN is added, for those who may (the setup page).
-            'profileLink' => Gate::forUser($user)->allows('settings.manage'),
+            // Where the GSTIN is added, for those who may: the company's
+            // business profile, on the Settings page.
+            'profileLink' => $chosen !== null && $chosen->branch->company !== null && Gate::forUser($user)->allows('settings.manage', [$chosen->branch->company])
+                ? route('business-settings.index', ['level' => 'company:'.$chosen->branch->company_id], false).'#business-profile'
+                : null,
         ]);
     }
 
@@ -212,7 +214,7 @@ final class WebCounterController extends Controller
 
     private static function unregisteredReason(): string
     {
-        return (string) __('This business has no GSTIN, so it can\'t charge GST or issue a tax invoice. An Admin adds the GSTIN under Business profile, in Set up your business.');
+        return (string) __('This business has no GSTIN, so it can\'t charge GST or issue a tax invoice. An Admin adds the GSTIN under Settings, in Business profile.');
     }
 
     private function counterFor(User $user, string $id): Counter
@@ -289,12 +291,8 @@ final class WebCounterController extends Controller
         $summary = [];
 
         $state = GstState::query()->find($draft->placeOfSupply);
-        // Each line's tax kind names the document (Rules 46, 46A, 49): one
-        // query, however many lines.
-        $kinds = TaxRate::query()
-            ->whereIn('id', array_values(array_unique(array_map(fn (DraftLine $line): string => $line->item->tax_rate_id, $draft->lines))))
-            ->pluck('kind', 'id');
-        $kindOf = fn (DraftLine $line): string => (string) ($kinds[$line->item->tax_rate_id] ?? throw new \LogicException('An item without its tax rate.'));
+        // Each line's tax kind names the document (Rules 46, 46A, 49).
+        $kindOf = fn (DraftLine $line): string => $line->tax->taxKind;
 
         // Tax by rate, with exempt, nil-rated and non-GST lines apart from
         // a taxable 0%.
@@ -337,6 +335,9 @@ final class WebCounterController extends Controller
                 'gross_paise' => $tax->grossPaise,
                 'discount_paise' => $tax->discountPaise,
                 'taxable_paise' => $tax->taxablePaise,
+                'exempt_paise' => $tax->exemptPaise,
+                'nil_rated_paise' => $tax->nilRatedPaise,
+                'non_gst_paise' => $tax->nonGstPaise,
                 'cgst_paise' => $tax->cgstPaise,
                 'sgst_paise' => $tax->sgstPaise,
                 'igst_paise' => $tax->igstPaise,

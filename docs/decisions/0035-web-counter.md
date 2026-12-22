@@ -151,6 +151,36 @@ Nitin tested W1 on staging as Admin and as the Cashier. These follow from that.
 - A round-off below zero shows as "−₹0.30", like a discount.
 - While a change is worked out or refused, the last good figures stay on screen, dimmed, marked "updating…". A line not yet worked out says "updating…".
 
+### 10. After the second staging tests (amendment of 22 Dec 2026)
+
+Nitin retested on staging with the test GSTIN. These follow from that.
+
+**The taxable value is only what GST is charged on.**
+
+- A shirt at ₹799 (5%) and dal at ₹140 (exempt) showed "Taxable value ₹900.96". It is now ₹760.96, with "Exempt ₹140" on its own line.
+- `InvoiceMath` keeps each line's tax kind (taxable, exempt, nil-rated or non-GST). The bill's taxable value counts taxable lines only, and the exempt, nil-rated and non-GST values are totalled apart. A line without GST can carry no rate or cess. The cases are in `tests/Fixtures/invoice-tax.json`.
+- `sales_invoices` stores the three values (`exempt_paise`, `nil_rated_paise`, `non_gst_paise`), and its total check counts them. Each line stores its `tax_kind`, so it keeps what it was billed as. GSTR-1 (Table 8) reads the same split.
+- The preview, the totals panel and the receipt show the taxable value, then each of exempt, nil-rated and non-GST where there is one. A bill with nothing taxable shows no taxable value.
+
+**A refused bill isn't paid for.**
+
+- While a line or the bill is refused, F9 refuses at once: "Correct the bill first: see what needs attention." The payment panel doesn't open.
+- **For W2:** the save refuses on the server whatever the preview refuses. The screen's refusal is only a convenience.
+- While a line is refused, nothing updates until it is fixed. The total says "Last good total: fix the line to update", not "updating…". The lines keep their last good tax, dimmed.
+
+**The business profile is in Settings.**
+
+- `/setup` says everything can be changed in Settings too. Settings now has a Business profile section: name, legal name, state, GSTIN, and the address printed on bills.
+- It saves through `CompanyService::update` (`companies.manage` at the company) and `SettingsService` (`business.address`), in one transaction, each part audited. The company's refusals come by field. A save with nothing changed writes and audits nothing.
+- At a company's level the address shows in the profile, not in the list again; a branch still overrides it in the list. For the whole business, the section shows the main company.
+- The counter's link for a business without a GSTIN goes there.
+
+**A registered buyer's mixed bill (settles the §9 note for W2).**
+
+- When W2 adds the buyer, a GST-registered buyer's bill with both taxable and exempt (or nil-rated, or non-GST) lines is refused: "For a GST-registered buyer, bill exempt items separately." Rule 46A's invoice-cum-bill of supply is for buyers who aren't registered.
+- Splitting such a bill into a tax invoice and a bill of supply waits for a pilot shop that needs it.
+- **For the CA:** may bills of supply share the tax invoice series, or do they need their own series per counter? Until the CA answers, a web counter numbers every document from its one series.
+
 ## Consequences
 
 - **Easier.**
