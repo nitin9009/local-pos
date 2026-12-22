@@ -37,6 +37,7 @@ const till: Till = {
     payment_modes: ['cash', 'upi'],
     max_discount_basis_points: 500,
     paper: '80mm',
+    registered: true,
     receipt: {
         name: 'Asha Stores',
         legal_name: 'Asha Stores Private Limited',
@@ -54,6 +55,7 @@ const shampoo: CounterMatch = {
     name: 'Herbal shampoo',
     sku: null,
     unit: 'pcs',
+    per_unit: 'pc',
     decimals: 0,
     pack_id: null,
     packs: [],
@@ -66,9 +68,14 @@ const paste: CounterMatch = {
     sku: 'PASTE-1',
 };
 
-function billFor(request: PreviewRequest, totalPaise: number): PreviewBill {
+function billFor(
+    request: PreviewRequest,
+    totalPaise: number,
+    more: Partial<PreviewBill['totals']> = {},
+): PreviewBill {
     return {
         date: '2026-12-10',
+        document_kind: 'tax_invoice',
         place_of_supply: { code: '27', name: 'Maharashtra' },
         inter_state: false,
         prices_include_tax: true,
@@ -81,7 +88,9 @@ function billFor(request: PreviewRequest, totalPaise: number): PreviewBill {
             hsn: '3305',
             uqc: 'PCS',
             unit: 'pcs',
+            per_unit: 'pc',
             quantity: line.quantity,
+            tax_kind: 'taxable',
             price_paise: 10_000,
             gross_paise: totalPaise,
             discount_paise: 0,
@@ -95,6 +104,7 @@ function billFor(request: PreviewRequest, totalPaise: number): PreviewBill {
             {
                 rate: '18',
                 cess_rate: '0',
+                tax_kind: 'taxable',
                 taxable_paise: totalPaise - 3_050,
                 cgst_paise: 1_525,
                 sgst_paise: 1_525,
@@ -112,6 +122,7 @@ function billFor(request: PreviewRequest, totalPaise: number): PreviewBill {
             cess_paise: 0,
             round_off_paise: 0,
             total_paise: totalPaise,
+            ...more,
         },
     };
 }
@@ -381,6 +392,62 @@ describe('BillingScreen', () => {
         expect(screen.getByRole('status').textContent).toBe(
             'Holding and recalling bills come with the counter app.',
         );
+    });
+
+    it('says "1 pc" for one and "3 pcs" for more, on the line', async () => {
+        const { scan: box } = setUp();
+        const lines = () =>
+            screen.getByRole('listbox', { name: 'Lines of the bill' });
+
+        await scan(box, '8901234567890');
+        expect(within(lines()).getByRole('option').textContent).toContain(
+            '1 pc',
+        );
+
+        await scan(box, '2*8901234567890');
+        expect(within(lines()).getByRole('option').textContent).toContain(
+            '3 pcs',
+        );
+    });
+
+    it('shows a round-off below zero as −₹0.30', async () => {
+        const { calls, scan: box } = setUp();
+        await scan(box, '8901234567890');
+        await calls[0]?.answer({
+            bill: billFor(calls[0].request, 10_000, { round_off_paise: -30 }),
+            errors: null,
+        });
+
+        expect(
+            screen.getByText('Round off').nextElementSibling?.textContent,
+        ).toBe('−₹0.30');
+    });
+
+    it('keeps the last good figures, dimmed and updating, while a change is refused', async () => {
+        const { calls, scan: box } = setUp();
+        await scan(box, '8901234567890');
+        await calls[0]?.answer({
+            bill: billFor(calls[0].request, 10_000),
+            errors: null,
+        });
+
+        await scan(box, '8901234567890');
+        await calls[1]?.answer({
+            bill: null,
+            errors: { 'lines.0.quantity': 'Only 1 in stock.' },
+        });
+
+        const line = within(
+            screen.getByRole('listbox', { name: 'Lines of the bill' }),
+        ).getByRole('option');
+        const figure = within(line).getByText('₹100');
+        expect(figure.className).toContain('opacity-60');
+        expect(line.textContent).toContain('updating…');
+        expect(line.textContent).toContain('Only 1 in stock.');
+        expect(total().textContent).toBe('₹100');
+        expect(total().className).toContain('opacity-60');
+        expect(total().nextElementSibling?.textContent).toBe('updating…');
+        expect(line.textContent).not.toContain('…₹');
     });
 
     it('has no accessibility violations with a line and the payment open', async () => {

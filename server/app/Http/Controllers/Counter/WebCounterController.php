@@ -13,8 +13,10 @@ use App\Models\GstState;
 use App\Models\Item;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
+use App\Models\TaxRate;
 use App\Models\User;
 use App\Sales\Discount;
+use App\Sales\DocumentKind;
 use App\Sales\DraftLine;
 use App\Sales\InvoiceBuilder;
 use App\Sales\InvoiceDraft;
@@ -27,6 +29,7 @@ use App\Tax\TaxRates;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -78,6 +81,8 @@ final class WebCounterController extends Controller
             'till' => $chosen === null ? null : $this->till($user, $chosen, $settings),
             // "Back to back office" only for those with rights beyond billing.
             'backOffice' => ! $this->webCounters->onlyBills($user),
+            // Where the GSTIN is added, for those who may (the setup page).
+            'profileLink' => Gate::forUser($user)->allows('settings.manage'),
         ]);
     }
 
@@ -125,6 +130,12 @@ final class WebCounterController extends Controller
         ]);
         $counter = $this->counterFor($user, (string) $input['counter_id']);
         $seq = (int) $input['seq'];
+
+        // A business without a GSTIN can't charge GST or issue a tax
+        // invoice (ADR 0035 §9): the counter doesn't bill for it yet.
+        if (! self::registered($counter)) {
+            return response()->json(['seq' => $seq, 'errors' => ['counter_id' => self::unregisteredReason()]], 422);
+        }
 
         /** @var list<array<string, mixed>> $asked */
         $asked = array_values($input['lines']);
@@ -180,6 +191,7 @@ final class WebCounterController extends Controller
             'payment_modes' => $modes,
             'max_discount_basis_points' => $this->webCounters->maxDiscount($user, $counter),
             'paper' => (string) $settings->get('printing.paper', $counter),
+            'registered' => self::registered($counter),
             'receipt' => [
                 'name' => $shownName !== '' ? $shownName : $company->name,
                 'legal_name' => $company->legal_name ?? $company->name,
@@ -191,6 +203,16 @@ final class WebCounterController extends Controller
             ],
             'today' => TaxRates::today()->toDateString(),
         ];
+    }
+
+    private static function registered(Counter $counter): bool
+    {
+        return trim((string) $counter->branch->company?->gstin) !== '';
+    }
+
+    private static function unregisteredReason(): string
+    {
+        return (string) __('This business has no GSTIN, so it can\'t charge GST or issue a tax invoice. An Admin adds the GSTIN under Business profile, in Set up your business.');
     }
 
     private function counterFor(User $user, string $id): Counter
@@ -232,11 +254,14 @@ final class WebCounterController extends Controller
                 'name' => $options === [] ? $item->name : $item->name.' ('.implode(', ', $options).')',
                 'sku' => $variant->sku,
                 'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
+                // For exactly one: "1 pc".
+                'per_unit' => DefaultMasters::shownPerSymbol($unit->system_key, $unit->symbol),
                 'decimals' => $unit->decimals,
                 'pack_id' => $pack !== null && $pack->archived_at === null && $pack->purpose !== 'purchase' ? $pack->id : null,
                 'packs' => array_values(($packs->get($item->id) ?? collect())->map(fn (ItemPack $one): array => [
                     'id' => $one->id,
                     'unit' => DefaultMasters::shownSymbol($one->unit->system_key, $one->unit->symbol),
+                    'per_unit' => DefaultMasters::shownPerSymbol($one->unit->system_key, $one->unit->symbol),
                     'decimals' => $one->unit->decimals,
                     'factor' => Decimal::trim($one->factor),
                 ])->all()),
@@ -263,9 +288,19 @@ final class WebCounterController extends Controller
         $tax = $draft->tax;
         $summary = [];
 
+        $state = GstState::query()->find($draft->placeOfSupply);
+        // Each line's tax kind names the document (Rules 46, 46A, 49): one
+        // query, however many lines.
+        $kinds = TaxRate::query()
+            ->whereIn('id', array_values(array_unique(array_map(fn (DraftLine $line): string => $line->item->tax_rate_id, $draft->lines))))
+            ->pluck('kind', 'id');
+        $kindOf = fn (DraftLine $line): string => (string) ($kinds[$line->item->tax_rate_id] ?? throw new \LogicException('An item without its tax rate.'));
+
+        // Tax by rate, with exempt, nil-rated and non-GST lines apart from
+        // a taxable 0%.
         foreach ($draft->lines as $line) {
-            $key = $line->tax->rate.'|'.$line->tax->cessRate;
-            $summary[$key] ??= ['rate' => $line->tax->rate, 'cess_rate' => $line->tax->cessRate, 'taxable_paise' => 0, 'cgst_paise' => 0, 'sgst_paise' => 0, 'igst_paise' => 0, 'cess_paise' => 0];
+            $key = $line->tax->rate.'|'.$line->tax->cessRate.'|'.$kindOf($line);
+            $summary[$key] ??= ['rate' => $line->tax->rate, 'cess_rate' => $line->tax->cessRate, 'tax_kind' => $kindOf($line), 'taxable_paise' => 0, 'cgst_paise' => 0, 'sgst_paise' => 0, 'igst_paise' => 0, 'cess_paise' => 0];
             $summary[$key]['taxable_paise'] += $line->tax->taxablePaise;
             $summary[$key]['cgst_paise'] += $line->tax->cgstPaise;
             $summary[$key]['sgst_paise'] += $line->tax->sgstPaise;
@@ -273,10 +308,9 @@ final class WebCounterController extends Controller
             $summary[$key]['cess_paise'] += $line->tax->cessPaise;
         }
 
-        $state = GstState::query()->find($draft->placeOfSupply);
-
         return [
             'date' => $draft->documentDate,
+            'document_kind' => DocumentKind::of(array_map($kindOf, $draft->lines)),
             'place_of_supply' => ['code' => $draft->placeOfSupply, 'name' => $state->name ?? $draft->placeOfSupply],
             'inter_state' => $draft->interState,
             'prices_include_tax' => $draft->pricesIncludeTax,
@@ -286,7 +320,9 @@ final class WebCounterController extends Controller
                 'hsn' => $line->item->hsn_code,
                 'uqc' => $line->unit->uqc_code,
                 'unit' => DefaultMasters::shownSymbol($line->unit->system_key, $line->unit->symbol),
+                'per_unit' => DefaultMasters::shownPerSymbol($line->unit->system_key, $line->unit->symbol),
                 'quantity' => Decimal::trim($line->quantity),
+                'tax_kind' => $kindOf($line),
                 'price_paise' => $line->price->pricePaise,
                 'gross_paise' => $line->tax->grossPaise,
                 'discount_paise' => $line->tax->lineDiscountPaise + $line->tax->billDiscountPaise,

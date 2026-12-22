@@ -135,6 +135,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - The web counter (ADR 0035):
   - A counter is a device counter or a web counter (`counters.kind`), chosen at creation and never changed. A web counter never gets a sign-up code or a device, and `/counter` never offers a device counter.
   - Who may bill there, and with what limit, only through `App\Counter\WebCounters` (`sales.bill` covering the counter); a user holding only `CounterAccess::PERMISSIONS` lands on `/counter`.
+  - A company without a GSTIN doesn't bill at `/counter` (ADR 0035 §9). Name the document (tax invoice, bill of supply, invoice-cum-bill of supply) only through `App\Sales\DocumentKind`, with its cases in `tests/Fixtures/document-kind.json`.
+  - `LandAfterSignIn` decides the first page after sign-in: `/counter` for counter-only users, the dashboard instead of a 403 for anyone else.
   - Until W2, `/counter/preview` works a bill out with `InvoiceBuilder` and saves nothing. Billing components, the key map (`COUNTER_KEYS`) and the receipt live in `packages/ui`; they translate through `UiTextProvider`, and no key with Ctrl, Alt or Meta, nor one the browser keeps, joins the map.
 - Support access (ADR 0024):
   - Change support sessions and elevations only through `App\SupportAccess\SupportAccess`. The Gate answers a Super Admin in support mode from `SupportContext`: reads (`*.view`, `reports.*`), plus a current approved elevation's permissions, nothing else.

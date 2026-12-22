@@ -22,7 +22,10 @@ const rice: CounterMatch = {
     unit: 'kg',
     decimals: 3,
     pack_id: null,
-    packs: [{ id: 'p-1', unit: 'bag', decimals: 0, factor: '25' }],
+    per_unit: 'kg',
+    packs: [
+        { id: 'p-1', unit: 'bag', per_unit: 'bag', decimals: 0, factor: '25' },
+    ],
 };
 
 const press = (key: string, more: Partial<KeyboardEvent> = {}) =>

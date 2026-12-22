@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after the web counter tests on staging, ADR 0035 §9)
+
+- **Counters and devices showed every counter as a counter app's.** The page now reads each counter's kind, so a web counter shows its badge and its link to `/counter`, and no "Create sign-up code".
+- **A business without a GSTIN was charged GST on a "Tax invoice".** `/counter` and its preview now refuse to bill for it, and say why, with a link to the business profile for those who may change it. Bills without tax for unregistered shops are an open decision.
+- **The receipt is titled by what the bill is:** a tax invoice when every line is taxable, a bill of supply when none is (no tax lines), and an invoice-cum-bill of supply when both are (CGST Rules 46, 46A, 49). The supplier's GSTIN is printed under the name. The rules have shared cases in `tests/Fixtures/document-kind.json`.
+- **"1 pc", not "1 pcs"**, on the bill's lines and the receipt, in English and Hindi.
+- **A round-off below zero shows as "−₹0.30"**, like a discount, on screen and on the receipt.
+- **While a change is worked out or refused**, the bill keeps its last good figures, dimmed and marked "updating…", instead of "…" and "—".
+- **The first page after sign-in.** A Cashier who signs in always lands on `/counter`, even if a back-office page was remembered from an earlier session. Anyone else whose remembered page they may no longer open goes to the dashboard instead of a refusal.
+- The "Add a counter" form has a proper heading, no longer crowding the first field.
+
 ### Added
 
 - **The web counter, first part (W1, ADR 0035 §8).** `/counter` is a full-screen billing page in the back office, online only. It shows the bill and saves nothing yet: W2 adds saving, numbering and printing after S3.

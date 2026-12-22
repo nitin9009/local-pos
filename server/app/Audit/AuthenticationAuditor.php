@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Audit;
 
 use App\Http\Middleware\EnforceAbsoluteSessionLifetime;
+use App\Http\Middleware\LandAfterSignIn;
 use App\Models\User;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Lockout;
@@ -31,6 +32,8 @@ final class AuthenticationAuditor
     {
         if (request()->hasSession()) {
             request()->session()->put(EnforceAbsoluteSessionLifetime::SESSION_KEY, now()->getTimestamp());
+            // The first page after sign-in is checked (ADR 0035 §9).
+            request()->session()->put(LandAfterSignIn::SESSION_KEY, true);
         }
 
         if ($event->user instanceof User) {

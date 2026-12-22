@@ -52,12 +52,20 @@ export function addToBill(
 }
 
 /** The unit a line is sold in: its pack's, or the item's own. */
-export function lineUnit(line: BillLine): { unit: string; decimals: number } {
+export function lineUnit(line: BillLine): {
+    unit: string;
+    perUnit: string;
+    decimals: number;
+} {
     const pack = line.match.packs.find((one) => one.id === line.packId);
 
     return pack === undefined
-        ? { unit: line.match.unit, decimals: line.match.decimals }
-        : { unit: pack.unit, decimals: pack.decimals };
+        ? {
+              unit: line.match.unit,
+              perUnit: line.match.per_unit,
+              decimals: line.match.decimals,
+          }
+        : { unit: pack.unit, perUnit: pack.per_unit, decimals: pack.decimals };
 }
 
 export function previewRequest(

@@ -12,6 +12,7 @@ import { formatCalendarDate } from '@/lib/dates';
 import { useTrans } from '@/lib/i18n';
 import { jsonCall } from '@/lib/json';
 import { dashboard, logout } from '@/routes';
+import { show as setupShow } from '@/routes/setup';
 import {
     items as itemsRoute,
     preview as previewRoute,
@@ -37,10 +38,12 @@ export default function CounterPage({
     counters,
     till,
     backOffice,
+    profileLink,
 }: {
     counters: CounterChoice[];
     till: Till | null;
     backOffice: boolean;
+    profileLink: boolean;
 }) {
     const { t, tc, locale } = useTrans();
     const text = useMemo(() => ({ t, tc }), [t, tc]);
@@ -141,7 +144,32 @@ export default function CounterPage({
                     </nav>
                 </header>
 
-                {till !== null ? (
+                {till !== null && !till.registered ? (
+                    <main className="mx-auto flex w-full max-w-xl flex-col gap-3">
+                        <h2 className="text-base font-medium">
+                            {t('This business can’t bill at the counter yet')}
+                        </h2>
+                        <p className="text-sm">
+                            {t(
+                                'It has no GSTIN, so it can’t charge GST or issue a tax invoice. Add the GSTIN to the business profile first.',
+                            )}
+                        </p>
+                        {profileLink ? (
+                            <Link
+                                href={setupShow()}
+                                className="text-sm font-medium underline underline-offset-4"
+                            >
+                                {t('Add the GSTIN in Business profile')}
+                            </Link>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                {t(
+                                    'Ask an Admin to add it under Business profile, in Set up your business.',
+                                )}
+                            </p>
+                        )}
+                    </main>
+                ) : till !== null ? (
                     <main className="flex min-h-0 flex-1 flex-col">
                         <BillingScreen
                             key={till.id}

@@ -1,7 +1,39 @@
 import { cn } from '../cn';
-import { formatRupees } from '../money';
-import { useUiText } from '../text';
-import type { PreviewBill, ReceiptHeader } from './types';
+import { formatRupees, signedRupees } from '../money';
+import { formatQuantity } from '../quantity';
+import { tk, useUiText } from '../text';
+import type { UiText } from '../text';
+import type {
+    DocumentKind,
+    PreviewBill,
+    PreviewLine,
+    ReceiptHeader,
+} from './types';
+
+/** The document's title (CGST Rules 46, 46A and 49). */
+export const DOCUMENT_TITLES: Record<DocumentKind, string> = {
+    tax_invoice: tk('Tax invoice'),
+    bill_of_supply: tk('Bill of supply'),
+    invoice_cum_bill_of_supply: tk('Invoice-cum-bill of supply'),
+};
+
+const NOT_TAXED: Record<string, string> = {
+    exempt: tk('Exempt'),
+    nil_rated: tk('Nil-rated'),
+    non_gst: tk('Non-GST'),
+};
+
+/** "GST 5%", or "Exempt", "Nil-rated" or "Non-GST" for a line without GST. */
+export function taxText(
+    line: Pick<PreviewLine, 'tax_kind' | 'rate'>,
+    t: UiText['t'],
+): string {
+    const notTaxed = NOT_TAXED[line.tax_kind];
+
+    return notTaxed !== undefined
+        ? t(notTaxed)
+        : t('GST :rate%', { rate: line.rate });
+}
 
 export type ReceiptPayment = {
     mode: string;
@@ -11,13 +43,15 @@ export type ReceiptPayment = {
 };
 
 /**
- * A receipt as the thermal printer will print it, with every particular
- * CGST Rule 46 asks of a tax invoice to a consumer: the supplier's name,
- * address and GSTIN; the number and date; each line's description, HSN
- * code, quantity and unit, value, discount and taxable value; the rate
- * and amount of each tax; the place of supply with its state; whether tax
- * is on reverse charge; and the supplier's signatory. W1 shows it for the
- * CA to review: nothing is saved, so the number is not given yet.
+ * A receipt as the thermal printer will print it, titled by what the bill
+ * is: a tax invoice (CGST Rule 46), a bill of supply when no line carries
+ * GST (Rule 49), or an invoice-cum-bill of supply when some do (Rule 46A).
+ * It carries the supplier's name, GSTIN and address; the number and date;
+ * each line's description, HSN code, quantity and unit, value, discount
+ * and taxable value; the rate and amount of each tax; the place of supply
+ * with its state; whether tax is on reverse charge; and the supplier's
+ * signatory. A bill of supply leaves out what concerns tax. W1 shows it
+ * for the CA to review: nothing is saved, so the number is not given yet.
  */
 export function ReceiptPreview({
     header,
@@ -38,6 +72,7 @@ export function ReceiptPreview({
     const { t } = useUiText();
     const totals = bill.totals;
     const levy = header.intra_state_levy;
+    const taxed = bill.document_kind !== 'bill_of_supply';
     const change =
         payment?.receivedPaise != null
             ? payment.receivedPaise - totals.total_paise
@@ -52,8 +87,13 @@ export function ReceiptPreview({
             )}
         >
             <header className="space-y-0.5 text-center">
-                <p className="text-sm font-semibold">{t('Tax invoice')}</p>
+                <p className="text-sm font-semibold">
+                    {t(DOCUMENT_TITLES[bill.document_kind])}
+                </p>
                 <p className="font-semibold">{header.name}</p>
+                {header.gstin !== null && (
+                    <p>{t('GSTIN: :gstin', { gstin: header.gstin })}</p>
+                )}
                 {header.legal_name !== header.name && (
                     <p>{header.legal_name}</p>
                 )}
@@ -66,9 +106,6 @@ export function ReceiptPreview({
                         )}
                     </p>
                 )}
-                {header.gstin !== null && (
-                    <p>{t('GSTIN: :gstin', { gstin: header.gstin })}</p>
-                )}
                 <p>
                     {t('State: :name (:code)', {
                         name: header.state_name,
@@ -78,21 +115,25 @@ export function ReceiptPreview({
             </header>
 
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 border-t border-dashed border-border pt-1">
-                <dt>{t('Invoice no.')}</dt>
+                <dt>{taxed ? t('Invoice no.') : t('Bill no.')}</dt>
                 <dd>{t('Given when saved')}</dd>
                 <dt>{t('Date')}</dt>
                 <dd>{formatDate(bill.date)}</dd>
                 <dt>{t('Counter')}</dt>
                 <dd>{counterName}</dd>
-                <dt>{t('Place of supply')}</dt>
-                <dd>
-                    {t(':name (:code)', {
-                        name: bill.place_of_supply.name,
-                        code: bill.place_of_supply.code,
-                    })}
-                </dd>
-                <dt>{t('Reverse charge')}</dt>
-                <dd>{t('No')}</dd>
+                {taxed && (
+                    <>
+                        <dt>{t('Place of supply')}</dt>
+                        <dd>
+                            {t(':name (:code)', {
+                                name: bill.place_of_supply.name,
+                                code: bill.place_of_supply.code,
+                            })}
+                        </dd>
+                        <dt>{t('Reverse charge')}</dt>
+                        <dd>{t('No')}</dd>
+                    </>
+                )}
             </dl>
 
             <ol className="mt-2 space-y-1.5 border-t border-dashed border-border pt-1">
@@ -101,9 +142,12 @@ export function ReceiptPreview({
                         <p className="font-semibold">{line.name}</p>
                         <p>
                             {t('HSN :hsn', { hsn: line.hsn ?? '—' })} ·{' '}
-                            {t(':quantity :unit (:uqc) × ₹:price', {
-                                quantity: line.quantity,
-                                unit: line.unit,
+                            {t(':quantity (:uqc) × ₹:price', {
+                                quantity: formatQuantity(
+                                    line.quantity,
+                                    line.unit,
+                                    line.per_unit,
+                                ),
                                 uqc: line.uqc,
                                 price: formatRupees(line.price_paise),
                             })}
@@ -122,9 +166,13 @@ export function ReceiptPreview({
                         )}
                         <p className="flex justify-between">
                             <span>
-                                {t('Taxable value, GST :rate%', {
-                                    rate: line.rate,
-                                })}
+                                {line.tax_kind === 'taxable'
+                                    ? t('Taxable value, :tax', {
+                                          tax: taxText(line, t),
+                                      })
+                                    : t('Value, :tax', {
+                                          tax: taxText(line, t),
+                                      })}
                                 {line.cess_rate !== '0' &&
                                     ` ${t('+ cess :rate%', { rate: line.cess_rate })}`}
                             </span>
@@ -143,9 +191,13 @@ export function ReceiptPreview({
                         <dd>−₹{formatRupees(totals.discount_paise)}</dd>
                     </>
                 )}
-                <dt>{t('Taxable value')}</dt>
-                <dd>₹{formatRupees(totals.taxable_paise)}</dd>
-                {bill.inter_state ? (
+                {taxed && (
+                    <>
+                        <dt>{t('Taxable value')}</dt>
+                        <dd>₹{formatRupees(totals.taxable_paise)}</dd>
+                    </>
+                )}
+                {!taxed ? null : bill.inter_state ? (
                     <>
                         <dt>{t('IGST')}</dt>
                         <dd>₹{formatRupees(totals.igst_paise)}</dd>
@@ -167,7 +219,7 @@ export function ReceiptPreview({
                 {totals.round_off_paise !== 0 && (
                     <>
                         <dt>{t('Round off')}</dt>
-                        <dd>₹{formatRupees(totals.round_off_paise)}</dd>
+                        <dd>{signedRupees(totals.round_off_paise)}</dd>
                     </>
                 )}
                 <dt className="text-sm font-semibold">{t('Total')}</dt>
@@ -176,49 +228,57 @@ export function ReceiptPreview({
                 </dd>
             </dl>
 
-            <table className="mt-2 w-full border-t border-dashed border-border pt-1 text-right">
-                <caption className="text-left">{t('Tax by rate')}</caption>
-                <thead>
-                    <tr>
-                        <th scope="col" className="text-left font-normal">
-                            {t('GST')}
-                        </th>
-                        <th scope="col" className="font-normal">
-                            {t('Taxable')}
-                        </th>
-                        {bill.inter_state ? (
-                            <th scope="col" className="font-normal">
-                                {t('IGST')}
+            {taxed && (
+                <table className="mt-2 w-full border-t border-dashed border-border pt-1 text-right">
+                    <caption className="text-left">{t('Tax by rate')}</caption>
+                    <thead>
+                        <tr>
+                            <th scope="col" className="text-left font-normal">
+                                {t('GST')}
                             </th>
-                        ) : (
-                            <>
-                                <th scope="col" className="font-normal">
-                                    {t('CGST')}
-                                </th>
-                                <th scope="col" className="font-normal">
-                                    {levy}
-                                </th>
-                            </>
-                        )}
-                    </tr>
-                </thead>
-                <tbody>
-                    {bill.tax_summary.map((row) => (
-                        <tr key={`${row.rate}|${row.cess_rate}`}>
-                            <td className="text-left">{row.rate}%</td>
-                            <td>{formatRupees(row.taxable_paise)}</td>
+                            <th scope="col" className="font-normal">
+                                {t('Taxable')}
+                            </th>
                             {bill.inter_state ? (
-                                <td>{formatRupees(row.igst_paise)}</td>
+                                <th scope="col" className="font-normal">
+                                    {t('IGST')}
+                                </th>
                             ) : (
                                 <>
-                                    <td>{formatRupees(row.cgst_paise)}</td>
-                                    <td>{formatRupees(row.sgst_paise)}</td>
+                                    <th scope="col" className="font-normal">
+                                        {t('CGST')}
+                                    </th>
+                                    <th scope="col" className="font-normal">
+                                        {levy}
+                                    </th>
                                 </>
                             )}
                         </tr>
-                    ))}
-                </tbody>
-            </table>
+                    </thead>
+                    <tbody>
+                        {bill.tax_summary.map((row) => (
+                            <tr
+                                key={`${row.rate}|${row.cess_rate}|${row.tax_kind}`}
+                            >
+                                <td className="text-left">
+                                    {row.tax_kind === 'taxable'
+                                        ? `${row.rate}%`
+                                        : taxText(row, t)}
+                                </td>
+                                <td>{formatRupees(row.taxable_paise)}</td>
+                                {bill.inter_state ? (
+                                    <td>{formatRupees(row.igst_paise)}</td>
+                                ) : (
+                                    <>
+                                        <td>{formatRupees(row.cgst_paise)}</td>
+                                        <td>{formatRupees(row.sgst_paise)}</td>
+                                    </>
+                                )}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
 
             {payment !== null && (
                 <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 border-t border-dashed border-border pt-1">

@@ -981,11 +981,11 @@ function CountersSection({
                 {...storeCounter.form()}
                 options={{ preserveScroll: true }}
                 resetOnSuccess
-                className="grid max-w-xl gap-2"
+                className="grid max-w-xl gap-2 rounded-xl border p-4"
             >
                 {({ processing, errors }) => (
                     <fieldset className="grid gap-2">
-                        <legend className="text-sm font-medium">
+                        <legend className="mb-3 text-base font-semibold">
                             {t('Add a counter')}
                         </legend>
                         <FormErrors />
@@ -1036,7 +1036,7 @@ function CountersSection({
                             aria-describedby="counter-kind-note"
                             data-field="kind"
                         >
-                            <legend className="text-sm font-medium">
+                            <legend className="mb-1 text-sm font-medium">
                                 {t('Where it bills')}
                             </legend>
                             <label className="flex items-center gap-2 text-sm">

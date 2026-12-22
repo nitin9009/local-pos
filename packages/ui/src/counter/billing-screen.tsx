@@ -5,7 +5,7 @@ import type {
     ReactNode,
 } from 'react';
 import { cn } from '../cn';
-import { formatRupees, rupeesToPaise } from '../money';
+import { formatRupees, rupeesToPaise, signedRupees } from '../money';
 import { formatQuantity, signedThousandths } from '../quantity';
 import { useUiText } from '../text';
 import {
@@ -19,13 +19,14 @@ import {
 } from './bill';
 import type { BillLine } from './bill';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
-import { ReceiptPreview } from './receipt-preview';
+import { ReceiptPreview, taxText } from './receipt-preview';
 import type {
     BillDiscount,
     CounterLookup,
     CounterMatch,
     PreviewAnswer,
     PreviewBill,
+    PreviewLine,
     PreviewRequest,
     Till,
 } from './types';
@@ -88,6 +89,12 @@ export function BillingScreen({
     const [message, setMessage] = useState<string | null>(null);
     const [panel, setPanel] = useState<Panel | null>(null);
     const [bill, setBill] = useState<PreviewBill | null>(null);
+    // The last figures the server worked out, by line: shown dimmed while
+    // a change is worked out or refused, rather than nothing.
+    const [good, setGood] = useState<{
+        byKey: Map<number, PreviewLine>;
+        totals: PreviewBill['totals'];
+    } | null>(null);
     const [errors, setErrors] = useState<Record<string, string> | null>(null);
     const [updating, setUpdating] = useState(false);
     const [unreachable, setUnreachable] = useState(false);
@@ -115,6 +122,7 @@ export function BillingScreen({
 
         if (lines.length === 0) {
             setBill(null);
+            setGood(null);
             setErrors(null);
             setUpdating(false);
             setUnreachable(false);
@@ -123,6 +131,7 @@ export function BillingScreen({
         }
 
         setUpdating(true);
+        const keys = lines.map((line) => line.key);
         preview(previewRequest(lines, billDiscount, mine)).then(
             (answer) => {
                 if (answer.seq !== seq.current) {
@@ -130,6 +139,22 @@ export function BillingScreen({
                 }
 
                 setBill(answer.bill);
+
+                if (answer.bill !== null) {
+                    const worked = answer.bill;
+                    setGood({
+                        byKey: new Map(
+                            keys.flatMap((key, index) => {
+                                const figures = worked.lines[index];
+
+                                return figures === undefined
+                                    ? []
+                                    : [[key, figures] as const];
+                            }),
+                        ),
+                        totals: worked.totals,
+                    });
+                }
                 setErrors(answer.errors);
                 setUpdating(false);
                 setUnreachable(false);
@@ -340,7 +365,9 @@ export function BillingScreen({
 
     const sorted = sortErrors(errors);
     const listId = `${ids}-matches`;
-    const totals = bill?.totals ?? null;
+    // Figures shown are the last good ones; dimmed until they are current.
+    const totals = good?.totals ?? null;
+    const stale = updating || errors !== null || unreachable;
 
     return (
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_22rem]">
@@ -443,9 +470,7 @@ export function BillingScreen({
                 >
                     {lines.map((line, index) => {
                         const unit = lineUnit(line);
-                        const figures = !updating
-                            ? bill?.lines[index]
-                            : undefined;
+                        const figures = good?.byKey.get(line.key);
                         const lineErrors = sorted.byLine.get(index) ?? [];
 
                         return (
@@ -468,13 +493,22 @@ export function BillingScreen({
                                 <span className="font-medium">
                                     {line.match.name}
                                 </span>
-                                <span className="text-right font-medium tabular-nums">
+                                <span
+                                    className={cn(
+                                        'text-right font-medium tabular-nums',
+                                        stale && 'opacity-60',
+                                    )}
+                                >
                                     {figures !== undefined
                                         ? `₹${formatRupees(figures.total_paise)}`
-                                        : '…'}
+                                        : t('updating…')}
                                 </span>
                                 <span className="text-muted-foreground">
-                                    {formatQuantity(line.quantity, unit.unit)}
+                                    {formatQuantity(
+                                        line.quantity,
+                                        unit.unit,
+                                        unit.perUnit,
+                                    )}
                                     {figures !== undefined &&
                                         ` × ₹${formatRupees(figures.price_paise)}`}
                                     {line.discount !== null &&
@@ -482,7 +516,9 @@ export function BillingScreen({
                                 </span>
                                 <span className="text-right text-muted-foreground tabular-nums">
                                     {figures !== undefined &&
-                                        t('GST :rate%', { rate: figures.rate })}
+                                        (stale
+                                            ? t('updating…')
+                                            : taxText(figures, t))}
                                 </span>
                                 {lineErrors.length > 0 && (
                                     <span
@@ -506,17 +542,30 @@ export function BillingScreen({
                     <h2 id={`${ids}-totals`} className="text-sm font-medium">
                         {t('Bill total')}
                     </h2>
-                    <p className="text-3xl font-semibold tabular-nums">
-                        {updating
-                            ? t('Updating…')
-                            : totals !== null
-                              ? `₹${formatRupees(totals.total_paise)}`
-                              : lines.length === 0
-                                ? '₹0'
-                                : '—'}
+                    <p
+                        className={cn(
+                            'text-3xl font-semibold tabular-nums',
+                            stale && totals !== null && 'opacity-60',
+                        )}
+                    >
+                        {totals !== null
+                            ? `₹${formatRupees(totals.total_paise)}`
+                            : lines.length === 0
+                              ? '₹0'
+                              : t('Updating…')}
                     </p>
-                    {!updating && totals !== null && (
-                        <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 text-sm tabular-nums">
+                    {stale && totals !== null && (
+                        <p className="text-sm text-muted-foreground">
+                            {t('updating…')}
+                        </p>
+                    )}
+                    {totals !== null && (
+                        <dl
+                            className={cn(
+                                'mt-2 grid grid-cols-[1fr_auto] gap-x-2 text-sm tabular-nums',
+                                stale && 'opacity-60',
+                            )}
+                        >
                             <dt>{t('Items')}</dt>
                             <dd>{lines.length}</dd>
                             {totals.discount_paise > 0 && (
@@ -543,7 +592,7 @@ export function BillingScreen({
                                 <>
                                     <dt>{t('Round off')}</dt>
                                     <dd>
-                                        ₹{formatRupees(totals.round_off_paise)}
+                                        {signedRupees(totals.round_off_paise)}
                                     </dd>
                                 </>
                             )}
@@ -661,7 +710,7 @@ export function BillingScreen({
                 {panel === 'payment' && (
                     <PaymentPanel
                         totalPaise={
-                            updating ? null : (totals?.total_paise ?? null)
+                            updating ? null : (bill?.totals.total_paise ?? null)
                         }
                         refused={errors !== null}
                         modes={till.payment_modes}

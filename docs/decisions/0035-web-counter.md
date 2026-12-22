@@ -120,6 +120,37 @@ Ctrl, Alt and Meta combinations never act, so the browser's own keys pass throug
 - `packages/ui` holds the billing screen, the key map, the receipt preview, and money and quantity formatting (`@/lib/money` and `@/lib/quantity` re-export them).
 - Shared components translate through a context (`UiTextProvider`). The app passes its own `t` and `tc`, and `TranslationsTest` scans `packages/ui` too.
 
+### 9. After the staging tests (amendment of 22 Dec 2026)
+
+Nitin tested W1 on staging as Admin and as the Cashier. These follow from that.
+
+**A business without a GSTIN doesn't bill, for now.**
+
+- An unregistered business can't charge GST or issue a tax invoice. `/counter` shows why instead of the billing screen, with a link to the business profile for those who may change it (`settings.manage`). `POST /counter/preview` refuses with the same reason.
+- **Open, for later:** support unregistered shops with bills that carry no tax (a bill of supply with no GST, or a plain cash memo), and post them without output tax. That needs the CA's view on the format and on posting. It is decided before a pilot shop without a GSTIN goes live.
+
+**The document is named by its lines (CGST Rules 46, 46A and 49).**
+
+- `App\Sales\DocumentKind` names it from each line's tax rate kind:
+  - every line taxable: a tax invoice;
+  - every line exempt, nil-rated or non-GST: a bill of supply;
+  - both: an invoice-cum-bill of supply.
+- It is pure, with its cases in `tests/Fixtures/document-kind.json`, which the counter app reads too. A taxable rate at 0% is still taxable.
+- The preview carries `document_kind`, each line's `tax_kind`, and tax by rate kept apart by kind. The receipt prints the title and the supplier's GSTIN right under the name. A bill of supply leaves out the taxable value, the taxes, the tax-by-rate table, the place of supply and reverse charge, and says "Bill no.".
+- **For W2:** Rule 46A is for buyers who aren't registered. When W2 adds the buyer, a registered buyer's mixed bill needs its own decision (a tax invoice and a bill of supply, or one document).
+
+**The first page after sign-in.**
+
+- Sign-in returns to the page last asked for, which may be one the user can't open now. `LandAfterSignIn` checks the first page after sign-in:
+  - a user who holds only the counter's rights always lands on `/counter`;
+  - anyone else whose remembered page answers 403 goes to the dashboard instead.
+
+**On screen and on the receipt.**
+
+- "1 pc", not "1 pcs": the unit's symbol for exactly one, in English and Hindi (`DefaultMasters::shownPerSymbol`), on the lines and the receipt.
+- A round-off below zero shows as "−₹0.30", like a discount.
+- While a change is worked out or refused, the last good figures stay on screen, dimmed, marked "updating…". A line not yet worked out says "updating…".
+
 ## Consequences
 
 - **Easier.**
