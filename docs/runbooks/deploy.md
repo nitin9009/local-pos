@@ -15,6 +15,7 @@ push to main → Deploy workflow (GitHub Actions)
        unpack → releases/<sha> · verify-release (lang/hi, built assets, …) ─ missing → not activated
        link shared .env and storage
        migrate as the owner user
+       hsn:import --if-changed (the bundled HSN/SAC master, as the owner, ADR 0026) ─ fails → not activated
        db:privileges:enforce (revoke cPanel's group-role grants, ADR 0016)
        db:privileges:check (the runtime user's effective rights) ─ fails → not activated
        permissions:sync (catalogue and system roles, ADR 0018) ─ fails → not activated
@@ -291,6 +292,7 @@ Counters' bills are stored and numbered when they arrive, then handed to the bil
 | `missing extensions: …` | The 8.4 CLI lacks extensions | Enable them in cPanel → Select PHP Version → Extensions |
 | `DB_OWNER_USERNAME is not set` | `shared/.env` is incomplete | Section 1.4 |
 | Migration error during **Prepare** | The migration failed | Nothing went live: `current` still serves the old release. Fix it in a new pull request |
+| `hsn:import failed` | A bundled HSN/SAC CSV is malformed (the message names the file and lines), or the owner credentials are missing | Nothing went live. Fix the CSVs in a new pull request (`docs/runbooks/hsn-import.md` §6) and deploy again |
 | Health check keeps reporting the **old SHA** | OPcache is still serving the old release | Run `touch ~/.lsphp_restart.txt`, wait a minute, and run Deploy again. If that doesn't help, ask the host how to reset OPcache for the account, and record the answer here (H5) |
 | Health check reports `"database":"fail"` | The database is unreachable or `.env` is wrong | Check `shared/storage/logs/laravel.log` |
 | Deploy succeeded with a warning "the host's bot protection answered the runner's public check instead of the app" | The host's bot protection (Imunify360 or LiteSpeed) sent the runner an HTML challenge page with a script, with HTTP 200, instead of `/up`'s JSON. The server-side check passed, so the release is live and healthy | Nothing to do for this deploy. Section 7 says what to ask the host |

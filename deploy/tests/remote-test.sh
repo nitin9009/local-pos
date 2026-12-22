@@ -46,13 +46,14 @@ make_release() { # sha [path-to-leave-out] -> uploads/<sha>.tar.gz, prints check
   local sha="$1" omit="${2:-}" src="$WORK/src-$1"
   rm -rf "$src"
   mkdir -p "$src/public/build" "$src/vendor/composer" "$src/storage/logs" "$src/bootstrap/cache" \
-    "$src/config" "$src/routes" "$src/resources/views" "$src/lang/hi"
+    "$src/config" "$src/routes" "$src/resources/views" "$src/lang/hi" "$src/database/data/hsn"
   echo "$sha" > "$src/REVISION"
   echo '<?php' > "$src/vendor/composer/platform_check.php"
   touch "$src/artisan" "$src/composer.json" "$src/vendor/autoload.php" "$src/bootstrap/app.php" \
     "$src/config/app.php" "$src/config/permissions.php" "$src/routes/web.php" "$src/routes/api.php" "$src/public/index.php" \
     "$src/public/build/manifest.json" "$src/resources/views/app.blade.php" "$src/lang/hi.json" \
-    "$src/lang/hi/auth.php" "$src/lang/hi/passwords.php" "$src/lang/hi/validation.php"
+    "$src/lang/hi/auth.php" "$src/lang/hi/passwords.php" "$src/lang/hi/validation.php" \
+    "$src/database/data/hsn/HSN_MSTR.csv" "$src/database/data/hsn/SAC_MSTR.csv"
   [[ -z "$omit" ]] || rm -rf "${src:?}/$omit"
   tar -czf "$LOCALPOS_APP_ROOT/uploads/$sha.tar.gz" -C "$src" .
   sha256sum "$LOCALPOS_APP_ROOT/uploads/$sha.tar.gz" | cut -d' ' -f1
@@ -76,8 +77,8 @@ check "remote.sh uses no process substitution <(...) or >(...)" \
 echo "== 1. first deploy of A"
 sum=$(make_release "$A"); run prepare "$A" "$sum" && run activate "$A"
 artisan_order="$(tr '\n' ' ' < "$STUB_ARTISAN_LOG")"
-check "prepare runs migrate, enforce, check, the pepper check, permissions:sync, then optimize; activate restarts workers and repairs (ADR 0016, 0018, 0021, 0023)" \
-    '[[ "$artisan_order" == "migrate db:privileges:enforce db:privileges:check pins:pepper-check permissions:sync optimize queue:restart db:privileges:check " ]]'
+check "prepare runs migrate, the HSN import, enforce, check, the pepper check, permissions:sync, then optimize; activate restarts workers and repairs (ADR 0016, 0018, 0021, 0023, 0026)" \
+    '[[ "$artisan_order" == "migrate hsn:import db:privileges:enforce db:privileges:check pins:pepper-check permissions:sync optimize queue:restart db:privileges:check " ]]'
 check "current is A" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $A ]]'
 check "no previous yet" '[[ ! -e $LOCALPOS_APP_ROOT/previous ]]'
 check "storage linked to shared" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/storage) == $LOCALPOS_APP_ROOT/shared/storage ]]'
@@ -122,6 +123,12 @@ echo "== 6b2. a failed PIN pepper check stops the release before it goes live (A
 sum=$(make_release "$C")
 check "prepare fails when pins:pepper-check fails" '! STUB_ARTISAN_FAIL=pins:pepper-check run prepare "$C" "$sum" 2>/dev/null'
 check "current unchanged after the failed pepper check" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
+
+echo "== 6b3. a failed HSN/SAC import stops the release before it goes live (ADR 0026)"
+sum=$(make_release "$C")
+check "prepare fails when hsn:import fails" '! STUB_ARTISAN_FAIL=hsn:import run prepare "$C" "$sum" 2>/dev/null'
+check "current unchanged after the failed import" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
+check "a release without the bundled master never goes live" 'sum=$(make_release "$C" database/data/hsn/SAC_MSTR.csv); out=$(run prepare "$C" "$sum" 2>&1); grep -q "missing: .*database/data/hsn/SAC_MSTR.csv" <<< "$out"'
 
 echo "== 6c. a release without its Hindi never goes live (ADR 0019)"
 sum=$(make_release "$C" lang/hi)
