@@ -47,7 +47,7 @@ A counter page in the existing Laravel and Inertia app can use that server work 
 ### 5. Printing
 
 - **There are 80 mm and 58 mm receipt views.** They are sized with CSS `@page`, carry the Rule 46 particulars, and use the thermal receipt's layout. They print through the browser and the Windows printer driver.
-- **A4 and A5 come from S8's PDF.**
+- **A4 and A5 come from S8's PDF.** Replaced on 23 Dec 2026 by §12: pages the browser prints, made in W2a, which S8 reprints.
 - **The deploy runbook will document** Chrome's `--kiosk-printing` for silent printing, and the driver's option to open the cash drawer.
 - **No QZ Tray or other print agent.** Nothing is installed on the shop's PC.
 - **The receipt page has no inline script.** Printing starts from a bundled script, so the CSP stays as it is.
@@ -190,15 +190,23 @@ Nitin answered the sample receipts' questions 3 to 7 (`docs/ca/sample-receipts.m
 - A new setting, `billing.bill_of_supply_series_format`, default `{CTR}/B{FY}/{SEQ:4}` (for example `WEB1/B2627/0001`, 15 characters; 16 with a 5-character counter code). A bill of supply is numbered from it; a tax invoice and an invoice-cum-bill of supply use the tax invoice series (`billing.series_format`).
 - `SeriesCheck` treats it like the other two formats: every possible number at most 16 characters with the company's longest codes, unique per year across the company's counters, and no prefix overlapping another document's series. `document_series` gets a bill of supply kind, `issue()` for web counters and `record()` for device counters (ADR 0037), with the same Rule 46 checks in the database.
 - **Four digits, like the credit notes'** (Nitin, 22 Dec 2026). With five, a counter code of 5 characters (the most allowed) would make 17 characters (`ABCDE/B2627/00001`), which `SeriesCheck` refuses. Four digits allow 9,999 bills of supply per counter a year; a busier counter's company sets a longer format with shorter counter codes.
-- This replaces §10's "a web counter numbers every document from its one series". It is built before W2 saves a bill.
+- This replaces §10's "a web counter numbers every document from its one series". Built before W2a saves a bill: the series also takes a counter device's bills of supply (pushed with the kind `bill_of_supply`), and a replaced PC's handover asks for its last bill of supply number.
 
 **A registered buyer's mixed bill is refused (question 4).** §10 stands.
 
 **B2B bills (question 5).** A bill to a registered buyer prints the buyer's name, address and GSTIN; the place of supply with the state's name and code; and an HSN code on every line (4 digits up to ₹5 crore aggregate turnover, 6 above), refusing a line without one. W2 builds it. **E-way bills for delivered goods over ₹50,000 are out of scope** for the counter.
 
-**The signatory (question 6).** A new setting, "Signatory name", printed under "Authorised signatory" on every receipt and A4 or A5 copy; left blank, the line is left out. After a B2B bill is saved, the counter offers an A4 copy to sign (S8's PDF; until S8, the browser's print of the receipt).
+**The signatory (question 6).** A new setting, "Signatory name", printed under "Authorised signatory" on every receipt and A4 or A5 copy; left blank, the line is left out. After a B2B bill is saved, the counter offers an A4 copy to sign (the browser-printed A4 page below).
 
 **Rule 46(f) (question 7).** W2 requires the buyer's name, address, delivery address, and state with its code when the bill's **total including tax** is ₹50,000 or more, for an unregistered buyer. The rule's wording is on the taxable value; the total including tax is never lower, so this never misses a bill the rule covers. The save refuses without them.
+
+### 12. W2a's prints and the UPI QR (Nitin, 23 Dec 2026)
+
+- **A4 and A5 copies are pages printed by the browser,** not PDFs made on the server. They use the self-hosted fonts and a CSS `@page` size, and the cashier prints them or saves them as PDF from the print dialog. No PDF library is added: the common PHP ones don't shape Hindi text. S8 reprints from the same pages.
+- **A PDF made on the server**, to send a bill by email or WhatsApp, is a decision for Phase 3 or later.
+- **The 80 mm and 58 mm receipts** both stay in W2a, as CSS page sizes of one receipt layout.
+- **The UPI QR** carries the shop's UPI ID (a new setting), its name and the bill's amount, as a standard UPI link (architecture §11, \[R46\]). The server draws it as SVG with `bacon/bacon-qr-code`, already installed with Fortify and added as a pinned direct dependency in W2a (ADR 0008 amendment of 23 Dec 2026). With no gateway yet (PAY-01, Phase 3), the cashier confirms the money arrived: "Check the money has arrived in your UPI app. Never accept a screenshot."
+- **The Tauri counter** draws its QR offline, so it needs its own QR generator. C0 names it in its package list.
 
 ## Consequences
 

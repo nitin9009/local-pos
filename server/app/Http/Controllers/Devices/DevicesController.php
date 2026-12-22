@@ -262,12 +262,14 @@ final class DevicesController extends Controller
     {
         $input = $request->validate([
             'last_invoice' => ['nullable', 'string', 'max:16'],
+            'last_bill_of_supply' => ['nullable', 'string', 'max:16'],
             'last_credit_note' => ['nullable', 'string', 'max:16'],
             'nothing_missing' => ['boolean'],
         ]);
 
         return $this->attemptChange(fn () => $this->handovers->record($user, $this->device($device), [
             'sales_invoice' => isset($input['last_invoice']) ? (string) $input['last_invoice'] : null,
+            'bill_of_supply' => isset($input['last_bill_of_supply']) ? (string) $input['last_bill_of_supply'] : null,
             'credit_note' => isset($input['last_credit_note']) ? (string) $input['last_credit_note'] : null,
         ], (bool) ($input['nothing_missing'] ?? false)), __('Last numbers recorded. The counter can approve its new device now.'), 'devices');
     }
@@ -298,7 +300,7 @@ final class DevicesController extends Controller
      * What the handover form needs: the first number of each series, as an
      * example of the format. Null for someone who may not record it.
      *
-     * @return array{invoice_example: string, credit_note_example: string}|null
+     * @return array{invoice_example: string, bill_of_supply_example: string, credit_note_example: string}|null
      */
     private function handoverForm(User $user, Device $device): ?array
     {
@@ -316,7 +318,7 @@ final class DevicesController extends Controller
             return $prefix.str_pad('1', $width, '0', STR_PAD_LEFT);
         };
 
-        return ['invoice_example' => $example('sales_invoice'), 'credit_note_example' => $example('credit_note')];
+        return ['invoice_example' => $example('sales_invoice'), 'bill_of_supply_example' => $example('bill_of_supply'), 'credit_note_example' => $example('credit_note')];
     }
 
     /**

@@ -76,8 +76,11 @@ it('refuses a code already used in the branch, or one that makes two counters sh
         // The default format has no {BR}: F1 at another branch would repeat F1's numbers.
         ->and(fn () => $this->counters->create($this->admin, $this->station, 'Front', 'F1'))->toThrow(InvalidArgumentException::class, 'could issue the same invoice number');
 
-    // With {BR} in both formats, the same code at another branch is fine.
+    // With {BR} in every format, the same code at another branch is fine.
     $this->service->set($this->admin, 'billing.series_format', $this->company, '{BR}{CTR}/{FY}/{SEQ:4}');
+    expect(fn () => $this->counters->create($this->admin, $this->station, 'Front', 'F1'))->toThrow(InvalidArgumentException::class, 'could issue the same bill of supply number');
+
+    $this->service->set($this->admin, 'billing.bill_of_supply_series_format', $this->company, '{BR}{CTR}B{FY}/{SEQ:4}');
     expect(fn () => $this->counters->create($this->admin, $this->station, 'Front', 'F1'))->toThrow(InvalidArgumentException::class, 'could issue the same credit note number');
 
     $this->service->set($this->admin, 'billing.credit_note_series_format', $this->company, '{BR}{CTR}R{FY}/{SEQ:4}');

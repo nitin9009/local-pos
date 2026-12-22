@@ -198,6 +198,7 @@ return [
         'item' => 'आइटम',
         'item_search' => 'आइटम की खोज',
         'kind' => 'तरह',
+        'last_bill_of_supply' => 'आख़िरी बिल ऑफ़ सप्लाई नंबर',
         'last_credit_note' => 'आख़िरी क्रेडिट नोट नंबर',
         'last_invoice' => 'आख़िरी इनवॉइस नंबर',
         'legal_name' => 'क़ानूनी नाम',

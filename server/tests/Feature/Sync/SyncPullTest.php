@@ -180,7 +180,7 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
             'has_pin' => true,
             'pin_version' => 1,
         ]])
-        ->and(array_keys($page['settings']))->toBe(['billing.series_format', 'billing.credit_note_series_format', 'billing.rounding', 'billing.payment_modes', 'printing.paper'])
+        ->and(array_keys($page['settings']))->toBe(['billing.series_format', 'billing.credit_note_series_format', 'billing.bill_of_supply_series_format', 'billing.rounding', 'billing.payment_modes', 'printing.paper'])
         ->and($page['settings']['billing.series_format'])->toBe('{CTR}/{FY}/{SEQ:5}')
         ->and($page['has_more'])->toBeFalse();
 

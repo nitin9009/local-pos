@@ -82,6 +82,20 @@ return [
             'counter' => true,
         ],
 
+        // CGST Rule 49: bills of supply have their own consecutive series
+        // per counter (ADR 0035 §11). "B" for bill of supply; four digits,
+        // so a 5-character counter code still fits in 16 characters.
+        'billing.bill_of_supply_series_format' => [
+            'label' => 'Bill of supply number format',
+            'group' => 'billing',
+            'type' => 'series_format',
+            'default' => '{CTR}/B{FY}/{SEQ:4}',
+            'scopes' => ['company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+            'counter' => true,
+        ],
+
         'billing.rounding' => [
             'label' => 'Round bill totals to',
             'group' => 'billing',

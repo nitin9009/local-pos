@@ -184,6 +184,22 @@ it('stores and numbers a bill on receipt, where it waits to post, and records th
     });
 });
 
+it('stores a bill of supply in its own series, beside the invoices', function () {
+    $invoice = puBill(1);
+    $supply = puBill(1, prefix: 'F1/B2627/', width: 4);
+
+    puPush(puBody([puEntry(1, 'sales_invoice', $invoice), puEntry(2, 'bill_of_supply', $supply)]))
+        ->assertOk()
+        ->assertJsonPath('accepted_through', 2)
+        ->assertJsonPath('results.1.result', 'stored');
+
+    puIn(function () use ($supply) {
+        expect(DeviceBill::query()->findOrFail($supply['id'])->only(['doc_type', 'number']))->toBe(['doc_type' => 'bill_of_supply', 'number' => 'F1/B2627/0001'])
+            ->and(DB::table('document_series')->where('counter_id', $this->counter->id)->orderBy('doc_type')->pluck('last_number', 'doc_type')->all())
+            ->toBe(['bill_of_supply' => 1, 'sales_invoice' => 1]);
+    });
+});
+
 it('gives the same answers to a batch sent again, and stores nothing twice', function () {
     $body = puBody([
         puEntry(1, 'sales_invoice', puBill(1)),

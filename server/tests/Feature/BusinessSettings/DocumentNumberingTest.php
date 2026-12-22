@@ -88,6 +88,18 @@ it('issues consecutive numbers and starts again on 1 April', function () {
         ->and(DB::table('document_numbers')->count())->toBe(5);
 });
 
+it('numbers bills of supply in their own series, apart from invoices, by the default format', function () {
+    $bill = fn (string $date): string => test()->numbering->issue(test()->counter, 'bill_of_supply', CarbonImmutable::parse($date));
+
+    expect(issueOn('2026-12-06'))->toBe('C1/2627/00001')
+        ->and($bill('2026-12-06'))->toBe('C1/B2627/0001')
+        ->and($bill('2026-12-07'))->toBe('C1/B2627/0002')
+        ->and(issueOn('2026-12-07'))->toBe('C1/2627/00002')
+        ->and($bill('2027-04-01'))->toBe('C1/B2728/0001')
+        ->and(DB::table('document_series')->where('doc_type', 'bill_of_supply')->orderBy('financial_year')->pluck('last_number', 'financial_year')->all())
+        ->toBe([2026 => 2, 2027 => 1]);
+});
+
 it('refuses a format that would make numbers longer than 16 characters', function () {
     // Stored before the rule existed, or by hand: the service would refuse it.
     (new SettingValue)->forceFill(['key' => 'billing.series_format', 'scope_type' => 'counter', 'scope_id' => $this->counter->id, 'value' => 'INVOICE/{BR}/{FY:-}/{SEQ:6}'])->save();
@@ -102,6 +114,14 @@ it('refuses a format that would make numbers longer than 16 characters', functio
 
     expect(fn () => test()->numbering->issue(test()->counter, 'credit_note', CarbonImmutable::parse('2026-12-06')))
         ->toThrow(InvalidArgumentException::class, 'Credit note numbers at Counter 1')
+        ->and(DB::table('document_numbers')->count())->toBe(0);
+
+    // So does a bill of supply series.
+    (new SettingValue)->forceFill(['key' => 'billing.bill_of_supply_series_format', 'scope_type' => 'counter', 'scope_id' => $this->counter->id, 'value' => 'SUPPLY/{BR}/{FY:-}/{SEQ:6}'])->save();
+    app(Settings::class)->forget();
+
+    expect(fn () => test()->numbering->issue(test()->counter, 'bill_of_supply', CarbonImmutable::parse('2026-12-06')))
+        ->toThrow(InvalidArgumentException::class, 'Bill of supply numbers at Counter 1')
         ->and(DB::table('document_numbers')->count())->toBe(0);
 });
 
