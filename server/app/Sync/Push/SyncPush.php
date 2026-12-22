@@ -311,7 +311,7 @@ final readonly class SyncPush
         ])->save();
 
         $outcome = match ($pushed->kind) {
-            PushEntry::SALES_INVOICE, PushEntry::CREDIT_NOTE => $this->bills->receive($device, $entry, $pushed),
+            PushEntry::SALES_INVOICE, PushEntry::BILL_OF_SUPPLY, PushEntry::CREDIT_NOTE => $this->bills->receive($device, $entry, $pushed),
             PushEntry::PIN_EVENT => $this->pins->record($device, $entry, $pushed, $memberships, $receivedAt),
             PushEntry::CUSTOMER => $this->customers->apply($device, $entry, $pushed),
             default => EntryOutcome::held(SyncHeldEntry::UNKNOWN_KIND, (string) __('The server doesn’t know entries of kind “:kind” yet.', ['kind' => $pushed->kind])),

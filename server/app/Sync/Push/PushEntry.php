@@ -16,13 +16,15 @@ final readonly class PushEntry
 {
     public const SALES_INVOICE = 'sales_invoice';
 
+    public const BILL_OF_SUPPLY = 'bill_of_supply';
+
     public const CREDIT_NOTE = 'credit_note';
 
     public const PIN_EVENT = 'pin_event';
 
     public const CUSTOMER = 'customer';
 
-    public const BILLS = [self::SALES_INVOICE, self::CREDIT_NOTE];
+    public const BILLS = [self::SALES_INVOICE, self::BILL_OF_SUPPLY, self::CREDIT_NOTE];
 
     /**
      * @param  array<array-key, mixed>  $data

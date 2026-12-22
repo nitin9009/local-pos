@@ -79,8 +79,12 @@ function dnDevice(Counter $counter, string $name, string $status = Device::STATU
 /** Records the bill $documentId (a new one if null) that $device numbered $seq. */
 function dnRecord(Device $device, int $seq, ?string $documentId = null, string $docType = 'sales_invoice', string $date = '2026-12-10', ?string $prefix = null, ?int $width = null): RecordedNumber
 {
-    $prefix ??= $docType === 'credit_note' ? 'C1/R2627/' : 'C1/2627/';
-    $width ??= $docType === 'credit_note' ? 4 : 5;
+    $prefix ??= match ($docType) {
+        'credit_note' => 'C1/R2627/',
+        'bill_of_supply' => 'C1/B2627/',
+        default => 'C1/2627/',
+    };
+    $width ??= $docType === 'sales_invoice' ? 5 : 4;
     $number = $prefix.str_pad((string) $seq, $width, '0', STR_PAD_LEFT);
 
     return DB::transaction(fn () => test()->numbering->record($device, $docType, $documentId ?? (string) Str::uuid7(), CarbonImmutable::parse($date), $number, $prefix, $seq));
@@ -186,22 +190,27 @@ it('tells the Admins once when a series reaches 90% of its highest number', func
         ->and(json_decode((string) DB::table('notices')->where('kind', 'numbers.nearly_full')->value('data'), true))->toMatchArray(['number' => 'C1/2627/90', 'highest' => 'C1/2627/99']);
 });
 
-it('numbers credit notes in their own series, 16 characters with a 5-character counter code', function () {
+it('numbers credit notes and bills of supply in their own series, 16 characters with a 5-character counter code', function () {
     $gwalior = app(CounterService::class)->create($this->admin, $this->branch, 'Gwalior 1', 'gwl01');
     $device = dnDevice($gwalior, 'Gwalior PC');
 
     expect($gwalior->code)->toBe('GWL01')
         ->and(dnRecord($device, 1, docType: 'credit_note', prefix: 'GWL01/R2627/')->number)->toBe('GWL01/R2627/0001')
         ->and(dnRecord($device, 1, prefix: 'GWL01/2627/')->number)->toBe('GWL01/2627/00001')
-        ->and(DB::table('document_series')->where('counter_id', $gwalior->id)->orderBy('doc_type')->pluck('doc_type')->all())->toBe(['credit_note', 'sales_invoice'])
+        ->and(dnRecord($device, 1, docType: 'bill_of_supply', prefix: 'GWL01/B2627/')->number)->toBe('GWL01/B2627/0001')
+        ->and(DB::table('document_series')->where('counter_id', $gwalior->id)->orderBy('doc_type')->pluck('doc_type')->all())->toBe(['bill_of_supply', 'credit_note', 'sales_invoice'])
         ->and(fn () => app(CounterService::class)->create($this->admin, $this->branch, 'Too long', 'GWL012'))->toThrow(InvalidArgumentException::class, '1 to 5 letters or digits');
 });
 
-it('refuses a credit note prefix that overlaps an invoice prefix, and a format too long for the longest counter code', function () {
+it('refuses a credit note or bill of supply prefix that overlaps another series, and a format too long for the longest counter code', function () {
     $service = app(SettingsService::class);
 
     expect(fn () => $service->set($this->admin, 'billing.credit_note_series_format', $this->company, '{CTR}/{FY}/{SEQ:4}'))
-        ->toThrow(InvalidArgumentException::class, 'could look like invoice numbers');
+        ->toThrow(InvalidArgumentException::class, 'could look like invoice numbers')
+        ->and(fn () => $service->set($this->admin, 'billing.bill_of_supply_series_format', $this->company, '{CTR}/{FY}/{SEQ:4}'))
+        ->toThrow(InvalidArgumentException::class, 'Bill of supply numbers at Counter 1')
+        ->and(fn () => $service->set($this->admin, 'billing.bill_of_supply_series_format', $this->company, '{CTR}/R{FY}/{SEQ:4}'))
+        ->toThrow(InvalidArgumentException::class, 'could look like bill of supply numbers');
 
     // C1's own code is 2 characters: 14 with it, but 17 with the company's longest (5).
     app(CounterService::class)->create($this->admin, $this->branch, 'Gwalior 1', 'GWL01');
@@ -264,7 +273,7 @@ it('hands over with the last printed number: the new device starts after it, the
 
     app(CounterHandovers::class)->record($this->admin, $old, ['sales_invoice' => 'c1/2627/00007', 'credit_note' => null], true);
 
-    expect(DB::table('counter_handovers')->orderBy('doc_type')->pluck('cutoff', 'doc_type')->all())->toBe(['credit_note' => 1, 'sales_invoice' => 7])
+    expect(DB::table('counter_handovers')->orderBy('doc_type')->pluck('cutoff', 'doc_type')->all())->toBe(['bill_of_supply' => 0, 'credit_note' => 1, 'sales_invoice' => 7])
         ->and(dnGaps())->toBe([['C1/2627/00004', 'C1/2627/00007', 4, 'lost_with_device', 'Front PC']]);
 
     // The new device starts after 7.
@@ -305,7 +314,7 @@ it('hands over with nothing missing: the cutoff is the last number recorded, and
 
     $handovers->record($this->admin, $old, [], true);
 
-    expect(DB::table('counter_handovers')->orderBy('doc_type')->pluck('cutoff', 'doc_type')->all())->toBe(['credit_note' => 0, 'sales_invoice' => 2])
+    expect(DB::table('counter_handovers')->orderBy('doc_type')->pluck('cutoff', 'doc_type')->all())->toBe(['bill_of_supply' => 0, 'credit_note' => 0, 'sales_invoice' => 2])
         ->and(DB::table('document_number_gaps')->count())->toBe(0)
         ->and(dnRecord($old, 3)->reason)->toBe(DocumentNumberConflict::AFTER_HANDOVER)
         ->and(dnGaps())->toBe([]);
@@ -317,10 +326,10 @@ it('shows a replaced PC on the Devices page and records its handover there', fun
 
     $this->actingAs($this->admin)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->where('devices.0.awaits_handover', true)
-        ->where('devices.0.handover', ['invoice_example' => 'C1/2627/00001', 'credit_note_example' => 'C1/R2627/0001']));
+        ->where('devices.0.handover', ['invoice_example' => 'C1/2627/00001', 'bill_of_supply_example' => 'C1/B2627/0001', 'credit_note_example' => 'C1/R2627/0001']));
 
-    $this->actingAs($this->admin)->post(route('devices.handover', $this->device->id), ['last_invoice' => '', 'last_credit_note' => ''])
-        ->assertSessionHasErrors(['last_invoice', 'last_credit_note']);
+    $this->actingAs($this->admin)->post(route('devices.handover', $this->device->id), ['last_invoice' => '', 'last_bill_of_supply' => '', 'last_credit_note' => ''])
+        ->assertSessionHasErrors(['last_invoice', 'last_bill_of_supply', 'last_credit_note']);
 
     $this->actingAs($this->admin)->post(route('devices.handover', $this->device->id), ['last_invoice' => 'C1/2627/00003', 'nothing_missing' => '1'])
         ->assertSessionHasNoErrors();

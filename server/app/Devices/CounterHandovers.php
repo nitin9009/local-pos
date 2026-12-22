@@ -46,6 +46,7 @@ final readonly class CounterHandovers
     /** The form's field for each document type's last number. */
     public const FIELDS = [
         'sales_invoice' => 'last_invoice',
+        'bill_of_supply' => 'last_bill_of_supply',
         'credit_note' => 'last_credit_note',
     ];
 

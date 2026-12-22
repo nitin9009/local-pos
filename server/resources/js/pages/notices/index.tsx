@@ -188,6 +188,7 @@ function NoticeText({ notice }: { notice: Notice }) {
         highest: String(notice.data.highest ?? ''),
     };
     const creditNote = notice.data.doc_type === 'credit_note';
+    const billOfSupply = notice.data.doc_type === 'bill_of_supply';
 
     if (notice.kind === 'numbers.quarantined') {
         return (
@@ -225,10 +226,15 @@ function NoticeText({ notice }: { notice: Notice }) {
                           ':counter has used 90% of this year’s credit note numbers: it has reached :number, and the last is :highest. Widen the running number in the format before it runs out.',
                           numbers,
                       )
-                    : t(
-                          ':counter has used 90% of this year’s invoice numbers: it has reached :number, and the last is :highest. Widen the running number in the format before it runs out.',
-                          numbers,
-                      )}
+                    : billOfSupply
+                      ? t(
+                            ':counter has used 90% of this year’s bill of supply numbers: it has reached :number, and the last is :highest. Widen the running number in the format before it runs out.',
+                            numbers,
+                        )
+                      : t(
+                            ':counter has used 90% of this year’s invoice numbers: it has reached :number, and the last is :highest. Widen the running number in the format before it runs out.',
+                            numbers,
+                        )}
             </p>
         );
     }

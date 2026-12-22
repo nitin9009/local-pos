@@ -57,7 +57,11 @@ type Device = {
     reason: string | null;
     awaits_handover: boolean;
     /** Only for someone who may record the handover (ADR 0037). */
-    handover: { invoice_example: string; credit_note_example: string } | null;
+    handover: {
+        invoice_example: string;
+        bill_of_supply_example: string;
+        credit_note_example: string;
+    } | null;
     /** A counter device's sync (ADR 0039); null for one never approved. */
     sync: DeviceSync | null;
     attention: 'sequence_conflict' | null;
@@ -500,6 +504,34 @@ function ReplacedDevice({ device }: { device: Device }) {
                             </div>
                             <div className="grid gap-2">
                                 <Label
+                                    htmlFor={`last-bill-of-supply-${device.id}`}
+                                >
+                                    {t(
+                                        'Last bill of supply number on its receipts',
+                                    )}
+                                </Label>
+                                <Input
+                                    id={`last-bill-of-supply-${device.id}`}
+                                    name="last_bill_of_supply"
+                                    maxLength={16}
+                                    autoComplete="off"
+                                    aria-describedby={`last-bill-of-supply-${device.id}-hint`}
+                                />
+                                <p
+                                    id={`last-bill-of-supply-${device.id}-hint`}
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    {t('Like :example', {
+                                        example: form.bill_of_supply_example,
+                                    })}
+                                </p>
+                                <InputError
+                                    id={`last-bill-of-supply-${device.id}-error`}
+                                    message={errors.last_bill_of_supply}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label
                                     htmlFor={`last-credit-note-${device.id}`}
                                 >
                                     {t(
@@ -824,6 +856,10 @@ function heldKind(
             return entry.number
                 ? t('Invoice :number', { number: entry.number })
                 : t('Invoice');
+        case 'bill_of_supply':
+            return entry.number
+                ? t('Bill of supply :number', { number: entry.number })
+                : t('Bill of supply');
         case 'credit_note':
             return entry.number
                 ? t('Credit note :number', { number: entry.number })

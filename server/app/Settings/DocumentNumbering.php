@@ -25,7 +25,8 @@ use LogicException;
  *
  * A counter's series is numbered one of two ways, never both:
  *  - issue(): the server takes the next number, for server documents and
- *    web counters. The counter's format (billing.series_format, or
+ *    web counters. The counter's format (billing.series_format,
+ *    billing.bill_of_supply_series_format or
  *    billing.credit_note_series_format) is expanded for the document's
  *    date: the financial year (April to March) and the branch and counter
  *    codes give the prefix; the running number comes from the
@@ -45,10 +46,11 @@ use LogicException;
 final readonly class DocumentNumbering
 {
     /** Counter-numbered types, and the setting that formats each. */
-    public const TYPES = ['sales_invoice', 'credit_note'];
+    public const TYPES = ['sales_invoice', 'bill_of_supply', 'credit_note'];
 
     public const FORMAT_KEYS = [
         'sales_invoice' => 'billing.series_format',
+        'bill_of_supply' => 'billing.bill_of_supply_series_format',
         'credit_note' => 'billing.credit_note_series_format',
     ];
 
@@ -101,9 +103,11 @@ final readonly class DocumentNumbering
         if (strlen($prefix) + $width > SeriesFormat::MAX_LENGTH) {
             $where = ['counter' => $counter->name, 'branch' => $counter->branch->name, 'length' => strlen($prefix) + $width];
 
-            throw new InvalidArgumentException($docType === 'credit_note'
-                ? (string) __('Credit note numbers at :counter, :branch would be :length characters; the GST limit is 16.', $where)
-                : (string) __('Invoice numbers at :counter, :branch would be :length characters; the GST limit is 16.', $where));
+            throw new InvalidArgumentException(match ($docType) {
+                'credit_note' => (string) __('Credit note numbers at :counter, :branch would be :length characters; the GST limit is 16.', $where),
+                'bill_of_supply' => (string) __('Bill of supply numbers at :counter, :branch would be :length characters; the GST limit is 16.', $where),
+                default => (string) __('Invoice numbers at :counter, :branch would be :length characters; the GST limit is 16.', $where),
+            });
         }
 
         $series = $this->lockSeries($counter->tenant_id, $counter->branch->company_id, $docType, $year, $prefix, 'server', $counter->id, $width);

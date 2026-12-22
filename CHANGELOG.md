@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (before W2a)
+
+- **Bills of supply have their own series per counter** (ADR 0035 §11, CGST Rule 49): a new setting, "Bill of supply number format", default `{CTR}/B{FY}/{SEQ:4}` (WEB1/B2627/0001; 16 characters with a 5-character counter code). `DocumentNumbering` numbers them by `issue()` at web counters and `record()` from a counter's device, and the database checks them like the other series. The series check refuses a format whose numbers could match an invoice's or a credit note's. A counter device may push bills of supply, and replacing its PC asks for its last bill of supply number too. W2a uses the series when it saves a bill.
+
+### Documentation
+
+- **The Phase 2 plan's order from S3 on:** three small PRs (the bill of supply series, the signatory name, the band warning), then W2a (saving and printing at the web counter), then S4, W2b (returns at the web counter), S5, S8 and S7b. W2 is split into W2a and W2b.
+
 ### Added (S3: posting a sale, ADR 0040)
 
 - **A saved invoice posts as a sale voucher** through `PostingService::postSale`, in the transaction that saves it, by the user or device that issued it, numbered with the invoice's own number. Payments go by mode (Cash, UPI awaiting settlement, Cards awaiting settlement, or Customers naming the party), Sales one line per rate, kind (taxable, exempt, nil-rated, non-GST), B2B or B2C and place of supply, output CGST, SGST, IGST and cess per rate, and Round-off. Each goods line moves its cost from Stock to the new Cost of goods sold account at weighted average (the saved cost with nothing on hand), one move per variant from the branch's main godown. Posting the same invoice again returns the first voucher; a sale is never reversed, only credited (S4).

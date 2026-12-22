@@ -203,6 +203,7 @@ return [
         'item' => 'item',
         'item_search' => 'item search text',
         'kind' => 'kind',
+        'last_bill_of_supply' => 'last bill of supply number',
         'last_credit_note' => 'last credit note number',
         'last_invoice' => 'last invoice number',
         'legal_name' => 'legal name',
