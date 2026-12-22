@@ -103,10 +103,14 @@ function bill(kind: DocumentKind, lines: PreviewLine[]): PreviewBill {
     };
 }
 
-function receipt(kind: DocumentKind, lines: PreviewLine[]): HTMLElement {
+function receipt(
+    kind: DocumentKind,
+    lines: PreviewLine[],
+    address = header.address,
+): HTMLElement {
     render(
         <ReceiptPreview
-            header={header}
+            header={{ ...header, address }}
             bill={bill(kind, lines)}
             counterName="Web 1"
             paper="80mm"
@@ -147,6 +151,15 @@ describe('ReceiptPreview', () => {
         expect(article.textContent).toContain('Reverse charge');
         expect(article.textContent).toContain('1 pc (PCS) × ₹799');
         expect(article.textContent).toContain('−₹0.30');
+        expect(article.textContent).toContain('12 MG Road, Pune 411001');
+    });
+
+    it('says where an Admin adds a missing address: Settings → Business profile', () => {
+        const article = receipt('tax_invoice', [shirt], '');
+
+        expect(headerLines(article)).toContain(
+            'No address set. An Admin adds it in Settings → Business profile.',
+        );
     });
 
     it('titles an all-exempt bill a bill of supply, without tax', () => {
