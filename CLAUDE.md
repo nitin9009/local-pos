@@ -113,6 +113,11 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Device API routes go behind `device:<ability>` (`AuthenticateDevice`), never `auth:sanctum`; abilities live in `DeviceAbility`.
   - Before a device proves its key, refuse with the same `DeviceRefused` answer whatever the cause. Never log codes, nonces, signatures or tokens.
   - A counter has one approved device at a time (ADR 0037). A replacement is approved only after the old one is revoked and an Admin has recorded its last numbers through `CounterHandovers` (`devices.handover`, Admin only).
+- Counter sync (ADR 0038):
+  - What a counter pulls is listed in `App\Sync\SyncTables`, and served only by `SyncPull` (`GET /api/v1/sync/pull`, `device:sync`).
+  - Each synced table has `sync_seq` and `sync_xid` (set by its `sync_stamp` trigger, never by code), indexes on both, and an entry in `PrivilegeGuard::TRIGGERS`. It is either archive-only (`NEVER_DELETE`) or tombstoned. `SyncTablesTest` enforces this.
+  - Never send cost or margin to a counter, nor a party's email or address. Cashiers (the revocations) and settings go in full on every pull's first page.
+  - Cursors are sealed by `SyncCursors` (a key derived from `APP_KEY` with the label "sync-cursor") and bound to the device and the business's sync epoch. Anything else gets `full_resync`. After a database restore, run `sync:reset --all` (deploy runbook §5).
 - Cashier PINs (ADR 0023):
   - Hash only through `PinHasher`: bcrypt over hex HMAC, never raw binary. Change PINs only through `CashierPins` and sign in only through `CounterSessions`.
   - Peppers are `PIN_PEPPER_V{n}` in `.env` only. Never change or remove one outside the rotation in the deploy runbook.

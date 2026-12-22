@@ -45,6 +45,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0035](0035-web-counter.md) | A web counter, online only, in the back office | Accepted |
 | [0036](0036-sales-invoice-tax.md) | Sales invoices: how tax and totals are worked out | Accepted |
 | [0037](0037-device-issued-numbers.md) | Device-issued invoice numbers: record, quarantine, one device per counter, handover | Accepted |
+| [0038](0038-sync-pull.md) | Sync API: what a counter pulls; the cursor, overlap window, revocations, full resync | Accepted |
 
 ## Template
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Database\Privileges;
 
 use App\Database\TableGuards;
+use App\Sync\SyncTables;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
@@ -113,6 +114,8 @@ class PrivilegeGuard
     public const SEQUENCE_EXCEPTIONS = [
         // Created by `migrate` before the first migration grants anything.
         'migrations_id_seq' => [],
+        // Used only by the sync_stamp trigger, as its owner (ADR 0038).
+        'sync_seq' => [],
     ];
 
     /** Functions the runtime user must be able to call. */
@@ -154,6 +157,8 @@ class PrivilegeGuard
         'stock_adjustments_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['stock_adjustments']],
         'sales_invoices_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoices']],
         'sales_invoice_lines_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoice_lines']],
+        // What a counter pulls (ADR 0038): every insert and update gets the next sync_seq and its transaction's ID.
+        'sync_stamp' => ['function' => 'stamp_sync_version', 'tables' => SyncTables::TABLES],
     ];
 
     public const REQUIRED_FUNCTIONS = [
@@ -409,6 +414,11 @@ class PrivilegeGuard
                 if (in_array($table, $guardedTables, true) && ! isset($guarded[$table][$guard])) {
                     $problems[] = "table {$table} has no {$guard} trigger";
                 }
+            }
+
+            // Without it, counters would never hear of the table's changes.
+            if (in_array($table, SyncTables::TABLES, true) && ! isset($guarded[$table]['sync_stamp'])) {
+                $problems[] = "table {$table} has no sync_stamp trigger";
             }
         }
 

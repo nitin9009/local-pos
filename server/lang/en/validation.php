@@ -163,6 +163,7 @@ return [
         'counter_id' => 'counter',
         'credit_days' => 'credit days',
         'credit_limit' => 'credit limit',
+        'cursor' => 'sync cursor',
         'current_password' => 'current password',
         'current_pin' => 'current PIN',
         'date' => 'date',

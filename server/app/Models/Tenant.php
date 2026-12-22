@@ -48,6 +48,19 @@ class Tenant extends BaseTenant
      * Runs $callback as this tenant and always restores the previous context,
      * even when the callback throws (stancl's own run() doesn't).
      */
+    /**
+     * The business's sync epoch (ADR 0038 §4), kept in `data`: a counter
+     * whose cursor carries another starts again from zero. Empty until
+     * the first reset; each reset sets a new UUIDv7, so restoring an older
+     * backup can't bring back an epoch a counter already holds.
+     */
+    public function syncEpoch(): string
+    {
+        $epoch = $this->getAttribute('sync_epoch');
+
+        return is_string($epoch) ? $epoch : '';
+    }
+
     public function run(callable $callback): mixed
     {
         return app(TenantContext::class)->run($this, Closure::fromCallable($callback));

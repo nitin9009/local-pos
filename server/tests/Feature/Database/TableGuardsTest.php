@@ -97,6 +97,7 @@ it('pins the trigger allowlist', function () {
         'stock_adjustments_immutable',
         'sales_invoices_immutable',
         'sales_invoice_lines_immutable',
+        'sync_stamp',
     ]);
 });
 

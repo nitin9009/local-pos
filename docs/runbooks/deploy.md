@@ -238,8 +238,9 @@ JetBackup in cPanel keeps backups of the home directory (including `~/apps/local
 1. Maintenance mode: `cd ~/apps/local-pos/current && /usr/local/bin/php artisan down`
 2. cPanel → **JetBackup → Database Backups** → choose `adaptiv1_pos` and the restore point → **Restore**.
 3. Bring the schema up to the live release, if the backup is older: `php artisan migrate --database=pgsql_owner --force`
-4. `php artisan up`, then check `/up`.
-5. If the restore recreated the database, check its permissions again: host check H4, plus the `REVOKE CONNECT, TEMPORARY ON DATABASE adaptiv1_pos FROM PUBLIC` step (ADR 0006).
+4. Make every counter pull again from zero (ADR 0038 §4): `php artisan sync:reset --all --reason="Database restored to <restore point>"`. The restored sync sequence and snapshots no longer match what the counters hold, so without this they could miss changes.
+5. `php artisan up`, then check `/up`.
+6. If the restore recreated the database, check its permissions again: host check H4, plus the `REVOKE CONNECT, TEMPORARY ON DATABASE adaptiv1_pos FROM PUBLIC` step (ADR 0006).
 
 **Shared files** (`.env`, storage): JetBackup → **File Backups** → restore `apps/local-pos/shared`.
 
