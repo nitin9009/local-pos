@@ -29,7 +29,10 @@ use App\Sales\InvoiceRequestLine;
 use App\Sales\InvoiceStore;
 use App\Settings\Gstin;
 use App\Settings\Settings;
+use App\Support\Decimal;
 use App\Support\FieldErrors;
+use App\Tax\HsnImport;
+use App\Tax\TaxRates;
 use App\Tax\TaxRateService;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -44,7 +47,18 @@ use Illuminate\Support\Str;
  * for a price that includes tax, half up.
  */
 
+const INVOICE_HSN_CODES = ['3401', '1006', '7318'];
+
 beforeEach(function () {
+    // The HSN library is a platform table only the owner role writes; these
+    // codes are committed for the test and removed afterwards (as ItemHsnTest).
+    $library = DB::connection(HsnImport::CONNECTION)->table('hsn_codes');
+    $library->insertOrIgnore([
+        ['code' => '3401', 'kind' => 'hsn', 'description' => 'SOAP', 'chapter' => '34', 'heading' => '3401', 'subheading' => null],
+        ['code' => '1006', 'kind' => 'hsn', 'description' => 'RICE', 'chapter' => '10', 'heading' => '1006', 'subheading' => null],
+        ['code' => '7318', 'kind' => 'hsn', 'description' => 'SCREWS, BOLTS, NUTS', 'chapter' => '73', 'heading' => '7318', 'subheading' => null],
+    ]);
+
     $this->travelTo(CarbonImmutable::parse('2026-12-10 12:00', 'Asia/Kolkata'));
 
     $this->tenant = tenantWithRoles('Billing shop');
@@ -68,6 +82,16 @@ beforeEach(function () {
     foreach ($set as $key => $value) {
         $this->{$key} = $value;
     }
+});
+
+afterEach(function () {
+    $runtime = DB::connection();
+
+    while ($runtime->transactionLevel() > 0) {
+        $runtime->rollBack();
+    }
+
+    DB::connection(HsnImport::CONNECTION)->table('hsn_codes')->whereIn('code', INVOICE_HSN_CODES)->delete();
 });
 
 function ibGstin(string $first14): string
@@ -292,15 +316,26 @@ it('saves an invoice exactly as built, and a later rate change or a reprint neve
             ])
             ->and([$line->tax_rate, $line->cess_rate])->toBe(['18.0000', '0.0000']);
 
-        // The rate goes up from 15 December. A bill built after that is taxed at 28%; the saved one isn't.
-        app(TaxRateService::class)->addVersion($this->owner, TaxRate::query()->where('system_key', 'gst_18')->sole(), '28', '2026-12-15');
-        $this->travelTo(CarbonImmutable::parse('2026-12-16 12:00', 'Asia/Kolkata'));
-        $after = ibBuild($this->counter, [new InvoiceRequestLine(ibVariant($this->soap), '2')], date: '2026-12-16');
+        // The rate goes up to 28% from tomorrow. The database refuses a
+        // backdated version by its own clock, not the test's, so tomorrow is
+        // the database's tomorrow in India.
+        $gst18 = TaxRate::query()->where('system_key', 'gst_18')->sole();
+        $tomorrow = (string) DB::scalar("SELECT ((now() AT TIME ZONE 'Asia/Kolkata')::date + 1)::text");
+        app(TaxRateService::class)->addVersion($this->owner, $gst18, '28', $tomorrow);
+
+        // And the soap itself moves to 5%: a bill built now is taxed at 5%.
+        app(ItemService::class)->update($this->owner, $this->soap, [
+            'name' => 'Neem soap', 'category_id' => null, 'brand_id' => null, 'hsn_code' => '3401',
+            'tax_rate_id' => TaxRate::query()->where('system_key', 'gst_5')->sole()->id, 'prices_include_tax' => true,
+        ]);
+        $after = ibBuild($this->counter, [new InvoiceRequestLine(ibVariant($this->soap), '2')]);
 
         $reprinted = SalesInvoiceLine::query()->whereKey($line->id)->sole();
 
-        expect($after->lines[0]->tax->rate)->toBe('28')
+        expect(Decimal::trim(app(TaxRates::class)->on($gst18, $tomorrow)->rate ?? ''))->toBe('28')
+            ->and($after->lines[0]->tax->rate)->toBe('5')
             ->and($reprinted->tax_rate)->toBe('18.0000')
+            ->and($reprinted->tax_rate_id)->toBe($gst18->id)
             ->and($reprinted->tax_rate_version_id)->toBe($version->id)
             ->and($reprinted->cgst_paise)->toBe(1_525);
 
