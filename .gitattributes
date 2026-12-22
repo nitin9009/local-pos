@@ -20,3 +20,6 @@
 *.pdf binary
 *.xlsx binary
 *.zip binary
+
+# The bundled HSN/SAC master: byte-exact, so its recorded SHA-256s hold.
+server/database/data/hsn/*.csv -text

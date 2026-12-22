@@ -1,8 +1,22 @@
 # Runbook: loading the HSN/SAC master
 
-`hsn:import` loads the official HSN/SAC master into the platform table `hsn_codes` (ADR 0026 §5 and its PR-11b amendment). It runs as the owner role, because the runtime user may only read the table. Every run is one transaction, recorded as `hsn.imported` in the platform audit chain with each file's SHA-256.
+`hsn:import` loads the official HSN/SAC master into the platform table `hsn_codes` (ADR 0026 §5 and its amendments). It runs as the owner role, because the runtime user may only read the table. Every run is one transaction, recorded as `hsn.imported` in the platform audit chain with each file's SHA-256.
 
-## 1. Get the files
+## 0. The normal path: the bundled master, imported by every deploy
+
+The master is committed under `server/database/data/hsn/` (`HSN_MSTR.csv`, `SAC_MSTR.csv`), with a README giving its source, date, hashes and counts. Every deploy runs, as the owner, after the migrations and before the release goes live:
+
+```sh
+php artisan hsn:import database/data/hsn/HSN_MSTR.csv database/data/hsn/SAC_MSTR.csv --if-changed
+```
+
+- When the last import used the same files (names and SHA-256s), it prints "Skipped: …" and writes nothing, not even an audit entry.
+- Otherwise it imports them, and the run is recorded as `hsn.imported`.
+- A failure stops the deploy before the release goes live, like a failed migration. The live release keeps serving. Fix the files in a PR and deploy again.
+
+Nobody runs it by hand for the master. The manual steps below are for a suggested-rates file, or if the deploy can't be used.
+
+## 1. Get the files (manual runs)
 
 1. Download the current HSN/SAC master spreadsheet from the GST portal (Services → User Services → Search HSN/SAC, "Download HSN/SAC master" or the equivalent link).
 2. Open it in a spreadsheet program and save each sheet as CSV (UTF-8):
@@ -61,4 +75,20 @@ The `hsn.imported` entry's context lists each file's name and SHA-256. Keep the 
 
 ## 5. Undoing a run
 
-There is no undo command, because codes are never deleted. Run the import again with the previous files: codes that came in only with the bad run are retired, and the earlier ones come back. Keep the previous files until the new ones have been checked.
+There is no undo command, because codes are never deleted. Run the import again with the previous files: codes that came in only with the bad run are retired, and the earlier ones come back. Keep the previous files until the new ones have been checked. For the bundled master, revert the PR that changed the CSVs and deploy. The hashes differ from the last run, so `--if-changed` imports the previous files.
+
+## 6. Keeping the master current
+
+Check the portal's file **every quarter** and **after any GST rate change**:
+
+1. Download https://tutorial.gst.gov.in/downloads/HSN_SAC.xlsx (Services → User Services → Search HSN/SAC on the GST portal links to it). Compare its SHA-256 with the README's latest entry. If it matches, nothing has changed.
+2. If it differs, convert it from the repository root:
+
+   ```sh
+   php scripts/hsn-xlsx-to-csv.php ~/Downloads/HSN_SAC.xlsx server/database/data/hsn
+   ```
+
+   It replaces both CSVs and prints each file's SHA-256, the codes by length, and any malformed repeated rows it dropped. It stops on any other repeat or malformed code. Look at the row it names in the workbook before going on.
+3. Add a new dated entry at the top of `server/database/data/hsn/README.md`. Include the source URL, the "last changed" date the portal gives, the download date, and every SHA-256 and count the script printed. Keep the older entries.
+4. Commit it in its own PR, with a CHANGELOG line. `HsnImportTest` checks the bundled files import cleanly. Change its expected code count to the new total.
+5. The next deploy imports it. Codes that left the master are retired, never deleted, and items keep their codes.

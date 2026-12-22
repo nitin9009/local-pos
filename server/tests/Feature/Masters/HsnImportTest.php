@@ -160,6 +160,46 @@ it('reports a dry run without writing', function () {
         ->assertFailed();
 });
 
+it('skips with --if-changed when the last import used the same files, writing nothing and no audit entry', function () {
+    $runs = fn (): int => $this->owner->table('platform_audit_log')->where('action', 'hsn.imported')->count();
+
+    // Nothing imported yet: it runs.
+    $this->artisan('hsn:import', ['files' => $this->files, '--if-changed' => true])
+        ->expectsOutputToContain('11 added')
+        ->assertSuccessful();
+    expect($runs())->toBe(1);
+
+    // The same files, in either order: skipped, and no entry.
+    $this->artisan('hsn:import', ['files' => array_reverse($this->files), '--if-changed' => true])
+        ->expectsOutputToContain('Skipped: the last import used these same files')
+        ->assertSuccessful();
+    expect($runs())->toBe(1);
+
+    // A changed file, or one file fewer, or a rates file: it runs again.
+    $changed = hsnCsv("HSN_CD,HSN_Description\n1,LIVE ANIMALS\n");
+    copy($changed, $renamed = dirname($changed).'/HSN_MSTR.csv');
+    $this->artisan('hsn:import', ['files' => [$renamed, $this->files[1]], '--if-changed' => true])
+        ->expectsOutputToContain('retired')
+        ->assertSuccessful();
+    expect($runs())->toBe(2)
+        ->and(app(HsnImport::class)->alreadyImported([$renamed, $this->files[1]], null))->toBeTrue()
+        ->and(app(HsnImport::class)->alreadyImported([$renamed], null))->toBeFalse()
+        ->and(app(HsnImport::class)->alreadyImported([$renamed, $this->files[1]], $this->rates))->toBeFalse();
+
+    // Without the option, the same files still run and are recorded.
+    $this->artisan('hsn:import', ['files' => [$renamed, $this->files[1]]])->assertSuccessful();
+    expect($runs())->toBe(3);
+});
+
+it('reads the bundled master cleanly: every code once, nothing refused', function () {
+    $bundled = [base_path('database/data/hsn/HSN_MSTR.csv'), base_path('database/data/hsn/SAC_MSTR.csv')];
+
+    $counts = hsnImport($bundled, null, dryRun: true);
+
+    expect($counts['added'] + $counts['changed'] + $counts['unchanged'])->toBe(21_928 + 681)
+        ->and($this->owner->table('platform_audit_log')->where('action', 'hsn.imported')->count())->toBe(0);
+});
+
 it('lets the runtime role only read the library', function () {
     expectSqlState('42501', fn () => DB::table('hsn_codes')->insert(['code' => '61', 'kind' => 'hsn', 'description' => 'x', 'chapter' => '61']));
     expectSqlState('42501', fn () => DB::table('hsn_codes')->where('code', '61')->update(['description' => 'x']));
