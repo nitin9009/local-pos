@@ -266,6 +266,8 @@ it('works out a bill in the same number of queries however many lines it has', f
     $line = fn (Item $item): array => ['variant_id' => wcVariant($item), 'quantity' => '1', 'pack_id' => null, 'discount_basis_points' => null, 'discount_paise' => null];
     [$shampoo, $paste] = [$line($this->shampoo), $line($this->paste)];
     $this->actingAs($this->cashier);
+    // The first request also settles the session's business: leave it out.
+    $this->postJson(route('counter.preview'), wcPreview($this->web, [$shampoo]))->assertOk();
 
     $one = wcQueries(fn () => $this->postJson(route('counter.preview'), wcPreview($this->web, [$shampoo]))->assertOk());
     $two = wcQueries(fn () => $this->postJson(route('counter.preview'), wcPreview($this->web, [$shampoo, $paste]))->assertOk());
