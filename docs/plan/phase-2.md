@@ -55,7 +55,7 @@ From S3 on (Nitin, 23 Dec 2026):
 | S1 | Done: #106, #107 |
 | S2 | Done: #109 (ADR 0037) |
 | S3 | Done: #124 (ADR 0040): sales posted with their payments and cost; stock coming in below zero corrects the cost of sales |
-| Bill of supply series | In review (ADR 0035 §11) |
+| Bill of supply series | Done: #125 (ADR 0035 §11) |
 | Signatory name | In review (ADR 0035 §11) |
 | Band warning | Next |
 | W2a | After the three small PRs |
