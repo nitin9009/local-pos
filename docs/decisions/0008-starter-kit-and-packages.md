@@ -48,6 +48,6 @@ Approved by Nitin on 9 Dec 2026, after #65: jsdom 27.4.0, for tests only. It sta
 
 Local Node moves to 24, the version CI uses, and `engines` in the root `package.json` becomes `>=24` (ADR 0010, amendment of the same date). That lifts the hold in the amendment of 9 Dec: Dependabot's #96 (`jsdom` 27 → 31, `vitest` 4 → 5) may be merged. Checked before merging: jsdom 31.3.0 carries SLSA provenance from `github.com/jsdom/jsdom` (tag `v31.3.0`, `.github/workflows/publish.yml`), `npm audit signatures` verifies every package, its `prepare` script doesn't run for registry installs, the root `.npmrc` sets `ignore-scripts=true`, and the 21 Vitest files pass on Node 24 without edits.
 
-## Amendment (2026-12-23): bacon/bacon-qr-code as a direct dependency
+## Amendment (2026-12-22): bacon/bacon-qr-code as a direct dependency
 
-Approved by Nitin on 23 Dec 2026 for the web counter's UPI QR (ADR 0035 §12): `bacon/bacon-qr-code`, already installed as a dependency of `laravel/fortify` (v3.1.1 in `composer.lock`), becomes a direct dependency, pinned, when W2a adds it. The server renders the QR as SVG. No PDF library is approved: A4 and A5 copies are printed by the browser (ADR 0035 §12). The Tauri counter's offline QR generator is chosen in C0, with the rest of its package list.
+Approved by Nitin on 22 Dec 2026 for the web counter's UPI QR (ADR 0035 §12): `bacon/bacon-qr-code`, already installed as a dependency of `laravel/fortify` (v3.1.1 in `composer.lock`), becomes a direct dependency, pinned, when W2a adds it. The server renders the QR as SVG. No PDF library is approved: A4 and A5 copies are printed by the browser (ADR 0035 §12). The Tauri counter's offline QR generator is chosen in C0, with the rest of its package list.

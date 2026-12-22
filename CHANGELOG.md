@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (W2a-1: saving and printing at the web counter, ADR 0035 §13)
+
+- **F9 takes the payment and saves the bill.** The server builds it, numbers it in its document's series (a bill of supply in its own, a tax invoice and an invoice-cum-bill of supply in the invoice series), saves and posts it in one transaction (`App\Counter\WebCounterSales`, `POST /counter/invoices`). A refusal saves nothing and uses no number; whatever the preview refuses, the save refuses.
+- **A bill is saved once.** The browser names it with a UUIDv7 when it starts. A retry, a double-click or a save whose answer was lost returns the first invoice and its number.
+- **Payments:** one mode or a split that comes to the total; cash with the amount handed over and the change. Credit comes with W2a-2's customer picker.
+- **UPI with a QR for the amount**, from a new setting, "UPI ID for the payment QR code" (company, branch or counter). The server draws it as SVG with `bacon/bacon-qr-code`, now a direct dependency pinned at 3.1.1, the version Fortify already installed. The cashier ticks "UPI payment received" under "Check the money has arrived in your UPI app. Never accept a screenshot."
+- **The receipt prints at once** from the stored invoice, with its number and payments, at 80 mm or 58 mm. A save that fails prints nothing and keeps the bill. "Print again" while it is on screen; reprints come with S8.
+- **The open bill survives a session expiry:** it is kept in the tab's session storage, per user and counter, and comes back after signing in again. It holds items and quantities only, and is cleared once saved.
+
 ### Added (before W2a)
 
 - **Bills of supply have their own series per counter** (ADR 0035 §11, CGST Rule 49): a new setting, "Bill of supply number format", default `{CTR}/B{FY}/{SEQ:4}` (WEB1/B2627/0001; 16 characters with a 5-character counter code). `DocumentNumbering` numbers them by `issue()` at web counters and `record()` from a counter's device, and the database checks them like the other series. The series check refuses a format whose numbers could match an invoice's or a credit note's. A counter device may push bills of supply, and replacing its PC asks for its last bill of supply number too. W2a uses the series when it saves a bill.
@@ -13,6 +22,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Documentation
 
 - **The Phase 2 plan's order from S3 on:** three small PRs (the bill of supply series, the signatory name, the band warning), then W2a (saving and printing at the web counter), then S4, W2b (returns at the web counter), S5, S8 and S7b. W2 is split into W2a and W2b.
+- **W2a in two PRs, and the buyer on a large bill** (ADR 0035 §13): W2a-1 saves and prints, W2a-2 brings the customer picker, the B2B rules, Rule 46(f) (buyer details typed on the bill and saved on the invoice only; delivery to another state out of scope) and the A4 and A5 copies. HSN length follows declared turnover: 4 digits on B2B lines without a declaration, 6 on every line above ₹5 crore. The deploy runbook's §5c covers printing at the web counter: the driver's paper, Chrome's `--kiosk-printing` and the cash drawer.
+- **Dates corrected:** ADR 0008's amendment, ADR 0035 §12, ADR 0030's build note and the plan's "From S3 on" are dated 22 Dec 2026, not 23 Dec.
 - **W2a's prints and UPI QR decided** (ADR 0035 §12, ADR 0008 amendment): A4 and A5 copies are pages the browser prints or saves as PDF, with no PDF library (a server-made PDF for email or WhatsApp is for Phase 3 or later); the 80 mm and 58 mm receipts both stay; the UPI QR is drawn on the server as SVG with `bacon/bacon-qr-code`, a pinned direct dependency from W2a; C0 names the Tauri counter's offline QR generator.
 
 ### Added (S3: posting a sale, ADR 0040)
