@@ -11,6 +11,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
     plugins: [react()],
     resolve: {
+        // packages/ui is outside this root: one React for both (ADR 0035).
+        dedupe: ['react', 'react-dom'],
         alias: {
             '@': fileURLToPath(new URL('./resources/js', import.meta.url)),
         },

@@ -46,6 +46,18 @@ return [
             'rules' => ['max:60'],
         ],
 
+        // CGST Rule 46(a): the supplier's address on every tax invoice. A
+        // branch sets its own where it differs from the company's.
+        'business.address' => [
+            'label' => 'Address printed on bills',
+            'group' => 'business',
+            'type' => 'string',
+            'default' => '',
+            'scopes' => ['company', 'branch'],
+            'permission' => 'settings.manage',
+            'rules' => ['max:200'],
+        ],
+
         'billing.series_format' => [
             'label' => 'Invoice number format',
             'group' => 'billing',

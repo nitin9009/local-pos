@@ -7,6 +7,7 @@ use App\Http\Controllers\Accounting\FinancialYearsController;
 use App\Http\Controllers\Accounting\LedgersController;
 use App\Http\Controllers\Accounting\TrialBalanceController;
 use App\Http\Controllers\Accounting\VouchersController;
+use App\Http\Controllers\Counter\WebCounterController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
@@ -82,6 +83,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('people/pins/reset-all', [PeopleController::class, 'resetAllPins'])
             ->middleware(['can:users.manage', 'throttle:5,1'])
             ->name('people.pins.reset-all');
+
+        // The web counter (ADR 0035, W1): sales.bill somewhere for the page;
+        // each action checks it at the counter concerned. The preview is
+        // asked for as the bill changes, so its limit is generous.
+        Route::middleware('can:sales.bill')->prefix('counter')->name('counter.')->group(function () {
+            Route::get('/', [WebCounterController::class, 'show'])->name('show');
+            Route::get('items', [WebCounterController::class, 'items'])->middleware('throttle:240,1')->name('items');
+            Route::post('preview', [WebCounterController::class, 'preview'])->middleware('throttle:240,1')->name('preview');
+        });
 
         // Counters and devices (ADR 0022): devices.manage somewhere for the
         // page; each change is checked again at the branch concerned.

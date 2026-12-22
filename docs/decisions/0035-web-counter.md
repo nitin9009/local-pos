@@ -69,6 +69,57 @@ A counter page in the existing Laravel and Inertia app can use that server work 
 - **One key map, in `packages/ui`, is shared with the Tauri app.** It avoids keys the browser keeps: Ctrl+W, Ctrl+T, Ctrl+N, F5 and F12.
 - **A sale must work with keyboard and scanner only, in the browser:** the NFR-8 checks, with axe.
 
+### 8. What W1 settles (amendment of 22 Dec 2026)
+
+Nitin approved these on 22 Dec 2026. W1 was built ahead of S3, so it shows the bill and saves nothing.
+
+**How a counter is marked (§3).**
+
+- `counters.kind` is `device` or `web`: NOT NULL, default `device`, with a CHECK. Existing counters are device counters.
+- The kind is chosen when the counter is created (`CounterService::create`), shown on the Devices page, and never changes. The form says so: to switch, create a new counter with a new code and archive the old one.
+- A web counter never gets a sign-up code or an approved device (`DeviceEnrolments`, `DeviceService` refuse it). A device counter is never offered at `/counter`, and its preview is refused.
+
+**Totals come from the server, for now (§2).**
+
+- The screen asks `POST /counter/preview` for the bill's figures. It runs S1's `InvoiceBuilder` with the user's discount limit at that counter, dated today in India, and saves nothing. A refusal comes back by field, as a save's would (`lines.0.discount`, `bill_discount`, …).
+- A scanned line shows at once. The totals say "Updating…" until the answer for the latest change arrives. Each request carries a sequence number, echoed back, and an answer for an older one is ignored.
+- **The TypeScript calculator and its fixture parity move to A4,** where the counter has no server to ask. Until then the web counter can't disagree with the server, because the server works out every figure.
+- W1 has no customer on the bill. W2 adds a basic picker (by phone or GSTIN), because B2B bills need the buyer's GSTIN; full customer capture at billing stays in A8.
+
+**Who sees it (§6).**
+
+- The button and the page need `sales.bill` covering the counter (the Gate and role coverage, `App\Counter\WebCounters`). This differs from a PIN session, which needs an explicit counter role (ADR 0023): a back-office user signs in with their own account.
+- "A user whose only right is billing" is one who holds nothing outside `CounterAccess::PERMISSIONS`. `/dashboard` sends them to `/counter`, and the page shows no way back to the back office.
+- Support never bills: `sales.` joins the prefixes that `support.write_permissions` may never hold.
+- JSON calls from the page carry the XSRF cookie. A signed-out or expired session reloads the page, which leads to sign-in. W2 keeps the bill on screen when that happens and the cashier signs back in.
+
+**The key map (§7).** It also avoids F1, F3, F6, F7, F10, F11, Alt, and Ctrl+F, Ctrl+L and Ctrl+H, which browsers keep.
+
+| Key | Action |
+| --- | --- |
+| F2 | Scan or search |
+| Enter, in the scan box | Add a barcode or SKU; else list name matches |
+| `3*` before a scan | Add 3 |
+| ↑ / ↓ | Move through matches, or through the lines |
+| F4 / Shift+F4 | Quantity / unit or pack |
+| F8 / Shift+F8 | Line discount / bill discount |
+| Delete | Remove the line, after asking; only in the list of lines, never in the scan box |
+| F9 | Payment, then the receipt |
+| Esc | Close a panel, back to the scan box |
+| Shift+F2 / Shift+F9 | Hold / recall a bill: reserved now, built in A4 |
+
+Ctrl, Alt and Meta combinations never act, so the browser's own keys pass through.
+
+**The receipt (§5).**
+
+- W1 shows a preview in the full Rule 46 layout that the thermal receipt will use, so the CA can review a sample before W2: name, legal name, address and GSTIN; "Invoice no.: given when saved"; date; place of supply; reverse charge; HSN, quantity with UQC, rate, value, discount and taxable value per line; CGST and SGST (or UTGST) or IGST, cess, round-off and total; tax by rate; and "Authorised signatory".
+- The supplier's address is a new setting, `business.address` ("Address printed on bills"), at the company or the branch.
+
+**Shared code.**
+
+- `packages/ui` holds the billing screen, the key map, the receipt preview, and money and quantity formatting (`@/lib/money` and `@/lib/quantity` re-export them).
+- Shared components translate through a context (`UiTextProvider`). The app passes its own `t` and `tc`, and `TranslationsTest` scans `packages/ui` too.
+
 ## Consequences
 
 - **Easier.**

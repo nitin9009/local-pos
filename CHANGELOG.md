@@ -6,6 +6,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **The web counter, first part (W1, ADR 0035 §8).** `/counter` is a full-screen billing page in the back office, online only. It shows the bill and saves nothing yet: W2 adds saving, numbering and printing after S3.
+  - A "POS counter" button sits before the notification bell for anyone who may bill (`sales.bill`). A user who holds only the counter's rights (a Cashier) goes from the dashboard straight to `/counter`, without a way back to the back office.
+  - A counter is now created as a counter app's or a web counter's, and stays that kind (`counters.kind`). A web counter takes no sign-up code or device; `/counter` offers only web counters, and only those the user's roles cover.
+  - Scan a barcode, or search by SKU or name; `3*` before a scan adds 3. Change the quantity (F4), the unit or pack (Shift+F4), and the line or bill discount (F8, Shift+F8) within the role's limit. Remove a line with Delete in the list of lines, after asking. Take the payment with F9, with change for cash. Every step works from the keyboard and a scanner, in Hindi and English. Shift+F2 and Shift+F9 are kept for holding and recalling bills, which come with the counter app.
+  - A scanned line shows at once. The totals come from the server's preview of the bill (S1's builder, dated today in India, nothing saved), say "Updating…" until the latest answer arrives, and never show an older answer. A refusal shows by its line.
+  - The receipt preview has the full Rule 46 layout that the thermal receipt will use, for the CA to review before W2.
+  - A new setting, "Address printed on bills" (`business.address`), for the company or a branch.
+  - The billing screen, key map, receipt preview, and money and quantity formatting are shared components in `packages/ui`, which the counter app will reuse. Their strings are checked like the back office's.
+  - Support access can never hold a `sales.` permission.
 - **Where a counter resends from (ADR 0039 §11).** Every push and pull answer, and a push's 409 and 422 refusals once the device has proved its key, carries `accepted_through`: the highest sequence number up to which the server has every entry of the device, received or held. It stays below a gap (a jump, or a database restored to an earlier point), so the counter resends from the next one; A6 makes that a requirement, with sent entries kept for at least 30 days.
 - **The trial balance says what it doesn't include yet.** Whenever a company has counter bills received but not yet posted, or held for review, the trial balance shows how many, with a link to the Devices page for those who may see it. Every later report on the books shows the same notice.
 - **Counter sync: the push, first part (S7a, ADR 0039).** `POST /api/v1/sync/push` receives what a counter's outbox holds: bills, credit notes, PIN events and new customers.

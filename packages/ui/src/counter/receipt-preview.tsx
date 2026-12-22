@@ -1,0 +1,251 @@
+import { cn } from '../cn';
+import { formatRupees } from '../money';
+import { useUiText } from '../text';
+import type { PreviewBill, ReceiptHeader } from './types';
+
+export type ReceiptPayment = {
+    mode: string;
+    modeLabel: string;
+    /** Cash handed over, in paise; null for an exact or non-cash payment. */
+    receivedPaise: number | null;
+};
+
+/**
+ * A receipt as the thermal printer will print it, with every particular
+ * CGST Rule 46 asks of a tax invoice to a consumer: the supplier's name,
+ * address and GSTIN; the number and date; each line's description, HSN
+ * code, quantity and unit, value, discount and taxable value; the rate
+ * and amount of each tax; the place of supply with its state; whether tax
+ * is on reverse charge; and the supplier's signatory. W1 shows it for the
+ * CA to review: nothing is saved, so the number is not given yet.
+ */
+export function ReceiptPreview({
+    header,
+    bill,
+    counterName,
+    paper,
+    payment,
+    formatDate,
+}: {
+    header: ReceiptHeader;
+    bill: PreviewBill;
+    counterName: string;
+    /** 58mm or 80mm; anything else shows at 80 mm. */
+    paper: string;
+    payment: ReceiptPayment | null;
+    formatDate: (date: string) => string;
+}) {
+    const { t } = useUiText();
+    const totals = bill.totals;
+    const levy = header.intra_state_levy;
+    const change =
+        payment?.receivedPaise != null
+            ? payment.receivedPaise - totals.total_paise
+            : null;
+
+    return (
+        <article
+            aria-label={t('Receipt preview')}
+            className={cn(
+                'mx-auto bg-background p-3 font-mono text-xs leading-snug text-foreground',
+                paper === '58mm' ? 'w-[58mm]' : 'w-[80mm]',
+            )}
+        >
+            <header className="space-y-0.5 text-center">
+                <p className="text-sm font-semibold">{t('Tax invoice')}</p>
+                <p className="font-semibold">{header.name}</p>
+                {header.legal_name !== header.name && (
+                    <p>{header.legal_name}</p>
+                )}
+                {header.address !== '' ? (
+                    <p>{header.address}</p>
+                ) : (
+                    <p className="text-destructive">
+                        {t(
+                            'No address set. An Admin adds it in Settings, under Address printed on bills.',
+                        )}
+                    </p>
+                )}
+                {header.gstin !== null && (
+                    <p>{t('GSTIN: :gstin', { gstin: header.gstin })}</p>
+                )}
+                <p>
+                    {t('State: :name (:code)', {
+                        name: header.state_name,
+                        code: header.state_code,
+                    })}
+                </p>
+            </header>
+
+            <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 border-t border-dashed border-border pt-1">
+                <dt>{t('Invoice no.')}</dt>
+                <dd>{t('Given when saved')}</dd>
+                <dt>{t('Date')}</dt>
+                <dd>{formatDate(bill.date)}</dd>
+                <dt>{t('Counter')}</dt>
+                <dd>{counterName}</dd>
+                <dt>{t('Place of supply')}</dt>
+                <dd>
+                    {t(':name (:code)', {
+                        name: bill.place_of_supply.name,
+                        code: bill.place_of_supply.code,
+                    })}
+                </dd>
+                <dt>{t('Reverse charge')}</dt>
+                <dd>{t('No')}</dd>
+            </dl>
+
+            <ol className="mt-2 space-y-1.5 border-t border-dashed border-border pt-1">
+                {bill.lines.map((line, index) => (
+                    <li key={index}>
+                        <p className="font-semibold">{line.name}</p>
+                        <p>
+                            {t('HSN :hsn', { hsn: line.hsn ?? '—' })} ·{' '}
+                            {t(':quantity :unit (:uqc) × ₹:price', {
+                                quantity: line.quantity,
+                                unit: line.unit,
+                                uqc: line.uqc,
+                                price: formatRupees(line.price_paise),
+                            })}
+                        </p>
+                        <p className="flex justify-between">
+                            <span>{t('Value')}</span>
+                            <span>₹{formatRupees(line.gross_paise)}</span>
+                        </p>
+                        {line.discount_paise > 0 && (
+                            <p className="flex justify-between">
+                                <span>{t('Discount')}</span>
+                                <span>
+                                    −₹{formatRupees(line.discount_paise)}
+                                </span>
+                            </p>
+                        )}
+                        <p className="flex justify-between">
+                            <span>
+                                {t('Taxable value, GST :rate%', {
+                                    rate: line.rate,
+                                })}
+                                {line.cess_rate !== '0' &&
+                                    ` ${t('+ cess :rate%', { rate: line.cess_rate })}`}
+                            </span>
+                            <span>₹{formatRupees(line.taxable_paise)}</span>
+                        </p>
+                    </li>
+                ))}
+            </ol>
+
+            <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 border-t border-dashed border-border pt-1">
+                <dt>{t('Value')}</dt>
+                <dd>₹{formatRupees(totals.gross_paise)}</dd>
+                {totals.discount_paise > 0 && (
+                    <>
+                        <dt>{t('Discount')}</dt>
+                        <dd>−₹{formatRupees(totals.discount_paise)}</dd>
+                    </>
+                )}
+                <dt>{t('Taxable value')}</dt>
+                <dd>₹{formatRupees(totals.taxable_paise)}</dd>
+                {bill.inter_state ? (
+                    <>
+                        <dt>{t('IGST')}</dt>
+                        <dd>₹{formatRupees(totals.igst_paise)}</dd>
+                    </>
+                ) : (
+                    <>
+                        <dt>{t('CGST')}</dt>
+                        <dd>₹{formatRupees(totals.cgst_paise)}</dd>
+                        <dt>{levy}</dt>
+                        <dd>₹{formatRupees(totals.sgst_paise)}</dd>
+                    </>
+                )}
+                {totals.cess_paise > 0 && (
+                    <>
+                        <dt>{t('Cess')}</dt>
+                        <dd>₹{formatRupees(totals.cess_paise)}</dd>
+                    </>
+                )}
+                {totals.round_off_paise !== 0 && (
+                    <>
+                        <dt>{t('Round off')}</dt>
+                        <dd>₹{formatRupees(totals.round_off_paise)}</dd>
+                    </>
+                )}
+                <dt className="text-sm font-semibold">{t('Total')}</dt>
+                <dd className="text-sm font-semibold">
+                    ₹{formatRupees(totals.total_paise)}
+                </dd>
+            </dl>
+
+            <table className="mt-2 w-full border-t border-dashed border-border pt-1 text-right">
+                <caption className="text-left">{t('Tax by rate')}</caption>
+                <thead>
+                    <tr>
+                        <th scope="col" className="text-left font-normal">
+                            {t('GST')}
+                        </th>
+                        <th scope="col" className="font-normal">
+                            {t('Taxable')}
+                        </th>
+                        {bill.inter_state ? (
+                            <th scope="col" className="font-normal">
+                                {t('IGST')}
+                            </th>
+                        ) : (
+                            <>
+                                <th scope="col" className="font-normal">
+                                    {t('CGST')}
+                                </th>
+                                <th scope="col" className="font-normal">
+                                    {levy}
+                                </th>
+                            </>
+                        )}
+                    </tr>
+                </thead>
+                <tbody>
+                    {bill.tax_summary.map((row) => (
+                        <tr key={`${row.rate}|${row.cess_rate}`}>
+                            <td className="text-left">{row.rate}%</td>
+                            <td>{formatRupees(row.taxable_paise)}</td>
+                            {bill.inter_state ? (
+                                <td>{formatRupees(row.igst_paise)}</td>
+                            ) : (
+                                <>
+                                    <td>{formatRupees(row.cgst_paise)}</td>
+                                    <td>{formatRupees(row.sgst_paise)}</td>
+                                </>
+                            )}
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+
+            {payment !== null && (
+                <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 border-t border-dashed border-border pt-1">
+                    <dt>{t('Paid by')}</dt>
+                    <dd>{payment.modeLabel}</dd>
+                    {payment.receivedPaise !== null && (
+                        <>
+                            <dt>{t('Received')}</dt>
+                            <dd>₹{formatRupees(payment.receivedPaise)}</dd>
+                        </>
+                    )}
+                    {change !== null && change >= 0 && (
+                        <>
+                            <dt>{t('Change')}</dt>
+                            <dd>₹{formatRupees(change)}</dd>
+                        </>
+                    )}
+                </dl>
+            )}
+
+            <footer className="mt-3 space-y-0.5 border-t border-dashed border-border pt-1 text-center">
+                <p>{t('For :name', { name: header.legal_name })}</p>
+                <p>{t('Authorised signatory')}</p>
+                <p className="mt-1 font-semibold">
+                    {t('Preview only: not saved, and no number yet.')}
+                </p>
+            </footer>
+        </article>
+    );
+}

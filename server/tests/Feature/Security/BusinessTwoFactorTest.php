@@ -63,7 +63,9 @@ it('sends the business\'s Admins and Accountants to set it up once it is on, and
             ->assertRedirect(route('security.edit'))
             ->assertSessionHas('status', 'Your business requires two-factor sign-in for Admins and Accountants. Set it up to continue.');
     }
-    $this->actingAs($cashier)->get(route('dashboard'))->assertOk();
+    // A Cashier lands on the web counter (ADR 0035 §8), which doesn't ask.
+    $this->actingAs($cashier)->get(route('dashboard'))->assertRedirect(route('counter.show'));
+    $this->actingAs($cashier)->get(route('counter.show'))->assertOk();
 
     // Once set up, it can't be turned off while the business requires it.
     confirmTwoFactor($admin);
@@ -143,15 +145,16 @@ it('suggests two-factor sign-in to owners and Admins without it, for 30 days aft
     });
 
     // A fresh session each time: the travel below would end an old one (ADR 0017).
-    $prompt = function (User $user): mixed {
+    $prompt = function (User $user, string $page = 'dashboard'): mixed {
         $this->flushSession();
 
-        return $this->actingAs($user)->get(route('dashboard'))->viewData('page')['props']['twoFactorPrompt'];
+        return $this->actingAs($user)->get(route($page))->viewData('page')['props']['twoFactorPrompt'];
     };
 
+    // A Cashier lands on the web counter (ADR 0035 §8).
     expect($prompt($owner))->toBeTrue()
         ->and($prompt($withIt))->toBeFalse()
-        ->and($prompt($cashier))->toBeFalse();
+        ->and($prompt($cashier, 'counter.show'))->toBeFalse();
 
     $this->flushSession();
     $this->actingAs($owner)->post(route('two-factor-prompt.dismiss'))->assertRedirect();

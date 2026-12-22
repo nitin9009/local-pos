@@ -1,5 +1,5 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head, usePage } from '@inertiajs/react';
+import { Form, Head, Link, usePage } from '@inertiajs/react';
 import { Monitor } from 'lucide-react';
 import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
@@ -16,6 +16,7 @@ import {
     reject,
     revoke,
 } from '@/routes/devices';
+import { show as counterShow } from '@/routes/counter';
 import { store as createCode } from '@/routes/devices/codes';
 import {
     accept as acceptHeld,
@@ -37,6 +38,8 @@ type Counter = {
     name: string;
     devices_in_use: number;
     code: string | null;
+    /** Chosen when it is created, never changed (ADR 0035). */
+    kind: 'device' | 'web';
 };
 
 type Device = {
@@ -1028,6 +1031,42 @@ function CountersSection({
                             id="counter-code-error"
                             message={errors.code}
                         />
+                        <fieldset
+                            className="grid gap-1"
+                            aria-describedby="counter-kind-note"
+                            data-field="kind"
+                        >
+                            <legend className="text-sm font-medium">
+                                {t('Where it bills')}
+                            </legend>
+                            <label className="flex items-center gap-2 text-sm">
+                                <input
+                                    type="radio"
+                                    name="kind"
+                                    value="device"
+                                    defaultChecked
+                                />
+                                {t('On a PC with the counter app')}
+                            </label>
+                            <label className="flex items-center gap-2 text-sm">
+                                <input type="radio" name="kind" value="web" />
+                                {t(
+                                    'In the browser, as a web counter at /counter',
+                                )}
+                            </label>
+                            <p
+                                id="counter-kind-note"
+                                className="text-sm text-muted-foreground"
+                            >
+                                {t(
+                                    'This choice is permanent. To switch later, create a new counter with a new code and archive this one.',
+                                )}
+                            </p>
+                            <InputError
+                                id="counter-kind-error"
+                                message={errors.kind}
+                            />
+                        </fieldset>
                         <div>
                             <Button
                                 type="submit"
@@ -1054,34 +1093,49 @@ function CounterRow({ counter }: { counter: Counter }) {
                 {counter.code && (
                     <span className="font-mono text-sm">{counter.code}</span>
                 )}
-                <span className="text-sm text-muted-foreground">
-                    {tc(
-                        ':count device in use|:count devices in use',
-                        counter.devices_in_use,
-                    )}
-                </span>
+                {counter.kind === 'web' ? (
+                    <Badge variant="secondary">{t('Web counter')}</Badge>
+                ) : (
+                    <span className="text-sm text-muted-foreground">
+                        {tc(
+                            ':count device in use|:count devices in use',
+                            counter.devices_in_use,
+                        )}
+                    </span>
+                )}
             </div>
             <div className="flex flex-wrap items-end gap-3">
-                <Form
-                    noValidate
-                    {...createCode.form(counter.id)}
-                    options={{ preserveScroll: true }}
-                >
-                    {({ processing }) => (
-                        <>
-                            <FormErrors />
-                            <Button
-                                type="submit"
-                                size="sm"
-                                disabled={processing}
-                            >
-                                {t('Create sign-up code for :counter', {
-                                    counter: counter.name,
-                                })}
-                            </Button>
-                        </>
-                    )}
-                </Form>
+                {counter.kind === 'web' ? (
+                    <Link
+                        href={counterShow({ query: { counter: counter.id } })}
+                        className="text-sm font-medium underline underline-offset-4"
+                    >
+                        {t('Open :counter at /counter', {
+                            counter: counter.name,
+                        })}
+                    </Link>
+                ) : (
+                    <Form
+                        noValidate
+                        {...createCode.form(counter.id)}
+                        options={{ preserveScroll: true }}
+                    >
+                        {({ processing }) => (
+                            <>
+                                <FormErrors />
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    disabled={processing}
+                                >
+                                    {t('Create sign-up code for :counter', {
+                                        counter: counter.name,
+                                    })}
+                                </Button>
+                            </>
+                        )}
+                    </Form>
+                )}
                 <Form
                     noValidate
                     {...renameCounter.form(counter.id)}

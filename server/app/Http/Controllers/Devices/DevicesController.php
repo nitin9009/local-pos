@@ -28,6 +28,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -108,6 +109,7 @@ final class DevicesController extends Controller
                 'branch_id' => $counter->branch_id,
                 'name' => $counter->name,
                 'code' => $counter->code,
+                'kind' => $counter->kind,
                 'devices_in_use' => $devices->where('counter_id', $counter->id)
                     ->whereIn('status', [Device::STATUS_ACTIVE, Device::STATUS_PENDING])
                     ->count(),
@@ -173,11 +175,13 @@ final class DevicesController extends Controller
             'name' => ['required', 'string', 'max:100'],
             // Optional: C1, C2, … across the company otherwise (ADR 0025).
             'code' => ['nullable', 'string', 'max:5'],
+            // Fixed once created (ADR 0035 §3).
+            'kind' => ['nullable', Rule::in(Counter::KINDS)],
         ]);
 
         $branch = Branch::query()->findOrFail((string) $input['branch_id']);
 
-        return $this->attempt(fn () => $this->counters->create($user, $branch, (string) $input['name'], isset($input['code']) ? (string) $input['code'] : null), __('Counter added.'));
+        return $this->attempt(fn () => $this->counters->create($user, $branch, (string) $input['name'], isset($input['code']) ? (string) $input['code'] : null, (string) ($input['kind'] ?? Counter::KIND_DEVICE)), __('Counter added.'));
     }
 
     /**

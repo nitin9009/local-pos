@@ -132,10 +132,14 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Counter routes go behind `device:pin-login` and `counter.session`. Use `counter.session:any` only where a temporary PIN may act (the session itself, changing the PIN, signing out).
   - A PIN session carries only `CounterAccess::PERMISSIONS`. Never log or audit a PIN.
   - Only an explicit counter role for that counter or branch opens a counter (`CounterAccess::mayUse`), Admins included.
+- The web counter (ADR 0035):
+  - A counter is a device counter or a web counter (`counters.kind`), chosen at creation and never changed. A web counter never gets a sign-up code or a device, and `/counter` never offers a device counter.
+  - Who may bill there, and with what limit, only through `App\Counter\WebCounters` (`sales.bill` covering the counter); a user holding only `CounterAccess::PERMISSIONS` lands on `/counter`.
+  - Until W2, `/counter/preview` works a bill out with `InvoiceBuilder` and saves nothing. Billing components, the key map (`COUNTER_KEYS`) and the receipt live in `packages/ui`; they translate through `UiTextProvider`, and no key with Ctrl, Alt or Meta, nor one the browser keeps, joins the map.
 - Support access (ADR 0024):
   - Change support sessions and elevations only through `App\SupportAccess\SupportAccess`. The Gate answers a Super Admin in support mode from `SupportContext`: reads (`*.view`, `reports.*`), plus a current approved elevation's permissions, nothing else.
   - Exports and downloads are always their own permission, never part of a `.view`. Add each to `support.excluded_permissions`; `SupportPermissionsTest` fails otherwise.
-  - `support.write_permissions` may never contain people, roles, devices, support, PIN or platform permissions; boot refuses it. A PR that changes `config/support.php` says why under `Support write access:` (CI checks).
+  - `support.write_permissions` may never contain people, roles, devices, support, PIN, sales or platform permissions; boot refuses it. A PR that changes `config/support.php` says why under `Support write access:` (CI checks).
   - The Tenants list reads support status from the platform audit chain only (`PlatformSupportStatus`), never a business's tables.
   - `SupportModeGuard` records every support-mode request and sets READ ONLY without an elevation. A new self-service route that writes to the user's own account goes into its `EXEMPT` list. A refused request (403) is recorded again as `support.denied`: method, route and permission, never the body.
   - Never name a page prop after a shared prop (`tenant`, `auth`, `support`, `navigation`, …): the page's value replaces the shared one.

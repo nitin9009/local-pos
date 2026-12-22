@@ -1,9 +1,10 @@
 import { Link, usePage } from '@inertiajs/react';
-import { Bell } from 'lucide-react';
+import { Bell, ShoppingCart } from 'lucide-react';
 import { Breadcrumbs } from '@/components/breadcrumbs';
 import { CommandPalette } from '@/components/command-palette';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { useTrans } from '@/lib/i18n';
+import { show as counterShow } from '@/routes/counter';
 import { index as noticesIndex } from '@/routes/notices';
 import type { BreadcrumbItem as BreadcrumbItemType } from '@/types';
 
@@ -19,10 +20,34 @@ export function AppSidebarHeader({
                 <Breadcrumbs breadcrumbs={breadcrumbs} />
             </div>
             <div className="ml-auto flex items-center gap-2">
+                <CounterButton />
                 <NoticesBell />
                 <CommandPalette />
             </div>
         </header>
+    );
+}
+
+/**
+ * Opens the web counter (ADR 0035 §6), for those who may bill somewhere.
+ * On a narrow screen the icon alone shows; the label still names it.
+ */
+function CounterButton() {
+    const { t } = useTrans();
+
+    if (usePage().props.counterButton !== true) {
+        return null;
+    }
+
+    return (
+        <Link
+            href={counterShow()}
+            aria-label={t('POS counter')}
+            className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        >
+            <ShoppingCart className="size-4" aria-hidden="true" />
+            <span className="hidden sm:inline">{t('POS counter')}</span>
+        </Link>
     );
 }
 

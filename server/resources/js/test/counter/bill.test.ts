@@ -1,0 +1,108 @@
+import {
+    addToBill,
+    counterAction,
+    discountText,
+    parseDiscount,
+    percentText,
+    sortErrors,
+    splitQuantity,
+} from '@local-pos/ui';
+import type { BillLine, CounterMatch } from '@local-pos/ui';
+import { describe, expect, it } from 'vitest';
+
+/*
+ * The billing screen's own rules (ADR 0035 §8): what a cashier types, and
+ * which keys act.
+ */
+
+const rice: CounterMatch = {
+    variant_id: 'v-1',
+    name: 'Basmati rice',
+    sku: null,
+    unit: 'kg',
+    decimals: 3,
+    pack_id: null,
+    packs: [{ id: 'p-1', unit: 'bag', decimals: 0, factor: '25' }],
+};
+
+const press = (key: string, more: Partial<KeyboardEvent> = {}) =>
+    counterAction({
+        key,
+        shiftKey: false,
+        ctrlKey: false,
+        altKey: false,
+        metaKey: false,
+        ...more,
+    });
+
+describe('the key map', () => {
+    it('acts on its own keys only, never with Ctrl, Alt or Meta', () => {
+        expect(press('F2')).toBe('scan');
+        expect(press('F4', { shiftKey: true })).toBe('pack');
+        expect(press('F8', { shiftKey: true })).toBe('billDiscount');
+        expect(press('F9')).toBe('payment');
+        expect(press('Escape', { shiftKey: true })).toBe('close');
+        expect(press('F2', { shiftKey: true })).toBe('hold');
+        expect(press('F9', { shiftKey: true })).toBe('recall');
+        expect(press('F5')).toBeNull();
+        expect(press('F12')).toBeNull();
+        expect(press('F4', { ctrlKey: true })).toBeNull();
+        expect(press('F2', { altKey: true })).toBeNull();
+    });
+
+    it('reads a quantity typed before a scan', () => {
+        expect(splitQuantity('3*8901234567890')).toEqual({
+            quantity: '3',
+            text: '8901234567890',
+        });
+        expect(splitQuantity(' 1.5 * rice ')).toEqual({
+            quantity: '1.5',
+            text: 'rice',
+        });
+        expect(splitQuantity('rice')).toEqual({ quantity: null, text: 'rice' });
+    });
+});
+
+describe('the bill', () => {
+    it('adds the same thing in the same pack to its line, unless that line has a discount', () => {
+        const first = addToBill([], rice, '1.5', null, 1);
+        const second = addToBill(first.lines, rice, '2', null, 2);
+        expect(second.lines).toHaveLength(1);
+        expect(second.lines[0]?.quantity).toBe('3.5');
+
+        const inBags = addToBill(second.lines, rice, '1', 'p-1', 3);
+        expect(inBags.lines).toHaveLength(2);
+        expect(inBags.selected).toBe(1);
+
+        const discounted = [
+            { ...(second.lines[0] as BillLine), discount: { paise: 500 } },
+        ];
+        expect(addToBill(discounted, rice, '1', null, 4).lines).toHaveLength(2);
+    });
+
+    it('reads a discount as a percentage or rupees', () => {
+        expect(parseDiscount('10%')).toEqual({ basisPoints: 1000 });
+        expect(parseDiscount('2.5 %')).toEqual({ basisPoints: 250 });
+        expect(parseDiscount('₹49.50')).toEqual({ paise: 4950 });
+        expect(parseDiscount('')).toBeNull();
+        expect(parseDiscount('120%')).toBeUndefined();
+        expect(parseDiscount('ten')).toBeUndefined();
+        expect(discountText({ basisPoints: 1050 })).toBe('10.5%');
+        expect(discountText({ paise: 4950 })).toBe('₹49.50');
+        expect(percentText(500)).toBe('5');
+    });
+
+    it('sorts refusals to their lines and the bill', () => {
+        const sorted = sortErrors({
+            'lines.1.quantity': 'Enter a quantity.',
+            'lines.1.discount': 'Too much.',
+            bill_discount: 'Too much on the bill.',
+        });
+
+        expect(sorted.byLine.get(1)).toEqual([
+            'Enter a quantity.',
+            'Too much.',
+        ]);
+        expect(sorted.bill).toEqual(['Too much on the bill.']);
+    });
+});

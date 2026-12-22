@@ -1,0 +1,196 @@
+import { Head, Link } from '@inertiajs/react';
+import { BillingScreen, EmptyState, UiTextProvider } from '@local-pos/ui';
+import type {
+    CounterLookup,
+    PreviewAnswer,
+    PreviewRequest,
+    Till,
+} from '@local-pos/ui';
+import { ArrowLeft, LogOut, MonitorSmartphone } from 'lucide-react';
+import { useCallback, useMemo } from 'react';
+import { formatCalendarDate } from '@/lib/dates';
+import { useTrans } from '@/lib/i18n';
+import { jsonCall } from '@/lib/json';
+import { dashboard, logout } from '@/routes';
+import {
+    items as itemsRoute,
+    preview as previewRoute,
+    show,
+} from '@/routes/counter';
+
+type CounterChoice = {
+    id: string;
+    name: string;
+    branch: string;
+    company: string;
+};
+
+const linkStyle =
+    'inline-flex h-9 items-center gap-2 rounded-md border border-border px-3 text-sm hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none';
+
+/**
+ * The web counter (ADR 0035, W1): full screen, without the back office's
+ * sidebar. With one web counter it opens straight away; with several the
+ * user chooses; with none it says how to get one.
+ */
+export default function CounterPage({
+    counters,
+    till,
+    backOffice,
+}: {
+    counters: CounterChoice[];
+    till: Till | null;
+    backOffice: boolean;
+}) {
+    const { t, tc, locale } = useTrans();
+    const text = useMemo(() => ({ t, tc }), [t, tc]);
+
+    const lookup = useCallback(
+        async (search: string): Promise<CounterLookup> => {
+            const answer = await jsonCall<CounterLookup>(
+                itemsRoute.url({
+                    query: { counter: till?.id ?? '', q: search },
+                }),
+            );
+
+            return answer.data;
+        },
+        [till?.id],
+    );
+
+    const preview = useCallback(
+        async (request: PreviewRequest): Promise<PreviewAnswer> => {
+            const answer = await jsonCall<{
+                seq?: number;
+                bill?: PreviewAnswer['bill'];
+                errors?: Record<string, string | string[]>;
+            }>(previewRoute.url(), {
+                method: 'POST',
+                body: { counter_id: till?.id, ...request },
+                accept: [422],
+            });
+            const errors =
+                answer.data.errors === undefined
+                    ? null
+                    : Object.fromEntries(
+                          Object.entries(answer.data.errors).map(
+                              ([field, reason]) => [
+                                  field,
+                                  Array.isArray(reason)
+                                      ? (reason[0] ?? '')
+                                      : reason,
+                              ],
+                          ),
+                      );
+
+            // A refusal by the form's own rules carries no sequence: it
+            // answers this request.
+            return {
+                seq: answer.data.seq ?? request.seq,
+                bill: answer.data.bill ?? null,
+                errors,
+            };
+        },
+        [till?.id],
+    );
+
+    const formatDate = useCallback(
+        (date: string) => formatCalendarDate(date, locale),
+        [locale],
+    );
+
+    return (
+        <UiTextProvider text={text}>
+            <Head title={till === null ? t('POS counter') : till.name} />
+            <div className="flex min-h-svh flex-col gap-4 bg-background p-4 text-foreground">
+                <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
+                    <h1 className="text-lg font-semibold">
+                        {till === null
+                            ? t('POS counter')
+                            : t(':counter, :branch', {
+                                  counter: till.name,
+                                  branch: till.branch,
+                              })}
+                    </h1>
+                    <nav
+                        aria-label={t('Counter')}
+                        className="ml-auto flex flex-wrap items-center gap-2"
+                    >
+                        {till !== null && counters.length > 1 && (
+                            <Link href={show()} className={linkStyle}>
+                                <MonitorSmartphone
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                                {t('Change counter')}
+                            </Link>
+                        )}
+                        {backOffice && (
+                            <Link href={dashboard()} className={linkStyle}>
+                                <ArrowLeft
+                                    className="size-4"
+                                    aria-hidden="true"
+                                />
+                                {t('Back to back office')}
+                            </Link>
+                        )}
+                        <Link href={logout()} as="button" className={linkStyle}>
+                            <LogOut className="size-4" aria-hidden="true" />
+                            {t('Log out')}
+                        </Link>
+                    </nav>
+                </header>
+
+                {till !== null ? (
+                    <main className="flex min-h-0 flex-1 flex-col">
+                        <BillingScreen
+                            key={till.id}
+                            till={till}
+                            lookup={lookup}
+                            preview={preview}
+                            formatDate={formatDate}
+                        />
+                    </main>
+                ) : counters.length === 0 ? (
+                    <main>
+                        <EmptyState
+                            icon={<MonitorSmartphone className="size-6" />}
+                            title={t('No web counter for you yet')}
+                            description={t(
+                                'An Admin creates a web counter on Counters and devices, and gives you a role that covers it.',
+                            )}
+                        />
+                    </main>
+                ) : (
+                    <main className="mx-auto flex w-full max-w-xl flex-col gap-3">
+                        <h2 className="text-base font-medium">
+                            {t('Choose a counter')}
+                        </h2>
+                        <ul className="flex flex-col gap-2">
+                            {counters.map((counter) => (
+                                <li key={counter.id}>
+                                    <Link
+                                        href={show({
+                                            query: { counter: counter.id },
+                                        })}
+                                        className="flex flex-col rounded-md border border-border p-3 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                    >
+                                        <span className="font-medium">
+                                            {counter.name}
+                                        </span>
+                                        <span className="text-sm text-muted-foreground">
+                                            {t(':branch, :company', {
+                                                branch: counter.branch,
+                                                company: counter.company,
+                                            })}
+                                        </span>
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    </main>
+                )}
+            </div>
+        </UiTextProvider>
+    );
+}

@@ -59,6 +59,10 @@ final readonly class DeviceEnrolments
             throw new InvalidArgumentException((string) __('This counter is archived.'));
         }
 
+        if ($counter->isWeb()) {
+            throw new InvalidArgumentException((string) __('This is a web counter: it bills in the browser at /counter, without a PC to sign up. For the counter app, create a counter of that kind.'));
+        }
+
         $tenantId = $this->tenants->id() ?? throw new LogicException('Sign-up codes need a tenant context.');
         $code = self::generateCode();
         $expiresAt = CarbonImmutable::now()->addMinutes(self::CODE_MINUTES);
