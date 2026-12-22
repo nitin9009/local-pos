@@ -20,5 +20,7 @@ it('adds today’s rate unless the name says it', function (string $name, ?strin
     ['GST 25%', '5%', 'GST 25% (5%)'],
     ['Apparel 5% / 18%', '5% / 18%', 'Apparel 5% / 18%'],
     ['Apparel', '5% / 18%', 'Apparel (5% / 18%)'],
+    // The built-in slab rate's name says both rates (the Items list showed them twice).
+    ['Apparel (5% up to ₹2,500 a piece, 18% above)', '5% / 18%', 'Apparel (5% up to ₹2,500 a piece, 18% above)'],
     ['Exempt', null, 'Exempt'],
 ]);

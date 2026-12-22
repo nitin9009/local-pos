@@ -344,15 +344,15 @@ function ItemCard({
                     </Detail>
                 )}
                 <Detail term={t('Tax rate')}>
+                    {/* The server's label already has today's rate, unless the name says it. */}
                     {item.tax_rate}
-                    {item.rate_today === null ? (
-                        <span className="ml-2 text-destructive-foreground">
-                            {t('No rate in force today')}
-                        </span>
-                    ) : (
-                        <span className="ml-2 text-muted-foreground">
-                            ({item.rate_today})
-                        </span>
+                    {item.rate_today === null && (
+                        <>
+                            {' '}
+                            <span className="text-destructive-foreground">
+                                {t('No rate in force today')}
+                            </span>
+                        </>
                     )}
                 </Detail>
                 <Detail term={t('HSN or SAC')}>

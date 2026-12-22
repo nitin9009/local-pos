@@ -105,7 +105,11 @@ final class ItemsController extends Controller
                 'brand' => $item->brand?->name,
                 'hsn_code' => $item->hsn_code,
                 'hsn_retired' => $item->hsn_code !== null && isset($retired[$item->hsn_code]),
-                'tax_rate' => DefaultMasters::shownName('tax_rates', $item->taxRate->system_key, $item->taxRate->name),
+                // "Exempt (0%)", and "GST 5%" as it is: the rate only when the name doesn't say it.
+                'tax_rate' => TaxRateLabels::label(
+                    DefaultMasters::shownName('tax_rates', $item->taxRate->system_key, $item->taxRate->name),
+                    isset($today[$item->tax_rate_id]) ? TaxRateLabels::rateText($today[$item->tax_rate_id]) : null,
+                ),
                 'rate_today' => isset($today[$item->tax_rate_id]) ? TaxRateLabels::rateText($today[$item->tax_rate_id]) : null,
                 'unit' => self::unitSymbol($item->baseUnit),
                 'sku' => $item->defaultVariant?->sku,

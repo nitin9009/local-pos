@@ -62,6 +62,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **The Items list names a tax rate once:** "Exempt (0%)", with a space, and "Apparel (5% up to ₹2,500 a piece, 18% above)" without the rates repeated after it, as the item form already does.
+- **ADR 0038 amended:** every customer of the business goes to each counter (revisit only for separate customer bases or a slow pull), and the counter applies pulled rows without enforcing parent-before-child order.
 - **A credit note series that would be too long now says "Credit note numbers at …"**, not "Invoice numbers at …".
 - **Counter codes may have up to 5 letters or digits** (was 4), so an invoice reads `GWL01/2627/00001`.
 - **A counter has one approved device at a time** (ADR 0022 amendment). Approving a second is refused until the first is revoked and its last numbers are recorded.
