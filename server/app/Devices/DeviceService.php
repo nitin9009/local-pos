@@ -56,6 +56,11 @@ final readonly class DeviceService
             throw new InvalidArgumentException((string) __('This counter is archived.'));
         }
 
+        // A web counter's numbers come from the server: never a device's too.
+        if ($device->counter !== null && $device->counter->isWeb()) {
+            throw new InvalidArgumentException((string) __('This is a web counter: it bills in the browser at /counter, without a PC to sign up. For the counter app, create a counter of that kind.'));
+        }
+
         return $this->db->connection()->transaction(function () use ($actor, $device): Device {
             if ($device->counter !== null) {
                 $this->assertCounterFree($device->counter, $device);

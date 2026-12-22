@@ -21,6 +21,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $branch_id
  * @property string $name
  * @property string|null $code up to 4 letters or digits, for invoice numbers (ADR 0025)
+ * @property string $kind device (the counter app) or web (the browser); fixed once created (ADR 0035)
  * @property CarbonImmutable|null $archived_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -31,7 +32,22 @@ class Counter extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    protected $fillable = ['branch_id', 'name', 'code'];
+    /** A PC with the counter app: it numbers its own bills (ADR 0037). */
+    public const KIND_DEVICE = 'device';
+
+    /** The web counter at /counter: the server numbers its bills (ADR 0035). */
+    public const KIND_WEB = 'web';
+
+    public const KINDS = [self::KIND_DEVICE, self::KIND_WEB];
+
+    protected $fillable = ['branch_id', 'name', 'code', 'kind'];
+
+    protected $attributes = ['kind' => self::KIND_DEVICE];
+
+    public function isWeb(): bool
+    {
+        return $this->kind === self::KIND_WEB;
+    }
 
     /** @return BelongsTo<Branch, $this> */
     public function branch(): BelongsTo

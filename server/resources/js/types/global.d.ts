@@ -23,6 +23,8 @@ declare module '@inertiajs/core' {
             noticeBell?: { unread: number } | null;
             // Suggest two-factor sign-in (ADR 0027 amendment).
             twoFactorPrompt?: boolean;
+            // The "POS counter" button (ADR 0035 §6): sales.bill somewhere.
+            counterButton?: boolean;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

@@ -17,7 +17,8 @@ use ReflectionClass;
 
 /**
  * Every translation key the application uses (ADR 0019):
- *  - t('…') and tk('…') in resources/js (generated routes excluded);
+ *  - t('…') and tk('…') in resources/js (generated routes excluded) and
+ *    in the shared components of packages/ui (ADR 0035);
  *  - __('…') with a sentence key in app/ and resources/views (emails);
  *  - the permission descriptions and system role names in config;
  *  - the settings labels, groups and options (config/settings.php);
@@ -42,7 +43,7 @@ final class TranslationKeys
         $base = dirname(__DIR__, 2);
         $keys = [];
 
-        foreach (self::files($base.'/resources/js', ['ts', 'tsx'], self::NOT_INTERFACE) as $path) {
+        foreach (self::interfaceFiles($base) as $path) {
             preg_match_all(self::JS_CALL, (string) file_get_contents($path), $matches);
             foreach ($matches[1] as $key) {
                 $keys[self::unescape($key)] = true;
@@ -172,7 +173,7 @@ final class TranslationKeys
         ];
 
         $found = [];
-        foreach (self::files($base.'/resources/js', ['ts', 'tsx'], self::NOT_INTERFACE) as $path) {
+        foreach (self::interfaceFiles($base) as $path) {
             $source = (string) file_get_contents($path);
 
             foreach ($patterns as $pattern) {
@@ -190,6 +191,19 @@ final class TranslationKeys
         }
 
         return $found;
+    }
+
+    /**
+     * The front end's own files and the shared components it uses.
+     *
+     * @return list<string>
+     */
+    private static function interfaceFiles(string $base): array
+    {
+        return [
+            ...self::files($base.'/resources/js', ['ts', 'tsx'], self::NOT_INTERFACE),
+            ...self::files(dirname($base).'/packages/ui/src', ['ts', 'tsx'], self::NOT_INTERFACE),
+        ];
     }
 
     /**

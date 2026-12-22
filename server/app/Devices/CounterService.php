@@ -34,10 +34,14 @@ final readonly class CounterService
     /**
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function create(User $actor, Branch $branch, string $name, ?string $code = null): Counter
+    public function create(User $actor, Branch $branch, string $name, ?string $code = null, string $kind = Counter::KIND_DEVICE): Counter
     {
         $this->authorization->assertCanManage($actor, $branch);
         $name = $this->validName($name);
+
+        if (! in_array($kind, Counter::KINDS, true)) {
+            throw new InvalidArgumentException((string) __('Choose a PC with the counter app or a web counter.'));
+        }
 
         if ($branch->archived_at !== null) {
             throw new InvalidArgumentException((string) __('This branch is archived.'));
@@ -47,12 +51,12 @@ final readonly class CounterService
         $code = $code === null || trim($code) === '' ? $this->nextCode($branch) : $this->validCode($code);
         $this->assertCodeFree($branch->id, $code);
 
-        return $this->db->connection()->transaction(function () use ($actor, $branch, $name, $code): Counter {
-            $counter = new Counter(['branch_id' => $branch->id, 'name' => $name, 'code' => $code]);
+        return $this->db->connection()->transaction(function () use ($actor, $branch, $name, $code, $kind): Counter {
+            $counter = new Counter(['branch_id' => $branch->id, 'name' => $name, 'code' => $code, 'kind' => $kind]);
             $counter->save();
 
             $this->assertSeriesStillFit($branch);
-            $this->audit->record('counter.created', $counter, null, ['branch_id' => $branch->id, 'name' => $name, 'code' => $code], RequestContext::fromRequest(request()), Actor::user($actor->id));
+            $this->audit->record('counter.created', $counter, null, ['branch_id' => $branch->id, 'name' => $name, 'code' => $code, 'kind' => $kind], RequestContext::fromRequest(request()), Actor::user($actor->id));
 
             return $counter;
         });

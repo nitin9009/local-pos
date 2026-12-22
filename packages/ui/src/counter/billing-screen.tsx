@@ -1,0 +1,1124 @@
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type {
+    FormEvent,
+    KeyboardEvent as ReactKeyboardEvent,
+    ReactNode,
+} from 'react';
+import { cn } from '../cn';
+import { formatRupees, rupeesToPaise } from '../money';
+import { formatQuantity, signedThousandths } from '../quantity';
+import { useUiText } from '../text';
+import {
+    addToBill,
+    discountText,
+    lineUnit,
+    parseDiscount,
+    percentText,
+    previewRequest,
+    sortErrors,
+} from './bill';
+import type { BillLine } from './bill';
+import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
+import { ReceiptPreview } from './receipt-preview';
+import type {
+    BillDiscount,
+    CounterLookup,
+    CounterMatch,
+    PreviewAnswer,
+    PreviewBill,
+    PreviewRequest,
+    Till,
+} from './types';
+
+type Panel =
+    | 'quantity'
+    | 'pack'
+    | 'lineDiscount'
+    | 'billDiscount'
+    | 'remove'
+    | 'payment'
+    | 'receipt';
+
+const field =
+    'h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const button =
+    'inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+const primary =
+    'inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring';
+
+/**
+ * The counter's billing screen (ADR 0035 §2), shared by the web counter
+ * and the counter app: scan or search, quantity, packs, discounts within
+ * the biller's limit, payment and the receipt preview, all from the
+ * keyboard and a scanner (COUNTER_KEYS).
+ *
+ * A scanned line shows at once; its figures and the totals come from
+ * `preview`, which says "Updating…" until the answer for the latest
+ * change arrives. Every request carries a sequence number, and an answer
+ * for an older one is ignored.
+ *
+ * W1 saves nothing: the payment leads to the receipt preview only.
+ */
+export function BillingScreen({
+    till,
+    lookup,
+    preview,
+    formatDate,
+}: {
+    till: Till;
+    lookup: (text: string) => Promise<CounterLookup>;
+    preview: (request: PreviewRequest) => Promise<PreviewAnswer>;
+    formatDate: (date: string) => string;
+}) {
+    const { t, tc } = useUiText();
+    const ids = useId();
+    const scanRef = useRef<HTMLInputElement>(null);
+    const listRef = useRef<HTMLUListElement>(null);
+    const nextKey = useRef(1);
+    const seq = useRef(0);
+
+    const [lines, setLines] = useState<BillLine[]>([]);
+    const [selected, setSelected] = useState(-1);
+    const [billDiscount, setBillDiscount] = useState<BillDiscount | null>(null);
+    const [scanText, setScanText] = useState('');
+    const [matches, setMatches] = useState<CounterMatch[] | null>(null);
+    const [activeMatch, setActiveMatch] = useState(0);
+    const [matchQuantity, setMatchQuantity] = useState<string | null>(null);
+    const [searching, setSearching] = useState(false);
+    const [message, setMessage] = useState<string | null>(null);
+    const [panel, setPanel] = useState<Panel | null>(null);
+    const [bill, setBill] = useState<PreviewBill | null>(null);
+    const [errors, setErrors] = useState<Record<string, string> | null>(null);
+    const [updating, setUpdating] = useState(false);
+    const [unreachable, setUnreachable] = useState(false);
+    const [mode, setMode] = useState(till.payment_modes[0] ?? 'cash');
+    const [receivedPaise, setReceivedPaise] = useState<number | null>(null);
+
+    const modeLabels: Record<string, string> = {
+        cash: t('Cash'),
+        upi: t('UPI'),
+        card: t('Card'),
+        credit: t('Credit (pay later)'),
+    };
+
+    const focusScan = useCallback(() => {
+        setPanel(null);
+        setMatches(null);
+        scanRef.current?.focus();
+    }, []);
+
+    // The latest change asks for the bill's figures; an older answer that
+    // arrives late is dropped.
+    useEffect(() => {
+        seq.current += 1;
+        const mine = seq.current;
+
+        if (lines.length === 0) {
+            setBill(null);
+            setErrors(null);
+            setUpdating(false);
+            setUnreachable(false);
+
+            return;
+        }
+
+        setUpdating(true);
+        preview(previewRequest(lines, billDiscount, mine)).then(
+            (answer) => {
+                if (answer.seq !== seq.current) {
+                    return;
+                }
+
+                setBill(answer.bill);
+                setErrors(answer.errors);
+                setUpdating(false);
+                setUnreachable(false);
+            },
+            () => {
+                if (mine !== seq.current) {
+                    return;
+                }
+
+                setUpdating(false);
+                setUnreachable(true);
+            },
+        );
+    }, [lines, billDiscount, preview]);
+
+    const add = useCallback(
+        (match: CounterMatch, quantity: string | null) => {
+            const key = nextKey.current;
+            nextKey.current += 1;
+            const next = addToBill(
+                lines,
+                match,
+                quantity ?? '1',
+                match.pack_id,
+                key,
+            );
+            setLines(next.lines);
+            setSelected(next.selected);
+            setMessage(null);
+            setScanText('');
+            setMatches(null);
+            setMatchQuantity(null);
+        },
+        [lines],
+    );
+
+    const find = async (event: FormEvent) => {
+        event.preventDefault();
+
+        if (matches !== null && matches.length > 0) {
+            const picked = matches[activeMatch];
+
+            if (picked !== undefined) {
+                add(picked, matchQuantity);
+            }
+
+            return;
+        }
+
+        const { quantity, text } = splitQuantity(scanText);
+
+        if (text === '') {
+            return;
+        }
+
+        setSearching(true);
+
+        try {
+            const found = await lookup(text);
+
+            if (
+                found.exact &&
+                found.matches.length === 1 &&
+                found.matches[0] !== undefined
+            ) {
+                add(found.matches[0], quantity);
+            } else if (found.matches.length === 0) {
+                setMessage(t('Nothing found for “:text”.', { text }));
+            } else {
+                setMatches(found.matches);
+                setActiveMatch(0);
+                setMatchQuantity(quantity);
+                setMessage(
+                    tc(
+                        ':count match. Choose with ↑ and ↓, then Enter.|:count matches. Choose with ↑ and ↓, then Enter.',
+                        found.matches.length,
+                    ),
+                );
+            }
+        } catch {
+            setMessage(
+                t(
+                    'The server could not be reached. Check the internet connection and scan again.',
+                ),
+            );
+        } finally {
+            setSearching(false);
+        }
+    };
+
+    const current = selected >= 0 ? lines[selected] : undefined;
+
+    const openForLine = useCallback(
+        (wanted: Panel) => {
+            if (current === undefined) {
+                setMessage(
+                    t('Choose a line first: ↑ and ↓ move between lines.'),
+                );
+
+                return;
+            }
+
+            setMatches(null);
+            setPanel(wanted);
+        },
+        [current, t],
+    );
+
+    // The key map, wherever focus is on the screen.
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            const action = counterAction(event);
+
+            if (action === null || action === 'removeLine') {
+                // Delete acts only in the list of lines (its own handler).
+                return;
+            }
+
+            event.preventDefault();
+
+            switch (action) {
+                case 'scan':
+                case 'close':
+                    focusScan();
+                    break;
+                case 'quantity':
+                    openForLine('quantity');
+                    break;
+                case 'pack':
+                    openForLine('pack');
+                    break;
+                case 'lineDiscount':
+                    openForLine('lineDiscount');
+                    break;
+                case 'billDiscount':
+                    setMatches(null);
+                    setPanel('billDiscount');
+                    break;
+                case 'payment':
+                    if (lines.length === 0) {
+                        setMessage(t('Add an item first.'));
+                    } else {
+                        setMatches(null);
+                        setPanel('payment');
+                    }
+                    break;
+                case 'hold':
+                case 'recall':
+                    setMessage(
+                        t(
+                            'Holding and recalling bills come with the counter app.',
+                        ),
+                    );
+                    break;
+            }
+        };
+
+        window.addEventListener('keydown', onKey);
+
+        return () => window.removeEventListener('keydown', onKey);
+    }, [focusScan, lines.length, openForLine, t]);
+
+    const moveSelection = (by: number) => {
+        if (lines.length === 0) {
+            return;
+        }
+
+        setSelected((now) =>
+            Math.min(lines.length - 1, Math.max(0, (now < 0 ? 0 : now) + by)),
+        );
+    };
+
+    const onScanKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
+            return;
+        }
+
+        event.preventDefault();
+        const by = event.key === 'ArrowDown' ? 1 : -1;
+
+        if (matches !== null && matches.length > 0) {
+            setActiveMatch((now) =>
+                Math.min(matches.length - 1, Math.max(0, now + by)),
+            );
+        } else {
+            moveSelection(by);
+        }
+    };
+
+    const onListKey = (event: ReactKeyboardEvent<HTMLUListElement>) => {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            moveSelection(event.key === 'ArrowDown' ? 1 : -1);
+        } else if (event.key === 'Delete' && current !== undefined) {
+            event.preventDefault();
+            setPanel('remove');
+        }
+    };
+
+    const change = (update: (line: BillLine) => BillLine) => {
+        setLines((now) =>
+            now.map((line, index) =>
+                index === selected ? update(line) : line,
+            ),
+        );
+        focusScan();
+    };
+
+    const sorted = sortErrors(errors);
+    const listId = `${ids}-matches`;
+    const totals = bill?.totals ?? null;
+
+    return (
+        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_22rem]">
+            <div className="flex min-h-0 flex-col gap-3">
+                <form onSubmit={find} className="flex flex-col gap-1">
+                    <label
+                        htmlFor={`${ids}-scan`}
+                        className="text-sm font-medium"
+                    >
+                        {t('Scan a barcode, or type a name or SKU')}
+                    </label>
+                    <input
+                        ref={scanRef}
+                        id={`${ids}-scan`}
+                        role="combobox"
+                        aria-expanded={matches !== null && matches.length > 0}
+                        aria-controls={listId}
+                        aria-activedescendant={
+                            matches !== null && matches.length > 0
+                                ? `${listId}-${activeMatch}`
+                                : undefined
+                        }
+                        aria-describedby={`${ids}-scan-hint`}
+                        autoComplete="off"
+                        autoFocus
+                        className={cn(field, 'h-12 text-lg')}
+                        value={scanText}
+                        onChange={(event) => {
+                            setScanText(event.target.value);
+                            setMatches(null);
+                        }}
+                        onKeyDown={onScanKey}
+                    />
+                    <p
+                        id={`${ids}-scan-hint`}
+                        className="text-xs text-muted-foreground"
+                    >
+                        {t('Type 3* before a scan to add 3.')}
+                        {searching && ` ${t('Searching…')}`}
+                    </p>
+                    <ul
+                        id={listId}
+                        role="listbox"
+                        aria-label={t('Matches')}
+                        className={cn(
+                            'rounded-md border border-border',
+                            (matches === null || matches.length === 0) &&
+                                'hidden',
+                        )}
+                    >
+                        {(matches ?? []).map((match, index) => (
+                            <li
+                                key={match.variant_id + (match.pack_id ?? '')}
+                                id={`${listId}-${index}`}
+                                role="option"
+                                aria-selected={index === activeMatch}
+                                className={cn(
+                                    'px-3 py-2 text-sm',
+                                    index === activeMatch &&
+                                        'bg-accent font-medium',
+                                )}
+                                onMouseDown={(event) => {
+                                    event.preventDefault();
+                                    add(match, matchQuantity);
+                                }}
+                            >
+                                {match.name}
+                                {match.sku !== null && (
+                                    <span className="ml-2 text-muted-foreground">
+                                        {match.sku}
+                                    </span>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </form>
+
+                <p role="status" className="min-h-5 text-sm">
+                    {message}
+                </p>
+
+                {lines.length === 0 && (
+                    <p className="min-h-40 rounded-md border border-border p-4 text-sm text-muted-foreground">
+                        {t('No items yet. Scan the first one.')}
+                    </p>
+                )}
+                <ul
+                    ref={listRef}
+                    role="listbox"
+                    hidden={lines.length === 0}
+                    tabIndex={0}
+                    aria-label={t('Lines of the bill')}
+                    aria-activedescendant={
+                        current !== undefined
+                            ? `${ids}-line-${current.key}`
+                            : undefined
+                    }
+                    onKeyDown={onListKey}
+                    className="min-h-40 flex-1 overflow-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                    {lines.map((line, index) => {
+                        const unit = lineUnit(line);
+                        const figures = !updating
+                            ? bill?.lines[index]
+                            : undefined;
+                        const lineErrors = sorted.byLine.get(index) ?? [];
+
+                        return (
+                            <li
+                                key={line.key}
+                                id={`${ids}-line-${line.key}`}
+                                role="option"
+                                aria-selected={index === selected}
+                                aria-describedby={
+                                    lineErrors.length > 0
+                                        ? `${ids}-line-${line.key}-error`
+                                        : undefined
+                                }
+                                onClick={() => setSelected(index)}
+                                className={cn(
+                                    'grid grid-cols-[1fr_auto] gap-x-3 border-b border-border px-3 py-2 text-sm last:border-b-0',
+                                    index === selected && 'bg-accent',
+                                )}
+                            >
+                                <span className="font-medium">
+                                    {line.match.name}
+                                </span>
+                                <span className="text-right font-medium tabular-nums">
+                                    {figures !== undefined
+                                        ? `₹${formatRupees(figures.total_paise)}`
+                                        : '…'}
+                                </span>
+                                <span className="text-muted-foreground">
+                                    {formatQuantity(line.quantity, unit.unit)}
+                                    {figures !== undefined &&
+                                        ` × ₹${formatRupees(figures.price_paise)}`}
+                                    {line.discount !== null &&
+                                        ` · ${t('discount :amount', { amount: discountText(line.discount) })}`}
+                                </span>
+                                <span className="text-right text-muted-foreground tabular-nums">
+                                    {figures !== undefined &&
+                                        t('GST :rate%', { rate: figures.rate })}
+                                </span>
+                                {lineErrors.length > 0 && (
+                                    <span
+                                        id={`${ids}-line-${line.key}-error`}
+                                        className="col-span-2 text-destructive"
+                                    >
+                                        {lineErrors.join(' ')}
+                                    </span>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+            </div>
+
+            <aside className="flex min-h-0 flex-col gap-3">
+                <section
+                    aria-labelledby={`${ids}-totals`}
+                    className="rounded-md border border-border p-3"
+                >
+                    <h2 id={`${ids}-totals`} className="text-sm font-medium">
+                        {t('Bill total')}
+                    </h2>
+                    <p className="text-3xl font-semibold tabular-nums">
+                        {updating
+                            ? t('Updating…')
+                            : totals !== null
+                              ? `₹${formatRupees(totals.total_paise)}`
+                              : lines.length === 0
+                                ? '₹0'
+                                : '—'}
+                    </p>
+                    {!updating && totals !== null && (
+                        <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 text-sm tabular-nums">
+                            <dt>{t('Items')}</dt>
+                            <dd>{lines.length}</dd>
+                            {totals.discount_paise > 0 && (
+                                <>
+                                    <dt>{t('Discount')}</dt>
+                                    <dd>
+                                        −₹{formatRupees(totals.discount_paise)}
+                                    </dd>
+                                </>
+                            )}
+                            <dt>{t('Taxable value')}</dt>
+                            <dd>₹{formatRupees(totals.taxable_paise)}</dd>
+                            <dt>{t('GST')}</dt>
+                            <dd>
+                                ₹
+                                {formatRupees(
+                                    totals.cgst_paise +
+                                        totals.sgst_paise +
+                                        totals.igst_paise +
+                                        totals.cess_paise,
+                                )}
+                            </dd>
+                            {totals.round_off_paise !== 0 && (
+                                <>
+                                    <dt>{t('Round off')}</dt>
+                                    <dd>
+                                        ₹{formatRupees(totals.round_off_paise)}
+                                    </dd>
+                                </>
+                            )}
+                        </dl>
+                    )}
+                    {billDiscount !== null && (
+                        <p className="mt-1 text-sm">
+                            {t('Bill discount: :amount', {
+                                amount: discountText(billDiscount),
+                            })}
+                        </p>
+                    )}
+                    {unreachable && (
+                        <p className="mt-2 text-sm text-destructive">
+                            {t(
+                                'The server could not be reached, so the totals are not up to date. They update with your next change.',
+                            )}
+                        </p>
+                    )}
+                    {!updating && sorted.bill.length > 0 && (
+                        <ul className="mt-2 list-disc pl-5 text-sm text-destructive">
+                            {sorted.bill.map((reason) => (
+                                <li key={reason}>{reason}</li>
+                            ))}
+                        </ul>
+                    )}
+                    {!updating && sorted.byLine.size > 0 && (
+                        <p className="mt-2 text-sm text-destructive">
+                            {tc(
+                                ':count line needs attention: see it in the list.|:count lines need attention: see them in the list.',
+                                sorted.byLine.size,
+                            )}
+                        </p>
+                    )}
+                </section>
+
+                {panel === 'quantity' && current !== undefined && (
+                    <QuantityPanel
+                        line={current}
+                        onDone={(quantity) =>
+                            change((line) => ({ ...line, quantity }))
+                        }
+                        onCancel={focusScan}
+                    />
+                )}
+                {panel === 'pack' && current !== undefined && (
+                    <PackPanel
+                        line={current}
+                        onDone={(packId) =>
+                            change((line) => ({ ...line, packId }))
+                        }
+                        onCancel={focusScan}
+                    />
+                )}
+                {panel === 'lineDiscount' && current !== undefined && (
+                    <DiscountPanel
+                        title={t('Discount on :name', {
+                            name: current.match.name,
+                        })}
+                        value={current.discount}
+                        limit={till.max_discount_basis_points}
+                        onDone={(discount) =>
+                            change((line) => ({ ...line, discount }))
+                        }
+                        onCancel={focusScan}
+                    />
+                )}
+                {panel === 'billDiscount' && (
+                    <DiscountPanel
+                        title={t('Discount on the bill')}
+                        value={billDiscount}
+                        limit={till.max_discount_basis_points}
+                        onDone={(discount) => {
+                            setBillDiscount(discount);
+                            focusScan();
+                        }}
+                        onCancel={focusScan}
+                    />
+                )}
+                {panel === 'remove' && current !== undefined && (
+                    <PanelFrame
+                        title={t('Remove :name from the bill?', {
+                            name: current.match.name,
+                        })}
+                    >
+                        <div className="flex gap-2">
+                            <button
+                                type="button"
+                                autoFocus
+                                className={primary}
+                                onClick={() => {
+                                    setLines((now) =>
+                                        now.filter(
+                                            (_, index) => index !== selected,
+                                        ),
+                                    );
+                                    setSelected((now) =>
+                                        Math.min(now, lines.length - 2),
+                                    );
+                                    focusScan();
+                                }}
+                            >
+                                {t('Remove')}
+                            </button>
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={focusScan}
+                            >
+                                {t('Keep it')}
+                            </button>
+                        </div>
+                    </PanelFrame>
+                )}
+                {panel === 'payment' && (
+                    <PaymentPanel
+                        totalPaise={
+                            updating ? null : (totals?.total_paise ?? null)
+                        }
+                        refused={errors !== null}
+                        modes={till.payment_modes}
+                        modeLabels={modeLabels}
+                        mode={mode}
+                        onMode={setMode}
+                        onDone={(received) => {
+                            setReceivedPaise(received);
+                            setPanel('receipt');
+                        }}
+                        onCancel={focusScan}
+                    />
+                )}
+            </aside>
+
+            {panel === 'receipt' && bill !== null && (
+                <section
+                    aria-labelledby={`${ids}-receipt`}
+                    className="rounded-md border border-border p-3 lg:col-span-2"
+                >
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                        <h2
+                            id={`${ids}-receipt`}
+                            className="text-sm font-medium"
+                        >
+                            {t('Receipt preview')}
+                        </h2>
+                        <button
+                            type="button"
+                            autoFocus
+                            className={button}
+                            onClick={focusScan}
+                        >
+                            {t('Back to the bill')}
+                        </button>
+                    </div>
+                    <p className="mb-2 text-sm">
+                        {t(
+                            'Bills aren’t saved or printed yet: that comes in the next release. This shows what the receipt will carry.',
+                        )}
+                    </p>
+                    <ReceiptPreview
+                        header={till.receipt}
+                        bill={bill}
+                        counterName={till.name}
+                        paper={till.paper}
+                        formatDate={formatDate}
+                        payment={{
+                            mode,
+                            modeLabel: modeLabels[mode] ?? mode,
+                            receivedPaise,
+                        }}
+                    />
+                </section>
+            )}
+
+            <KeyHelp className="lg:col-span-2" />
+        </div>
+    );
+}
+
+function PanelFrame({
+    title,
+    children,
+}: {
+    title: string;
+    children: ReactNode;
+}) {
+    const id = useId();
+
+    return (
+        <section
+            aria-labelledby={id}
+            className="rounded-md border border-border p-3"
+        >
+            <h2 id={id} className="mb-2 text-sm font-medium">
+                {title}
+            </h2>
+            {children}
+        </section>
+    );
+}
+
+function FieldError({ id, text }: { id: string; text: string | null }) {
+    return text === null ? null : (
+        <p id={id} className="text-sm text-destructive">
+            {text}
+        </p>
+    );
+}
+
+function PanelButtons({
+    label,
+    onCancel,
+}: {
+    label: string;
+    onCancel: () => void;
+}) {
+    const { t } = useUiText();
+
+    return (
+        <div className="flex gap-2">
+            <button type="submit" className={primary}>
+                {label}
+            </button>
+            <button type="button" className={button} onClick={onCancel}>
+                {t('Cancel')}
+            </button>
+        </div>
+    );
+}
+
+function QuantityPanel({
+    line,
+    onDone,
+    onCancel,
+}: {
+    line: BillLine;
+    onDone: (quantity: string) => void;
+    onCancel: () => void;
+}) {
+    const { t } = useUiText();
+    const id = useId();
+    const [text, setText] = useState(line.quantity);
+    const [error, setError] = useState<string | null>(null);
+    const unit = lineUnit(line);
+
+    return (
+        <PanelFrame title={t('Quantity of :name', { name: line.match.name })}>
+            <form
+                className="flex flex-col gap-2"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    const milli = signedThousandths(text);
+
+                    if (milli === null || milli <= 0) {
+                        setError(t('Enter a quantity above 0.'));
+
+                        return;
+                    }
+
+                    onDone(text.trim());
+                }}
+            >
+                <label htmlFor={id} className="text-sm">
+                    {t('Quantity in :unit', { unit: unit.unit })}
+                </label>
+                <input
+                    id={id}
+                    autoFocus
+                    inputMode="decimal"
+                    autoComplete="off"
+                    className={field}
+                    value={text}
+                    aria-invalid={error !== null}
+                    aria-describedby={
+                        error !== null ? `${id}-error` : undefined
+                    }
+                    onChange={(event) => setText(event.target.value)}
+                    onFocus={(event) => event.target.select()}
+                />
+                <FieldError id={`${id}-error`} text={error} />
+                <PanelButtons label={t('Change')} onCancel={onCancel} />
+            </form>
+        </PanelFrame>
+    );
+}
+
+function PackPanel({
+    line,
+    onDone,
+    onCancel,
+}: {
+    line: BillLine;
+    onDone: (packId: string | null) => void;
+    onCancel: () => void;
+}) {
+    const { t } = useUiText();
+    const name = useId();
+    const [chosen, setChosen] = useState<string | null>(line.packId);
+    const options = [
+        { id: null, label: line.match.unit },
+        ...line.match.packs.map((pack) => ({
+            id: pack.id,
+            label: t(':unit of :factor :base', {
+                unit: pack.unit,
+                factor: pack.factor,
+                base: line.match.unit,
+            }),
+        })),
+    ];
+
+    return (
+        <PanelFrame title={t('Sell :name by', { name: line.match.name })}>
+            <form
+                className="flex flex-col gap-2"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    onDone(chosen);
+                }}
+            >
+                <fieldset className="flex flex-col gap-1">
+                    <legend className="sr-only">{t('Unit or pack')}</legend>
+                    {options.map((option, index) => (
+                        <label
+                            key={option.id ?? 'unit'}
+                            className="flex items-center gap-2 text-sm"
+                        >
+                            <input
+                                type="radio"
+                                name={name}
+                                autoFocus={
+                                    option.id === chosen ||
+                                    (index === 0 && chosen === null)
+                                }
+                                checked={option.id === chosen}
+                                onChange={() => setChosen(option.id)}
+                            />
+                            {option.label}
+                        </label>
+                    ))}
+                </fieldset>
+                {line.match.packs.length === 0 && (
+                    <p className="text-sm text-muted-foreground">
+                        {t('This item is sold only by its own unit.')}
+                    </p>
+                )}
+                <PanelButtons label={t('Change')} onCancel={onCancel} />
+            </form>
+        </PanelFrame>
+    );
+}
+
+function DiscountPanel({
+    title,
+    value,
+    limit,
+    onDone,
+    onCancel,
+}: {
+    title: string;
+    value: BillDiscount | null;
+    limit: number;
+    onDone: (discount: BillDiscount | null) => void;
+    onCancel: () => void;
+}) {
+    const { t } = useUiText();
+    const id = useId();
+    const [text, setText] = useState(discountText(value));
+    const [error, setError] = useState<string | null>(null);
+
+    return (
+        <PanelFrame title={title}>
+            <form
+                className="flex flex-col gap-2"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    const discount = parseDiscount(text);
+
+                    if (discount === undefined) {
+                        setError(
+                            t(
+                                'Type a percentage such as 10%, or an amount in rupees such as 50.',
+                            ),
+                        );
+
+                        return;
+                    }
+
+                    onDone(discount);
+                }}
+            >
+                <label htmlFor={id} className="text-sm">
+                    {t('Discount')}
+                </label>
+                <input
+                    id={id}
+                    autoFocus
+                    autoComplete="off"
+                    className={field}
+                    value={text}
+                    aria-invalid={error !== null}
+                    aria-describedby={`${id}-hint${error !== null ? ` ${id}-error` : ''}`}
+                    onChange={(event) => setText(event.target.value)}
+                    onFocus={(event) => event.target.select()}
+                />
+                <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+                    {t(
+                        '10% for a percentage, or 50 for ₹50. Empty for none. Your limit is :limit%.',
+                        {
+                            limit: percentText(limit),
+                        },
+                    )}
+                </p>
+                <FieldError id={`${id}-error`} text={error} />
+                <PanelButtons label={t('Apply')} onCancel={onCancel} />
+            </form>
+        </PanelFrame>
+    );
+}
+
+function PaymentPanel({
+    totalPaise,
+    refused,
+    modes,
+    modeLabels,
+    mode,
+    onMode,
+    onDone,
+    onCancel,
+}: {
+    totalPaise: number | null;
+    refused: boolean;
+    modes: string[];
+    modeLabels: Record<string, string>;
+    mode: string;
+    onMode: (mode: string) => void;
+    onDone: (receivedPaise: number | null) => void;
+    onCancel: () => void;
+}) {
+    const { t } = useUiText();
+    const id = useId();
+    const [received, setReceived] = useState('');
+    const [error, setError] = useState<string | null>(null);
+    const receivedPaise =
+        received.trim() === '' ? null : rupeesToPaise(received);
+
+    return (
+        <PanelFrame title={t('Payment')}>
+            <form
+                className="flex flex-col gap-2"
+                onSubmit={(event) => {
+                    event.preventDefault();
+
+                    if (totalPaise === null || refused) {
+                        setError(
+                            refused
+                                ? t(
+                                      'Correct the bill first: see what needs attention.',
+                                  )
+                                : t('Wait for the total to update.'),
+                        );
+
+                        return;
+                    }
+
+                    if (
+                        received.trim() !== '' &&
+                        (receivedPaise === null || receivedPaise < totalPaise)
+                    ) {
+                        setError(
+                            t('Enter at least the bill total, ₹:total.', {
+                                total: formatRupees(totalPaise),
+                            }),
+                        );
+
+                        return;
+                    }
+
+                    onDone(mode === 'cash' ? receivedPaise : null);
+                }}
+            >
+                <p className="text-sm">
+                    {totalPaise === null
+                        ? t('Total: updating…')
+                        : t('Total: ₹:total', {
+                              total: formatRupees(totalPaise),
+                          })}
+                </p>
+                <fieldset className="flex flex-col gap-1">
+                    <legend className="text-sm">{t('Paid by')}</legend>
+                    {modes.map((one) => (
+                        <label
+                            key={one}
+                            className="flex items-center gap-2 text-sm"
+                        >
+                            <input
+                                type="radio"
+                                name={`${id}-mode`}
+                                autoFocus={one === mode}
+                                checked={one === mode}
+                                onChange={() => onMode(one)}
+                            />
+                            {modeLabels[one] ?? one}
+                        </label>
+                    ))}
+                </fieldset>
+                {mode === 'cash' && (
+                    <>
+                        <label htmlFor={`${id}-received`} className="text-sm">
+                            {t('Cash received (₹), if not exact')}
+                        </label>
+                        <input
+                            id={`${id}-received`}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            className={field}
+                            value={received}
+                            aria-invalid={error !== null}
+                            aria-describedby={
+                                error !== null ? `${id}-error` : undefined
+                            }
+                            onChange={(event) =>
+                                setReceived(event.target.value)
+                            }
+                        />
+                        {totalPaise !== null &&
+                            receivedPaise !== null &&
+                            receivedPaise >= totalPaise && (
+                                <p className="text-sm font-medium">
+                                    {t('Change to give: ₹:change', {
+                                        change: formatRupees(
+                                            receivedPaise - totalPaise,
+                                        ),
+                                    })}
+                                </p>
+                            )}
+                    </>
+                )}
+                <FieldError id={`${id}-error`} text={error} />
+                <PanelButtons
+                    label={t('Show the receipt')}
+                    onCancel={onCancel}
+                />
+            </form>
+        </PanelFrame>
+    );
+}
+
+/** The key map on screen, so nobody has to remember it. */
+export function KeyHelp({ className }: { className?: string }) {
+    const { t } = useUiText();
+
+    return (
+        <section
+            aria-label={t('Keys')}
+            className={cn('border-t border-border pt-2', className)}
+        >
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                {COUNTER_KEYS.filter((key) => key.reserved !== true).map(
+                    (key) => (
+                        <li key={key.action}>
+                            <kbd className="rounded border border-border px-1 font-mono">
+                                {key.shown}
+                            </kbd>{' '}
+                            {t(key.label)}
+                            {key.where !== undefined && ` (${t(key.where)})`}
+                        </li>
+                    ),
+                )}
+                <li>
+                    <kbd className="rounded border border-border px-1 font-mono">
+                        Tab
+                    </kbd>{' '}
+                    {t('To the lines')}
+                </li>
+            </ul>
+        </section>
+    );
+}

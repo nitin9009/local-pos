@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
 use App\Authorization\TwoFactorRule;
+use App\Counter\WebCounters;
 use App\Http\Controllers\Platform\SupportController;
 use App\Http\Navigation;
 use App\Models\SupportSession;
@@ -90,6 +91,9 @@ class HandleInertiaRequests extends Middleware
             // (ADR 0027 amendment). From memory: the membership is already loaded.
             'twoFactorPrompt' => fn (): bool => self::twoFactorPrompt($request, $user),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
+            // The header's "POS counter" button (ADR 0035 §6): sales.bill
+            // somewhere in this business. From memory: rights are loaded.
+            'counterButton' => fn (): bool => $user !== null && $tenant !== null && app(WebCounters::class)->showsButton($user),
         ];
     }
 

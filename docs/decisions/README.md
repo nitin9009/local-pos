@@ -42,7 +42,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0032](0032-stock-ledger.md) | The stock ledger and opening stock | Accepted |
 | [0033](0033-imports.md) | Importing items, customers and suppliers from CSV files | Accepted |
 | [0034](0034-ci-minutes.md) | Fewer GitHub Actions minutes, the same checks | Accepted |
-| [0035](0035-web-counter.md) | A web counter, online only, in the back office | Accepted |
+| [0035](0035-web-counter.md) | A web counter, online only, in the back office; W1 settles the counter kind, the preview, the key map and the receipt | Accepted |
 | [0036](0036-sales-invoice-tax.md) | Sales invoices: how tax and totals are worked out | Accepted |
 | [0037](0037-device-issued-numbers.md) | Device-issued invoice numbers: record, quarantine, one device per counter, handover | Accepted |
 | [0038](0038-sync-pull.md) | Sync API: what a counter pulls; the cursor, overlap window, revocations, full resync | Accepted |

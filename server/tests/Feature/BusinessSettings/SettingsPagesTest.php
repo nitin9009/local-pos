@@ -77,9 +77,9 @@ it('shows each level\'s settings, where they come from, and lets an Admin set an
     $response = assertMaxQueries(25, fn () => $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id])));
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('business-settings/index')
-        ->where('settings', fn ($settings) => collect($settings)->pluck('key')->all() === ['business.display_name', 'billing.series_format', 'billing.credit_note_series_format', 'billing.rounding', 'billing.payment_modes'])
-        ->where('settings.3.source', 'default')
-        ->where('settings.3.can_change', true));
+        ->where('settings', fn ($settings) => collect($settings)->pluck('key')->all() === ['business.display_name', 'business.address', 'billing.series_format', 'billing.credit_note_series_format', 'billing.rounding', 'billing.payment_modes'])
+        ->where('settings.4.source', 'default')
+        ->where('settings.4.can_change', true));
 
     $this->actingAs($this->admin)->put(route('business-settings.update'), ['key' => 'billing.rounding', 'level' => 'company:'.$company->id, 'value' => 'none'])->assertSessionHasNoErrors();
     $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id]))

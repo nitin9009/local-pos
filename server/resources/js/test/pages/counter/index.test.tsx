@@ -1,0 +1,100 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import axe from 'axe-core';
+import type { ComponentProps } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import CounterPage from '@/pages/counter/index';
+import { page } from '@/test/inertia';
+
+vi.mock('@inertiajs/react', () => import('@/test/inertia'));
+
+/*
+ * The web counter page (ADR 0035): the billing screen for one counter, a
+ * choice among several, or what to do when there are none, with axe.
+ */
+
+afterEach(() => {
+    cleanup();
+    page.props = { translations: {}, locale: 'en', errors: {} };
+});
+
+const till: ComponentProps<typeof CounterPage>['till'] = {
+    id: 'c-1',
+    name: 'Web 1',
+    code: 'W1',
+    branch: 'Pune',
+    payment_modes: ['cash', 'upi', 'card'],
+    max_discount_basis_points: 500,
+    paper: '80mm',
+    receipt: {
+        name: 'Asha Stores',
+        legal_name: 'Asha Stores',
+        gstin: '27AAACA1234A1Z5',
+        address: '',
+        state_code: '27',
+        state_name: 'Maharashtra',
+        intra_state_levy: 'SGST',
+    },
+    today: '2026-12-10',
+};
+
+const choices = [
+    { id: 'c-1', name: 'Web 1', branch: 'Pune', company: 'Asha Stores' },
+    { id: 'c-2', name: 'Web 2', branch: 'Pune', company: 'Asha Stores' },
+];
+
+async function violations(): Promise<string[]> {
+    const result = await axe.run(document.body, {
+        rules: {
+            region: { enabled: false },
+            'color-contrast': { enabled: false },
+        },
+    });
+
+    return result.violations.map((violation) => violation.id);
+}
+
+describe('counter/index', () => {
+    it('opens the billing screen, with the way back only for those with more than billing', async () => {
+        render(
+            <CounterPage counters={choices} till={till} backOffice={false} />,
+        );
+
+        expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
+            'Web 1, Pune',
+        );
+        expect(
+            screen.getByRole('combobox', {
+                name: 'Scan a barcode, or type a name or SKU',
+            }),
+        ).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'Change counter' })
+                .getAttribute('href'),
+        ).toBe('/counter');
+        expect(
+            screen.queryByRole('link', { name: 'Back to back office' }),
+        ).toBeNull();
+        expect(screen.getByRole('link', { name: 'Log out' })).toBeTruthy();
+        expect(await violations()).toEqual([]);
+    });
+
+    it('lets the user choose among several counters', async () => {
+        render(<CounterPage counters={choices} till={null} backOffice />);
+
+        expect(
+            screen.getByRole('link', { name: /Web 2/ }).getAttribute('href'),
+        ).toBe('/counter?counter=c-2');
+        expect(
+            screen.getByRole('link', { name: 'Back to back office' }),
+        ).toBeTruthy();
+        expect(await violations()).toEqual([]);
+    });
+
+    it('says how to get a web counter when there is none', async () => {
+        render(<CounterPage counters={[]} till={null} backOffice />);
+
+        expect(screen.getByText('No web counter for you yet')).toBeTruthy();
+        expect(await violations()).toEqual([]);
+    });
+});
