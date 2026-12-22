@@ -35,6 +35,15 @@ final class Notices
     /** The books were unlocked (ADR 0031): told to the owner. */
     public const BOOKS_UNLOCKED = 'books.unlocked';
 
+    /** Device-issued numbers (ADR 0037): a printed bill's number was quarantined. */
+    public const NUMBERS_QUARANTINED = 'numbers.quarantined';
+
+    /** A device's number jumped more than 1,000 past its series' last. */
+    public const NUMBERS_JUMPED = 'numbers.jumped';
+
+    /** A counter's series reached 90% of its highest number. */
+    public const NUMBERS_NEARLY_FULL = 'numbers.nearly_full';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -44,6 +53,9 @@ final class Notices
         self::SUPPORT_ELEVATION_USED,
         self::SUPPORT_ENDED,
         self::BOOKS_UNLOCKED,
+        self::NUMBERS_QUARANTINED,
+        self::NUMBERS_JUMPED,
+        self::NUMBERS_NEARLY_FULL,
     ];
 
     /**

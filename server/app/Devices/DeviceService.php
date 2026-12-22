@@ -8,6 +8,7 @@ use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
 use App\Counter\CounterSessions;
+use App\Models\Counter;
 use App\Models\CounterSession;
 use App\Models\Device;
 use App\Models\User;
@@ -56,6 +57,10 @@ final readonly class DeviceService
         }
 
         return $this->db->connection()->transaction(function () use ($actor, $device): Device {
+            if ($device->counter !== null) {
+                $this->assertCounterFree($device->counter, $device);
+            }
+
             $device->forceFill([
                 'status' => Device::STATUS_ACTIVE,
                 'approved_at' => now(),
@@ -140,6 +145,39 @@ final readonly class DeviceService
 
             return $device;
         });
+    }
+
+    /**
+     * A counter has one approved device at a time, because its device
+     * numbers its bills (ADR 0037): two PCs offline on one counter would
+     * print the same numbers. A replacement is approved only after the old
+     * device is revoked and an Admin has recorded its last numbers. The
+     * counter's row is locked, so two approvals can't both pass.
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    private function assertCounterFree(Counter $counter, Device $device): void
+    {
+        Counter::query()->whereKey($counter->id)->lockForUpdate()->first();
+
+        $active = Device::query()
+            ->where('counter_id', $counter->id)
+            ->where('status', Device::STATUS_ACTIVE)
+            ->whereKeyNot($device->id)
+            ->first();
+
+        if ($active !== null) {
+            throw new InvalidArgumentException((string) __('Counter :counter already has an approved device, :device. A counter has one device at a time: revoke :device first, then record its last numbers.', [
+                'counter' => $counter->name,
+                'device' => $active->name,
+            ]));
+        }
+
+        $replaced = CounterHandovers::awaitingFor($counter);
+
+        if ($replaced !== null) {
+            throw new InvalidArgumentException((string) __('Record the last numbers :device printed before approving its replacement.', ['device' => $replaced->name]));
+        }
     }
 
     private function validReason(string $reason): string

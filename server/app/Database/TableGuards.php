@@ -89,6 +89,9 @@ final class TableGuards
         'stock_adjustments',
         'sales_invoices',
         'sales_invoice_lines',
+        'counter_handovers',
+        'document_number_gaps',
+        'document_number_conflicts',
     ];
 
     /**
@@ -118,6 +121,9 @@ final class TableGuards
         'turnover_declarations',
         'einvoice_coverage',
         'einvoice_coverage_withdrawals',
+        'counter_handovers',
+        'document_number_gaps',
+        'document_number_conflicts',
     ];
 
     /** Tables with guard_delete (a table may be in both lists). */

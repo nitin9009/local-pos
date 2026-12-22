@@ -74,6 +74,11 @@ class PrivilegeGuard
         // series moves on; an issued number is never changed or deleted.
         'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
         'document_numbers' => ['SELECT', 'INSERT'],
+        // Device-issued numbers (ADR 0037): a handover, a gap's reason and a
+        // quarantined number are kept as written.
+        'counter_handovers' => ['SELECT', 'INSERT'],
+        'document_number_gaps' => ['SELECT', 'INSERT'],
+        'document_number_conflicts' => ['SELECT', 'INSERT'],
         // Platform masters, changed only by migration (ADR 0026).
         'gst_states' => ['SELECT'],
         'uqc_codes' => ['SELECT'],
@@ -129,6 +134,8 @@ class PrivilegeGuard
         'financial_years_default_books_begin_on' => ['function' => 'financial_years_default_books_begin_on', 'tables' => ['financial_years']],
         'memberships_sync_directory' => ['function' => 'sync_user_tenant_directory', 'tables' => ['memberships']],
         'document_numbers_immutable' => ['function' => 'reject_document_number_change', 'tables' => ['document_numbers']],
+        // A series only moves forward (ADR 0037).
+        'document_series_fixed' => ['function' => 'reject_document_series_change', 'tables' => ['document_series']],
         'tax_rate_versions_frozen' => ['function' => 'reject_tax_rate_version_change', 'tables' => ['tax_rate_versions']],
         'tax_rate_versions_not_backdated' => ['function' => 'reject_backdated_tax_rate_version', 'tables' => ['tax_rate_versions']],
         // The books (ADR 0031): balanced at commit, posted only into open days, parties on party lines only, never changed.

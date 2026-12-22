@@ -120,7 +120,7 @@ function NoticeItem({ notice }: { notice: Notice }) {
 }
 
 function NoticeText({ notice }: { notice: Notice }) {
-    const { t, locale } = useTrans();
+    const { t, tc, locale } = useTrans();
 
     if (notice.kind === 'books.unlocked') {
         const replace = {
@@ -175,6 +175,59 @@ function NoticeText({ notice }: { notice: Notice }) {
                 >
                     {t('Open People')}
                 </Link>
+            </p>
+        );
+    }
+
+    // Device-issued numbers (ADR 0037).
+    const numbers = {
+        counter: String(notice.data.counter ?? ''),
+        device: String(notice.data.device ?? ''),
+        number: String(notice.data.number ?? ''),
+        highest: String(notice.data.highest ?? ''),
+    };
+    const creditNote = notice.data.doc_type === 'credit_note';
+
+    if (notice.kind === 'numbers.quarantined') {
+        return (
+            <p className="text-sm">
+                {notice.data.reason === 'after_handover'
+                    ? t(
+                          'Bill :number from :device at :counter was put aside: that PC was replaced, and the number comes after the last one recorded for it. The bill was printed, so check it with the counter.',
+                          numbers,
+                      )
+                    : t(
+                          'Bill :number from :device at :counter was put aside: that number was already recorded for another bill. The bill was printed, so check it with the counter.',
+                          numbers,
+                      )}
+            </p>
+        );
+    }
+
+    if (notice.kind === 'numbers.jumped') {
+        return (
+            <p className="text-sm">
+                {tc(
+                    ':device at :counter jumped to :number, skipping :count number. Check the PC’s settings.|:device at :counter jumped to :number, skipping :count numbers. Check the PC’s settings.',
+                    Number(notice.data.skipped ?? 0),
+                    numbers,
+                )}
+            </p>
+        );
+    }
+
+    if (notice.kind === 'numbers.nearly_full') {
+        return (
+            <p className="text-sm">
+                {creditNote
+                    ? t(
+                          ':counter has used 90% of this year’s credit note numbers: it has reached :number, and the last is :highest. Widen the running number in the format before it runs out.',
+                          numbers,
+                      )
+                    : t(
+                          ':counter has used 90% of this year’s invoice numbers: it has reached :number, and the last is :highest. Widen the running number in the format before it runs out.',
+                          numbers,
+                      )}
             </p>
         );
     }

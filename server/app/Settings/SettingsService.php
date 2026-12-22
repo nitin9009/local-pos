@@ -61,7 +61,7 @@ final readonly class SettingsService
         $value = $this->valid($key, $definition, $value);
 
         if ($definition['type'] === 'series_format') {
-            $problem = $this->series->problem(self::companyOf($scope), [$type, (string) $id, (string) $value]);
+            $problem = $this->series->problem(self::companyOf($scope), [$type, (string) $id, (string) $value, $key]);
 
             if ($problem !== null) {
                 throw new InvalidArgumentException($problem);
