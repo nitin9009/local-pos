@@ -19,7 +19,10 @@ final class DeviceAbility
     /** List cashiers and sign them in by PIN (ADR 0023). */
     public const PIN_LOGIN = 'pin-login';
 
-    public const ALL = [self::DEVICE, self::PIN_LOGIN];
+    /** Pull masters, cashiers and settings (ADR 0038). */
+    public const SYNC = 'sync';
+
+    public const ALL = [self::DEVICE, self::PIN_LOGIN, self::SYNC];
 
     /**
      * @return list<string>
@@ -27,7 +30,7 @@ final class DeviceAbility
     public static function forKind(string $kind): array
     {
         return match ($kind) {
-            Device::KIND_COUNTER => [self::DEVICE, self::PIN_LOGIN],
+            Device::KIND_COUNTER => [self::DEVICE, self::PIN_LOGIN, self::SYNC],
             default => [],
         };
     }

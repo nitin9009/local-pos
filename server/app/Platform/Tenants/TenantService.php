@@ -12,6 +12,7 @@ use App\Authorization\SystemRoles;
 use App\Masters\DefaultMasters;
 use App\Models\Tenant;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -98,6 +99,32 @@ final class TenantService
             $this->platformAudit->record('tenant.owner_recorded', $actor, 'tenant', $tenant->id,
                 ['owner_user_id' => $old], ['owner_user_id' => $userId], RequestContext::fromRequest(request()));
         });
+    }
+
+    /**
+     * Makes every counter of the business pull again from zero (ADR 0038
+     * §4): after a database restore, or when their copies can't be
+     * trusted. A new UUIDv7 each time, never a count, so an older backup
+     * can't bring back an epoch a counter already holds. Audited in both
+     * chains with the reason.
+     *
+     * @return string the new epoch
+     */
+    public function resetSync(Tenant $tenant, Actor $actor, string $reason): string
+    {
+        $reason = $this->validReason($reason);
+        $old = $tenant->syncEpoch();
+        $new = (string) Str::uuid7();
+
+        $this->db->connection()->transaction(function () use ($tenant, $actor, $reason, $old, $new): void {
+            $tenant->setAttribute('sync_epoch', $new);
+            $tenant->save();
+
+            $this->platformAudit->record('tenant.sync_reset', $actor, 'tenant', $tenant->id, ['sync_epoch' => $old], ['sync_epoch' => $new], ['reason' => $reason]);
+            $tenant->run(fn () => $this->audit->record('tenant.sync_reset', $tenant, ['sync_epoch' => $old], ['sync_epoch' => $new], ['reason' => $reason], $actor));
+        });
+
+        return $new;
     }
 
     /**

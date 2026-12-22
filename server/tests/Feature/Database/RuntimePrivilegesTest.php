@@ -78,7 +78,7 @@ it('pins the privilege matrix', function () {
             'price_list_prices' => ['SELECT', 'INSERT', 'UPDATE'],
         ])
         ->and(PrivilegeGuard::SEQUENCE_DEFAULT)->toBe(['USAGE', 'SELECT'])
-        ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => []])
+        ->and(PrivilegeGuard::SEQUENCE_EXCEPTIONS)->toBe(['migrations_id_seq' => [], 'sync_seq' => []])
         ->and(PrivilegeGuard::REQUIRED_FUNCTIONS)->toBe([
             'public.platform_create_tenant(uuid, text, jsonb)',
             'public.platform_update_tenant(uuid, text, text, jsonb)',

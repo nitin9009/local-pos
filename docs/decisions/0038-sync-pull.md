@@ -1,0 +1,154 @@
+# 0038. Sync API: what a counter pulls
+
+- Status: Accepted
+- Date: 2026-12-22
+- Deciders: Nitin (product owner)
+- Relates to: architecture.md §8 (offline counter and synchronisation, step 4: `GET /sync/pull?since=<cursor>`), security table; ADRs 0014 (tenancy), 0021 (privilege drift and table guards), 0022 (devices), 0023 (cashier PINs, §6 offline sign-in), 0025 (settings), 0029 (parties), 0037 (device-issued numbers); the Phase 2 plan, S6
+
+## Context
+
+A counter bills offline from its own copy of the masters: items, prices, tax rates, units, customers, and who may sign in. Step 4 of §8 says the counter fetches what changed since its cursor, but not how a cursor can be trusted. The difficult parts are:
+
+- **Commits land out of order.** `updated_at` is set by PHP when a row is saved, not when its transaction commits. A row saved at 10:00:00 in a transaction that commits at 10:00:05 can be passed over by a pull at 10:00:02. A fixed overlap window (say 10 minutes) still misses any transaction longer than the window, such as an import or a bulk price change.
+- **Ties.** Many rows written by one transaction share their timestamp, so paging on a timestamp can skip or repeat rows at a page boundary.
+- **Deletes leave nothing to find.** A deleted row can't show up in "what changed".
+- **Some state isn't a row per change.** Cashier rights come from role assignments and role permissions, which are deleted when removed. A setting reset to "inherit" deletes its row.
+- **The database is shared.** Another hosting customer's long transaction holds back PostgreSQL's oldest-open-transaction mark (`xmin`) for the whole server.
+- **A restore moves time backwards.** After a database restore, the sequences and transaction IDs the counters remember no longer match the server.
+
+## Decision
+
+### 1. Every synced row carries a version stamp from the database
+
+- Each synced table has two columns:
+  - **`sync_seq`**: from one sequence, `public.sync_seq`, unique per row write, so rows never tie;
+  - **`sync_xid`**: `txid_current()` of the writing transaction (64-bit and epoch-safe, never the 32-bit `xid`).
+- The **`sync_stamp`** trigger (`BEFORE INSERT OR UPDATE`, function `stamp_sync_version()`) sets both on every write, whatever the writer sends: services, imports, migrations and the previous release alike. PHP's clock plays no part.
+- The function is `SECURITY DEFINER`, owned by the owner role, with its own `search_path`. The runtime user has **no rights on the sequence** (`PrivilegeGuard::SEQUENCE_EXCEPTIONS`): it can't read how fast the sequence moves, which would hint at other businesses' activity, or move it.
+- Indexes `(tenant_id, sync_seq)` and `(tenant_id, sync_xid)` on each synced table. Both filters are integer ranges, which stay index-friendly under row-level security (ADR 0014, V5).
+- `sync_stamp` is in `PrivilegeGuard::TRIGGERS`. `db:privileges:check` reports a synced table without it, because counters would never hear of that table's changes.
+
+The synced tables are listed in `App\Sync\SyncTables`, in the order a counter applies them, parents first:
+
+1. units and conversions, then tax rates and their versions;
+2. categories, brands, items, variants, packs and barcodes;
+3. price lists and their prices, then customer groups;
+4. customers (from `parties`).
+
+### 2. The cursor and the overlap window
+
+A pull begins by reading the database's snapshot, `txid_current_snapshot()` (`xmin:xmax:in-progress list`). When the pull is over, the cursor holds:
+
+- the highest `sync_seq` the pull sent, and
+- the full snapshot it began with.
+
+The next pull sends each table's rows where:
+
+```sql
+sync_seq > :last_seq
+OR (sync_xid >= xmin(:snapshot) AND NOT txid_visible_in_snapshot(sync_xid, :snapshot))
+```
+
+The second part is the overlap window. It sends again exactly the rows written by transactions that hadn't finished when the last pull began: those still open then, and those begun since. Such a row may carry a `sync_seq` the last pull passed, so this is what catches a late commit.
+
+The window is set by the database, not by a number of minutes, so a long import can't outrun it. It is also exact: a transaction open elsewhere (another business, or another hosting customer on the same server) lowers `xmin`, but rows written by transactions that had finished aren't visible-in-progress, so they aren't sent again. A long transaction somewhere else costs nothing.
+
+**Why this misses nothing.** A row version not sent by a pull was either written by a transaction that hadn't finished at the pull's snapshot, which the next pull sends again, or was replaced by a newer version, which comes the same way. Every version committed before the snapshot is visible to every page read after it. The first part, `sync_seq > :last_seq`, is then strictly needed only within one transaction, as in the tests, but it costs little and keeps the rule easy to see.
+
+**Pages.**
+- At most `sync.page_size` rows (500 by default) across all tables, one table after another in `sync_seq` order.
+- A page token carries the table and the last `sync_seq` read in it.
+- Queries per page are fixed: the snapshot, the cashiers and settings on a pull's first page, and at most one query per table.
+- A row changed during a pull may come twice in it; the later copy is the newer. The counter saves rows by ID, so receiving a row again is harmless.
+
+### 3. Deletes: archive-only or tombstoned
+
+Every synced table is exactly one of the following, and `SyncTablesTest` fails for a table that is neither or both:
+
+- **Archive-only** (`SyncTables::ARCHIVE_ONLY`): rows are archived, never deleted. The table is in `TableGuards::NEVER_DELETE`, so `guard_delete` refuses a delete, for the runtime user and a cPanel re-grant alike. An archived row is sent with `archived_at`, and the counter stops offering it.
+- **Tombstoned** (`SyncTables::TOMBSTONED`): an `AFTER DELETE` trigger, `sync_tombstone`, writes `(table, id, tenant_id, sync_seq, sync_xid)` to a tombstone table, and the pull sends each tombstone as a deletion under the same cursor rule.
+
+Today **all 14 synced tables are archive-only**, so nothing writes a tombstone yet. The tombstone table, its trigger and its section of the pull come with the first synced table that needs deletes. `SyncTablesTest` already requires `sync_tombstone` on any table listed there.
+
+**Cashiers and settings are sent in full**, at the start of every pull, so they need neither:
+
+- `cashiers`: everyone who may sign in at this counter now, with their `pin_version` (`CounterSessions::cashiersFor`, the same list as `GET /counter/cashiers`). Anyone missing, or whose `pin_version` changed, is revoked on the counter: it wipes their offline PIN check before anything else (ADR 0023 §6). This catches a removed role assignment, a permission taken off a role, a deactivated membership or user, and a PIN reset, none of which leaves a row to find.
+- `settings`: every setting marked `counter: true`, as it applies at this counter.
+
+### 4. Full resync and the sync epoch
+
+The server answers `{"full_resync": true}`, and the counter starts again from zero, when the cursor:
+
+- won't open (tampered with, or sealed under another key);
+- is malformed or of another version;
+- belongs to another device or another business; or
+- carries another sync epoch.
+
+**The sync epoch** is per business, kept in the tenant's `data` (`Tenant::syncEpoch()`). It is empty until the first reset, and changed only through `TenantService::resetSync()`, which is audited as `tenant.sync_reset` in both chains with the reason.
+
+- Each reset sets a **new UUIDv7, never a count**. Restoring an older backup restores an older epoch, so with a count, a later reset could produce an epoch a counter already holds. A UUIDv7 can't repeat.
+- **`php artisan sync:reset {tenant | --all} --reason=…`** runs the reset. The deploy runbook's restore steps (§5) now include `sync:reset --all` after a database restore.
+
+### 5. Cursors are sealed and bound to the device
+
+- **Sealed** with AES-256-GCM (Laravel's `Encrypter`) under a key derived from `APP_KEY` for this one purpose: `HKDF-SHA256(APP_KEY, 32 bytes, info "sync-cursor")`. A cursor can't be read or forged, and nothing sealed for another purpose opens as a cursor, nor a cursor as anything else. The text is URL-safe base64.
+- **Contents:** a version, the device ID, the tenant ID, the epoch, the last finished pull (its highest `sync_seq` and snapshot), and, during a pull, its snapshot and position.
+- **Bound:** a cursor is accepted only from the device it was issued to.
+- **Key rotation:** rotating `APP_KEY` makes every cursor fail to open, so every counter resyncs from zero. That is safe, and it is the only cost.
+
+### 6. Migration (PostgreSQL 10, expand-only)
+
+1. Create `sync_seq` and revoke the runtime user's rights on it.
+2. Add `sync_seq` and `sync_xid` as **nullable columns without defaults**, so PostgreSQL 10 doesn't rewrite the tables.
+3. Stamp existing rows in batches of 1,000, one business at a time inside `TenantContext::run()` (FORCE binds the owner too). `tax_rate_versions_frozen` refuses updates to versions in effect, for the owner too, so it is disabled for the backfill alone, inside the migration's transaction, as in the stock move count migration.
+4. Install `sync_stamp`, then stamp again, for rows the running release wrote in between.
+5. Add the indexes.
+
+The previous release neither reads nor writes the columns, and the trigger stamps its writes. **NOT NULL is a later contract step.**
+
+### 7. API contract (version 1)
+
+| Method and path | Access | Purpose |
+| --- | --- | --- |
+| `GET /api/v1/sync/pull?cursor=…` | `device:sync`; 120 a minute | One page of a pull |
+
+- The `sync` ability is added to counter tokens (`DeviceAbility::SYNC`). Tokens issued before then gain it at their next hourly refresh.
+- **Request:** no cursor for a first, full pull; otherwise the last `cursor` received. The counter may keep any cursor it receives, including one from the middle of a pull, and resume from it later.
+- **Response:**
+  - `{"full_resync": true}`, alone (§4); or
+  - on a pull's first page, `cashiers` and `settings` first; then on every page, `changes` (payload name → rows; only tables with rows), `has_more`, and `cursor`. While `has_more` is true, the cursor continues this pull; otherwise it starts the next one.
+- **Rows** are sent with their IDs and only the columns in `SyncTables::PAYLOAD`:
+  - Never cost or margin. Billing doesn't need them, and a device has no role to check `see_cost_and_margin` against.
+  - Customers with name, registration type, GSTIN, state, customer group, phone in full (E.164; cashiers look customers up by it), credit limit and days, and when anonymised or archived. **Never their email, address, city or PIN code.** A party that isn't a customer is sent as `{"id": …, "is_customer": false}`, so the counter drops it.
+- Numbers are integers (paise), decimals are strings, timestamps are UTC ISO 8601.
+- The counter must accept a row whose parent it hasn't received yet: a parent changed during a pull comes in the next one.
+
+### 8. Customers and companies (open)
+
+The S6 answers asked that customers be limited to the counter's company. **A party has no company:** ADR 0029 makes one `parties` table, shared by every company in the business, like items, and no table links a party to a company. So this pull sends every customer of the business to each of its counters, which is what billing at any company's counter needs today.
+
+Limiting customers by company would need a decision first. One option is to link parties to companies, which would amend ADR 0029. Another is to send only customers with entries in the counter's company, but then a customer added at the back office wouldn't reach the counter until their first bill. It is recorded here and not decided.
+
+## Consequences
+
+**Easier**
+- A counter can trust its copy: no row is missed when commits land out of order or rows tie, and no time window needs tuning.
+- Revocations reach the counter on its next pull, whatever caused them.
+- A restore or a lost cursor recovers by resyncing, never by guessing.
+
+**Harder**
+- Every new synced table needs:
+  - the two columns, the trigger and the indexes;
+  - an entry in `SyncTables` and in `PrivilegeGuard::TRIGGERS`;
+  - archive-only rows, or the tombstone path.
+
+  `SyncTablesTest` and `db:privileges:check` catch an omission.
+- Each write to a synced table takes the next value of a sequence, which is cheap. The backfill takes the tables' row locks once, during the deploy's migration.
+- After a restore, `sync:reset --all` must not be forgotten. It is in the runbook.
+
+**Later**
+- NOT NULL on the two columns (contract step).
+- The tombstone table, with the first synced table that deletes rows.
+- Stock snapshots and batches for the counter (§8 "Data held on the counter").
+- `POST /sync/push` (S7), signed with the device key.
+- The answer to §8.

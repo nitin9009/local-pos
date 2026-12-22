@@ -158,6 +158,7 @@ return [
         'counter_id' => 'काउंटर',
         'credit_days' => 'क्रेडिट के दिन',
         'credit_limit' => 'क्रेडिट लिमिट',
+        'cursor' => 'सिंक कर्सर',
         'current_password' => 'मौजूदा पासवर्ड',
         'current_pin' => 'मौजूदा पिन',
         'date' => 'तारीख़',

@@ -6,6 +6,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **Counter sync: the pull (S6, ADR 0038).** `GET /api/v1/sync/pull`, for devices with the new `sync` ability (counter tokens gain it at their next hourly refresh).
+  - Every pull starts with who may sign in at the counter, in full, with PIN versions (anyone missing or changed is revoked there), and the counter's settings. Then come the changed units, tax rates, items, variants, packs, barcodes, price lists, customer groups and customers, parents first, 500 rows a page.
+  - Archived rows are sent as such. Never cost or margin, and never a customer's email or address. A party that isn't a customer is sent as just that, so the counter drops it.
+  - Each synced row carries `sync_seq` and `sync_xid`, set by a database trigger on every write. The next pull sends what has a higher `sync_seq`, plus what transactions still open at the last pull's snapshot wrote. A late commit is never missed, rows that tie are paged once each, and a long transaction elsewhere costs nothing.
+  - Cursors are encrypted under a key derived from `APP_KEY` for this purpose alone, and bound to the device and the business's sync epoch. A cursor that won't open, or belongs to another device, gets `full_resync`.
+  - `php artisan sync:reset {tenant|--all} --reason=…` makes counters pull again from zero, audited. The restore steps in the deploy runbook now run it.
+  - A fixed number of queries per page.
 - **`LICENSE.md`: proprietary, all rights reserved.** The README says so too. While the repository is public, seeing it grants no right to use, copy or distribute the code.
 - **Device-issued invoice and credit note numbers (S2, ADR 0037).** A counter's device prints its own numbers offline; the server records them and never refuses what a printed bill carries.
   - `DocumentNumbering::record()` accepts the next or a later number (the gap is kept), an earlier missing number as a late arrival that fills its gap, and the same bill sent again (answered with its first record). It refuses a number from another financial year than the bill's date, another counter's prefix or a malformed number.
@@ -55,6 +62,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **A credit note series that would be too long now says "Credit note numbers at …"**, not "Invoice numbers at …".
 - **Counter codes may have up to 5 letters or digits** (was 4), so an invoice reads `GWL01/2627/00001`.
 - **A counter has one approved device at a time** (ADR 0022 amendment). Approving a second is refused until the first is revoked and its last numbers are recorded.
 - **`vouchers.stock_move_count` is required** (contract step, ADR 0032). Any voucher still without a count is counted from its stock moves first, one business at a time. Every release since the column came sets it.

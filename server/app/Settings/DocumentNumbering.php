@@ -98,11 +98,11 @@ final readonly class DocumentNumbering
         [$prefix, $width] = $this->prefixFor($counter, $docType, $year);
 
         if (strlen($prefix) + $width > SeriesFormat::MAX_LENGTH) {
-            throw new InvalidArgumentException((string) __('Invoice numbers at :counter, :branch would be :length characters; the GST limit is 16.', [
-                'counter' => $counter->name,
-                'branch' => $counter->branch->name,
-                'length' => strlen($prefix) + $width,
-            ]));
+            $where = ['counter' => $counter->name, 'branch' => $counter->branch->name, 'length' => strlen($prefix) + $width];
+
+            throw new InvalidArgumentException($docType === 'credit_note'
+                ? (string) __('Credit note numbers at :counter, :branch would be :length characters; the GST limit is 16.', $where)
+                : (string) __('Invoice numbers at :counter, :branch would be :length characters; the GST limit is 16.', $where));
         }
 
         $series = $this->lockSeries($counter->tenant_id, $counter->branch->company_id, $docType, $year, $prefix, 'server', $counter->id, $width);

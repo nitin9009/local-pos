@@ -3,6 +3,7 @@
 use App\Devices\DeviceAbility;
 use App\Http\Controllers\Api\CounterController;
 use App\Http\Controllers\Api\DeviceAuthController;
+use App\Http\Controllers\Api\SyncController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -38,4 +39,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::delete('sessions/current', [CounterController::class, 'signOut'])->name('sessions.destroy');
         });
     });
+
+    // What a counter pulls (ADR 0038): cashiers and settings in full, then the changed masters.
+    Route::get('sync/pull', [SyncController::class, 'pull'])
+        ->middleware(['device:'.DeviceAbility::SYNC, 'throttle:120,1'])
+        ->name('sync.pull');
 });

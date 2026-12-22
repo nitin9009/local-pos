@@ -93,7 +93,15 @@ it('refuses a format that would make numbers longer than 16 characters', functio
     (new SettingValue)->forceFill(['key' => 'billing.series_format', 'scope_type' => 'counter', 'scope_id' => $this->counter->id, 'value' => 'INVOICE/{BR}/{FY:-}/{SEQ:6}'])->save();
     app(Settings::class)->forget();
 
-    expect(fn () => issueOn('2026-12-06'))->toThrow(InvalidArgumentException::class, 'the GST limit is 16')
+    expect(fn () => issueOn('2026-12-06'))->toThrow(InvalidArgumentException::class, 'Invoice numbers at Counter 1')
+        ->and(DB::table('document_numbers')->count())->toBe(0);
+
+    // A credit note series names its own document.
+    (new SettingValue)->forceFill(['key' => 'billing.credit_note_series_format', 'scope_type' => 'counter', 'scope_id' => $this->counter->id, 'value' => 'CREDIT/{BR}/{FY:-}/{SEQ:6}'])->save();
+    app(Settings::class)->forget();
+
+    expect(fn () => test()->numbering->issue(test()->counter, 'credit_note', CarbonImmutable::parse('2026-12-06')))
+        ->toThrow(InvalidArgumentException::class, 'Credit note numbers at Counter 1')
         ->and(DB::table('document_numbers')->count())->toBe(0);
 });
 

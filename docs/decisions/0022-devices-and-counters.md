@@ -1,6 +1,6 @@
 # 0022. Counters and devices: sign-up, approval, keys and tokens
 
-- Status: Accepted, with the sign-up code amendment (2026-12-03) and one device per counter (2026-12-22, ADR 0037)
+- Status: Accepted, with the sign-up code amendment (2026-12-03), one device per counter (2026-12-22, ADR 0037) and the `sync` ability (2026-12-22, ADR 0038)
 - Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md TDR-5, TDR-9, ADM-04, §8 (offline sync), security table; build-brief.md §5 (Cashier PIN only on a registered device); ADRs 0004, 0005, 0014, 0015, 0016, 0018, 0021
@@ -177,3 +177,8 @@ A counter's device numbers its bills offline (ADR 0037), so two PCs on one count
   - The Devices page lists revoked PCs that wait for it, with the form for those who may record it.
   - The new device starts after those numbers. If the old device syncs later, its bills up to them fill gaps, and those above them go to the quarantine.
 - **§7, revoked while offline:** this fixes what happens to a revoked device's numbers. How its batches are accepted still comes with the sync design (S7).
+
+## Amendment (2026-12-22): the `sync` ability (ADR 0038)
+
+- §4 said `sync` would come with the counter phase. It comes now, with the pull (`GET /api/v1/sync/pull`, ADR 0038): `DeviceAbility::SYNC`, given to counter tokens.
+- Tokens issued before this gain it at their next hourly refresh, as `pin-login` did.
