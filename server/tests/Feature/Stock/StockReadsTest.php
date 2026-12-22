@@ -150,7 +150,7 @@ function srRawMoves(Company $company, string $date, array $moves): string
         'action' => 'post',
         'content_hash' => str_repeat('a', 64),
         'line_count' => 2,
-        'stock_move_count' => null,
+        'stock_move_count' => count($moves),
         'total_paise' => 100,
         'posted_at' => now(),
         'created_at' => now(),

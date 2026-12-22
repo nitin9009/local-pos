@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **ADR 0035: a web counter,** online only, at `/counter` in the back office. It comes after posting sales and returns (S3, S4), and before the Tauri app (A1), so billing can be tested on staging before the counter hardware arrives. Its billing screen is built once, in `packages/ui`, for both counters. Its numbers are issued by the server, and a bill is never printed unless it is saved.
+- **Pilot runbook** (`docs/runbooks/pilot.md`): what the Phase 3 pilot business must meet, starting with an AATO under ₹5 crore, because B2B e-invoices with an IRN come in Phase 5.
 - **Import packs** (Masters menu) from a CSV file, on the import framework (ADR 0033, amendment of 22 Dec 2026): a variant’s SKU, the pack’s unit and how much it holds, and optionally its barcode and price. Lines for the same item, unit and factor make one pack, each adding its variant’s barcode. A pack the item already has is skipped, saying whether the file’s price or barcodes differ. The file check refuses what the item form refuses, in the same words.
 - **Import opening stock** (Stock menu) and **Import opening balances** (Accounts menu) from CSV files, on the import framework (ADR 0033, amendment of 20 Dec 2026). The file is checked first, with nothing posted, and confirmed by the uploader within 24 hours.
   - Opening stock: by branch code, an item’s SKU, barcode, or name and options, and a quantity in its base unit or a pack. The rate is optional, and only for roles that see costs; otherwise the saved cost is used.
@@ -28,6 +30,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **`vouchers.stock_move_count` is required** (contract step, ADR 0032). Any voucher still without a count is counted from its stock moves first, one business at a time. Every release since the column came sets it.
+- **`roles.requires_two_factor` is dropped** (contract step, ADR 0027). No deployed release reads or writes it.
+- **ADR 0031 amended:**
+  - purchases of stocked goods debit Stock, and each sale moves its cost from Stock to Cost of goods sold at weighted average, which is what the stock ledger already enforces;
+  - a counter bill dated in a locked period is never refused or held: it posts on the first open day, reported late, and is flagged for review;
+  - books per GSTIN now cite CGST s.25(4) and s.35(1).
 - **Local front-end tests need Node 24 from now on**, the version CI already uses (`.nvmrc`). `engines` in the root `package.json` is `>=24`, and the local development runbook explains installing Node 24 on Windows (nvm-windows or the nodejs.org installer). It prepares for Dependabot's #96 (jsdom 31 and Vitest 5, which don't start on Node 20).
 - The support access tests move their own authenticator clock on between step-ups, instead of reusing an older code. Fortify 1.45 (Dependabot's #94) refuses a code from the step it last accepted, or an earlier one; 1.44 refused only the same code.
 - The trial balance page builds its book only when there is a company. Larastan 3.16 found the second null check unreachable, which held back Dependabot's Composer group (#94). No change in what the page shows.

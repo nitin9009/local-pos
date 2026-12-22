@@ -105,13 +105,13 @@ One pure rule per document turns it into lines. PR-13 builds opening balances, j
 | A supplier is paid | The supplier | Cash or bank | Phase 4 |
 
 - **Rounding** goes to Round-off.
-- **Stock** is Tally's way: purchases are an expense, and closing stock comes from the stock ledger. Posting a cost on each sale fails when an offline counter sells goods whose purchase isn't entered yet. How it is valued is for PR-14's ADR. *Nitin is confirming with his CA.*
+- **Stock** is Tally's way: purchases are an expense, and closing stock comes from the stock ledger. Posting a cost on each sale fails when an offline counter sells goods whose purchase isn't entered yet. How it is valued is for PR-14's ADR. *Nitin is confirming with his CA.* *Superseded on 22 Dec 2026: purchases debit Stock, and each sale moves its cost to Cost of goods sold (amendment below).*
 
 ### 6. Offline bills (Phase 2)
 
 - A counter sends the bill with its own ID, number and payments. The server chooses the accounts, one transaction a bill.
 - The printed bill stands: it is posted as issued, and a difference in price or tax is flagged for review.
-- **A bill for a locked day is held,** with the reason, and the owner and Accountants are told. They unlock the books, or post it on the first open day: `document_date` stays the bill's, `posting_date` is that day, and `reported_late` is set.
+- **A bill for a locked day is held,** with the reason, and the owner and Accountants are told. They unlock the books, or post it on the first open day: `document_date` stays the bill's, `posting_date` is that day, and `reported_late` is set. *Changed on 22 Dec 2026: such a bill is never held or refused (amendment below).*
 
 ### 7. Rights
 
@@ -128,7 +128,7 @@ One pure rule per document turns it into lines. PR-13 builds opening balances, j
 - **Easier.** Every later document needs only its rule. Reports read one ledger.
 - **Harder.** A mistake in the books is fixed by reversing it, never by editing.
 - **Out of scope:** TDS and TCS, cost centres, budgets and multiple currencies.
-- **Waiting on Nitin's CA:** books per GSTIN, and purchases as an expense.
+- **Waiting on Nitin's CA:** books per GSTIN, and purchases as an expense. *Updated on 22 Dec 2026 (amendment below).*
 - **Revisit** the lock when GST filing is built (suggest one), and the combined-PAN report in Phase 7.
 
 ## Amendment (2026-12-18): what 13b built
@@ -216,3 +216,47 @@ The balance trigger is one function on both tables, `DEFERRABLE INITIALLY DEFERR
   - the particulars are their own column from 640px, and under the date below that;
   - the party or account column shows from 1280px, and is in the particulars cell below that;
   - the opening, brought-forward and closing rows have the same cells as a line.
+
+## Amendment (2026-12-22): the cost of sales, and late counter bills
+
+Nitin approved the Phase 2 plan on 22 Dec 2026 with two changes to this record. §5's "Stock" bullet no longer described what is built: since ADR 0032 the database makes every voucher's stock moves worth what it moves the Stock account by, and write-offs post their cost. "Purchases are an expense" would contradict both.
+
+### Stock and the cost of sales (replaces §5's "Stock" bullet)
+
+- **A purchase of stocked goods debits Stock,** with its moves in, not Purchases. A bill for services or anything not stocked goes to its expense account. The `purchases` account stays, because a key is never removed; Phase 3 decides what posts to it.
+- **A sale moves its cost from Stock to Cost of goods sold,** in the sale's own voucher. The cost comes from the outward method, weighted average by default (ADR 0032). Cost of goods sold is a new built-in account under Direct Expenses, added by S3.
+- **A sales return brings the stock back at the sale's own cost:** Dr Stock, Cr Cost of goods sold.
+- **The posting rules become:**
+
+  | Document | Debit | Credit | When |
+  | --- | --- | --- | --- |
+  | Sale | Cash, UPI or cards awaiting settlement, or the customer; Cost of goods sold | Sales, Output GST; Stock | Phase 2 (S3) |
+  | Sales return | Sales returns, Output GST; Stock | Cash or the customer; Cost of goods sold | Phase 2 (S4) |
+  | Purchase | Stock (stocked goods) or the expense, Input GST | The supplier | Phase 3 |
+  | Purchase return | The supplier | Stock, Input GST | Phase 3 |
+
+- **The worry in §5 is answered by ADR 0032.** An offline counter may sell goods whose purchase isn't entered yet. Stock may go below zero, and the cost is the average on the posting date, or else the saved cost. If there is neither, the sale is still never refused; S3's ADR settles how its cost is found.
+- **Nitin's CA is asked:** "Purchases are debited to Stock and each sale moves its cost from Stock to Cost of goods sold, valued at weighted average. Is that acceptable?" The answer is needed before S3.
+
+### Books per GSTIN (§1): the legal basis
+
+Each registration is a distinct person under CGST s.25(4), and s.35(1) requires accounts and records at each place of business named in the registration. One set of books per company (GSTIN) follows from both. It stays on the CA's list as a confirmation.
+
+### Late counter bills (replaces §6's third bullet)
+
+- **A counter bill dated in a locked period is never refused or held.** It posts on the first open day, as a reversal does (amendment of 18 Dec 2026):
+  - `document_date` stays the bill's;
+  - `posting_date` is the day after the lock;
+  - `reported_late` is set, and the bill is flagged for review;
+  - the owner and Accountants get a notice.
+- **The lock still holds:** nothing enters the books on or before `books_locked_through`, and `vouchers_open_period` is unchanged.
+- **This applies to device counters (S7) and the web counter (ADR 0035).** S3 and S7 test it.
+- **Why.** The bill is already printed and handed over, and it is a tax invoice. Refusing it at sync would leave a printed bill outside the books. Holding it would leave the ledger wrong until someone acted. `document_date` still decides its GST period, and the flag lists it for the Accountant to report.
+
+### Consequences
+
+- **Waiting on Nitin's CA, before S3:**
+  - books per GSTIN (a confirmation);
+  - stock and the cost of sales (the question above);
+  - the valuation method (ADR 0032).
+- **S3 adds** the Cost of goods sold account, the sale's cost lines and stock moves, and the late-bill rule with its tests.
