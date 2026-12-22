@@ -18,18 +18,17 @@ use LogicException;
  */
 final class SyncController extends Controller
 {
-    public function __construct(
-        private readonly SyncPull $pull,
-        private readonly TenantContext $tenants,
-    ) {}
-
-    public function pull(Request $request): JsonResponse
+    /**
+     * Resolved per request, not in the constructor: a route keeps its
+     * controller, and SyncPull carries request-scoped Settings.
+     */
+    public function pull(Request $request, SyncPull $pull, TenantContext $tenants): JsonResponse
     {
         $input = $request->validate([
             'cursor' => ['nullable', 'string', 'max:16384'],
         ]);
-        $tenant = $this->tenants->current() ?? throw new LogicException('The device guard sets the tenant.');
+        $tenant = $tenants->current() ?? throw new LogicException('The device guard sets the tenant.');
 
-        return response()->json($this->pull->page(AuthenticateDevice::device($request), $tenant, $input['cursor'] ?? null));
+        return response()->json($pull->page(AuthenticateDevice::device($request), $tenant, $input['cursor'] ?? null));
     }
 }
