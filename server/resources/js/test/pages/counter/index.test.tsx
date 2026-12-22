@@ -25,6 +25,7 @@ const till: ComponentProps<typeof CounterPage>['till'] = {
     payment_modes: ['cash', 'upi', 'card'],
     max_discount_basis_points: 500,
     paper: '80mm',
+    registered: true,
     receipt: {
         name: 'Asha Stores',
         legal_name: 'Asha Stores',
@@ -56,7 +57,12 @@ async function violations(): Promise<string[]> {
 describe('counter/index', () => {
     it('opens the billing screen, with the way back only for those with more than billing', async () => {
         render(
-            <CounterPage counters={choices} till={till} backOffice={false} />,
+            <CounterPage
+                counters={choices}
+                till={till}
+                backOffice={false}
+                profileLink={false}
+            />,
         );
 
         expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(
@@ -80,7 +86,14 @@ describe('counter/index', () => {
     });
 
     it('lets the user choose among several counters', async () => {
-        render(<CounterPage counters={choices} till={null} backOffice />);
+        render(
+            <CounterPage
+                counters={choices}
+                till={null}
+                backOffice
+                profileLink={false}
+            />,
+        );
 
         expect(
             screen.getByRole('link', { name: /Web 2/ }).getAttribute('href'),
@@ -92,9 +105,61 @@ describe('counter/index', () => {
     });
 
     it('says how to get a web counter when there is none', async () => {
-        render(<CounterPage counters={[]} till={null} backOffice />);
+        render(
+            <CounterPage
+                counters={[]}
+                till={null}
+                backOffice
+                profileLink={false}
+            />,
+        );
 
         expect(screen.getByText('No web counter for you yet')).toBeTruthy();
         expect(await violations()).toEqual([]);
+    });
+});
+
+describe('counter/index for a business without a GSTIN', () => {
+    it('refuses to bill, and links an Admin to the business profile', async () => {
+        render(
+            <CounterPage
+                counters={choices}
+                till={{ ...till, registered: false }}
+                backOffice
+                profileLink
+            />,
+        );
+
+        expect(screen.queryByRole('combobox')).toBeNull();
+        expect(
+            screen.getByRole('heading', {
+                name: 'This business can’t bill at the counter yet',
+            }),
+        ).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', {
+                    name: 'Add the GSTIN in Business profile',
+                })
+                .getAttribute('href'),
+        ).toBe('/setup');
+        expect(await violations()).toEqual([]);
+    });
+
+    it('tells a Cashier to ask an Admin', () => {
+        render(
+            <CounterPage
+                counters={choices}
+                till={{ ...till, registered: false }}
+                backOffice={false}
+                profileLink={false}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                'Ask an Admin to add it under Business profile, in Set up your business.',
+            ),
+        ).toBeTruthy();
     });
 });

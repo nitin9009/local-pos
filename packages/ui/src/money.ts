@@ -82,6 +82,15 @@ export function rupeesToPaise(text: string): number | null {
 }
 
 /**
+ * An amount with the rupee sign after the minus, as a discount shows:
+ * −30 paise → "−₹0.30", 20 → "₹0.20", 0 → "₹0". For round-off and other
+ * amounts that may be below zero.
+ */
+export function signedRupees(paise: number): string {
+    return paise < 0 ? `−₹${formatRupees(-paise)}` : `₹${formatRupees(paise)}`;
+}
+
+/**
  * "1,250.50 Dr", "300 Cr" or "0": a balance, debits less credits, with Dr
  * and Cr translated by the caller's t().
  */

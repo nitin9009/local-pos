@@ -58,9 +58,10 @@ beforeEach(function () {
         $device = $counters->create($this->owner, $branch, 'Till 1', 'T1');
         $shampoo = wcItem($this->owner, 'Herbal shampoo', 'gst_18', 10_000, '3305', null, '8901234567890');
         $paste = wcItem($this->owner, 'Mint toothpaste', 'gst_18', 5_000, '3306', 'PASTE-1', null);
+        $powder = wcItem($this->owner, 'Tooth powder', 'exempt', 2_000, '3306', 'POWDER-1', null);
         wcCashierAt($this->cashier, $web);
 
-        return compact('company', 'branch', 'web', 'otherWeb', 'device', 'shampoo', 'paste');
+        return compact('company', 'branch', 'web', 'otherWeb', 'device', 'shampoo', 'paste', 'powder');
     });
 
     foreach ($set as $key => $value) {
@@ -243,7 +244,11 @@ it('works out the bill from the builder, dated today, and saves nothing', functi
         ->assertJsonPath('bill.totals.sgst_paise', 1525)
         ->assertJsonPath('bill.totals.taxable_paise', 16_950)
         ->assertJsonPath('bill.totals.total_paise', 20_000)
-        ->assertJsonPath('bill.tax_summary.0.taxable_paise', 16_950);
+        ->assertJsonPath('bill.tax_summary.0.taxable_paise', 16_950)
+        ->assertJsonPath('bill.document_kind', 'tax_invoice')
+        ->assertJsonPath('bill.lines.0.tax_kind', 'taxable')
+        ->assertJsonPath('bill.lines.0.unit', 'pcs')
+        ->assertJsonPath('bill.lines.0.per_unit', 'pc');
 
     expect($invoices())->toBe($before);
 });
@@ -287,4 +292,80 @@ it('creates a web counter, which never takes a counter app', function () {
     $this->actingAs($this->owner)->post(route('devices.codes.store', $created->id))
         ->assertSessionHasErrors(['devices' => 'This is a web counter: it bills in the browser at /counter, without a PC to sign up. For the counter app, create a counter of that kind.']);
     expect(data_get(session('inertia.flash_data'), 'enrolment'))->toBeNull();
+});
+
+it('names the document by its lines: a bill of supply, or an invoice-cum-bill of supply', function () {
+    $line = fn (Item $item): array => ['variant_id' => wcVariant($item), 'quantity' => '1', 'pack_id' => null, 'discount_basis_points' => null, 'discount_paise' => null];
+    [$powder, $shampoo] = [$line($this->powder), $line($this->shampoo)];
+
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [$powder]))
+        ->assertOk()
+        ->assertJsonPath('bill.document_kind', 'bill_of_supply')
+        ->assertJsonPath('bill.lines.0.tax_kind', 'exempt')
+        ->assertJsonPath('bill.totals.cgst_paise', 0);
+
+    $mixed = $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [$shampoo, $powder]))
+        ->assertOk()
+        ->assertJsonPath('bill.document_kind', 'invoice_cum_bill_of_supply');
+    expect(array_column((array) $mixed->json('bill.tax_summary'), 'tax_kind'))->toBe(['taxable', 'exempt']);
+});
+
+it('shows each counter\'s kind on Counters and devices', function () {
+    $this->actingAs($this->owner)->get(route('devices.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('counters', fn ($counters) => collect($counters)->pluck('kind', 'name')->all() === ['Till 1' => 'device', 'Web 1' => 'web', 'Web 2' => 'web']));
+});
+
+it('doesn\'t bill for a business without a GSTIN', function () {
+    $unregistered = $this->context->run($this->tenant, function (): Counter {
+        $companies = app(CompanyService::class);
+        $company = $companies->create($this->owner, ['name' => 'Ravi Traders', 'gstin' => null, 'state_code' => '27']);
+        $branch = $companies->createBranch($this->owner, $company, 'Nashik', 'NSK');
+
+        return app(CounterService::class)->create($this->owner, $branch, 'Web N', 'WN', Counter::KIND_WEB);
+    });
+
+    $this->actingAs($this->owner)->get(route('counter.show', ['counter' => $unregistered->id]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('till.id', $unregistered->id)
+            ->where('till.registered', false)
+            ->where('profileLink', true));
+    $this->actingAs($this->owner)->get(route('counter.show', ['counter' => $this->web->id]))
+        ->assertInertia(fn (Assert $page) => $page->where('till.registered', true));
+
+    $refused = $this->actingAs($this->owner)->postJson(route('counter.preview'), wcPreview($unregistered, [
+        ['variant_id' => wcVariant($this->shampoo), 'quantity' => '1', 'pack_id' => null, 'discount_basis_points' => null, 'discount_paise' => null],
+    ]))->assertUnprocessable();
+    expect($refused->json('errors.counter_id'))->toContain('no GSTIN');
+});
+
+it('lands a counter-only user on /counter after sign-in, whatever page was remembered', function () {
+    $this->withSession(['url.intended' => route('tax-rates.index')])
+        ->post(route('login'), ['email' => $this->cashier->email, 'password' => 'password'])
+        ->assertRedirect(route('tax-rates.index'));
+
+    $this->get(route('tax-rates.index'))->assertRedirect(route('counter.show'));
+    $this->get(route('counter.show'))->assertOk();
+    // Only the first page after sign-in is redirected.
+    $this->get(route('tax-rates.index'))->assertForbidden();
+});
+
+it('sends anyone else to the dashboard when the remembered page would refuse them', function () {
+    $stock = User::factory()->create();
+    $this->context->run($this->tenant, fn () => giveRole($stock, 'inventory', $this->branch));
+
+    $this->withSession(['url.intended' => route('people.index')])
+        ->post(route('login'), ['email' => $stock->email, 'password' => 'password'])
+        ->assertRedirect(route('people.index'));
+    $this->get(route('people.index'))->assertRedirect(route('dashboard'));
+    $this->get(route('dashboard'))->assertOk();
+
+    // A remembered page they may open is kept.
+    auth()->logout();
+    $this->flushSession();
+    $this->withSession(['url.intended' => route('tax-rates.index')])
+        ->post(route('login'), ['email' => $stock->email, 'password' => 'password'])
+        ->assertRedirect(route('tax-rates.index'));
+    $this->get(route('tax-rates.index'))->assertOk();
 });

@@ -1,0 +1,168 @@
+import { ReceiptPreview } from '@local-pos/ui';
+import type { DocumentKind, PreviewBill, PreviewLine } from '@local-pos/ui';
+import { cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+
+/*
+ * The receipt's title and particulars by what the bill is (CGST Rules 46,
+ * 46A and 49): the server names the kind (tests/Fixtures/document-kind.json),
+ * the receipt prints it.
+ */
+
+afterEach(() => {
+    cleanup();
+});
+
+const header = {
+    name: 'Asha Stores',
+    legal_name: 'Asha Stores Private Limited',
+    gstin: '27AAACA1234A1Z5',
+    address: '12 MG Road, Pune 411001',
+    state_code: '27',
+    state_name: 'Maharashtra',
+    intra_state_levy: 'SGST',
+};
+
+const shirt: PreviewLine = {
+    variant_id: 'v-1',
+    name: 'Cotton shirt',
+    hsn: '6205',
+    uqc: 'PCS',
+    unit: 'pcs',
+    per_unit: 'pc',
+    quantity: '1',
+    tax_kind: 'taxable',
+    price_paise: 79_900,
+    gross_paise: 79_900,
+    discount_paise: 0,
+    taxable_paise: 76_096,
+    rate: '5',
+    cess_rate: '0',
+    tax_paise: 3_804,
+    total_paise: 79_900,
+};
+
+const rice: PreviewLine = {
+    ...shirt,
+    variant_id: 'v-2',
+    name: 'Loose rice',
+    hsn: '1006',
+    uqc: 'KGS',
+    unit: 'kg',
+    per_unit: 'kg',
+    quantity: '2',
+    tax_kind: 'exempt',
+    price_paise: 6_000,
+    gross_paise: 12_000,
+    taxable_paise: 12_000,
+    rate: '0',
+    tax_paise: 0,
+    total_paise: 12_000,
+};
+
+function bill(kind: DocumentKind, lines: PreviewLine[]): PreviewBill {
+    const taxed = lines.filter((line) => line.tax_kind === 'taxable');
+    const tax = taxed.reduce((sum, line) => sum + line.tax_paise, 0);
+    const total = lines.reduce((sum, line) => sum + line.total_paise, 0);
+
+    return {
+        date: '2026-12-10',
+        document_kind: kind,
+        place_of_supply: { code: '27', name: 'Maharashtra' },
+        inter_state: false,
+        prices_include_tax: true,
+        lines,
+        tax_summary: lines.map((line) => ({
+            rate: line.rate,
+            cess_rate: '0',
+            tax_kind: line.tax_kind,
+            taxable_paise: line.taxable_paise,
+            cgst_paise: line.tax_paise / 2,
+            sgst_paise: line.tax_paise / 2,
+            igst_paise: 0,
+            cess_paise: 0,
+        })),
+        totals: {
+            gross_paise: total,
+            discount_paise: 0,
+            taxable_paise: total - tax,
+            cgst_paise: tax / 2,
+            sgst_paise: tax / 2,
+            igst_paise: 0,
+            cess_paise: 0,
+            round_off_paise: -30,
+            total_paise: total - 30,
+        },
+    };
+}
+
+function receipt(kind: DocumentKind, lines: PreviewLine[]): HTMLElement {
+    render(
+        <ReceiptPreview
+            header={header}
+            bill={bill(kind, lines)}
+            counterName="Web 1"
+            paper="80mm"
+            payment={null}
+            formatDate={(date) => date}
+        />,
+    );
+
+    return screen.getByRole('article', { name: 'Receipt preview' });
+}
+
+function headerLines(article: HTMLElement): string[] {
+    return Array.from(
+        article.querySelectorAll('header p'),
+        (one) => one.textContent ?? '',
+    );
+}
+
+describe('ReceiptPreview', () => {
+    it('titles an all-taxable bill a tax invoice, with the GSTIN under the name', () => {
+        const article = receipt('tax_invoice', [shirt]);
+
+        expect(headerLines(article).slice(0, 3)).toEqual([
+            'Tax invoice',
+            'Asha Stores',
+            'GSTIN: 27AAACA1234A1Z5',
+        ]);
+        expect(article.textContent).toContain('Taxable value, GST 5%');
+        expect(article.textContent).toContain('CGST');
+        expect(article.textContent).toContain('Reverse charge');
+        expect(article.textContent).toContain('1 pc (PCS) × ₹799');
+        expect(article.textContent).toContain('−₹0.30');
+    });
+
+    it('titles an all-exempt bill a bill of supply, without tax', () => {
+        const article = receipt('bill_of_supply', [rice]);
+
+        expect(headerLines(article)[0]).toBe('Bill of supply');
+        expect(headerLines(article)[2]).toBe('GSTIN: 27AAACA1234A1Z5');
+        expect(article.textContent).toContain('Bill no.');
+        expect(article.textContent).toContain('Value, Exempt');
+        expect(article.textContent).toContain('2 kg (KGS) × ₹60');
+        for (const absent of [
+            'CGST',
+            'Taxable value',
+            'Tax by rate',
+            'Reverse charge',
+        ]) {
+            expect(article.textContent).not.toContain(absent);
+        }
+    });
+
+    it('titles a taxable and exempt bill an invoice-cum-bill of supply', () => {
+        const article = receipt('invoice_cum_bill_of_supply', [shirt, rice]);
+
+        expect(headerLines(article)[0]).toBe('Invoice-cum-bill of supply');
+        expect(article.textContent).toContain('Taxable value, GST 5%');
+        expect(article.textContent).toContain('Value, Exempt');
+        expect(article.textContent).toContain('Tax by rate');
+        const rows = Array.from(
+            article.querySelectorAll('tbody tr td:first-child'),
+            (cell) => cell.textContent,
+        );
+        expect(rows).toEqual(['5%', 'Exempt']);
+    });
+});

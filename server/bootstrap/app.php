@@ -12,6 +12,7 @@ use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\HandleAppearance;
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\InitializeTenantFromSession;
+use App\Http\Middleware\LandAfterSignIn;
 use App\Http\Middleware\RequireTwoFactor;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\SetLocale;
@@ -70,6 +71,9 @@ return Application::configure(basePath: dirname(__DIR__))
             SetLocale::class,
             InitializeTenantFromSession::class,
             RequireTwoFactor::class,
+            // The first page after sign-in: the counter for counter-only
+            // users, the dashboard instead of a 403 (ADR 0035 §9).
+            LandAfterSignIn::class,
             // A Super Admin in support mode: every request audited, read-only
             // without approved write access (ADR 0024).
             SupportModeGuard::class,

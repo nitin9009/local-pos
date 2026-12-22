@@ -68,7 +68,7 @@ final class DevicesController extends Controller
             ->whereIn('branch_id', $branchIds)
             ->whereNull('archived_at')
             ->orderBy('name')
-            ->get(['id', 'branch_id', 'name', 'code']);
+            ->get(['id', 'branch_id', 'name', 'code', 'kind']);
 
         $devices = Device::query()
             ->whereIn('branch_id', $branchIds)

@@ -8,6 +8,7 @@ export {
     groupWholeRupees,
     regroupRupees,
     rupeesToPaise,
+    signedRupees,
     wholeRupeesToPaise,
 } from './money';
 export {
@@ -19,7 +20,11 @@ export {
 export { englishText, tk, UiTextProvider, useUiText } from './text';
 export type { TextReplacements, UiText } from './text';
 export { BillingScreen, KeyHelp } from './counter/billing-screen';
-export { ReceiptPreview } from './counter/receipt-preview';
+export {
+    DOCUMENT_TITLES,
+    ReceiptPreview,
+    taxText,
+} from './counter/receipt-preview';
 export {
     addToBill,
     discountText,
@@ -36,6 +41,7 @@ export type {
     BillDiscount,
     CounterLookup,
     CounterMatch,
+    DocumentKind,
     PreviewAnswer,
     PreviewBill,
     PreviewLine,

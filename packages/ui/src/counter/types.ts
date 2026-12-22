@@ -11,10 +11,18 @@ export type CounterMatch = {
     sku: string | null;
     /** The base unit's symbol, "kg". */
     unit: string;
+    /** The symbol for exactly one, "pc" where "pcs" has one. */
+    per_unit: string;
     decimals: number;
     /** The pack a scanned barcode belongs to. */
     pack_id: string | null;
-    packs: { id: string; unit: string; decimals: number; factor: string }[];
+    packs: {
+        id: string;
+        unit: string;
+        per_unit: string;
+        decimals: number;
+        factor: string;
+    }[];
 };
 
 export type CounterLookup = {
@@ -45,7 +53,10 @@ export type PreviewLine = {
     hsn: string | null;
     uqc: string;
     unit: string;
+    per_unit: string;
     quantity: string;
+    /** The tax rate's kind: taxable, exempt, nil_rated or non_gst. */
+    tax_kind: string;
     price_paise: number;
     gross_paise: number;
     discount_paise: number;
@@ -59,6 +70,7 @@ export type PreviewLine = {
 export type PreviewTaxRow = {
     rate: string;
     cess_rate: string;
+    tax_kind: string;
     taxable_paise: number;
     cgst_paise: number;
     sgst_paise: number;
@@ -66,8 +78,13 @@ export type PreviewTaxRow = {
     cess_paise: number;
 };
 
+/** Which document the bill is (CGST Rules 46, 46A and 49). */
+export type DocumentKind =
+    'tax_invoice' | 'bill_of_supply' | 'invoice_cum_bill_of_supply';
+
 export type PreviewBill = {
     date: string;
+    document_kind: DocumentKind;
     place_of_supply: { code: string; name: string };
     inter_state: boolean;
     prices_include_tax: boolean;
@@ -114,6 +131,8 @@ export type Till = {
     payment_modes: string[];
     max_discount_basis_points: number;
     paper: string;
+    /** False when the company has no GSTIN: the counter doesn't bill. */
+    registered: boolean;
     receipt: ReceiptHeader;
     today: string;
 };
