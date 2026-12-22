@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { Search } from 'lucide-react';
+import { Compass } from 'lucide-react';
 import type { KeyboardEvent } from 'react';
 import { useEffect, useId, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -22,10 +22,11 @@ type Command = {
 };
 
 /**
- * Ctrl+K (⌘K on a Mac) opens a searchable list of everything the user can
- * reach: the permission-filtered navigation, switching business, settings,
- * theme and language (ADR 0019). A combobox and listbox, so it works from
- * the keyboard and with a screen reader. Later modules add their commands.
+ * Ctrl+K (⌘K on a Mac) opens "Go to a page…": a filterable list of
+ * everything the user can reach: the permission-filtered navigation,
+ * switching business, settings, theme and language (ADR 0019). It finds
+ * pages, not records (record search is Phase 3, issue #102). A combobox
+ * and listbox, so it works from the keyboard and with a screen reader.
  */
 export function CommandPalette() {
     const { navigation, tenant, auth, locale, locales } = usePage().props;
@@ -160,8 +161,8 @@ export function CommandPalette() {
                 onClick={() => onOpenChange(true)}
                 aria-keyshortcuts="Control+K Meta+K"
             >
-                <Search className="size-4" aria-hidden />
-                <span className="hidden sm:inline">{t('Search')}</span>
+                <Compass className="size-4" aria-hidden />
+                <span className="hidden sm:inline">{t('Go to a page…')}</span>
                 <kbd className="hidden rounded border bg-muted px-1.5 font-mono text-xs sm:inline">
                     Ctrl K
                 </kbd>
@@ -170,7 +171,7 @@ export function CommandPalette() {
             <Dialog open={open} onOpenChange={onOpenChange}>
                 <DialogContent className="gap-0 overflow-hidden p-0 sm:max-w-lg">
                     <DialogTitle className="sr-only">
-                        {t('Command palette')}
+                        {t('Go to a page')}
                     </DialogTitle>
                     <DialogDescription className="sr-only">
                         {t(
@@ -178,7 +179,7 @@ export function CommandPalette() {
                         )}
                     </DialogDescription>
                     <div className="flex items-center gap-2 border-b px-3">
-                        <Search
+                        <Compass
                             className="size-4 text-muted-foreground"
                             aria-hidden
                         />
@@ -192,9 +193,9 @@ export function CommandPalette() {
                                     ? `${listId}-${selected}`
                                     : undefined
                             }
-                            aria-label={t('Search commands')}
+                            aria-label={t('Page or action to go to')}
                             className="h-12 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                            placeholder={t('Search pages and actions…')}
+                            placeholder={t('Type a page’s name…')}
                             value={query}
                             onChange={(event) => {
                                 setQuery(event.target.value);
@@ -206,7 +207,7 @@ export function CommandPalette() {
                     <ul
                         id={listId}
                         role="listbox"
-                        aria-label={t('Commands')}
+                        aria-label={t('Pages and actions')}
                         className="max-h-80 overflow-y-auto p-2"
                     >
                         {matches.length === 0 && (
