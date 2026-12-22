@@ -260,3 +260,35 @@ Each registration is a distinct person under CGST s.25(4), and s.35(1) requires 
   - stock and the cost of sales (the question above);
   - the valuation method (ADR 0032).
 - **S3 adds** the Cost of goods sold account, the sale's cost lines and stock moves, and the late-bill rule with its tests.
+
+## Amendment (2026-12-22): the CA questions' provisional answers
+
+Nitin answered the CA questions on 22 Dec 2026. The answers are **provisional, pending CA confirmation before any real shop bills**: they are his, not yet signed by a practising CA. S3 goes ahead on them; a practising CA signs them off before the first real sale, and a correction then is its own amendment.
+
+### Books per GSTIN (§1): confirmed
+
+- Each company (GSTIN) keeps its own accounts, financial years, lock and voucher numbers.
+- **The per-PAN combined report (Phase 7) eliminates stock transfers between the PAN's GSTINs.** A transfer between two GSTINs is a supply (CGST Schedule I) and sits in both sets of books; adding them up without removing it would count the same stock and turnover twice.
+
+### Stock and the cost of sales: confirmed
+
+- The amendment above stands: purchases of stocked goods debit Stock, and each sale moves its cost from Stock to Cost of goods sold. S3 builds it.
+- **Backlog (#121):** a year-end write-down of stock to net realisable value (AS 2), posted through Stock written off as a stock adjustment (ADR 0032), never a journal.
+
+### Retention
+
+- **The books and the audit log are kept for at least 8 financial years.** Neither is ever deleted today, so nothing changes now.
+- **A customer's details printed on a bill stay with the bill,** for as long as the bill is kept.
+- **Contact details kept only for lookup or marketing** are erased 3 years after the customer's last purchase, or when they withdraw consent. The DPDP Act's erasure duties apply from 13 May 2027; this is built in Phase 3 or 4 (#122), through `PartyService` (ADR 0029).
+- **Processing logs are kept for at least 1 year.**
+
+### Credit notes after the s.34(2) cutoff (S4)
+
+- **Allowed, as a financial credit note without GST.** It is not reported in GSTR-1 and doesn't reduce output tax.
+- **Posting:** Dr Sales returns with the full refund, Cr Cash or the customer. The stock comes back at the sale's own cost: Dr Stock, Cr Cost of goods sold.
+- This replaces the Phase 2 plan's "its tax part is refused" for S4.
+
+### Consequences
+
+- The CA no longer gates S3; the first real shop bill still waits for a practising CA's signature on these answers.
+- Phase 7's combined report has a stated rule. #121 and #122 are in the backlog.
