@@ -18,11 +18,15 @@ import {
 } from '@/routes/devices';
 import { store as createCode } from '@/routes/devices/codes';
 import {
+    accept as acceptHeld,
+    reject as rejectHeld,
+} from '@/routes/devices/held';
+import {
     archive as archiveCounter,
     rename as renameCounter,
     store as storeCounter,
 } from '@/routes/devices/counters';
-import { formatDateTime, formatTime } from '@/lib/dates';
+import { formatDate, formatDateTime, formatTime } from '@/lib/dates';
 import { selectClass } from '@/lib/select';
 
 type Branch = { id: string; name: string };
@@ -51,12 +55,46 @@ type Device = {
     awaits_handover: boolean;
     /** Only for someone who may record the handover (ADR 0037). */
     handover: { invoice_example: string; credit_note_example: string } | null;
+    /** A counter device's sync (ADR 0039); null for one never approved. */
+    sync: DeviceSync | null;
+    attention: 'sequence_conflict' | null;
+};
+
+type DeviceSync = {
+    last_pull_at: string | null;
+    last_push_at: string | null;
+    outbox_count: number | null;
+    /** By the counter's own clock. */
+    outbox_oldest_at: string | null;
+    outbox_reported_at: string | null;
+    /** How long the oldest unsent bill has waited, by the server. */
+    outbox_warning: 'hour' | 'day' | null;
+    waiting_to_post: number;
+    held: number;
+};
+
+type HeldEntry = {
+    id: string;
+    device: string;
+    counter: string | null;
+    kind: string;
+    seq: number;
+    reason: string;
+    detail: string | null;
+    received_at: string | null;
+    device_time: string | null;
+    /** The number a bill printed, if it is a bill that can be read. */
+    number: string | null;
+    date: string | null;
+    can_decide: boolean;
 };
 
 type Props = {
     branches: Branch[];
     counters: Counter[];
     devices: Device[];
+    held: HeldEntry[];
+    heldTotal: number;
     confirmLength: number;
 };
 
@@ -77,6 +115,8 @@ export default function DevicesIndex({
     branches,
     counters,
     devices,
+    held,
+    heldTotal,
     confirmLength,
 }: Props) {
     const { t } = useTrans();
@@ -162,6 +202,10 @@ export default function DevicesIndex({
                                     ))}
                                 </ul>
                             </section>
+                        )}
+
+                        {held.length > 0 && (
+                            <HeldSection held={held} total={heldTotal} />
                         )}
 
                         <CountersSection
@@ -334,6 +378,7 @@ function ActiveDevice({ device }: { device: Device }) {
     return (
         <li className="grid gap-4 rounded-xl border p-4">
             <DeviceTitle device={device} />
+            {device.attention && <Attention />}
             <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-muted-foreground">{t('Last seen')}</dt>
                 <dd>
@@ -356,6 +401,7 @@ function ActiveDevice({ device }: { device: Device }) {
                 <dd>{keyStorage(device.key_protection, t)}</dd>
                 <dt className="text-muted-foreground">{t('Approved by')}</dt>
                 <dd>{device.approved_by ?? '—'}</dd>
+                {device.sync && <SyncRows sync={device.sync} />}
             </dl>
             <ReasonForm
                 action={revoke.form(device.id)}
@@ -369,7 +415,7 @@ function ActiveDevice({ device }: { device: Device }) {
 }
 
 function EndedDevice({ device }: { device: Device }) {
-    const { t } = useTrans();
+    const { t, tc } = useTrans();
 
     return (
         <li className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
@@ -388,6 +434,14 @@ function EndedDevice({ device }: { device: Device }) {
             {device.reason && (
                 <span className="text-muted-foreground">
                     {t('Reason: :reason', { reason: device.reason })}
+                </span>
+            )}
+            {device.sync !== null && device.sync.held > 0 && (
+                <span>
+                    {tc(
+                        ':count entry held for review|:count entries held for review',
+                        device.sync.held,
+                    )}
                 </span>
             )}
         </li>
@@ -505,12 +559,314 @@ function ReplacedDevice({ device }: { device: Device }) {
     );
 }
 
+/** The device's batches reused sequence numbers (ADR 0039). */
+function Attention() {
+    const { t } = useTrans();
+
+    return (
+        <div className="grid gap-1 rounded-md border border-destructive p-3 text-sm">
+            <p className="font-semibold">{t('Needs attention')}</p>
+            <p>
+                {t(
+                    'This PC sent entries the server already has, with other content: a forged batch, or a PC restored from a backup. Its new entries are refused. Revoke it and record its last numbers; what it sends after that waits here for an Admin.',
+                )}
+            </p>
+        </div>
+    );
+}
+
+/** When a counter last synced, and what waits on it and here (ADR 0039). */
+function SyncRows({ sync }: { sync: DeviceSync }) {
+    const { t, tc, locale } = useTrans();
+    return (
+        <>
+            <dt className="text-muted-foreground">{t('Last pull')}</dt>
+            <dd>
+                <When iso={sync.last_pull_at} />
+            </dd>
+            <dt className="text-muted-foreground">{t('Last push')}</dt>
+            <dd>
+                <When iso={sync.last_push_at} />
+            </dd>
+            <dt className="text-muted-foreground">{t('Waiting on the PC')}</dt>
+            <dd>
+                {sync.outbox_count === null ? (
+                    t('Not reported')
+                ) : (
+                    <>
+                        {tc(
+                            ':count entry not yet sent|:count entries not yet sent',
+                            sync.outbox_count,
+                        )}
+                        {sync.outbox_count > 0 && sync.outbox_oldest_at && (
+                            <>
+                                {' '}
+                                <span className="text-muted-foreground">
+                                    {t('(the oldest bill made :when)', {
+                                        when: formatRelative(
+                                            sync.outbox_oldest_at,
+                                            locale,
+                                        ),
+                                    })}
+                                </span>
+                            </>
+                        )}
+                        {sync.outbox_warning === 'day' ? (
+                            <p className="font-medium text-destructive-foreground">
+                                {t(
+                                    'Bills have waited more than a day to reach the server. Check the PC’s internet connection today.',
+                                )}
+                            </p>
+                        ) : sync.outbox_warning === 'hour' ? (
+                            <p className="font-medium">
+                                {t(
+                                    'Bills have waited more than an hour to reach the server.',
+                                )}
+                            </p>
+                        ) : null}
+                    </>
+                )}
+            </dd>
+            <dt className="text-muted-foreground">
+                {t('Bills waiting to post')}
+            </dt>
+            <dd>{sync.waiting_to_post}</dd>
+            <dt className="text-muted-foreground">{t('Held for review')}</dt>
+            <dd>{sync.held}</dd>
+        </>
+    );
+}
+
+function When({ iso }: { iso: string | null }) {
+    const { t, locale } = useTrans();
+
+    return iso ? (
+        <time dateTime={iso} title={formatDateTime(iso, locale)}>
+            {formatRelative(iso, locale)}
+        </time>
+    ) : (
+        <>{t('Not yet')}</>
+    );
+}
+
+/**
+ * The quarantine (ADR 0039): what a revoked PC sent, bills whose number
+ * couldn't be recorded, and entries the server couldn't apply. An Admin
+ * accepts a bill under its number or a corrected one, or rejects an entry
+ * with a reason; a rejected bill's number is marked cancelled.
+ */
+function HeldSection({ held, total }: { held: HeldEntry[]; total: number }) {
+    const { t } = useTrans();
+
+    return (
+        <section aria-labelledby="held-heading" className="grid gap-4">
+            <h2 id="held-heading" className="text-lg font-semibold">
+                {t('Held for review')}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+                {t(
+                    'Counters sent these, but they weren’t applied. Nothing here is lost: accept a bill to record and post it, or reject an entry with the reason. A rejected bill’s number is reported as cancelled.',
+                )}
+            </p>
+            {total > held.length && (
+                <p className="text-sm" role="status">
+                    {t('Showing the oldest :shown of :total.', {
+                        shown: held.length,
+                        total,
+                    })}
+                </p>
+            )}
+            <ul className="grid gap-4">
+                {held.map((entry) => (
+                    <HeldItem key={entry.id} entry={entry} />
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function HeldItem({ entry }: { entry: HeldEntry }) {
+    const { t, locale } = useTrans();
+    const isBill = entry.number !== null;
+
+    return (
+        <li className="grid gap-3 rounded-xl border p-4">
+            <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-semibold">
+                    {heldKind(entry, t)}
+                </h3>
+                <Badge variant="secondary">{heldReason(entry.reason, t)}</Badge>
+            </div>
+            <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                <dt className="text-muted-foreground">{t('Sent by')}</dt>
+                <dd>
+                    {entry.counter
+                        ? t(':device at :counter', {
+                              device: entry.device,
+                              counter: entry.counter,
+                          })
+                        : entry.device}
+                </dd>
+                <dt className="text-muted-foreground">{t('Entry')}</dt>
+                <dd>
+                    {t('No. :seq in the PC’s sequence', { seq: entry.seq })}
+                </dd>
+                {entry.date && (
+                    <>
+                        <dt className="text-muted-foreground">
+                            {t('Bill date')}
+                        </dt>
+                        <dd>{formatDate(entry.date, locale)}</dd>
+                    </>
+                )}
+                <dt className="text-muted-foreground">{t('Received')}</dt>
+                <dd>
+                    <When iso={entry.received_at} />
+                </dd>
+                {entry.device_time && (
+                    <>
+                        <dt className="text-muted-foreground">
+                            {t('PC’s own clock')}
+                        </dt>
+                        <dd>{formatDateTime(entry.device_time, locale)}</dd>
+                    </>
+                )}
+                {entry.detail && (
+                    <>
+                        <dt className="text-muted-foreground">{t('Why')}</dt>
+                        <dd>{entry.detail}</dd>
+                    </>
+                )}
+            </dl>
+            {!entry.can_decide ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('Waiting for an Admin to accept or reject it.')}
+                </p>
+            ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                    {isBill && <AcceptHeld entry={entry} />}
+                    <ReasonForm
+                        action={rejectHeld.form(entry.id)}
+                        id={`reject-held-${entry.id}`}
+                        legend={t('Reject')}
+                        submit={
+                            isBill
+                                ? t('Reject bill :number', {
+                                      number: entry.number ?? '',
+                                  })
+                                : t('Reject entry :seq', { seq: entry.seq })
+                        }
+                        destructive
+                    />
+                </div>
+            )}
+        </li>
+    );
+}
+
+function AcceptHeld({ entry }: { entry: HeldEntry }) {
+    const { t } = useTrans();
+    const id = `accept-number-${entry.id}`;
+
+    return (
+        <Form
+            noValidate
+            {...acceptHeld.form(entry.id)}
+            options={{ preserveScroll: true }}
+            className="grid gap-2"
+        >
+            {({ processing, errors }) => (
+                <fieldset className="grid gap-2">
+                    <legend className="text-sm font-medium">
+                        {t('Accept')}
+                    </legend>
+                    <FormErrors />
+                    <Label htmlFor={id}>{t('Number to record')}</Label>
+                    <Input
+                        id={id}
+                        name="number"
+                        required
+                        maxLength={16}
+                        autoComplete="off"
+                        defaultValue={entry.number ?? ''}
+                        className="font-mono uppercase"
+                        aria-describedby={`${id}-hint`}
+                    />
+                    <p
+                        id={`${id}-hint`}
+                        className="text-sm text-muted-foreground"
+                    >
+                        {t(
+                            'The number it printed, or a missing number of the same counter if that one is taken.',
+                        )}
+                    </p>
+                    <InputError id={`${id}-error`} message={errors.number} />
+                    <div>
+                        <Button type="submit" size="sm" disabled={processing}>
+                            {t('Accept and record')}
+                        </Button>
+                    </div>
+                </fieldset>
+            )}
+        </Form>
+    );
+}
+
+function heldKind(
+    entry: HeldEntry,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    switch (entry.kind) {
+        case 'sales_invoice':
+            return entry.number
+                ? t('Invoice :number', { number: entry.number })
+                : t('Invoice');
+        case 'credit_note':
+            return entry.number
+                ? t('Credit note :number', { number: entry.number })
+                : t('Credit note');
+        case 'pin_event':
+            return t('PIN event');
+        case 'customer':
+            return t('New customer');
+        default:
+            return t('Entry of kind :kind', { kind: entry.kind });
+    }
+}
+
+function heldReason(
+    reason: string,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    switch (reason) {
+        case 'device_revoked':
+            return t('Sent after the PC was revoked');
+        case 'sequence_conflict':
+            return t('Reused a sequence number');
+        case 'number_refused':
+            return t('Number refused');
+        case 'number_quarantined':
+            return t('Number already used');
+        case 'duplicate_bill':
+            return t('Bill sent twice');
+        case 'customer_refused':
+            return t('Customer not saved');
+        case 'unknown_kind':
+            return t('Not known to the server');
+        default:
+            return t('Couldn’t be read');
+    }
+}
+
 function DeviceTitle({ device }: { device: Device }) {
     const { t } = useTrans();
 
     return (
         <div className="flex flex-wrap items-center gap-2">
             <h3 className="text-base font-semibold">{device.name}</h3>
+            {device.attention && (
+                <Badge variant="destructive">{t('Needs attention')}</Badge>
+            )}
             <span className="text-sm text-muted-foreground">
                 {device.counter
                     ? t(':counter at :branch', {

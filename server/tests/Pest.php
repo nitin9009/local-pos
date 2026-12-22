@@ -203,9 +203,9 @@ function roleLimits(array $overrides = []): array
  * @param  list<string>  $abilities
  * @return array{Device, string}
  */
-function approvedCounterDevice(Tenant $tenant, Counter $counter, array $abilities = ['device', 'pin-login']): array
+function approvedCounterDevice(Tenant $tenant, Counter $counter, array $abilities = ['device', 'pin-login'], ?DeviceKeyPair $pair = null): array
 {
-    $pair = DeviceKeyPair::generate();
+    $pair ??= DeviceKeyPair::generate();
 
     $device = app(TenantContext::class)->run($tenant, function () use ($counter, $pair): Device {
         $device = new Device;

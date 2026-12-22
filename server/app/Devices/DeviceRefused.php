@@ -41,6 +41,16 @@ final class DeviceRefused extends RuntimeException
         return new self(self::INVALID, (string) __('The device could not be verified. Ask for a new challenge and sign it again.'), 422);
     }
 
+    /**
+     * A pushed batch whose signature isn't proven (ADR 0039): the same
+     * answer whether the device is unknown, not revoked, revoked too long
+     * ago, or the signature is wrong.
+     */
+    public static function batch(): self
+    {
+        return new self(self::INVALID, (string) __('The batch could not be verified. Sign it with the device’s key and send it again.'), 422);
+    }
+
     public static function status(string $reason): self
     {
         return new self($reason, match ($reason) {

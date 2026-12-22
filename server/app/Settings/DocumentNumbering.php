@@ -11,6 +11,7 @@ use App\Models\Counter;
 use App\Models\CounterHandover;
 use App\Models\Device;
 use App\Models\DocumentNumberConflict;
+use App\Models\DocumentNumberGap;
 use App\Notices\Notices;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\DatabaseManager;
@@ -199,17 +200,9 @@ final readonly class DocumentNumbering
 
         $last = $series['last_number'];
         $jumpedFrom = $seq - $last > self::MAX_JUMP ? $last : null;
-        $id = (string) Str::uuid7();
-        $now = CarbonImmutable::now();
-
-        $this->db->connection()->insert(
-            'INSERT INTO public.document_numbers (id, tenant_id, company_id, doc_type, financial_year, number, counter_id, issued_at, series_id, seq, document_id, device_id, jumped_from_seq, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [$id, $counter->tenant_id, $companyId, $docType, $year, $number, $counter->id, $now, $series['id'], $seq, $documentId, $device->id, $jumpedFrom, $now, $now],
-        );
+        $id = $this->insertDeviceNumber($device, $counter, $docType, $year, $series, $seq, $number, $documentId, $jumpedFrom);
 
         if ($seq > $last) {
-            $this->db->connection()->update('UPDATE public.document_series SET last_number = ?, updated_at = ? WHERE id = ?', [$seq, $now, $series['id']]);
             $this->tellIfNearlyFull($counter, $docType, $prefix, $width, $last, $seq);
         }
 
@@ -231,6 +224,105 @@ final readonly class DocumentNumbering
         }
 
         return new RecordedNumber(RecordedNumber::RECORDED, $id, $number, fillsGap: $seq < $last, jumpedFrom: $jumpedFrom);
+    }
+
+    /**
+     * Records $number for a bill ($documentId) of $device that an Admin
+     * accepts from the quarantine (ADR 0039): the number it printed, or a
+     * corrected one. Call inside the transaction that saves the bill.
+     *
+     * The number must be in the counter's own series for the financial
+     * year of the bill's date, and not recorded for another bill. Where
+     * someone else may still issue the numbers after it, it must fill a
+     * gap: up to the handover's cutoff for a replaced device, and up to
+     * the series' last number for a device still approved. A revoked
+     * device not yet handed over may move its series forward.
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    public function recordCorrected(Device $device, string $docType, string $documentId, CarbonImmutable $documentDate, string $number): RecordedNumber
+    {
+        if ($this->db->connection()->transactionLevel() === 0) {
+            throw new LogicException('Record a document number inside the transaction that saves the document.');
+        }
+
+        $counter = $device->counter ?? throw new LogicException('Only a counter device numbers bills.');
+        $counter->loadMissing('branch');
+        $year = SeriesFormat::yearOf($documentDate);
+        [$series, $seq] = $this->locate($device, $counter, $docType, $year, $number);
+        $companyId = $counter->branch->company_id;
+
+        $earlier = $this->db->connection()->selectOne(
+            'SELECT number FROM public.document_numbers WHERE company_id = ? AND doc_type = ? AND document_id = ?',
+            [$companyId, $docType, $documentId],
+        );
+
+        if (is_object($earlier)) {
+            throw new InvalidArgumentException((string) __('This bill was already recorded as :number.', ['number' => (string) ((array) $earlier)['number']]));
+        }
+
+        $taken = $this->db->connection()->selectOne(
+            'SELECT 1 AS found FROM public.document_numbers WHERE company_id = ? AND financial_year = ? AND doc_type = ? AND number = ?',
+            [$companyId, $year, $docType, $number],
+        );
+
+        if ($taken !== null) {
+            throw new InvalidArgumentException((string) __('The number :number is already recorded for another bill. Choose a missing number.', ['number' => $number]));
+        }
+
+        $id = $this->insertDeviceNumber($device, $counter, $docType, $year, $series, $seq, $number, $documentId, null);
+
+        return new RecordedNumber(RecordedNumber::RECORDED, $id, $number, fillsGap: $seq < $series['last_number']);
+    }
+
+    /**
+     * Marks $number, printed on a bill of $device that an Admin rejected,
+     * as cancelled (ADR 0039; GSTR-1 Table 13): a gap with that reason.
+     * Only a number in the counter's series that no other bill holds and
+     * that is $device's to give (as recordCorrected() decides); otherwise
+     * nothing is written. Returns whether it was.
+     */
+    public function cancel(Device $device, string $docType, CarbonImmutable $documentDate, string $number, string $cancelledBy): bool
+    {
+        $counter = $device->counter;
+
+        if ($counter === null) {
+            return false;
+        }
+
+        $counter->loadMissing('branch');
+        $year = SeriesFormat::yearOf($documentDate);
+
+        try {
+            [$series, $seq] = $this->locate($device, $counter, $docType, $year, $number);
+        } catch (InvalidArgumentException) {
+            return false;
+        }
+
+        $taken = $this->db->connection()->selectOne(
+            'SELECT 1 AS found FROM public.document_numbers WHERE company_id = ? AND financial_year = ? AND doc_type = ? AND number = ?',
+            [$counter->branch->company_id, $year, $docType, $number],
+        );
+
+        if ($taken !== null) {
+            return false;
+        }
+
+        $gap = new DocumentNumberGap;
+        $gap->forceFill([
+            'series_id' => $series['id'],
+            'from_seq' => $seq,
+            'to_seq' => $seq,
+            'reason' => DocumentNumberGap::CANCELLED,
+            'device_id' => $device->id,
+            'created_by' => $cancelledBy,
+        ])->save();
+
+        if ($seq > $series['last_number']) {
+            $this->db->connection()->update('UPDATE public.document_series SET last_number = ?, updated_at = ? WHERE id = ?', [$seq, CarbonImmutable::now(), $series['id']]);
+        }
+
+        return true;
     }
 
     /**
@@ -471,6 +563,88 @@ final readonly class DocumentNumbering
         ]);
 
         return new RecordedNumber(RecordedNumber::QUARANTINED, $conflict->id, $number, $reason);
+    }
+
+    /**
+     * Inserts a number $device printed, and moves its series forward to it.
+     *
+     * @param  array{id: string, last_number: int, mode: string, counter_id: string|null, width: int|null}  $series  locked
+     */
+    private function insertDeviceNumber(Device $device, Counter $counter, string $docType, int $year, array $series, int $seq, string $number, string $documentId, ?int $jumpedFrom): string
+    {
+        $id = (string) Str::uuid7();
+        $now = CarbonImmutable::now();
+
+        $this->db->connection()->insert(
+            'INSERT INTO public.document_numbers (id, tenant_id, company_id, doc_type, financial_year, number, counter_id, issued_at, series_id, seq, document_id, device_id, jumped_from_seq, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$id, $counter->tenant_id, $counter->branch->company_id, $docType, $year, $number, $counter->id, $now, $series['id'], $seq, $documentId, $device->id, $jumpedFrom, $now, $now],
+        );
+
+        if ($seq > $series['last_number']) {
+            $this->db->connection()->update('UPDATE public.document_series SET last_number = ?, updated_at = ? WHERE id = ?', [$seq, $now, $series['id']]);
+        }
+
+        return $id;
+    }
+
+    /**
+     * The counter's device series (locked) that $number belongs to in the
+     * financial year starting $year, and its running number; refused if
+     * it isn't one, or if the number isn't $device's to give (see
+     * recordCorrected()).
+     *
+     * @return array{0: array{id: string, last_number: int, mode: string, counter_id: string|null, width: int|null}, 1: int}
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    private function locate(Device $device, Counter $counter, string $docType, int $year, string $number): array
+    {
+        $prefixes = $this->db->connection()->table('document_series')
+            ->where('company_id', $counter->branch->company_id)
+            ->where('doc_type', $docType)
+            ->where('financial_year', $year)
+            ->where('counter_id', $counter->id)
+            ->where('mode', 'device')
+            ->pluck('prefix')
+            ->map(fn (mixed $prefix): string => (string) $prefix)
+            ->all();
+        $prefixes[] = $this->prefixFor($counter, $docType, $year)[0];
+        $series = null;
+        $seq = 0;
+
+        foreach (array_unique($prefixes) as $prefix) {
+            $tail = str_starts_with($number, $prefix) ? substr($number, strlen($prefix)) : '';
+
+            if ($tail === '' || preg_match('/^[0-9]{1,10}$/', $tail) !== 1 || (int) $tail < 1) {
+                continue;
+            }
+
+            $seq = (int) $tail;
+            $series = $this->deviceSeries($counter, $docType, $year, $prefix, self::widthOf($number, $prefix, $seq));
+
+            break;
+        }
+
+        if ($series === null) {
+            throw new InvalidArgumentException((string) __('The number :number isn’t in counter :counter’s series for the bill’s financial year.', ['number' => $number, 'counter' => $counter->name]));
+        }
+
+        $handover = CounterHandover::query()
+            ->where('device_id', $device->id)
+            ->where('doc_type', $docType)
+            ->where('series_id', $series['id'])
+            ->first();
+
+        if ($handover !== null && $seq > $handover->cutoff) {
+            throw new InvalidArgumentException((string) __('Numbers after the last one recorded at the handover belong to the counter’s new device. Choose a missing number up to that one.'));
+        }
+
+        if ($handover === null && $device->isActive() && $seq > $series['last_number']) {
+            throw new InvalidArgumentException((string) __('The counter’s device will still print numbers after the last one recorded. Choose a missing number.'));
+        }
+
+        return [$series, $seq];
     }
 
     /** Tells the Admins once, when a counter series passes 90% of its highest number. */

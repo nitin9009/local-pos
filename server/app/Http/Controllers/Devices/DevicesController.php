@@ -15,9 +15,12 @@ use App\Models\Branch;
 use App\Models\Counter;
 use App\Models\CounterHandover;
 use App\Models\Device;
+use App\Models\DeviceBill;
+use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Settings\DocumentNumbering;
 use App\Settings\SeriesFormat;
+use App\Sync\Push\SyncHeldEntries;
 use App\Tax\TaxRates;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -46,7 +49,11 @@ final class DevicesController extends Controller
         private readonly DeviceService $devices,
         private readonly CounterHandovers $handovers,
         private readonly DocumentNumbering $numbering,
+        private readonly SyncHeldEntries $heldEntries,
     ) {}
+
+    /** The most held entries the page lists at once; the oldest first. */
+    private const HELD_SHOWN = 100;
 
     /**
      * A fixed number of queries, however many counters and devices.
@@ -73,6 +80,26 @@ final class DevicesController extends Controller
         $replaced = $devices->filter(fn (Device $device): bool => $device->kind === Device::KIND_COUNTER && $device->status === Device::STATUS_REVOKED && $device->approved_at !== null);
         $handedOver = $replaced->isEmpty() ? [] : CounterHandover::query()->whereIn('device_id', $replaced->modelKeys())->distinct()->pluck('device_id')->all();
         $awaiting = $replaced->reject(fn (Device $device): bool => in_array($device->id, $handedOver, true))->keyBy('id');
+
+        // What counters pushed (ADR 0039): bills waiting to post, and the
+        // quarantine. Three queries, however many devices.
+        $deviceIds = $devices->modelKeys();
+        $waiting = $deviceIds === [] ? collect() : DeviceBill::query()->whereIn('device_id', $deviceIds)
+            ->selectRaw('device_id, count(*) AS bills')->groupBy('device_id')->pluck('bills', 'device_id');
+        $held = $deviceIds === [] ? collect() : SyncHeldEntry::query()->whereIn('device_id', $deviceIds)
+            ->whereDoesntHave('decision')
+            ->orderBy('created_at')
+            ->limit(self::HELD_SHOWN)
+            ->get(['id', 'device_id', 'entry_id', 'seq', 'kind', 'payload', 'reason', 'detail', 'device_time', 'created_at']);
+        $heldCount = $deviceIds === [] ? collect() : SyncHeldEntry::query()->whereIn('device_id', $deviceIds)
+            ->whereDoesntHave('decision')
+            ->selectRaw('device_id, count(*) AS entries')->groupBy('device_id')->pluck('entries', 'device_id');
+        $byId = $devices->keyBy('id');
+        $mayDecide = [];
+
+        foreach ($branches as $branch) {
+            $mayDecide[$branch->id] = $this->handovers->canRecord($user, $branch);
+        }
 
         return Inertia::render('devices/index', [
             'branches' => array_map(fn (Branch $branch): array => ['id' => $branch->id, 'name' => $branch->name], $branches),
@@ -101,7 +128,40 @@ final class DevicesController extends Controller
                 'reason' => $device->revocation_reason ?? $device->rejection_reason,
                 'awaits_handover' => $awaiting->has($device->id),
                 'handover' => $awaiting->has($device->id) ? $this->handoverForm($user, $device) : null,
+                'sync' => $device->kind === Device::KIND_COUNTER && $device->approved_at !== null ? [
+                    'last_pull_at' => $device->sync_last_pull_at?->toIso8601String(),
+                    'last_push_at' => $device->sync_last_push_at?->toIso8601String(),
+                    'outbox_count' => $device->outbox_count,
+                    'outbox_oldest_at' => $device->outbox_oldest_at?->toIso8601String(),
+                    'outbox_reported_at' => $device->outbox_reported_at?->toIso8601String(),
+                    // The counter warns at an hour and a day too (Phase 2 plan).
+                    'outbox_warning' => self::outboxWarning($device),
+                    'waiting_to_post' => (int) ($waiting[$device->id] ?? 0),
+                    'held' => (int) ($heldCount[$device->id] ?? 0),
+                ] : null,
+                'attention' => $device->attention_reason,
             ])->values()->all(),
+            'held' => $held->map(function (SyncHeldEntry $entry) use ($byId, $mayDecide): array {
+                $device = $byId[$entry->device_id];
+                $bill = SyncHeldEntries::billOf($entry);
+
+                // Never the payload: a customer's name and phone are personal.
+                return [
+                    'id' => $entry->id,
+                    'device' => $device->name,
+                    'counter' => $device->counter?->name,
+                    'kind' => $entry->kind,
+                    'seq' => $entry->seq,
+                    'reason' => $entry->reason,
+                    'detail' => $entry->detail,
+                    'received_at' => $entry->created_at?->toIso8601String(),
+                    'device_time' => $entry->device_time?->toIso8601String(),
+                    'number' => $bill?->number,
+                    'date' => $bill?->date->toDateString(),
+                    'can_decide' => $mayDecide[$device->branch_id] ?? false,
+                ];
+            })->values()->all(),
+            'heldTotal' => (int) $heldCount->sum(),
             'confirmLength' => DeviceService::CONFIRM_LENGTH,
         ]);
     }
@@ -209,6 +269,28 @@ final class DevicesController extends Controller
     }
 
     /**
+     * Records a held bill under the number it printed or a corrected one
+     * (ADR 0039). Only an Admin may.
+     */
+    public function acceptHeld(Request $request, #[CurrentUser] User $user, string $held): RedirectResponse
+    {
+        $number = (string) $request->validate(['number' => ['required', 'string', 'max:16']])['number'];
+
+        return $this->attemptChange(fn () => $this->heldEntries->accept($user, SyncHeldEntry::query()->findOrFail($held), $number), __('Bill accepted and recorded.'), 'devices');
+    }
+
+    /**
+     * Rejects a held entry with a reason; a bill's number is marked
+     * cancelled (ADR 0039). Only an Admin may.
+     */
+    public function rejectHeld(Request $request, #[CurrentUser] User $user, string $held): RedirectResponse
+    {
+        $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+
+        return $this->attemptChange(fn () => $this->heldEntries->reject($user, SyncHeldEntry::query()->findOrFail($held), $reason), __('Entry rejected. The reason is in the audit log.'), 'devices');
+    }
+
+    /**
      * What the handover form needs: the first number of each series, as an
      * example of the format. Null for someone who may not record it.
      *
@@ -231,6 +313,21 @@ final class DevicesController extends Controller
         };
 
         return ['invoice_example' => $example('sales_invoice'), 'credit_note_example' => $example('credit_note')];
+    }
+
+    /**
+     * How long the counter's oldest unsent bill has waited: 'day' after 24
+     * hours, 'hour' after one, else null.
+     */
+    private static function outboxWarning(Device $device): ?string
+    {
+        if (($device->outbox_count ?? 0) === 0 || $device->outbox_oldest_at === null) {
+            return null;
+        }
+
+        $hours = $device->outbox_oldest_at->diffInHours(now(), false);
+
+        return $hours >= 24 ? 'day' : ($hours >= 1 ? 'hour' : null);
     }
 
     /** Row-level security keeps these to the current business. */

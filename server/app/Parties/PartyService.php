@@ -9,6 +9,7 @@ use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
 use App\Models\Company;
 use App\Models\CustomerGroup;
+use App\Models\Device;
 use App\Models\GstState;
 use App\Models\Party;
 use App\Models\User;
@@ -90,6 +91,40 @@ final readonly class PartyService
             $party->save();
             [, $new] = self::auditValues($party, array_keys(array_filter($party->getAttributes(), fn ($value): bool => $value !== null)), false);
             $this->audit->record('party.created', $party, null, $new, RequestContext::fromRequest(request()), Actor::user($actor->id));
+
+            return $party;
+        });
+    }
+
+    /**
+     * A customer a counter added at billing (ADR 0039), keeping the ID the
+     * counter gave it. The device is the actor: it was authorised by its
+     * sync token, and a cashier's PIN session carries no parties rights.
+     * Only a customer's name, phone, GSTIN, how it is registered and its
+     * state; never credit.
+     *
+     * @param  array{name: string, registration_type: string, gstin?: string|null, state_code?: string|null, phone?: string|null}  $data
+     *
+     * @throws FieldErrors with translated reasons
+     */
+    public function createForCounter(Device $device, string $id, array $data): Party
+    {
+        $party = new Party;
+        $party->id = $id;
+        $this->apply(null, $party, [
+            'name' => $data['name'],
+            'is_customer' => true,
+            'is_supplier' => false,
+            'registration_type' => $data['registration_type'],
+            'gstin' => $data['gstin'] ?? null,
+            'state_code' => $data['state_code'] ?? null,
+            'phone' => $data['phone'] ?? null,
+        ]);
+
+        return $this->saving(function () use ($device, $party): Party {
+            $party->save();
+            [, $new] = self::auditValues($party, array_keys(array_filter($party->getAttributes(), fn ($value): bool => $value !== null)), false);
+            $this->audit->record('party.created', $party, null, $new, ['counter_id' => $device->counter_id], Actor::device($device->id));
 
             return $party;
         });
@@ -286,7 +321,7 @@ final readonly class PartyService
      *
      * @throws FieldErrors
      */
-    private function apply(User $actor, Party $party, array $data): void
+    private function apply(?User $actor, Party $party, array $data): void
     {
         $refusals = new Refusals;
 
@@ -363,7 +398,9 @@ final readonly class PartyService
             }
         }
 
-        $this->checkCredit($refusals, $actor, $party, $data);
+        if ($actor !== null) {
+            $this->checkCredit($refusals, $actor, $party, $data);
+        }
 
         $refusals->throwIfAny();
         assert(is_string($state));

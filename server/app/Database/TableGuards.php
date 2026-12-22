@@ -92,6 +92,12 @@ final class TableGuards
         'counter_handovers',
         'document_number_gaps',
         'document_number_conflicts',
+        'sync_batches',
+        'sync_entries',
+        'sync_held_entries',
+        'sync_held_decisions',
+        'device_bills',
+        'counter_customer_links',
     ];
 
     /**
@@ -124,6 +130,12 @@ final class TableGuards
         'counter_handovers',
         'document_number_gaps',
         'document_number_conflicts',
+        'sync_batches',
+        'sync_entries',
+        'sync_held_entries',
+        'sync_held_decisions',
+        'device_bills',
+        'counter_customer_links',
     ];
 
     /** Tables with guard_delete (a table may be in both lists). */

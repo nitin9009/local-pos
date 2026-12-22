@@ -95,6 +95,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('devices/{device}/reject', [DevicesController::class, 'reject'])->whereUuid('device')->name('reject');
             Route::post('devices/{device}/revoke', [DevicesController::class, 'revoke'])->whereUuid('device')->name('revoke');
             Route::post('devices/{device}/handover', [DevicesController::class, 'handover'])->whereUuid('device')->name('handover');
+            // The quarantine (ADR 0039): devices.handover at the device's branch, in SyncHeldEntries.
+            Route::post('devices/held/{held}/accept', [DevicesController::class, 'acceptHeld'])->whereUuid('held')->middleware('throttle:30,1')->name('held.accept');
+            Route::post('devices/held/{held}/reject', [DevicesController::class, 'rejectHeld'])->whereUuid('held')->middleware('throttle:30,1')->name('held.reject');
         });
 
         // The member's own notices (ADR 0023 amendment): self-service.

@@ -104,5 +104,10 @@ final class RouteAccess
      */
     public const AUTHORIZING_MIDDLEWARE = [
         'Inertia\\DevTools\\Http\\Authorize',
+        // POST /api/v1/sync/push (ADR 0039): a token goes through the device
+        // guard with the sync ability; without one, only a batch signed by a
+        // once-approved device's registered key, revoked within 90 days, is
+        // accepted, and everything it brings is held for an Admin.
+        'device.push',
     ];
 }
