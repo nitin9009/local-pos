@@ -134,6 +134,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::middleware(['can:settings.manage', 'throttle:60,1'])->group(function () {
             Route::put('business-settings', [BusinessSettingsController::class, 'update'])->name('business-settings.update');
             Route::post('business-settings/reset', [BusinessSettingsController::class, 'reset'])->name('business-settings.reset');
+            // The business profile: companies.manage at the company too, in CompanyService.
+            Route::put('business-settings/profile/{company}', [BusinessSettingsController::class, 'profile'])->whereUuid('company')->name('business-settings.profile');
         });
 
         // Units and tax rates (ADR 0026): see with the view key; change with

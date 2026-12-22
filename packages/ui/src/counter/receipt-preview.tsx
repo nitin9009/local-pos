@@ -1,3 +1,4 @@
+import { Fragment } from 'react';
 import { cn } from '../cn';
 import { formatRupees, signedRupees } from '../money';
 import { formatQuantity } from '../quantity';
@@ -33,6 +34,28 @@ export function taxText(
     return notTaxed !== undefined
         ? t(notTaxed)
         : t('GST :rate%', { rate: line.rate });
+}
+
+/**
+ * The bill's values by how they are taxed: the taxable value (only what
+ * GST is charged on), then exempt, nil-rated and non-GST values, each
+ * where there is one (ADR 0035 §10). A bill with nothing taxable shows no
+ * taxable value.
+ */
+export function valueRows(
+    totals: PreviewBill['totals'],
+    t: UiText['t'],
+): [label: string, paise: number][] {
+    const untaxed: [string, number][] = [
+        [t('Exempt'), totals.exempt_paise],
+        [t('Nil-rated'), totals.nil_rated_paise],
+        [t('Non-GST'), totals.non_gst_paise],
+    ];
+    const shown = untaxed.filter(([, paise]) => paise > 0);
+
+    return totals.taxable_paise > 0 || shown.length === 0
+        ? [[t('Taxable value'), totals.taxable_paise], ...shown]
+        : shown;
 }
 
 export type ReceiptPayment = {
@@ -191,12 +214,12 @@ export function ReceiptPreview({
                         <dd>−₹{formatRupees(totals.discount_paise)}</dd>
                     </>
                 )}
-                {taxed && (
-                    <>
-                        <dt>{t('Taxable value')}</dt>
-                        <dd>₹{formatRupees(totals.taxable_paise)}</dd>
-                    </>
-                )}
+                {valueRows(totals, t).map(([label, paise]) => (
+                    <Fragment key={label}>
+                        <dt>{label}</dt>
+                        <dd>₹{formatRupees(paise)}</dd>
+                    </Fragment>
+                ))}
                 {!taxed ? null : bill.inter_state ? (
                     <>
                         <dt>{t('IGST')}</dt>

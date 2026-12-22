@@ -116,6 +116,9 @@ function billFor(
             gross_paise: totalPaise,
             discount_paise: 0,
             taxable_paise: totalPaise - 3_050,
+            exempt_paise: 0,
+            nil_rated_paise: 0,
+            non_gst_paise: 0,
             cgst_paise: 1_525,
             sgst_paise: 1_525,
             igst_paise: 0,
@@ -423,7 +426,7 @@ describe('BillingScreen', () => {
         ).toBe('−₹0.30');
     });
 
-    it('keeps the last good figures, dimmed and updating, while a change is refused', async () => {
+    it('keeps the last good figures, dimmed, and says so while a change is refused', async () => {
         const { calls, scan: box } = setUp();
         await scan(box, '8901234567890');
         await calls[0]?.answer({
@@ -442,12 +445,62 @@ describe('BillingScreen', () => {
         ).getByRole('option');
         const figure = within(line).getByText('₹100');
         expect(figure.className).toContain('opacity-60');
-        expect(line.textContent).toContain('updating…');
+        expect(line.textContent).toContain('GST 18%');
+        expect(line.textContent).not.toContain('updating…');
         expect(line.textContent).toContain('Only 1 in stock.');
         expect(total().textContent).toBe('₹100');
         expect(total().className).toContain('opacity-60');
-        expect(total().nextElementSibling?.textContent).toBe('updating…');
+        // Nothing updates until the line is fixed, so it doesn't say so.
+        expect(total().nextElementSibling?.textContent).toBe(
+            'Last good total: fix the line to update',
+        );
         expect(line.textContent).not.toContain('…₹');
+    });
+
+    it('refuses F9 at once while a line is refused, without opening the payment', async () => {
+        const { calls, scan: box } = setUp();
+        await scan(box, '8901234567890');
+        await calls[0]?.answer({
+            bill: null,
+            errors: { 'lines.0.quantity': 'Only 0 in stock.' },
+        });
+
+        await act(async () => {
+            fireEvent.keyDown(box, { key: 'F9' });
+        });
+
+        expect(
+            screen.getByText(
+                'Correct the bill first: see what needs attention.',
+            ),
+        ).toBeTruthy();
+        expect(screen.queryByRole('heading', { name: 'Payment' })).toBeNull();
+        expect(screen.queryByText('Total: updating…')).toBeNull();
+    });
+
+    it('shows exempt values apart from the taxable value', async () => {
+        const { calls, scan: box } = setUp();
+        await scan(box, '8901234567890');
+        await calls[0]?.answer({
+            bill: billFor(calls[0].request, 93_900, {
+                taxable_paise: 76_096,
+                exempt_paise: 14_000,
+                cgst_paise: 1_902,
+                sgst_paise: 1_902,
+            }),
+            errors: null,
+        });
+
+        expect(
+            screen.getByText('Taxable value').nextElementSibling?.textContent,
+        ).toBe('₹760.96');
+        expect(screen.getByText('Exempt').nextElementSibling?.textContent).toBe(
+            '₹140',
+        );
+        expect(screen.queryByText('Nil-rated')).toBeNull();
+        expect(screen.getByText('GST').nextElementSibling?.textContent).toBe(
+            '₹38.04',
+        );
     });
 
     it('has no accessibility violations with a line and the payment open', async () => {

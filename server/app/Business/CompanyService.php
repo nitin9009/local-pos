@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Settings\Gstin;
 use App\Settings\SeriesFormat;
 use App\Stock\Godowns;
+use App\Support\Refusals;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Database\DatabaseManager;
@@ -79,7 +80,13 @@ final readonly class CompanyService
         $data = $this->valid($data, $company->state_code);
 
         return $this->saving(function () use ($actor, $company, $data): Company {
-            $company->fill($data)->save();
+            // Saved again unchanged (the profile form saves every field):
+            // nothing to write or audit.
+            if (! $company->fill($data)->isDirty()) {
+                return $company;
+            }
+
+            $company->save();
 
             $this->audit->recordChange('company.changed', $company, RequestContext::fromRequest(request()), Actor::user($actor->id));
 
@@ -168,17 +175,25 @@ final readonly class CompanyService
         $gstin = strtoupper(trim((string) ($data['gstin'] ?? '')));
         $state = trim($data['state_code']);
 
+        // Every problem at once, by its field (a FieldErrors is still an
+        // InvalidArgumentException for callers that show one message).
+        $refusals = new Refusals;
+
         if ($name === '' || mb_strlen($name) > 150) {
-            throw new InvalidArgumentException((string) __('Give the company a name of up to 150 characters.'));
+            $refusals->add('name', (string) __('Give the company a name of up to 150 characters.'));
+        }
+
+        if (mb_strlen($legal) > 200) {
+            $refusals->add('legal_name', (string) __('Keep the legal name to 200 characters.'));
         }
 
         if (! GstState::allowedForCompany($state, $currentState)) {
-            throw new InvalidArgumentException((string) __('Choose the company’s state.'));
+            $refusals->add('state_code', (string) __('Choose the company’s state.'));
+        } elseif ($gstin !== '') {
+            $refusals->check('gstin', fn () => Gstin::assertValid($gstin, $state));
         }
 
-        if ($gstin !== '') {
-            Gstin::assertValid($gstin, $state);
-        }
+        $refusals->throwIfAny();
 
         return ['name' => $name, 'legal_name' => $legal === '' ? null : $legal, 'gstin' => $gstin === '' ? null : $gstin, 'state_code' => $state];
     }

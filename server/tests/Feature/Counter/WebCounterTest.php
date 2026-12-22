@@ -306,8 +306,15 @@ it('names the document by its lines: a bill of supply, or an invoice-cum-bill of
 
     $mixed = $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [$shampoo, $powder]))
         ->assertOk()
-        ->assertJsonPath('bill.document_kind', 'invoice_cum_bill_of_supply');
-    expect(array_column((array) $mixed->json('bill.tax_summary'), 'tax_kind'))->toBe(['taxable', 'exempt']);
+        ->assertJsonPath('bill.document_kind', 'invoice_cum_bill_of_supply')
+        // The taxable value is only the shampoo's; the powder is exempt, apart.
+        ->assertJsonPath('bill.totals.exempt_paise', 2_000)
+        ->assertJsonPath('bill.totals.nil_rated_paise', 0)
+        ->assertJsonPath('bill.totals.non_gst_paise', 0)
+        ->assertJsonPath('bill.totals.total_paise', 12_000);
+    expect(array_column((array) $mixed->json('bill.tax_summary'), 'tax_kind'))->toBe(['taxable', 'exempt'])
+        ->and($mixed->json('bill.totals.taxable_paise'))->toBe($mixed->json('bill.lines.0.taxable_paise'))
+        ->and($mixed->json('bill.totals.taxable_paise') + $mixed->json('bill.totals.cgst_paise') + $mixed->json('bill.totals.sgst_paise'))->toBe(10_000);
 });
 
 it('shows each counter\'s kind on Counters and devices', function () {
@@ -330,7 +337,7 @@ it('doesn\'t bill for a business without a GSTIN', function () {
         ->assertInertia(fn (Assert $page) => $page
             ->where('till.id', $unregistered->id)
             ->where('till.registered', false)
-            ->where('profileLink', true));
+            ->where('profileLink', route('business-settings.index', ['level' => 'company:'.$unregistered->branch->company_id], false).'#business-profile'));
     $this->actingAs($this->owner)->get(route('counter.show', ['counter' => $this->web->id]))
         ->assertInertia(fn (Assert $page) => $page->where('till.registered', true));
 

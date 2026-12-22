@@ -9,6 +9,7 @@ use App\Models\FinancialYear;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
 use App\Models\Party;
+use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Pricing\PackPrice;
 use App\Pricing\PriceListReader;
@@ -115,7 +116,10 @@ final class InvoiceBuilder
             ->whereIn('id', [...$variants->map(fn (ItemVariant $variant): string => $variant->item->base_unit_id)->all(), ...$packs->pluck('unit_id')->all()])
             ->get()
             ->keyBy('id');
-        $versions = $this->rates->onMany(array_values($variants->map(fn (ItemVariant $variant): string => $variant->item->tax_rate_id)->all()), $date);
+        $rateIds = array_values(array_unique($variants->map(fn (ItemVariant $variant): string => $variant->item->tax_rate_id)->all()));
+        $versions = $this->rates->onMany($rateIds, $date);
+        // Taxable, or without GST: exempt, nil-rated, non-GST (ADR 0035 §10).
+        $taxKinds = $rateIds === [] ? collect() : TaxRate::query()->whereIn('id', $rateIds)->pluck('kind', 'id');
         $list = $this->lists->forGroup($party?->customer_group_id, $variantIds);
 
         $lines = [];
@@ -169,6 +173,7 @@ final class InvoiceBuilder
                 terms: TaxTerms::of($version),
                 factor: $pack !== null ? Decimal::trim($pack->factor) : '1',
                 discount: $asked->discount,
+                taxKind: (string) ($taxKinds[$item->tax_rate_id] ?? throw new LogicException('An item without its tax rate.')),
             );
 
             if (($asked->discount?->of(InvoiceMath::gross($input)) ?? 0) > InvoiceMath::gross($input)) {

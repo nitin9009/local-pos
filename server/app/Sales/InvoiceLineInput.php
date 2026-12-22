@@ -18,5 +18,7 @@ final readonly class InvoiceLineInput
         public TaxTerms $terms,
         public string $factor = '1',
         public ?Discount $discount = null,
+        /** The tax rate's kind: taxable, exempt, nil_rated or non_gst. */
+        public string $taxKind = 'taxable',
     ) {}
 }

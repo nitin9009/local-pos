@@ -48,6 +48,7 @@ function imCalculate(array $case): InvoiceTax
         terms: new TaxTerms($line['terms']['rate'], $line['terms']['cess'], $line['terms']['slab_threshold'], $line['terms']['rate_above']),
         factor: $line['factor'],
         discount: imDiscount($line['discount']),
+        taxKind: $line['tax_kind'],
     ), $case['lines']);
 
     return InvoiceMath::calculate($lines, $case['inter_state'], imDiscount($case['bill_discount']), $case['rounding']);
@@ -68,6 +69,7 @@ function imLine(LineTax $tax): array
         'igst' => $tax->igstPaise,
         'cess' => $tax->cessPaise,
         'total' => $tax->totalPaise,
+        'tax_kind' => $tax->taxKind,
     ];
 }
 
@@ -79,6 +81,9 @@ it('passes every shared case', function (array $case) {
         'gross' => $tax->grossPaise,
         'discount' => $tax->discountPaise,
         'taxable' => $tax->taxablePaise,
+        'exempt' => $tax->exemptPaise,
+        'nil_rated' => $tax->nilRatedPaise,
+        'non_gst' => $tax->nonGstPaise,
         'cgst' => $tax->cgstPaise,
         'sgst' => $tax->sgstPaise,
         'igst' => $tax->igstPaise,
@@ -100,6 +105,10 @@ it('keeps every case in balance: lines add up, and a price that includes tax kee
             expect($line->totalPaise)->toBe($line->grossPaise - $line->lineDiscountPaise - $line->billDiscountPaise);
         }
     }
+
+    // Taxable and the values without GST make up the lines' values.
+    expect($tax->taxablePaise + $tax->exemptPaise + $tax->nilRatedPaise + $tax->nonGstPaise)
+        ->toBe(array_sum(array_map(fn (LineTax $line): int => $line->taxablePaise, $tax->lines)));
 
     expect($tax->totalPaise)->toBe($tax->beforeRoundingPaise + $tax->roundOffPaise)
         ->and($tax->discountPaise)->toBe(array_sum(array_map(fn (LineTax $line): int => $line->lineDiscountPaise + $line->billDiscountPaise, $tax->lines)));
@@ -129,6 +138,9 @@ it('refuses what no invoice can hold', function (Closure $calculate) {
     'a bill discount above its value' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('5'))], false, Discount::amount(101), '1.00')],
     'an unknown rounding' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('5'))], false, null, '0.10')],
     'prices with and without tax on one bill' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, true, new TaxTerms('5')), new InvoiceLineInput('1', 100, false, new TaxTerms('5'))], false, null, '1.00')],
+    'a rate on an exempt line' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('5'), taxKind: 'exempt')], false, null, '1.00')],
+    'cess on a nil-rated line' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('0', '1'), taxKind: 'nil_rated')], false, null, '1.00')],
+    'an unknown tax kind' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('0'), taxKind: 'zero_rated')], false, null, '1.00')],
     'a percentage above 100' => [fn () => Discount::percent(10_001)],
     'a slab without its rate' => [fn () => new TaxTerms('5', '0', 250_000, null)],
 ]);

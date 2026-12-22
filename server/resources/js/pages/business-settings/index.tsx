@@ -1,4 +1,4 @@
-import { Head, router } from '@inertiajs/react';
+import { Form, Head, router } from '@inertiajs/react';
 import { useState } from 'react';
 import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
@@ -13,6 +13,7 @@ import { paiseToRupees, rupeesToPaise } from '@/lib/limits';
 import { seriesPreview, seriesProblem } from '@/lib/series';
 import {
     index as settingsIndex,
+    profile as saveProfile,
     reset as resetSetting,
     update as updateSetting,
 } from '@/routes/business-settings';
@@ -32,12 +33,26 @@ type Setting = {
     can_change: boolean;
 };
 
+type BusinessProfile = {
+    company_id: string;
+    name: string;
+    legal_name: string | null;
+    gstin: string | null;
+    state_code: string;
+    address: string;
+    /** How many companies the business has. */
+    one_of: number;
+    can_change: boolean;
+    states: { code: string; name: string }[];
+};
+
 type Props = {
     level: string;
     levels: { value: string; label: string }[];
     settings: Setting[];
     codes: { branch: string; counter: string };
     seriesProblem: string | null;
+    businessProfile: BusinessProfile | null;
 };
 
 /**
@@ -50,6 +65,7 @@ export default function BusinessSettings({
     settings,
     codes,
     seriesProblem,
+    businessProfile,
 }: Props) {
     const { t } = useTrans();
     const groups = [...new Set(settings.map((setting) => setting.group))];
@@ -98,6 +114,13 @@ export default function BusinessSettings({
                     </p>
                 )}
 
+                {businessProfile !== null && (
+                    <ProfileSection
+                        key={businessProfile.company_id}
+                        profile={businessProfile}
+                    />
+                )}
+
                 {settings.length === 0 && (
                     <p className="text-sm text-muted-foreground">
                         {t('Nothing can be set at this level.')}
@@ -127,6 +150,137 @@ export default function BusinessSettings({
                 ))}
             </div>
         </>
+    );
+}
+
+/**
+ * The company's name, legal name, state and GSTIN, and the address
+ * printed on its bills (ADR 0035 §10), as set up in Set up your business.
+ */
+function ProfileSection({ profile }: { profile: BusinessProfile }) {
+    const { t } = useTrans();
+    const disabled = !profile.can_change;
+
+    return (
+        <section
+            id="business-profile"
+            aria-labelledby="business-profile-heading"
+            className="grid max-w-xl gap-3"
+        >
+            <h2 id="business-profile-heading" className="text-lg font-semibold">
+                {t('Business profile')}
+            </h2>
+            {profile.one_of > 1 && (
+                <p className="text-sm text-muted-foreground">
+                    {t(
+                        'This is :name. To see another company’s profile, choose it under Settings for.',
+                        { name: profile.name },
+                    )}
+                </p>
+            )}
+            <Form
+                noValidate
+                {...saveProfile.form(profile.company_id)}
+                options={{ preserveScroll: true }}
+                className="grid gap-2 rounded-xl border p-4"
+            >
+                {({ processing, errors }) => (
+                    <>
+                        <FormErrors />
+                        <Label htmlFor="profile-name">
+                            {t('Business name')}
+                        </Label>
+                        <Input
+                            id="profile-name"
+                            name="name"
+                            required
+                            maxLength={150}
+                            disabled={disabled}
+                            defaultValue={profile.name}
+                        />
+                        <InputError
+                            id="profile-name-error"
+                            message={errors.name}
+                        />
+                        <Label htmlFor="profile-legal-name">
+                            {t('Legal name (if different)')}
+                        </Label>
+                        <Input
+                            id="profile-legal-name"
+                            name="legal_name"
+                            maxLength={200}
+                            disabled={disabled}
+                            defaultValue={profile.legal_name ?? ''}
+                        />
+                        <InputError
+                            id="profile-legal-name-error"
+                            message={errors.legal_name}
+                        />
+                        <Label htmlFor="profile-state">{t('State')}</Label>
+                        <select
+                            id="profile-state"
+                            name="state_code"
+                            required
+                            disabled={disabled}
+                            className={selectClass}
+                            defaultValue={profile.state_code}
+                        >
+                            {profile.states.map(({ code, name }) => (
+                                <option key={code} value={code}>
+                                    {code} · {name}
+                                </option>
+                            ))}
+                        </select>
+                        <InputError
+                            id="profile-state-error"
+                            message={errors.state_code}
+                        />
+                        <Label htmlFor="profile-gstin">
+                            {t('GSTIN (leave empty if not registered)')}
+                        </Label>
+                        <Input
+                            id="profile-gstin"
+                            name="gstin"
+                            maxLength={15}
+                            disabled={disabled}
+                            className="font-mono uppercase"
+                            defaultValue={profile.gstin ?? ''}
+                        />
+                        <InputError
+                            id="profile-gstin-error"
+                            message={errors.gstin}
+                        />
+                        <Label htmlFor="profile-address">
+                            {t('Address printed on bills')}
+                        </Label>
+                        <Input
+                            id="profile-address"
+                            name="address"
+                            maxLength={200}
+                            disabled={disabled}
+                            defaultValue={profile.address}
+                        />
+                        <InputError
+                            id="profile-address-error"
+                            message={errors.address}
+                        />
+                        {profile.can_change ? (
+                            <div>
+                                <Button type="submit" disabled={processing}>
+                                    {t('Save business profile')}
+                                </Button>
+                            </div>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                {t(
+                                    'You can see the business profile, but not change it.',
+                                )}
+                            </p>
+                        )}
+                    </>
+                )}
+            </Form>
+        </section>
     );
 }
 

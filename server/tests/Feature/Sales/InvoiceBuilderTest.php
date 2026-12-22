@@ -349,6 +349,28 @@ it('saves an invoice exactly as built, and a later rate change or a reprint neve
     });
 });
 
+it('saves exempt, nil-rated and non-GST values apart from the taxable value, and each line\'s tax kind', function () {
+    $this->context->run($this->tenant, function () {
+        $salt = ibItem($this->owner, 'Rock salt', 'kg', 'exempt', 2_000, true, '1006');
+        $draft = ibBuild($this->counter, [new InvoiceRequestLine(ibVariant($this->soap), '1'), new InvoiceRequestLine(ibVariant($salt), '2')]);
+
+        $invoice = DB::transaction(fn () => app(InvoiceStore::class)->insert($draft, 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now()));
+        $lines = $invoice->lines->sortBy('line_no')->values();
+
+        expect($invoice->only(['taxable_paise', 'exempt_paise', 'nil_rated_paise', 'non_gst_paise', 'total_paise']))->toBe([
+            'taxable_paise' => $lines[0]->taxable_paise, 'exempt_paise' => 4_000, 'nil_rated_paise' => 0, 'non_gst_paise' => 0, 'total_paise' => 14_000,
+        ])
+            ->and($lines->pluck('tax_kind')->all())->toBe(['taxable', 'exempt'])
+            ->and([$lines[1]->tax_rate, $lines[1]->cgst_paise, $lines[1]->taxable_paise])->toBe(['0.0000', 0, 4_000]);
+
+        // The database holds an exempt line to no tax.
+        expectSqlState('23514', fn () => DB::table('sales_invoice_lines')->insert([
+            ...collect($lines[1]->getAttributes())->except(['id', 'line_no'])->all(),
+            'id' => (string) Str::uuid7(), 'line_no' => 3, 'tax_rate' => '5',
+        ]));
+    });
+});
+
 it('refuses a second invoice with the same number in the year', function () {
     $this->context->run($this->tenant, function () {
         $store = app(InvoiceStore::class);
