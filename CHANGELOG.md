@@ -10,7 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Documentation
 
-- **Sample receipts for the CA** (`docs/ca/sample-receipts.md`): a tax invoice, a bill of supply and an invoice-cum-bill of supply as the counter prints them, with the questions to send with them.
+- **Sample receipts for the CA** (`docs/ca/sample-receipts.md`): a tax invoice, a bill of supply and an invoice-cum-bill of supply as the counter prints them, with the questions to send with them. Their HSN codes are now the ones set on the staging items, and a seventh question asks about Rule 46(f): an unregistered buyer's details on bills of ₹50,000 or more, which the W2 plan requires.
 
 ### Fixed (after the second web counter tests on staging, ADR 0035 §10)
 
