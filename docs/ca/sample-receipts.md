@@ -1,0 +1,125 @@
+# Sample receipts for review
+
+These are the three documents our billing counter prints on 80 mm thermal paper. They come from the counter's receipt preview, using test data and a test GSTIN (23ZZZCQ9999Z1Z0, Madhya Pradesh). The figures are worked out by the software exactly as shown.
+
+The counter chooses the document from the items on the bill:
+
+- every item taxable: **Tax invoice** (CGST Rule 46);
+- every item exempt, nil-rated or non-GST: **Bill of supply** (Rule 49);
+- both kinds, for a buyer who isn't registered: **Invoice-cum-bill of supply** (Rule 46A).
+
+The prices include GST. Tax is worked out per line, and each tax is rounded to the paisa. The bill total is rounded to the rupee, with any difference shown as "Round off". Invoice numbers are consecutive per counter and financial year, up to 16 characters (Rule 46(b)). The numbers below show the format.
+
+## 1. Tax invoice: one shirt at ₹799, GST 5%
+
+```
+               Tax invoice
+               Gwalior POS
+         GSTIN: 23ZZZCQ9999Z1Z0
+     12 Station Road, Gwalior 474001
+       State: Madhya Pradesh (23)
+------------------------------------------
+Invoice no.      WEB1/26-27/00001
+Date             22 Dec 2026
+Counter          Web 1
+Place of supply  Madhya Pradesh (23)
+Reverse charge   No
+------------------------------------------
+Cotton shirt (M)
+HSN 6205 · 1 pc (PCS) × ₹799
+Value                                 ₹799
+Taxable value, GST 5%              ₹760.96
+------------------------------------------
+Value                                 ₹799
+Taxable value                      ₹760.96
+CGST                                ₹19.02
+SGST                                ₹19.02
+Total                                 ₹799
+------------------------------------------
+Tax by rate
+GST       Taxable      CGST      SGST
+5%         760.96     19.02     19.02
+------------------------------------------
+Paid by                               Cash
+             For Gwalior POS
+          Authorised signatory
+```
+
+## 2. Bill of supply: 1 kg of toor dal at ₹140, exempt
+
+```
+              Bill of supply
+               Gwalior POS
+         GSTIN: 23ZZZCQ9999Z1Z0
+     12 Station Road, Gwalior 474001
+       State: Madhya Pradesh (23)
+------------------------------------------
+Bill no.         WEB1/26-27/00002
+Date             22 Dec 2026
+Counter          Web 1
+------------------------------------------
+Toor dal
+HSN 0713 · 1 kg (KGS) × ₹140
+Value                                 ₹140
+Value, Exempt                         ₹140
+------------------------------------------
+Value                                 ₹140
+Exempt                                ₹140
+Total                                 ₹140
+------------------------------------------
+Paid by                               Cash
+             For Gwalior POS
+          Authorised signatory
+```
+
+A bill of supply leaves out the taxable value, the taxes, the tax table, the place of supply and reverse charge.
+
+## 3. Invoice-cum-bill of supply: the shirt and the dal on one bill
+
+```
+        Invoice-cum-bill of supply
+               Gwalior POS
+         GSTIN: 23ZZZCQ9999Z1Z0
+     12 Station Road, Gwalior 474001
+       State: Madhya Pradesh (23)
+------------------------------------------
+Invoice no.      WEB1/26-27/00003
+Date             22 Dec 2026
+Counter          Web 1
+Place of supply  Madhya Pradesh (23)
+Reverse charge   No
+------------------------------------------
+Cotton shirt (M)
+HSN 6205 · 1 pc (PCS) × ₹799
+Value                                 ₹799
+Taxable value, GST 5%              ₹760.96
+Toor dal
+HSN 0713 · 1 kg (KGS) × ₹140
+Value                                 ₹140
+Value, Exempt                         ₹140
+------------------------------------------
+Value                                 ₹939
+Taxable value                      ₹760.96
+Exempt                                ₹140
+CGST                                ₹19.02
+SGST                                ₹19.02
+Total                                 ₹939
+------------------------------------------
+Tax by rate
+GST       Taxable      CGST      SGST
+5%         760.96     19.02     19.02
+Exempt     140.00      0.00      0.00
+------------------------------------------
+Paid by                               Cash
+             For Gwalior POS
+          Authorised signatory
+```
+
+## What we'd like you to check
+
+1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
+2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
+3. May bills of supply share the tax invoice series, as in the samples (00001, 00002, 00003), or do they need their own series per counter?
+4. For a GST-registered buyer, we plan to refuse a bill that mixes taxable and exempt items and ask the cashier to bill the exempt items separately. Is that acceptable for now?
+5. Bills to registered buyers come next. They will print the buyer's name, address and GSTIN, and refuse a line without an HSN code (4 digits up to ₹5 crore turnover, 6 above). Is anything else needed on a B2B bill at the counter?
+6. A thermal receipt carries "Authorised signatory" with no signature. Is that acceptable for a counter bill?
