@@ -33,11 +33,11 @@ final class SyncTables
             'from_unit_id' => 's', 'to_unit_id' => 's', 'factor' => 'd', 'system_key' => 's', 'archived_at' => 't',
         ]],
         'tax_rates' => ['table' => 'tax_rates', 'columns' => [
-            'name' => 's', 'kind' => 's', 'system_key' => 's', 'archived_at' => 't',
+            'name' => 's', 'kind' => 's', 'slab_unit' => 's', 'system_key' => 's', 'archived_at' => 't',
         ]],
         'tax_rate_versions' => ['table' => 'tax_rate_versions', 'columns' => [
             'tax_rate_id' => 's', 'effective_from' => 'date', 'rate' => 'd', 'cess_rate' => 'd',
-            'slab_threshold_paise' => 'i', 'rate_above' => 'd', 'slab_unit' => 's',
+            'slab_threshold_paise' => 'i', 'rate_above' => 'd',
         ]],
         'item_categories' => ['table' => 'item_categories', 'columns' => [
             'name' => 's', 'parent_id' => 's', 'archived_at' => 't',
