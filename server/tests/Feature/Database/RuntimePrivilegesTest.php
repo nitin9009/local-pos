@@ -48,6 +48,8 @@ it('pins the privilege matrix', function () {
             'voucher_lines' => ['SELECT', 'INSERT'],
             'stock_moves' => ['SELECT', 'INSERT'],
             'stock_adjustments' => ['SELECT', 'INSERT'],
+            'sales_invoices' => ['SELECT', 'INSERT'],
+            'sales_invoice_lines' => ['SELECT', 'INSERT'],
             'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
             'document_series' => ['SELECT', 'INSERT', 'UPDATE'],
             'document_numbers' => ['SELECT', 'INSERT'],

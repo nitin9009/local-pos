@@ -87,6 +87,8 @@ final class TableGuards
         'voucher_lines',
         'stock_moves',
         'stock_adjustments',
+        'sales_invoices',
+        'sales_invoice_lines',
     ];
 
     /**
@@ -107,7 +109,8 @@ final class TableGuards
     /**
      * Tables the runtime user adds rows to but never changes, beyond those
      * with their own BEFORE UPDATE trigger (vouchers, voucher_lines,
-     * stock_moves, stock_adjustments, document_numbers, the audit logs).
+     * stock_moves, stock_adjustments, sales invoices and their lines,
+     * document_numbers, the audit logs).
      */
     public const NEVER_UPDATE = [
         'device_enrolments',

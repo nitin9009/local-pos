@@ -128,6 +128,7 @@ it('refuses what no invoice can hold', function (Closure $calculate) {
     'a line discount above its value' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('5'), discount: Discount::amount(101))], false, null, '1.00')],
     'a bill discount above its value' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('5'))], false, Discount::amount(101), '1.00')],
     'an unknown rounding' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, false, new TaxTerms('5'))], false, null, '0.10')],
+    'prices with and without tax on one bill' => [fn () => InvoiceMath::calculate([new InvoiceLineInput('1', 100, true, new TaxTerms('5')), new InvoiceLineInput('1', 100, false, new TaxTerms('5'))], false, null, '1.00')],
     'a percentage above 100' => [fn () => Discount::percent(10_001)],
     'a slab without its rate' => [fn () => new TaxTerms('5', '0', 250_000, null)],
 ]);

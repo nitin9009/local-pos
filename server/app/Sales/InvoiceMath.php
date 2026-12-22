@@ -26,7 +26,8 @@ use InvalidArgumentException;
  *     includes tax keeps its total: taxable value is what is left.
  *
  * The bill's total is then rounded half up to the setting's step, and the
- * difference is the round-off.
+ * difference is the round-off. Every line has the same tax basis: prices
+ * that include tax, or prices before tax.
  */
 final class InvoiceMath
 {
@@ -40,6 +41,12 @@ final class InvoiceMath
     {
         if ($lines === []) {
             throw new InvalidArgumentException('An invoice has at least one line.');
+        }
+
+        // One tax basis per invoice: the bill's discount is shared by the
+        // lines' values, and a value with tax and one without don't compare.
+        if (count(array_unique(array_map(fn (InvoiceLineInput $line): bool => $line->pricesIncludeTax, $lines))) > 1) {
+            throw new InvalidArgumentException('An invoice\'s prices all include tax, or none do.');
         }
 
         $grosses = [];
@@ -141,7 +148,8 @@ final class InvoiceMath
         return Ratio::halfUp(Ratio::halfUp($paise, 1000, self::milli($quantity)), 1000, self::milli($factor));
     }
 
-    private static function gross(InvoiceLineInput $line): int
+    /** A line's quantity × its unit price, half up to the paisa. */
+    public static function gross(InvoiceLineInput $line): int
     {
         if ($line->unitPricePaise < 0) {
             throw new InvalidArgumentException('A price is never negative.');
