@@ -191,12 +191,12 @@ it('skips with --if-changed when the last import used the same files, writing no
     expect($runs())->toBe(3);
 });
 
-it('reads the bundled master cleanly: every code, leading zeros restored, nothing refused', function () {
+it('reads the bundled master cleanly: every code once, nothing refused', function () {
     $bundled = [base_path('database/data/hsn/HSN_MSTR.csv'), base_path('database/data/hsn/SAC_MSTR.csv')];
 
     $counts = hsnImport($bundled, null, dryRun: true);
 
-    expect($counts['added'] + $counts['changed'] + $counts['unchanged'])->toBe(21_935 + 681)
+    expect($counts['added'] + $counts['changed'] + $counts['unchanged'])->toBe(21_928 + 681)
         ->and($this->owner->table('platform_audit_log')->where('action', 'hsn.imported')->count())->toBe(0);
 });
 

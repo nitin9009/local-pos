@@ -893,7 +893,7 @@ HSN_CD,HSN_Description
 040150,"OF A FAT CONTENT, BY WEIGHT, EXCEEDING 10%"
 04015000,"OF A FAT CONTENT, BY WEIGHT, EXCEEDING 10%"
 0402,"MILK AND CREAM, CONCENTRATED OR CONTAINING ADDED SUGAR OR OTHER SWEETENING MATTER"
-040210,"DAIRY PRODUCE; BIRDS' EGGS; NATURAL HONEY; EDIBLE PRODUCTS _x000D_ OF ANIMAL ORIGIN, NOT ELSEWHERE SPECIFIED OR INCLUDED~_x000D_ Milk and cream, concentrated or containing added sugar or other sweetening matter~In powder, granules or other solid forms, of a fat content, by weight not exceeding 1.5% :"
+040210,"DAIRY PRODUCE; BIRDS' EGGS; NATURAL HONEY; EDIBLE PRODUCTS OF ANIMAL ORIGIN, NOT ELSEWHERE SPECIFIED OR INCLUDED~ Milk and cream, concentrated or containing added sugar or other sweetening matter~In powder, granules or other solid forms, of a fat content, by weight not exceeding 1.5% :"
 04021010,"SKIMMED MILK"
 04021020,"MILK FOOD FOR BABIES"
 04021090,OTHER
@@ -3190,7 +3190,6 @@ HSN_CD,HSN_Description
 23069030,"RESIDUES BABOOL SEED EXTRACTION"
 23069090,OTHER
 2307,"WINE LEES; ARGOL"
-"2307 00","RESIDUES AND WASTE FROM THE FOOD INDUSTRIES; PREPARED ANIMAL FODDER~Wine lees; argol"
 230700,"WINE LEES, ARGOL"
 23070000,"WINE LEES; ARGOL"
 2308,"VEGETABLE MATERIALS AND VEGETABLE WASTE, VEGETABLE RESIDUES AND BY-PRODUCTS, WHETHER OR NOT IN THE FORM OF PELLETS, OF A KIND USED IN ANIMAL FEEDING, NOT ELSEWHERE SPECIFIED OR INCLUDED"
@@ -3391,7 +3390,6 @@ HSN_CD,HSN_Description
 25132030,"NATURAL GARNET"
 25132090,OTHER
 2514,"SLATE, WHETHER OR NOT ROUGHLY TRIMMED kg. Nil OR MERELY CUT, BY SAWING OR OTHERWISE, INTO BLOCKS OR SLABS OF A RECTANGULAR (INCLUDING SQUARE) SHAPE"
-"2514 00","SALT; SULPHUR; EARTHS AND STONE; PLASTERING MATERIALS, LIME AND CEMENT~Slate, whether or not roughly trimmed or merely cut, by sawing or otherwise,_x000D_ into blocks or slabs of a rectangular (including square) shape"
 251400,"SLATE, WHETHER OR NOT ROUGHLY TRIMMED OR MERELY CUT, BY SAWING OR OTHERWISE, INTO BLOCKS OR SLABS OF A RECTANGULAR (INCLUDING SQUARE) SHAPE"
 25140000,"SLATE, WHETHER OR NOT ROUGHLY TRIMMED OR MERELY CUT, BY SAWING OR OTHERWISE, INTO BLOCKS OR SLABS OF A RECTANGULAR (INCLUDING SQUARE) SHAPE"
 2515,"MARBLE, TRAVERTINE, ECAUSSINE AND OTHER CALCAREOUS MONUMENTAL OR BUILDING STONE OF AN APPARENT SPECIFIC GRAVITY OF 2.5 OR MORE, AND ALABASTER, WHETHER OR NOT ROUGHLY TRIMMED OR MERELY CUT, BY SAWING OR OTHERWISE, INTO BLOCKS OR SLABS OF A RECTANGULAR (INCLUDING SQUARE) SHAPE:"
@@ -6589,7 +6587,6 @@ HSN_CD,HSN_Description
 3049,Other
 3054,"Smoked fish, including fillets"
 3055,"Dried fish, whether or not suited but not smoked"
-30559,"FISH AND CRUSTACEANS, MOLLUSCS AND OTHER AQUATIC INVERTEBRATES~Fish, dried, salted or in brine; smoked fish, whether or not cooked before or during the smoking process~Other:"
 3056,"Fish, salted but not dried or smoked and fish in brine"
 3061,Frozen
 306131,macrobactium
@@ -6598,7 +6595,6 @@ HSN_CD,HSN_Description
 3072,"Scallops, including queen scallops, of the genera Pecten, Chlamys or Placopecten"
 3073,"Mussels (Mytilus spp., Perna spp.)"
 3074,"Cuttle fish and squid"
-3074330,"FISH AND CRUSTACEANS, MOLLUSCS AND OTHER AQUATIC INVERTEBRATES~Molluscs, whether in shell or not, live, fresh, chilled, frozen, dried, salted or in brine; smoked molluscs, whether in shell or not, whether or not cooked before or during the smoking process~Frozen:~Squid tubes"
 3075,"Octopus (Octopus spp.)"
 3078,"Abalone (Haliotis Spp.) and stromboid conchs (Strombus spp.)"
 3079,"Other, including flours, meals and pellets, of aquatic invertebrates other than crustaceans, fit for human consumption"
@@ -8297,7 +8293,7 @@ HSN_CD,HSN_Description
 39139020,"HARDENED PROTEINS (SUCH AS HARDENED CASEIN, GELATIN)"
 39139030,DEXTRAN
 39139090,OTHER
-3914,"ION–EXCHANGERS BASED ON POLYMERS OF HEADINGS 3901_x000D_ TO 3913, IN PRIMARY FORMS"
+3914,"ION–EXCHANGERS BASED ON POLYMERS OF HEADINGS 3901 TO 3913, IN PRIMARY FORMS"
 391400,"ION–EXCHANGERS BASED ON POLYMERS OF HEADINGS 3901 TO 3913, IN PRIMARY FORMS:"
 39140010,"ION-EXCHANGERS OF THE CONDENSATION,POLYCONDENSATION OR POLYADDITION TYPE"
 39140020,"ION-EXCHANGERS OF POLYMERISATION OR CO-POLYMERISATION TYPE"
@@ -8948,7 +8944,6 @@ HSN_CD,HSN_Description
 40170040,"TEXTILE ROLLERS"
 40170050,"TYPEWRITERS AND CYCLOSTYLING ROLLERS"
 40170090,OTHER
-40210,"DAIRY PRODUCE; BIRDS’ EGGS; NATURAL HONEY; EDIBLE PRODUCTS _x000D_ OF ANIMAL ORIGIN, NOT ELSEWHERE SPECIFIED OR INCLUDED~_x000D_ Milk and cream, concentrated or containing added sugar or other sweetening matter~In powder, granules or other solid forms, of a fat content, by weight not exceeding 1.5% :"
 4022,"In powder, granules or other solid forms, of a fat content, by weight not exceeding 1.5%"
 4081,"Egg yolks"
 4089,Other
@@ -10509,7 +10504,6 @@ HSN_CD,HSN_Description
 51130030,DYED
 51130040,PRINTED
 51130090,OTHER
-5119110,"PRODUCTS OF ANIMAL ORIGIN, NOT ELSEWHERE SPECIFIED OR INCLUDED~Animal products not elsewhere specified or included; dead animals of chapter 1 or 3, unfit for human consumption~Products of fish or crustaceans, molluscs_x000D_ or other aquatic invertebrates; dead animals of Chapter 3 :~Fish nails"
 511991,"Silkworm pupae"
 511992,"Sinews and tendons"
 511999,Other
@@ -13754,13 +13748,13 @@ HSN_CD,HSN_Description
 670490,"OF OTHER MATERIALS"
 67049000,"OF OTHER MATERIALS"
 6705,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Human hair, dressed, thinned, bleached or otherwise worked; wool or other animal hair or other textile materials, prepared for use in making wigs or the like"
-6706,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human _x000D_ h air not elsew here specif ied o r included"
+6706,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human h air not elsew here specif ied o r included"
 6707,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Human hair, dressed, thinned, bleached or otherwise worked; wool or other animal hair or other textile materials, prepared for use in making wigs or the like"
-6708,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human _x000D_ h air not elsew here specif ied o r included"
+6708,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human h air not elsew here specif ied o r included"
 6709,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Human hair, dressed, thinned, bleached or otherwise worked; wool or other animal hair or other textile materials, prepared for use in making wigs or the like"
-6710,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human _x000D_ h air not elsew here specif ied o r included"
+6710,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human h air not elsew here specif ied o r included"
 6711,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Human hair, dressed, thinned, bleached or otherwise worked; wool or other animal hair or other textile materials, prepared for use in making wigs or the like"
-6712,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human _x000D_ h air not elsew here specif ied o r included"
+6712,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Wigs, false beards, eyebrows and eyelashes, switches and the like, of human or animal hair or of textile materials; articles of human h air not elsew here specif ied o r included"
 6713,"PREPARED FEATHERS AND DOWN AND ARTICLES MADE OF FEATHERS OR OF DOWN; ARTIFICIAL FLOWERS; ARTICLES OF HUMAN HAIR~Human hair, dressed, thinned, bleached or otherwise worked; wool or other animal hair or other textile materials, prepared for use in making wigs or the like"
 68,"Articles of stone, plaster, cement, asbestos, mica or similar materials"
 6801,"SETTS, CURBSTONES AND FLAGSTONES, OF NATURAL STONE (EXCEPT SLATE)"
@@ -15926,7 +15920,7 @@ HSN_CD,HSN_Description
 74199940,"OTHER ARTICLES OF COPPER - OTHER : OTHER :COPPER WORKED ARTICLES"
 74199990,"OTHER ARTICLES OF COPPER - OTHER : OTHER : OTHER ARTICLES OF COPPER"
 75,"Nickel and articles thereof"
-7501,"NICKEL MATTES, NICKEL OXIDE SINTERS AND OTHER INTERMEDIATE_x000D_ PRODUCTS OF NICKEL METALLURGY"
+7501,"NICKEL MATTES, NICKEL OXIDE SINTERS AND OTHER INTERMEDIATE PRODUCTS OF NICKEL METALLURGY"
 750110,"NICKEL MATTES"
 75011000,"NICKEL MATTES"
 750120,"NICKEL OXIDE SINTERS AND OTHER INTERMEDIATE PRODUCTS OF NICKEL METALLURGY"
@@ -20556,7 +20550,6 @@ HSN_CD,HSN_Description
 901190,"PARTS AND ACCESSORIES"
 90119000,"PARTS AND ACCESSORIES"
 9012,"MICROSCOPES OTHER THAN OPTICAL MICROSCOPES; DIFFRACTION APPARATUS"
-90121,"COFFEE, TEA, MATE AND SPICES~Coffee, whether or not roasted or dacaffeinated; coffee husks and skins; coffee substitutes containing coffee in any proportion~Not decaffeinated :"
 901210,"MICROSCOPES OTHER THAN OPTICAL MICROSCOPES, DIFFRACTION APPARATUS:"
 90121010,"ELECTRON MICROSCOPES FITTED WITH EQUIPMENT SPECIFICALLY DESIGNED FOR THE HANDLING AND TRANSPORT OF SEMICONDUCTOR WAFERS OR RETICLES"
 90121090,OTHER
@@ -20950,7 +20943,7 @@ HSN_CD,HSN_Description
 91029910,"POCKET WATCHES"
 91029920,"STOP WATCHES"
 91029990,OTHER
-9103,"CLOCKS WITH WATCH MOVEMENTS, EXCLUDING CLOCKS OF_x000D_ HEADING 9104"
+9103,"CLOCKS WITH WATCH MOVEMENTS, EXCLUDING CLOCKS OF HEADING 9104"
 910310,"ELECTRICALLY OPERATED"
 91031000,"ELECTRICALLY OPERATED"
 910390,OTHER
@@ -21128,7 +21121,7 @@ HSN_CD,HSN_Description
 9304,"OTHER ARMS (FOR EXAMPLE, SPRING, AIR OR GAS GUNS AND PISTOLS, TRUNCHEONS), EXCLUDING THOSE OF HEADING 9307"
 930400,"OTHER ARMS (FOR EXAMPLE, SPRING, AIR OR GAS GUNS AND PISTOLS, TRUNCHEONS), EXCLUDING THOSE OF HEADING 9306"
 93040000,"OTHER ARMS (FOR EXAMPLE, SPRING, AIR OR GAS GUNS AND PISTOLS, TRUNCHEONS), EXCLUDING THOSE OF HEADING 9307"
-9305,"PARTS AND ACCESSORIES OF ARTICLES OF HEADINGS_x000D_ 9301 TO 9304"
+9305,"PARTS AND ACCESSORIES OF ARTICLES OF HEADINGS 9301 TO 9304"
 930510,"OF REVOLVERS OR PISTOLS"
 93051000,"OF REVOLVERS OR PISTOLS"
 930520,"OF SHOTGUNS OR RIFLES OF HEADING 9303 :"

@@ -88,7 +88,7 @@ Check the portal's file **every quarter** and **after any GST rate change**:
    php scripts/hsn-xlsx-to-csv.php ~/Downloads/HSN_SAC.xlsx server/database/data/hsn
    ```
 
-   It replaces both CSVs and prints each file's SHA-256 and the codes by length.
+   It replaces both CSVs and prints each file's SHA-256, the codes by length, and any malformed repeated rows it dropped. It stops on any other repeat or malformed code. Look at the row it names in the workbook before going on.
 3. Add a new dated entry at the top of `server/database/data/hsn/README.md`. Include the source URL, the "last changed" date the portal gives, the download date, and every SHA-256 and count the script printed. Keep the older entries.
 4. Commit it in its own PR, with a CHANGELOG line. `HsnImportTest` checks the bundled files import cleanly. Change its expected code count to the new total.
 5. The next deploy imports it. Codes that left the master are retired, never deleted, and items keep their codes.

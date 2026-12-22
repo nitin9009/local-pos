@@ -9,11 +9,19 @@ declare(strict_types=1);
  *
  *   php scripts/hsn-xlsx-to-csv.php <HSN_SAC.xlsx> <output-directory>
  *
- * Cell text is kept as published, except that runs of whitespace (line
- * breaks included) become one space and the ends are trimmed. Codes the
- * spreadsheet stored as numbers lose their leading zero; hsn:import puts it
- * back. It prints what server/database/data/hsn/README.md records: each
- * file's SHA-256 and the codes by length. See docs/runbooks/hsn-import.md.
+ * Descriptions are kept as published, except that Excel's escapes such as
+ * _x000D_ (a carriage return) are decoded, runs of whitespace become one
+ * space and the ends are trimmed.
+ *
+ * Codes are written as hsn:import stores them: spaces removed ("2307 00"),
+ * and the leading zero a spreadsheet drops from a number put back ("30559"
+ * is 030559). The portal's file lists a few codes twice: once written
+ * properly, and once malformed like that with a chapter-level description.
+ * The properly written row is kept and the other is reported as dropped.
+ * Any other repeat, or a code that isn't 2, 4, 6 or 8 digits, stops the
+ * conversion. It prints what server/database/data/hsn/README.md records:
+ * each file's SHA-256, the codes by length and the rows dropped. See
+ * docs/runbooks/hsn-import.md.
  */
 
 const SHEETS = ['HSN_MSTR', 'SAC_MSTR'];
@@ -57,7 +65,24 @@ function text(SimpleXMLElement $item): string
         $text .= (string) $run->children(MAIN)->t;
     }
 
+    // OOXML escapes characters XML can't hold as _xHHHH_ (_x000D_ is CR).
+    $text = (string) preg_replace_callback('/_x([0-9A-Fa-f]{4})_/', fn (array $m): string => mb_chr((int) hexdec($m[1])), $text);
+
     return trim((string) preg_replace('/\s+/u', ' ', $text));
+}
+
+/** A code as stored: no spaces, the dropped leading zero restored; null if it isn't 2, 4, 6 or 8 digits. */
+function code(string $raw): ?string
+{
+    $code = (string) preg_replace('/\s+/', '', $raw);
+    if (preg_match('/^[0-9]{1,8}$/', $code) !== 1) {
+        return null;
+    }
+    if (strlen($code) % 2 === 1) {
+        $code = '0'.$code;
+    }
+
+    return in_array(strlen($code), [2, 4, 6, 8], true) ? $code : null;
 }
 
 if (! is_file($workbookPath) || ! is_dir($outDir)) {
@@ -94,15 +119,9 @@ foreach (SHEETS as $name) {
         fail("the workbook has no sheet {$name}");
     }
 
-    $out = rtrim($outDir, '/\\')."/{$name}.csv";
-    $handle = fopen($out, 'wb');
-    if ($handle === false) {
-        fail("can't write {$out}");
-    }
-
-    $byLength = [];
-    $seen = [];
-    $first = true;
+    $header = null;
+    /** @var array<string, list<array{line: int, raw: string, description: string}>> $rows */
+    $rows = [];
 
     foreach (part($zip, $parts[$name])->children(MAIN)->sheetData->row as $row) {
         $cells = ['A' => '', 'B' => ''];
@@ -124,21 +143,51 @@ foreach (SHEETS as $name) {
             continue;
         }
 
-        fputcsv($handle, [$cells['A'], $cells['B']], ',', '"', '', "\n");
-
-        if ($first) {
-            $first = false;
+        $line = (int) $row->attributes()['r'];
+        if ($header === null) {
+            $header = [$cells['A'], $cells['B']];
 
             continue;
         }
 
-        if (isset($seen[$cells['A']])) {
-            fail("{$name} lists code {$cells['A']} twice");
+        $code = code($cells['A']) ?? fail("{$name} line {$line}: \"{$cells['A']}\" isn't a code of 2, 4, 6 or 8 digits");
+        $rows[$code][] = ['line' => $line, 'raw' => $cells['A'], 'description' => $cells['B']];
+    }
+
+    if ($header === null) {
+        fail("{$name} is empty");
+    }
+
+    $out = rtrim($outDir, '/\\')."/{$name}.csv";
+    $handle = fopen($out, 'wb');
+    if ($handle === false) {
+        fail("can't write {$out}");
+    }
+    fputcsv($handle, $header, ',', '"', '', "\n");
+
+    $byLength = [];
+    $dropped = [];
+
+    foreach ($rows as $code => $listed) {
+        $code = (string) $code;
+        $kept = $listed[0];
+
+        if (count($listed) > 1) {
+            // Only a malformed repeat of a properly written code is dropped.
+            $proper = array_values(array_filter($listed, fn (array $one): bool => $one['raw'] === $code));
+            if (count($proper) !== 1) {
+                fail("{$name} lists code {$code} more than once (lines ".implode(', ', array_column($listed, 'line')).')');
+            }
+            $kept = $proper[0];
+            foreach ($listed as $one) {
+                if ($one !== $kept) {
+                    $dropped[] = "line {$one['line']} \"{$one['raw']}\" (repeats {$code}, line {$kept['line']})";
+                }
+            }
         }
-        $seen[$cells['A']] = true;
-        // Odd lengths are codes whose leading zero the spreadsheet dropped.
-        $length = strlen($cells['A']) + strlen($cells['A']) % 2;
-        $byLength[$length] = ($byLength[$length] ?? 0) + 1;
+
+        fputcsv($handle, [$code, $kept['description']], ',', '"', '', "\n");
+        $byLength[strlen($code)] = ($byLength[strlen($code)] ?? 0) + 1;
     }
 
     fclose($handle);
@@ -151,6 +200,9 @@ foreach (SHEETS as $name) {
         array_sum($byLength),
         implode(', ', array_map(fn (int $length, int $count): string => "{$count} of {$length} digits", array_keys($byLength), $byLength)),
     );
+    foreach ($dropped as $one) {
+        printf("  dropped %s\n", $one);
+    }
 }
 
 $zip->close();
