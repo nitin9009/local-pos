@@ -191,7 +191,8 @@ it('sells by the pack at its own price, and reads a fixed number of queries what
             return count(DB::getQueryLog());
         };
 
-        $few = $count([new InvoiceRequestLine(ibVariant($this->soap), '1')]);
+        // Both bills sell a pack: packs are read once per bill, and only when a line has one.
+        $few = $count([new InvoiceRequestLine(ibVariant($this->rice), '1', $this->bag->id)]);
         $many = $count([
             new InvoiceRequestLine(ibVariant($this->soap), '1'),
             new InvoiceRequestLine(ibVariant($this->rice), '1'),
