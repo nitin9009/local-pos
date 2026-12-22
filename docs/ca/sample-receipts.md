@@ -116,7 +116,7 @@ Total                                 ₹939
 Tax by rate
 GST       Taxable      CGST      SGST
 5%         760.96     19.02     19.02
-Exempt     140.00      0.00      0.00
+Exempt        140         0         0
 ------------------------------------------
 Paid by                               Cash
              For Gwalior POS
