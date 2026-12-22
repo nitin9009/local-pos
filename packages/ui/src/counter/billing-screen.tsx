@@ -15,6 +15,7 @@ import { cn } from '../cn';
 import { formatRupees, rupeesToPaise, signedRupees } from '../money';
 import { formatQuantity, signedThousandths } from '../quantity';
 import { useUiText } from '../text';
+import { uuid7 } from '../uuid';
 import {
     addToBill,
     discountText,
@@ -22,9 +23,10 @@ import {
     parseDiscount,
     percentText,
     previewRequest,
+    saveRequest,
     sortErrors,
 } from './bill';
-import type { BillLine } from './bill';
+import type { BillKeeper, BillLine } from './bill';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
 import { ReceiptPreview, taxText, valueRows } from './receipt-preview';
 import type {
@@ -34,7 +36,11 @@ import type {
     PreviewAnswer,
     PreviewBill,
     PreviewLine,
+    PaymentInput,
     PreviewRequest,
+    SaveAnswer,
+    SaveRequest,
+    SavedInvoice,
     Till,
 } from './types';
 
@@ -52,7 +58,10 @@ const field =
 const button =
     'inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 const primary =
-    'inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring';
+    'inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+
+/** The browser's print dialog, or a silent print with Chrome's --kiosk-printing. */
+const browserPrint = () => window.print();
 
 /**
  * The counter's billing screen (ADR 0035 §2), shared by the web counter
@@ -65,29 +74,53 @@ const primary =
  * change arrives. Every request carries a sequence number, and an answer
  * for an older one is ignored.
  *
- * W1 saves nothing: the payment leads to the receipt preview only.
+ * F9 takes the payment and saves the bill (W2a): `save` answers with the
+ * invoice and its number, or the reasons it was refused, and throws when
+ * the server can't be reached; then nothing is printed and the bill stays.
+ * A saved bill's receipt prints at once. The open bill is kept by `keeper`
+ * and comes back after a reload; its UUID goes with it, so saving it again
+ * returns the same invoice.
  */
 export function BillingScreen({
     till,
     lookup,
     preview,
+    save,
+    upiQr,
+    keeper,
+    print = browserPrint,
     formatDate,
 }: {
     till: Till;
     lookup: (text: string) => Promise<CounterLookup>;
     preview: (request: PreviewRequest) => Promise<PreviewAnswer>;
+    save: (request: SaveRequest) => Promise<SaveAnswer>;
+    /** The QR for a UPI payment of the amount; null with no UPI ID set. */
+    upiQr: (amountPaise: number) => Promise<string | null>;
+    keeper?: BillKeeper;
+    print?: () => void;
     formatDate: (date: string) => string;
 }) {
     const { t, tc } = useUiText();
     const ids = useId();
     const scanRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
-    const nextKey = useRef(1);
     const seq = useRef(0);
+    // The bill left open before a reload, if any: read once.
+    const [kept] = useState(() => keeper?.load() ?? null);
+    const nextKey = useRef(
+        Math.max(0, ...(kept?.lines ?? []).map((line) => line.key)) + 1,
+    );
 
-    const [lines, setLines] = useState<BillLine[]>([]);
+    const [billId, setBillId] = useState(() => kept?.id ?? uuid7());
+    const [lines, setLines] = useState<BillLine[]>(kept?.lines ?? []);
     const [selected, setSelected] = useState(-1);
-    const [billDiscount, setBillDiscount] = useState<BillDiscount | null>(null);
+    const [billDiscount, setBillDiscount] = useState<BillDiscount | null>(
+        kept?.billDiscount ?? null,
+    );
+    const [saving, setSaving] = useState(false);
+    const [saved, setSaved] = useState<SavedInvoice | null>(null);
+    const [paymentRefusal, setPaymentRefusal] = useState<string | null>(null);
     const [scanText, setScanText] = useState('');
     const [matches, setMatches] = useState<CounterMatch[] | null>(null);
     const [activeMatch, setActiveMatch] = useState(0);
@@ -107,8 +140,9 @@ export function BillingScreen({
     const [unreachable, setUnreachable] = useState(false);
     // A line or the bill is refused: nothing updates until it is fixed.
     const refused = errors !== null;
-    const [mode, setMode] = useState(till.payment_modes[0] ?? 'cash');
-    const [receivedPaise, setReceivedPaise] = useState<number | null>(null);
+    // Credit needs the bill's customer, which W2a-2's picker brings.
+    const payModes = till.payment_modes.filter((one) => one !== 'credit');
+    const modes = payModes.length > 0 ? payModes : ['cash'];
 
     const modeLabels: Record<string, string> = {
         cash: t('Cash'),
@@ -178,6 +212,71 @@ export function BillingScreen({
             },
         );
     }, [lines, billDiscount, preview]);
+
+    // The open bill is kept as it changes, so a reload finds it again.
+    useEffect(() => {
+        if (keeper === undefined) {
+            return;
+        }
+
+        if (lines.length === 0) {
+            keeper.clear();
+        } else {
+            keeper.keep({ id: billId, lines, billDiscount });
+        }
+    }, [keeper, billId, lines, billDiscount]);
+
+    // A saved bill's receipt prints once it is on screen.
+    useEffect(() => {
+        if (saved !== null) {
+            print();
+        }
+    }, [saved, print]);
+
+    const saveBill = async (payments: PaymentInput[]) => {
+        setSaving(true);
+        setPaymentRefusal(null);
+
+        try {
+            const answer = await save(
+                saveRequest(billId, lines, billDiscount, payments),
+            );
+
+            if (answer.invoice !== null) {
+                keeper?.clear();
+                setSaved(answer.invoice);
+                setLines([]);
+                setSelected(-1);
+                setBillDiscount(null);
+                setBillId(uuid7());
+                setMessage(null);
+                setPanel('receipt');
+
+                return;
+            }
+
+            const { payments: paymentReason, ...rest } = answer.errors;
+
+            if (Object.keys(rest).length > 0) {
+                // What the bill itself needs shows where the preview's does.
+                setErrors(rest);
+                setPanel(null);
+                setMessage(
+                    t('The bill wasn’t saved: see what needs attention.'),
+                );
+            } else {
+                setPaymentRefusal(paymentReason ?? null);
+            }
+        } catch {
+            setPaymentRefusal(
+                t(
+                    'The bill wasn’t saved: the server could not be reached, and nothing was printed. Check the internet connection and save again.',
+                ),
+            );
+        } finally {
+            setSaving(false);
+        }
+    };
 
     const add = useCallback(
         (match: CounterMatch, quantity: string | null) => {
@@ -388,7 +487,7 @@ export function BillingScreen({
 
     return (
         <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_22rem]">
-            <div className="flex min-h-0 flex-col gap-3">
+            <div className="flex min-h-0 flex-col gap-3 print:hidden">
                 <form onSubmit={find} className="flex flex-col gap-1">
                     <label
                         htmlFor={`${ids}-scan`}
@@ -551,7 +650,7 @@ export function BillingScreen({
                 </ul>
             </div>
 
-            <aside className="flex min-h-0 flex-col gap-3">
+            <aside className="flex min-h-0 flex-col gap-3 print:hidden">
                 <section
                     aria-labelledby={`${ids}-totals`}
                     className="rounded-md border border-border p-3"
@@ -740,61 +839,75 @@ export function BillingScreen({
                             updating ? null : (bill?.totals.total_paise ?? null)
                         }
                         refused={refused}
-                        modes={till.payment_modes}
+                        modes={modes}
                         modeLabels={modeLabels}
-                        mode={mode}
-                        onMode={setMode}
-                        onDone={(received) => {
-                            setReceivedPaise(received);
-                            setPanel('receipt');
+                        upiId={till.upi_id}
+                        upiQr={upiQr}
+                        saving={saving}
+                        refusal={paymentRefusal}
+                        onSave={(payments) => void saveBill(payments)}
+                        onCancel={() => {
+                            setPaymentRefusal(null);
+                            focusScan();
                         }}
-                        onCancel={focusScan}
                     />
                 )}
             </aside>
 
-            {panel === 'receipt' && bill !== null && (
+            {panel === 'receipt' && saved !== null && (
                 <section
                     aria-labelledby={`${ids}-receipt`}
-                    className="rounded-md border border-border p-3 lg:col-span-2"
+                    className="rounded-md border border-border p-3 lg:col-span-2 print:border-0 print:p-0"
                 >
-                    <div className="mb-2 flex items-center justify-between gap-2">
+                    {/* Receipts print on the roll with no page margin; the
+                        driver's paper is the roll's width (runbook). */}
+                    <style>{'@page { margin: 0; }'}</style>
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
                         <h2
                             id={`${ids}-receipt`}
                             className="text-sm font-medium"
+                            role="status"
                         >
-                            {t('Receipt preview')}
+                            {t('Saved: :number', { number: saved.number })}
                         </h2>
-                        <button
-                            type="button"
-                            autoFocus
-                            className={button}
-                            onClick={focusScan}
-                        >
-                            {t('Back to the bill')}
-                        </button>
+                        <div className="flex gap-2">
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={print}
+                            >
+                                {t('Print again')}
+                            </button>
+                            <button
+                                type="button"
+                                autoFocus
+                                className={primary}
+                                onClick={() => {
+                                    setSaved(null);
+                                    focusScan();
+                                }}
+                            >
+                                {t('New bill')}
+                            </button>
+                        </div>
                     </div>
-                    <p className="mb-2 text-sm">
-                        {t(
-                            'Bills aren’t saved or printed yet: that comes in the next release. This shows what the receipt will carry.',
-                        )}
-                    </p>
                     <ReceiptPreview
                         header={till.receipt}
-                        bill={bill}
+                        bill={saved.bill}
                         counterName={till.name}
                         paper={till.paper}
+                        number={saved.number}
+                        payments={saved.payments.map((payment) => ({
+                            modeLabel: modeLabels[payment.mode] ?? payment.mode,
+                            amountPaise: payment.amount_paise,
+                            tenderedPaise: payment.tendered_paise,
+                        }))}
                         formatDate={formatDate}
-                        payment={{
-                            mode,
-                            modeLabel: modeLabels[mode] ?? mode,
-                            receivedPaise,
-                        }}
                     />
                 </section>
             )}
 
-            <KeyHelp className="lg:col-span-2" />
+            <KeyHelp className="lg:col-span-2 print:hidden" />
         </div>
     );
 }
@@ -831,16 +944,18 @@ function FieldError({ id, text }: { id: string; text: string | null }) {
 
 function PanelButtons({
     label,
+    disabled = false,
     onCancel,
 }: {
     label: string;
+    disabled?: boolean;
     onCancel: () => void;
 }) {
     const { t } = useUiText();
 
     return (
         <div className="flex gap-2">
-            <button type="submit" className={primary}>
+            <button type="submit" className={primary} disabled={disabled}>
                 {label}
             </button>
             <button type="button" className={button} onClick={onCancel}>
@@ -1044,62 +1159,150 @@ function PaymentPanel({
     refused,
     modes,
     modeLabels,
-    mode,
-    onMode,
-    onDone,
+    upiId,
+    upiQr,
+    saving,
+    refusal,
+    onSave,
     onCancel,
 }: {
     totalPaise: number | null;
     refused: boolean;
     modes: string[];
     modeLabels: Record<string, string>;
-    mode: string;
-    onMode: (mode: string) => void;
-    onDone: (receivedPaise: number | null) => void;
+    upiId: string;
+    upiQr: (amountPaise: number) => Promise<string | null>;
+    saving: boolean;
+    /** Why the save was refused or failed, for the cashier. */
+    refusal: string | null;
+    onSave: (payments: PaymentInput[]) => void;
     onCancel: () => void;
 }) {
     const { t } = useUiText();
     const id = useId();
+    const [mode, setMode] = useState(modes[0] ?? 'cash');
+    const [split, setSplit] = useState(false);
+    const [amounts, setAmounts] = useState<Record<string, string>>({});
     const [received, setReceived] = useState('');
+    const [upiReceived, setUpiReceived] = useState(false);
+    const [qr, setQr] = useState<{ paise: number; src: string | null } | null>(
+        null,
+    );
     const [error, setError] = useState<string | null>(null);
     const receivedPaise =
         received.trim() === '' ? null : rupeesToPaise(received);
 
+    // What each mode pays: all of it in one mode, or as typed when split.
+    const shares: { mode: string; paise: number | null }[] = split
+        ? modes.map((one) => ({
+              mode: one,
+              paise:
+                  (amounts[one] ?? '').trim() === ''
+                      ? 0
+                      : rupeesToPaise(amounts[one] ?? ''),
+          }))
+        : [{ mode, paise: totalPaise }];
+    const upiPaise =
+        shares.find((share) => share.mode === 'upi')?.paise ?? null;
+    const splitSum = shares.reduce((sum, share) => sum + (share.paise ?? 0), 0);
+
+    // The QR for the UPI amount, asked for again when the amount changes.
+    useEffect(() => {
+        if (upiPaise === null || upiPaise <= 0 || upiId === '') {
+            return;
+        }
+
+        let current = true;
+        upiQr(upiPaise).then(
+            (src) => {
+                if (current) {
+                    setQr({ paise: upiPaise, src });
+                }
+            },
+            () => {
+                if (current) {
+                    setQr({ paise: upiPaise, src: null });
+                }
+            },
+        );
+
+        return () => {
+            current = false;
+        };
+    }, [upiPaise, upiId, upiQr]);
+
+    const submit = (event: FormEvent) => {
+        event.preventDefault();
+
+        if (totalPaise === null || refused) {
+            setError(
+                refused
+                    ? t('Correct the bill first: see what needs attention.')
+                    : t('Wait for the total to update.'),
+            );
+
+            return;
+        }
+
+        if (shares.some((share) => share.paise === null)) {
+            setError(t('Enter amounts in rupees and paise, such as 49.50.'));
+
+            return;
+        }
+
+        if (split && splitSum !== totalPaise) {
+            setError(
+                t(
+                    'The payments come to ₹:paid, but the bill is ₹:total. They must match exactly.',
+                    {
+                        paid: formatRupees(splitSum),
+                        total: formatRupees(totalPaise),
+                    },
+                ),
+            );
+
+            return;
+        }
+
+        const cash = !split && mode === 'cash';
+
+        if (
+            cash &&
+            received.trim() !== '' &&
+            (receivedPaise === null || receivedPaise < totalPaise)
+        ) {
+            setError(
+                t('Enter at least the bill total, ₹:total.', {
+                    total: formatRupees(totalPaise),
+                }),
+            );
+
+            return;
+        }
+
+        if (upiPaise !== null && upiPaise > 0 && !upiReceived) {
+            setError(t('Tick that the UPI payment has arrived.'));
+
+            return;
+        }
+
+        setError(null);
+        onSave(
+            shares
+                .filter((share) => (share.paise ?? 0) > 0)
+                .map((share) => ({
+                    mode: share.mode,
+                    amount_paise: share.paise ?? 0,
+                    tendered_paise: cash ? receivedPaise : null,
+                })),
+        );
+    };
+
+    const shown = error ?? refusal;
+
     return (
         <PanelFrame title={t('Payment')}>
-            <form
-                className="flex flex-col gap-2"
-                onSubmit={(event) => {
-                    event.preventDefault();
-
-                    if (totalPaise === null || refused) {
-                        setError(
-                            refused
-                                ? t(
-                                      'Correct the bill first: see what needs attention.',
-                                  )
-                                : t('Wait for the total to update.'),
-                        );
-
-                        return;
-                    }
-
-                    if (
-                        received.trim() !== '' &&
-                        (receivedPaise === null || receivedPaise < totalPaise)
-                    ) {
-                        setError(
-                            t('Enter at least the bill total, ₹:total.', {
-                                total: formatRupees(totalPaise),
-                            }),
-                        );
-
-                        return;
-                    }
-
-                    onDone(mode === 'cash' ? receivedPaise : null);
-                }}
-            >
+            <form className="flex flex-col gap-2" onSubmit={submit}>
                 <p className="text-sm">
                     {totalPaise === null
                         ? t('Total: updating…')
@@ -1107,25 +1310,74 @@ function PaymentPanel({
                               total: formatRupees(totalPaise),
                           })}
                 </p>
-                <fieldset className="flex flex-col gap-1">
-                    <legend className="text-sm">{t('Paid by')}</legend>
-                    {modes.map((one) => (
-                        <label
-                            key={one}
-                            className="flex items-center gap-2 text-sm"
-                        >
+                {!split && (
+                    <fieldset className="flex flex-col gap-1">
+                        <legend className="text-sm">{t('Paid by')}</legend>
+                        {modes.map((one) => (
+                            <label
+                                key={one}
+                                className="flex items-center gap-2 text-sm"
+                            >
+                                <input
+                                    type="radio"
+                                    name={`${id}-mode`}
+                                    autoFocus={one === mode}
+                                    checked={one === mode}
+                                    onChange={() => setMode(one)}
+                                />
+                                {modeLabels[one] ?? one}
+                            </label>
+                        ))}
+                    </fieldset>
+                )}
+                {modes.length > 1 && (
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            checked={split}
+                            onChange={(event) => setSplit(event.target.checked)}
+                        />
+                        {t('Split between payment modes')}
+                    </label>
+                )}
+                {split &&
+                    modes.map((one) => (
+                        <Fragment key={one}>
+                            <label
+                                htmlFor={`${id}-amount-${one}`}
+                                className="text-sm"
+                            >
+                                {t(':mode (₹)', {
+                                    mode: modeLabels[one] ?? one,
+                                })}
+                            </label>
                             <input
-                                type="radio"
-                                name={`${id}-mode`}
-                                autoFocus={one === mode}
-                                checked={one === mode}
-                                onChange={() => onMode(one)}
+                                id={`${id}-amount-${one}`}
+                                inputMode="decimal"
+                                autoComplete="off"
+                                className={field}
+                                value={amounts[one] ?? ''}
+                                onChange={(event) =>
+                                    setAmounts((now) => ({
+                                        ...now,
+                                        [one]: event.target.value,
+                                    }))
+                                }
                             />
-                            {modeLabels[one] ?? one}
-                        </label>
+                        </Fragment>
                     ))}
-                </fieldset>
-                {mode === 'cash' && (
+                {split && totalPaise !== null && splitSum !== totalPaise && (
+                    <p className="text-sm">
+                        {splitSum < totalPaise
+                            ? t('Left to pay: ₹:left', {
+                                  left: formatRupees(totalPaise - splitSum),
+                              })
+                            : t('₹:over more than the bill', {
+                                  over: formatRupees(splitSum - totalPaise),
+                              })}
+                    </p>
+                )}
+                {!split && mode === 'cash' && (
                     <>
                         <label htmlFor={`${id}-received`} className="text-sm">
                             {t('Cash received (₹), if not exact')}
@@ -1136,9 +1388,9 @@ function PaymentPanel({
                             autoComplete="off"
                             className={field}
                             value={received}
-                            aria-invalid={error !== null}
+                            aria-invalid={shown !== null}
                             aria-describedby={
-                                error !== null ? `${id}-error` : undefined
+                                shown !== null ? `${id}-error` : undefined
                             }
                             onChange={(event) =>
                                 setReceived(event.target.value)
@@ -1157,9 +1409,72 @@ function PaymentPanel({
                             )}
                     </>
                 )}
-                <FieldError id={`${id}-error`} text={error} />
+                {upiPaise !== null && upiPaise > 0 && (
+                    <div className="flex flex-col gap-2 rounded-md border border-border p-2">
+                        {upiId === '' ? (
+                            <p className="text-sm">
+                                {t(
+                                    'No UPI ID is set for this counter, so there is no QR code. An Admin adds it in Settings.',
+                                )}
+                            </p>
+                        ) : qr?.paise === upiPaise && qr.src !== null ? (
+                            <>
+                                <img
+                                    src={qr.src}
+                                    width={200}
+                                    height={200}
+                                    className="self-center bg-white"
+                                    alt={t('UPI QR code to pay ₹:amount', {
+                                        amount: formatRupees(upiPaise),
+                                    })}
+                                />
+                                <p className="text-center text-sm">
+                                    {t('Pay ₹:amount to :upi', {
+                                        amount: formatRupees(upiPaise),
+                                        upi: upiId,
+                                    })}
+                                </p>
+                            </>
+                        ) : (
+                            <p className="text-sm">
+                                {qr?.paise === upiPaise
+                                    ? t(
+                                          'The QR code could not be made. The customer can pay to :upi.',
+                                          { upi: upiId },
+                                      )
+                                    : t('Making the QR code…')}
+                            </p>
+                        )}
+                        <label className="flex items-center gap-2 text-sm">
+                            <input
+                                type="checkbox"
+                                checked={upiReceived}
+                                aria-describedby={`${id}-upi-hint`}
+                                onChange={(event) =>
+                                    setUpiReceived(event.target.checked)
+                                }
+                            />
+                            {t('UPI payment received')}
+                        </label>
+                        <p
+                            id={`${id}-upi-hint`}
+                            className="text-sm font-medium"
+                        >
+                            {t(
+                                'Check the money has arrived in your UPI app. Never accept a screenshot.',
+                            )}
+                        </p>
+                    </div>
+                )}
+                <FieldError id={`${id}-error`} text={shown} />
+                {saving && (
+                    <p role="status" className="text-sm">
+                        {t('Saving…')}
+                    </p>
+                )}
                 <PanelButtons
-                    label={t('Show the receipt')}
+                    label={t('Save and print')}
+                    disabled={saving}
                     onCancel={onCancel}
                 />
             </form>

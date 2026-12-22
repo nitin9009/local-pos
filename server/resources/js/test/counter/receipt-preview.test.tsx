@@ -116,7 +116,8 @@ function receipt(
             bill={bill(kind, lines)}
             counterName="Web 1"
             paper="80mm"
-            payment={null}
+            number={null}
+            payments={[]}
             formatDate={(date) => date}
         />,
     );
@@ -154,6 +155,43 @@ describe('ReceiptPreview', () => {
         expect(article.textContent).toContain('1 pc (PCS) × ₹799');
         expect(article.textContent).toContain('−₹0.30');
         expect(article.textContent).toContain('12 MG Road, Pune 411001');
+    });
+
+    it("prints a saved bill's number and each payment, with the change, and no preview note", () => {
+        render(
+            <ReceiptPreview
+                header={header}
+                bill={bill('tax_invoice', [shirt])}
+                counterName="Web 1"
+                paper="58mm"
+                number="W1/2627/0007"
+                payments={[
+                    {
+                        modeLabel: 'UPI',
+                        amountPaise: 30_000,
+                        tenderedPaise: null,
+                    },
+                    {
+                        modeLabel: 'Cash',
+                        amountPaise: 49_870,
+                        tenderedPaise: 50_000,
+                    },
+                ]}
+                formatDate={(date) => date}
+            />,
+        );
+        const article = screen.getByRole('article', { name: 'Receipt' });
+
+        expect(totalRows(article)).toEqual(
+            expect.arrayContaining([
+                ['Invoice no.', 'W1/2627/0007'],
+                ['Paid by UPI', '₹300'],
+                ['Paid by Cash', '₹498.70'],
+                ['Received', '₹500'],
+                ['Change', '₹1.30'],
+            ]),
+        );
+        expect(article.textContent).not.toContain('Preview only');
     });
 
     it('says where an Admin adds a missing address: Settings → Business profile', () => {

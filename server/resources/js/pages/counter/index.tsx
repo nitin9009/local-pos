@@ -1,9 +1,18 @@
-import { Head, Link } from '@inertiajs/react';
-import { BillingScreen, EmptyState, UiTextProvider } from '@local-pos/ui';
+import { Head, Link, usePage } from '@inertiajs/react';
+import {
+    BillingScreen,
+    EmptyState,
+    isKeptBill,
+    UiTextProvider,
+} from '@local-pos/ui';
 import type {
+    BillKeeper,
     CounterLookup,
     PreviewAnswer,
     PreviewRequest,
+    SaveAnswer,
+    SaveRequest,
+    SavedInvoice,
     Till,
 } from '@local-pos/ui';
 import { ArrowLeft, LogOut, MonitorSmartphone } from 'lucide-react';
@@ -17,7 +26,9 @@ import {
     items as itemsRoute,
     preview as previewRoute,
     show,
+    upiQr as upiQrRoute,
 } from '@/routes/counter';
+import { store as saveRoute } from '@/routes/counter/invoices';
 
 type CounterChoice = {
     id: string;
@@ -48,6 +59,38 @@ export default function CounterPage({
 }) {
     const { t, tc, locale } = useTrans();
     const text = useMemo(() => ({ t, tc }), [t, tc]);
+    const userId = usePage().props.auth.user?.id ?? '';
+    // The open bill, kept in this tab while the session lasts (W2a): a
+    // reload after the session expires finds it again. Per user and counter.
+    const keeper = useMemo((): BillKeeper | undefined => {
+        if (till === null) {
+            return undefined;
+        }
+
+        const key = `local-pos.counter-bill.${userId}.${till.id}`;
+
+        return {
+            load: () => {
+                try {
+                    const found: unknown = JSON.parse(
+                        window.sessionStorage.getItem(key) ?? 'null',
+                    );
+
+                    return isKeptBill(found) ? found : null;
+                } catch {
+                    return null;
+                }
+            },
+            keep: (bill) => {
+                try {
+                    window.sessionStorage.setItem(key, JSON.stringify(bill));
+                } catch {
+                    // Storage full or switched off: the bill just isn't kept.
+                }
+            },
+            clear: () => window.sessionStorage.removeItem(key),
+        };
+    }, [till, userId]);
 
     const lookup = useCallback(
         async (search: string): Promise<CounterLookup> => {
@@ -98,6 +141,50 @@ export default function CounterPage({
         [till?.id],
     );
 
+    const save = useCallback(
+        async (request: SaveRequest): Promise<SaveAnswer> => {
+            const answer = await jsonCall<{
+                invoice?: SavedInvoice;
+                errors?: Record<string, string | string[]>;
+            }>(saveRoute.url(), {
+                method: 'POST',
+                body: { counter_id: till?.id, ...request },
+                accept: [422],
+            });
+
+            if (answer.data.invoice !== undefined) {
+                return { invoice: answer.data.invoice, errors: null };
+            }
+
+            return {
+                invoice: null,
+                errors: Object.fromEntries(
+                    Object.entries(answer.data.errors ?? {}).map(
+                        ([field, reason]) => [
+                            field,
+                            Array.isArray(reason) ? (reason[0] ?? '') : reason,
+                        ],
+                    ),
+                ),
+            };
+        },
+        [till?.id],
+    );
+    const upiQr = useCallback(
+        async (amountPaise: number): Promise<string | null> => {
+            const answer = await jsonCall<{ qr: string | null }>(
+                upiQrRoute.url({
+                    query: {
+                        counter: till?.id ?? '',
+                        amount_paise: amountPaise,
+                    },
+                }),
+            );
+
+            return answer.data.qr;
+        },
+        [till?.id],
+    );
     const formatDate = useCallback(
         (date: string) => formatCalendarDate(date, locale),
         [locale],
@@ -106,8 +193,8 @@ export default function CounterPage({
     return (
         <UiTextProvider text={text}>
             <Head title={till === null ? t('POS counter') : till.name} />
-            <div className="flex min-h-svh flex-col gap-4 bg-background p-4 text-foreground">
-                <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3">
+            <div className="flex min-h-svh flex-col gap-4 bg-background p-4 text-foreground print:min-h-0 print:p-0">
+                <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3 print:hidden">
                     <h1 className="text-lg font-semibold">
                         {till === null
                             ? t('POS counter')
@@ -177,6 +264,9 @@ export default function CounterPage({
                             till={till}
                             lookup={lookup}
                             preview={preview}
+                            save={save}
+                            upiQr={upiQr}
+                            keeper={keeper}
                             formatDate={formatDate}
                         />
                     </main>

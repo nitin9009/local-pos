@@ -59,10 +59,10 @@ export function valueRows(
 }
 
 export type ReceiptPayment = {
-    mode: string;
     modeLabel: string;
+    amountPaise: number;
     /** Cash handed over, in paise; null for an exact or non-cash payment. */
-    receivedPaise: number | null;
+    tenderedPaise: number | null;
 };
 
 /**
@@ -73,15 +73,17 @@ export type ReceiptPayment = {
  * each line's description, HSN code, quantity and unit, value, discount
  * and taxable value; the rate and amount of each tax; the place of supply
  * with its state; whether tax is on reverse charge; and the supplier's
- * signatory. A bill of supply leaves out what concerns tax. W1 shows it
- * for the CA to review: nothing is saved, so the number is not given yet.
+ * signatory. A bill of supply leaves out what concerns tax. Before it is
+ * saved (`number` null) it is a preview, marked so; once saved, it carries
+ * its number and is what prints.
  */
 export function ReceiptPreview({
     header,
     bill,
     counterName,
     paper,
-    payment,
+    number,
+    payments,
     formatDate,
 }: {
     header: ReceiptHeader;
@@ -89,21 +91,26 @@ export function ReceiptPreview({
     counterName: string;
     /** 58mm or 80mm; anything else shows at 80 mm. */
     paper: string;
-    payment: ReceiptPayment | null;
+    /** The saved invoice's number; null for a preview. */
+    number: string | null;
+    payments: ReceiptPayment[];
     formatDate: (date: string) => string;
 }) {
     const { t } = useUiText();
     const totals = bill.totals;
     const levy = header.intra_state_levy;
     const taxed = bill.document_kind !== 'bill_of_supply';
-    const change =
-        payment?.receivedPaise != null
-            ? payment.receivedPaise - totals.total_paise
-            : null;
+    const tendered = payments.reduce(
+        (sum, payment) => sum + (payment.tenderedPaise ?? payment.amountPaise),
+        0,
+    );
+    const change = payments.some((payment) => payment.tenderedPaise !== null)
+        ? tendered - totals.total_paise
+        : null;
 
     return (
         <article
-            aria-label={t('Receipt preview')}
+            aria-label={number === null ? t('Receipt preview') : t('Receipt')}
             className={cn(
                 'mx-auto bg-background p-3 font-mono text-xs leading-snug text-foreground',
                 paper === '58mm' ? 'w-[58mm]' : 'w-[80mm]',
@@ -139,7 +146,7 @@ export function ReceiptPreview({
 
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 border-t border-dashed border-border pt-1">
                 <dt>{taxed ? t('Invoice no.') : t('Bill no.')}</dt>
-                <dd>{t('Given when saved')}</dd>
+                <dd>{number ?? t('Given when saved')}</dd>
                 <dt>{t('Date')}</dt>
                 <dd>{formatDate(bill.date)}</dd>
                 <dt>{t('Counter')}</dt>
@@ -303,17 +310,27 @@ export function ReceiptPreview({
                 </table>
             )}
 
-            {payment !== null && (
+            {payments.length > 0 && (
                 <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 border-t border-dashed border-border pt-1">
-                    <dt>{t('Paid by')}</dt>
-                    <dd>{payment.modeLabel}</dd>
-                    {payment.receivedPaise !== null && (
-                        <>
-                            <dt>{t('Received')}</dt>
-                            <dd>₹{formatRupees(payment.receivedPaise)}</dd>
-                        </>
-                    )}
-                    {change !== null && change >= 0 && (
+                    {payments.map((payment, index) => (
+                        <Fragment key={index}>
+                            <dt>
+                                {t('Paid by :mode', {
+                                    mode: payment.modeLabel,
+                                })}
+                            </dt>
+                            <dd>₹{formatRupees(payment.amountPaise)}</dd>
+                            {payment.tenderedPaise !== null && (
+                                <>
+                                    <dt>{t('Received')}</dt>
+                                    <dd>
+                                        ₹{formatRupees(payment.tenderedPaise)}
+                                    </dd>
+                                </>
+                            )}
+                        </Fragment>
+                    ))}
+                    {change !== null && change > 0 && (
                         <>
                             <dt>{t('Change')}</dt>
                             <dd>₹{formatRupees(change)}</dd>
@@ -326,9 +343,11 @@ export function ReceiptPreview({
                 <p>{t('For :name', { name: header.legal_name })}</p>
                 <p>{t('Authorised signatory')}</p>
                 {header.signatory !== '' && <p>{header.signatory}</p>}
-                <p className="mt-1 font-semibold">
-                    {t('Preview only: not saved, and no number yet.')}
-                </p>
+                {number === null && (
+                    <p className="mt-1 font-semibold">
+                        {t('Preview only: not saved, and no number yet.')}
+                    </p>
+                )}
             </footer>
         </article>
     );

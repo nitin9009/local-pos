@@ -1,10 +1,14 @@
 import { BillingScreen } from '@local-pos/ui';
 import type {
+    BillKeeper,
     CounterLookup,
     CounterMatch,
+    KeptBill,
     PreviewAnswer,
     PreviewBill,
     PreviewRequest,
+    SaveAnswer,
+    SaveRequest,
     Till,
 } from '@local-pos/ui';
 import {
@@ -48,6 +52,7 @@ const till: Till = {
         intra_state_levy: 'SGST',
         signatory: '',
     },
+    upi_id: '',
     today: '2026-12-10',
 };
 
@@ -157,22 +162,92 @@ function heldPreview() {
     return { preview, calls };
 }
 
+/** A saved invoice for the bill asked for, numbered W1/2627/0001. */
+function savedFor(request: SaveRequest, totalPaise: number): SaveAnswer {
+    return {
+        invoice: {
+            id: request.id,
+            number: 'W1/2627/0001',
+            bill: billFor({ seq: 0, ...request }, totalPaise),
+            payments: request.payments,
+        },
+        errors: null,
+    };
+}
+
+/** A keeper in memory, standing in for the tab's session storage. */
+function memoryKeeper(start: KeptBill | null = null) {
+    const box: { bill: KeptBill | null } = { bill: start };
+    const keeper: BillKeeper = {
+        load: () => box.bill,
+        keep: (bill) => {
+            box.bill = bill;
+        },
+        clear: () => {
+            box.bill = null;
+        },
+    };
+
+    return { box, keeper };
+}
+
 function setUp(
     lookupAnswer: CounterLookup = { exact: true, matches: [shampoo] },
+    options: {
+        till?: Till;
+        save?: (request: SaveRequest) => Promise<SaveAnswer>;
+        keeper?: BillKeeper;
+    } = {},
 ) {
     const lookup = vi.fn(async (): Promise<CounterLookup> => lookupAnswer);
     const held = heldPreview();
+    const save = vi.fn(
+        options.save ??
+            (async (request: SaveRequest) => savedFor(request, 10_000)),
+    );
+    const upiQr = vi.fn(
+        async (): Promise<string | null> =>
+            'data:image/svg+xml;base64,PHN2Zy8+',
+    );
+    const print = vi.fn();
 
     render(
         <BillingScreen
-            till={till}
+            till={options.till ?? till}
             lookup={lookup}
             preview={held.preview}
+            save={save}
+            upiQr={upiQr}
+            keeper={options.keeper}
+            print={print}
             formatDate={(date) => `on ${date}`}
         />,
     );
 
-    return { lookup, ...held, scan: screen.getByRole('combobox') };
+    return {
+        lookup,
+        save,
+        upiQr,
+        print,
+        ...held,
+        scan: screen.getByRole('combobox'),
+    };
+}
+
+/** Scans one shampoo, lets its ₹100 bill arrive, and opens the payment. */
+async function readyToPay(context: ReturnType<typeof setUp>) {
+    await scan(context.scan, '8901234567890');
+    await context.calls[0]?.answer({
+        bill: billFor(context.calls[0].request, 10_000),
+        errors: null,
+    });
+    fireEvent.keyDown(context.scan, { key: 'F9' });
+}
+
+async function saveAndPrint() {
+    await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save and print' }));
+    });
 }
 
 async function scan(box: HTMLElement, text: string) {
@@ -350,15 +425,10 @@ describe('BillingScreen', () => {
         ).toBeTruthy();
     });
 
-    it('takes the payment with F9 and shows the receipt with the Rule 46 particulars', async () => {
-        const { calls, scan: box } = setUp();
-        await scan(box, '8901234567890');
-        await calls[0]?.answer({
-            bill: billFor(calls[0].request, 10_000),
-            errors: null,
-        });
+    it('takes the payment with F9, saves the bill and prints its receipt with the Rule 46 particulars', async () => {
+        const context = setUp();
+        await readyToPay(context);
 
-        fireEvent.keyDown(box, { key: 'F9' });
         expect(document.activeElement).toBe(
             screen.getByRole('radio', { name: 'Cash' }),
         );
@@ -367,25 +437,235 @@ describe('BillingScreen', () => {
             { target: { value: '500' } },
         );
         expect(screen.getByText('Change to give: ₹400')).toBeTruthy();
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Show the receipt' }),
-        );
+        await saveAndPrint();
 
-        const receipt = screen.getByRole('article', {
-            name: 'Receipt preview',
-        });
+        const asked = context.save.mock.calls[0]?.[0];
+        expect(asked?.id).toMatch(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        );
+        expect(asked?.lines).toEqual([
+            {
+                variant_id: 'v-1',
+                quantity: '1',
+                pack_id: null,
+                discount_basis_points: null,
+                discount_paise: null,
+            },
+        ]);
+        expect(asked?.payments).toEqual([
+            { mode: 'cash', amount_paise: 10_000, tendered_paise: 50_000 },
+        ]);
+
+        const receipt = screen.getByRole('article', { name: 'Receipt' });
         for (const particular of [
             'Tax invoice',
             'Asha Stores Private Limited',
             '12 MG Road, Pune 411001',
             'GSTIN: 27AAACA1234A1Z5',
-            'Given when saved',
+            'W1/2627/0001',
             'HSN 3305',
+            'Paid by Cash',
+            'Received',
             'Authorised signatory',
-            'Preview only: not saved, and no number yet.',
         ]) {
             expect(receipt.textContent).toContain(particular);
         }
+        expect(receipt.textContent).not.toContain('Preview only');
+        expect(screen.getByText('Saved: W1/2627/0001')).toBeTruthy();
+        expect(context.print).toHaveBeenCalledTimes(1);
+
+        // The bill is cleared for the next customer; printing again asks
+        // for another print.
+        expect(
+            screen.queryByRole('button', { name: /Herbal shampoo/ }),
+        ).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
+        expect(context.print).toHaveBeenCalledTimes(2);
+        fireEvent.click(screen.getByRole('button', { name: 'New bill' }));
+        expect(screen.queryByRole('article')).toBeNull();
+        expect(document.activeElement).toBe(context.scan);
+    });
+
+    it('keeps the bill and prints nothing when the server can’t be reached, and saves it again under the same UUID', async () => {
+        let fail = true;
+        const context = setUp(undefined, {
+            save: async (request) => {
+                if (fail) {
+                    throw new Error('offline');
+                }
+
+                return savedFor(request, 10_000);
+            },
+        });
+        await readyToPay(context);
+        await saveAndPrint();
+
+        expect(
+            screen.getByText(
+                'The bill wasn’t saved: the server could not be reached, and nothing was printed. Check the internet connection and save again.',
+            ),
+        ).toBeTruthy();
+        expect(context.print).not.toHaveBeenCalled();
+        expect(screen.queryByRole('article')).toBeNull();
+
+        fail = false;
+        await saveAndPrint();
+
+        const [first, second] = context.save.mock.calls.map((call) => call[0]);
+        expect(second?.id).toBe(first?.id);
+        expect(context.print).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a refused payment in the panel, and a refused line by its line', async () => {
+        const answers: SaveAnswer[] = [
+            {
+                invoice: null,
+                errors: {
+                    payments:
+                        'The payments come to ₹90, but the bill is ₹100. They must match exactly.',
+                },
+            },
+            {
+                invoice: null,
+                errors: { 'lines.0.variant_id': 'This item is archived.' },
+            },
+        ];
+        const context = setUp(undefined, {
+            save: async () => answers.shift() as SaveAnswer,
+        });
+        await readyToPay(context);
+        await saveAndPrint();
+
+        expect(
+            screen.getByText(
+                'The payments come to ₹90, but the bill is ₹100. They must match exactly.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('button', { name: 'Save and print' }),
+        ).toBeTruthy();
+
+        await saveAndPrint();
+        expect(
+            screen.queryByRole('button', { name: 'Save and print' }),
+        ).toBeNull();
+        expect(screen.getByText('This item is archived.')).toBeTruthy();
+        expect(screen.getByRole('status').textContent).toBe(
+            'The bill wasn’t saved: see what needs attention.',
+        );
+        expect(context.print).not.toHaveBeenCalled();
+    });
+
+    it('shows the UPI QR for the amount, and saves only once the money is ticked as arrived', async () => {
+        const context = setUp(undefined, {
+            till: { ...till, upi_id: 'asha@okbank' },
+        });
+        await readyToPay(context);
+        fireEvent.click(screen.getByRole('radio', { name: 'UPI' }));
+        await act(async () => {});
+
+        expect(context.upiQr).toHaveBeenCalledWith(10_000);
+        expect(
+            screen
+                .getByRole('img', { name: 'UPI QR code to pay ₹100' })
+                .getAttribute('src'),
+        ).toBe('data:image/svg+xml;base64,PHN2Zy8+');
+        expect(screen.getByText('Pay ₹100 to asha@okbank')).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Check the money has arrived in your UPI app. Never accept a screenshot.',
+            ),
+        ).toBeTruthy();
+
+        await saveAndPrint();
+        expect(
+            screen.getByText('Tick that the UPI payment has arrived.'),
+        ).toBeTruthy();
+        expect(context.save).not.toHaveBeenCalled();
+
+        fireEvent.click(
+            screen.getByRole('checkbox', { name: 'UPI payment received' }),
+        );
+        await saveAndPrint();
+        expect(context.save.mock.calls[0]?.[0].payments).toEqual([
+            { mode: 'upi', amount_paise: 10_000, tendered_paise: null },
+        ]);
+    });
+
+    it('splits a payment between modes, which must come to the total', async () => {
+        const context = setUp();
+        await readyToPay(context);
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Split between payment modes',
+            }),
+        );
+        fireEvent.change(screen.getByLabelText('Cash (₹)'), {
+            target: { value: '60' },
+        });
+        expect(screen.getByText('Left to pay: ₹40')).toBeTruthy();
+        fireEvent.change(screen.getByLabelText('UPI (₹)'), {
+            target: { value: '30' },
+        });
+        await saveAndPrint();
+        expect(
+            screen.getByText(
+                'The payments come to ₹90, but the bill is ₹100. They must match exactly.',
+            ),
+        ).toBeTruthy();
+
+        fireEvent.change(screen.getByLabelText('UPI (₹)'), {
+            target: { value: '40' },
+        });
+        fireEvent.click(
+            screen.getByRole('checkbox', { name: 'UPI payment received' }),
+        );
+        await saveAndPrint();
+        expect(context.save.mock.calls[0]?.[0].payments).toEqual([
+            { mode: 'cash', amount_paise: 6_000, tendered_paise: null },
+            { mode: 'upi', amount_paise: 4_000, tendered_paise: null },
+        ]);
+    });
+
+    it('brings back a bill kept before a reload, and forgets it once saved', async () => {
+        const id = '01940000-0000-7000-8000-000000000001';
+        const { box, keeper } = memoryKeeper({
+            id,
+            lines: [
+                {
+                    key: 4,
+                    match: paste,
+                    quantity: '2',
+                    packId: null,
+                    discount: null,
+                },
+            ],
+            billDiscount: null,
+        });
+        const context = setUp(undefined, { keeper });
+
+        expect(screen.getByText('Mint toothpaste')).toBeTruthy();
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 10_000),
+            errors: null,
+        });
+
+        // A new scan joins the kept bill, under its UUID.
+        await scan(context.scan, '8901234567890');
+        expect(box.bill?.id).toBe(id);
+        expect(box.bill?.lines.map((line) => line.match.name)).toEqual([
+            'Mint toothpaste',
+            'Herbal shampoo',
+        ]);
+        await context.calls[1]?.answer({
+            bill: billFor(context.calls[1].request, 10_000),
+            errors: null,
+        });
+
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+        await saveAndPrint();
+        expect(context.save.mock.calls[0]?.[0].id).toBe(id);
+        expect(box.bill).toBeNull();
     });
 
     it('keeps hold and recall for the counter app', async () => {
