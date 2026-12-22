@@ -237,42 +237,54 @@ it('refuses a batch that names another device, or isn\'t in sequence', function 
 });
 
 it('marks a PC restored from a backup as needing attention, refuses its new entries, and quarantines them once it is revoked', function () {
-    $entries = [
-        puEntry(1, 'sales_invoice', puBill(1)),
-        puEntry(2, 'sales_invoice', puBill(2)),
-        puEntry(3, 'sales_invoice', puBill(3)),
-    ];
-    puPush(puBody($entries))->assertOk();
-
-    // Restored from a backup taken after entry 2: it sends 1 and 2 again,
-    // unchanged, and gets the same answers…
-    puPush(puBody([$entries[0], $entries[1]]))->assertOk()->assertJsonPath('results.1.result', 'stored');
-
-    // …then makes a new entry 3, another bill under the same number.
-    $restored = puEntry(3, 'sales_invoice', puBill(3));
-    puPush(puBody([$restored]))->assertStatus(409)->assertJsonPath('status', 'sequence_conflict')->assertJsonPath('seq', 3);
-    puPush(puBody([$restored, puEntry(4, 'sales_invoice', puBill(4))]))->assertStatus(409);
-
-    puIn(function () use ($restored) {
-        expect(Device::query()->findOrFail($this->device->id)->attention_reason)->toBe(Device::ATTENTION_SEQUENCE_CONFLICT)
-            ->and(DB::table('audit_log')->where('action', 'device.sequence_conflict')->count())->toBe(1)
-            ->and(DB::table('audit_log')->where('action', 'device.sequence_conflict')->value('actor_type'))->toBe('device')
-            ->and(Notice::query()->where('kind', Notices::SYNC_SEQUENCE_CONFLICT)->count())->toBe(1)
-            ->and(DB::table('sync_entries')->whereKey($restored['id'])->exists())->toBeFalse();
+    // DIAG (temporary): the last statements before a failure.
+    $diag = [];
+    DB::connection()->beforeExecuting(function (string $query) use (&$diag): void {
+        $diag[] = $query;
+        $diag = array_slice($diag, -30);
     });
+    try {
+        $entries = [
+            puEntry(1, 'sales_invoice', puBill(1)),
+            puEntry(2, 'sales_invoice', puBill(2)),
+            puEntry(3, 'sales_invoice', puBill(3)),
+        ];
+        puPush(puBody($entries))->assertOk();
 
-    $this->actingAs($this->admin)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->where('devices.0.attention', 'sequence_conflict'));
+        // Restored from a backup taken after entry 2: it sends 1 and 2 again,
+        // unchanged, and gets the same answers…
+        puPush(puBody([$entries[0], $entries[1]]))->assertOk()->assertJsonPath('results.1.result', 'stored');
 
-    // Recovery: revoke. What it sends after that waits for an Admin.
-    puRevoke();
-    puPush(puBody([$restored, puEntry(4, 'sales_invoice', puBill(4))]), token: null)
-        ->assertOk()
-        ->assertJsonPath('results.0.result', 'held')
-        ->assertJsonPath('results.0.reason', 'sequence_conflict')
-        ->assertJsonPath('results.1.reason', 'device_revoked');
+        // …then makes a new entry 3, another bill under the same number.
+        $restored = puEntry(3, 'sales_invoice', puBill(3));
+        puPush(puBody([$restored]))->assertStatus(409)->assertJsonPath('status', 'sequence_conflict')->assertJsonPath('seq', 3);
+        puPush(puBody([$restored, puEntry(4, 'sales_invoice', puBill(4))]))->assertStatus(409);
 
-    expect(puCounts())->toMatchArray(['entries' => 3, 'held' => 2, 'bills' => 3, 'numbers' => 3]);
+        puIn(function () use ($restored) {
+            expect(Device::query()->findOrFail($this->device->id)->attention_reason)->toBe(Device::ATTENTION_SEQUENCE_CONFLICT)
+                ->and(DB::table('audit_log')->where('action', 'device.sequence_conflict')->count())->toBe(1)
+                ->and(DB::table('audit_log')->where('action', 'device.sequence_conflict')->value('actor_type'))->toBe('device')
+                ->and(Notice::query()->where('kind', Notices::SYNC_SEQUENCE_CONFLICT)->count())->toBe(1)
+                ->and(DB::table('sync_entries')->whereKey($restored['id'])->exists())->toBeFalse();
+        });
+
+        $this->actingAs($this->admin)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('devices.0.attention', 'sequence_conflict'));
+
+        // Recovery: revoke. What it sends after that waits for an Admin.
+        puRevoke();
+        puPush(puBody([$restored, puEntry(4, 'sales_invoice', puBill(4))]), token: null)
+            ->assertOk()
+            ->assertJsonPath('results.0.result', 'held')
+            ->assertJsonPath('results.0.reason', 'sequence_conflict')
+            ->assertJsonPath('results.1.reason', 'device_revoked');
+
+        expect(puCounts())->toMatchArray(['entries' => 3, 'held' => 2, 'bills' => 3, 'numbers' => 3]);
+    } catch (Throwable $e) {
+        fwrite(STDERR, "\nDIAG ".$e::class."\n".implode("\n", array_map(fn (string $q): string => 'DIAG Q '.$q, $diag))."\n");
+
+        throw $e;
+    }
 });
 
 it('accepts a jump in the sequence, audits it and tells the Admins, and takes the skipped entries later', function () {
