@@ -15,6 +15,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Security
 
+- **league/commonmark 2.10.15 → 2.11.1** (a dependency of Laravel, lock file only), for advisory GHSA-3jp3-hwvj-8g9p of 22 Dec 2026: about 32 KB of Markdown could get past its table and placeholder limits and use up 128 MB of memory. `composer audit` failed CI on every branch until this update.
 - **Privilege drift is repaired every minute**, instead of every 5 minutes. cPanel's grant synchronisation re-grants ALL on every table to its group role about twice a day, at 06:20 and 18:20 UTC (441 grants).
 - **Each drift window is recorded:** the last clean check, when it was found and when it was repaired (UTC), and the rights that came back by kind, not every table. The record is in the log and the platform audit chain. `php artisan db:privileges:history` lists the windows, for the host.
 - **CRITICAL only for something new.** A repaired drift of kinds already seen logs one WARNING, "Database privilege drift repaired (known recurrence)". A new kind of right, any other problem (a trigger, an owner, a missing guard), and a drift the repair can't fix stay CRITICAL.
