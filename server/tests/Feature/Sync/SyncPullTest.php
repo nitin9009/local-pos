@@ -173,7 +173,7 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
     spClockAfterCommit();
     $page = spPull($this->token)->assertOk()->json();
 
-    expect(array_keys($page))->toBe(['cashiers', 'settings', 'changes', 'has_more', 'cursor'])
+    expect(array_keys($page))->toBe(['cashiers', 'settings', 'changes', 'has_more', 'cursor', 'accepted_through'])
         ->and($page['cashiers'])->toBe([[
             'membership_id' => $this->cashier->id,
             'name' => 'Chhaya Cashier',
@@ -357,8 +357,8 @@ it('keeps each business’s rows to its own devices, and refuses another device�
 
     // Another business's cursor, and another device's in this business.
     [, $secondToken] = approvedCounterDevice($this->tenant, $this->context->run($this->tenant, fn () => app(CounterService::class)->create($this->admin, $this->branch, 'Back', 'B1')->load('branch')), ['sync']);
-    spPull($this->token, $theirs['cursor'])->assertOk()->assertExactJson(['full_resync' => true]);
-    spPull($secondToken, $mine['cursor'])->assertOk()->assertExactJson(['full_resync' => true]);
+    spPull($this->token, $theirs['cursor'])->assertOk()->assertExactJson(['full_resync' => true, 'accepted_through' => 0]);
+    spPull($secondToken, $mine['cursor'])->assertOk()->assertExactJson(['full_resync' => true, 'accepted_through' => 0]);
 });
 
 it('starts again from zero after a reset, or with a cursor that won’t open', function () {
@@ -368,17 +368,17 @@ it('starts again from zero after a reset, or with a cursor that won’t open', f
     $tampered = substr($first['cursor'], 0, -4).(str_ends_with($first['cursor'], 'AAAA') ? 'BBBB' : 'AAAA');
 
     foreach (['not-a-cursor', 'bad cursor!', $tampered] as $bad) {
-        spPull($this->token, $bad)->assertOk()->assertExactJson(['full_resync' => true]);
+        spPull($this->token, $bad)->assertOk()->assertExactJson(['full_resync' => true, 'accepted_through' => 0]);
     }
 
     // A cursor sealed with the app's own key, not the derived one, doesn't open.
     $plain = rtrim(strtr(encrypt(json_encode((new SyncPosition($this->device->id, $this->tenant->id, '', null, null))->toArray()), false), '+/', '-_'), '=');
-    spPull($this->token, $plain)->assertOk()->assertExactJson(['full_resync' => true]);
+    spPull($this->token, $plain)->assertOk()->assertExactJson(['full_resync' => true, 'accepted_through' => 0]);
 
     expect(Artisan::call('sync:reset', ['tenant' => $this->tenant->id]))->toBe(1)
         ->and(Artisan::call('sync:reset', ['tenant' => $this->tenant->id, '--reason' => 'Database restored']))->toBe(0);
 
-    spPull($this->token, $first['cursor'])->assertOk()->assertExactJson(['full_resync' => true]);
+    spPull($this->token, $first['cursor'])->assertOk()->assertExactJson(['full_resync' => true, 'accepted_through' => 0]);
 
     $epoch = Tenant::query()->findOrFail($this->tenant->id)->syncEpoch();
     $again = spPullAll($this->token);

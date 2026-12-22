@@ -1,6 +1,6 @@
 # 0039. Sync API: what a counter pushes
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-22 (§11 where a counter resends from, §12 reports)
 - Date: 2026-12-22
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md §8 (offline counter and synchronisation, steps 2 and 3: `POST /sync/push`), security table; ADRs 0015 (audit log), 0021 (privilege drift and table guards), 0022 (devices, §7 offline), 0023 (cashier PINs, §6 offline), 0029 (parties), 0037 (device-issued numbers), 0038 (sync pull); the Phase 2 plan, S7
@@ -53,7 +53,7 @@ So S7 is split in two:
   The Devices page shows "Needs attention" with the reason. Later conflicting batches are refused without new notices.
 - **Recovery is revoke and hand over** (ADR 0037 §5). The device then pushes on the revoked path (§4), and its unaccepted entries go to the quarantine. Entries that conflict are held as `sequence_conflict`, beside the originals.
 - **A jump** (the first new entry is more than one after the last) is accepted. It is audited as `device.sequence_jumped` with the number skipped, and the Admins get a notice. Skipped entries are accepted if they arrive later.
-- Each new entry is applied in its own transaction, with the device's row locked, so two pushes from one device take turns. The answer: `{accepted_through, results: [{id, seq, result: stored|held, reason}], server_time}`.
+- Each new entry is applied in its own transaction, with the device's row locked, so two pushes from one device take turns. The answer: `{accepted_through, results: [{id, seq, result: stored|held, reason}], server_time}` (`accepted_through`: §11).
 
 ### 4. A revoked device's last batches
 
@@ -63,7 +63,7 @@ A revoked device has no token. It pushes to the same endpoint without one, prove
 - the device was approved once, and was revoked within the last 90 days (`SyncPush::REVOKED_DAYS`);
 - the signature verifies against its stored key.
 
-Anything else gets the same `DeviceRefused::batch()` answer. Everything new it sends is held (`device_revoked`), and `accepted_through` is null. Resending an entry it was held under, changed or under another ID, refuses the batch (409).
+Anything else gets the same `DeviceRefused::batch()` answer. Everything new it sends is held (`device_revoked`). Held entries count as received for `accepted_through` (§11). Resending an entry it was held under, changed or under another ID, refuses the batch (409).
 
 ### 5. The quarantine: held, never refused
 
@@ -123,13 +123,28 @@ What can't be applied is **held in the quarantine** (`sync_held_entries`), store
 
 `device.push` (`AuthenticatePush`): with a bearer token it is `device:sync`; without one it marks the request for the revoked path (§4). It is in `RouteAccess::AUTHORIZING_MIDDLEWARE`, because the device's key, not a user permission, authorises it.
 
+### 11. Where a counter resends from (amendment of 22 Dec 2026)
+
+A restored server database loses what counters pushed after the restore point, though the counters marked it as sent. An entry can also go missing on the way (a jump, §3). So the server says, and the counter acts on it:
+
+- **Every push and pull answer carries `accepted_through`**: the highest sequence number up to which the server has **every** entry of the device, received or held. It is in a push's 200 answer and in its 409 and 422 refusals once the device has proved its key, and on every page of a pull, including `{"full_resync": true}`.
+- It is contiguous, not the highest number received: after a jump from 1 to 5 it stays at 1 until 2–4 arrive. A highest-received number would hide the gap.
+- It is kept on the device (`devices.sync_accepted_through`) and only ever walked forward over the entries, with the device's row locked. An empty or stale value is only ever too low, and the walk corrects it, so it needs no backfill.
+- **The counter's requirement (A6):** whenever `accepted_through` is below the last sequence number it has sent, it resends automatically from the next one. Resending what the server already has gets the same answers and stores nothing twice (§3). The counter keeps sent entries for **at least 30 days**, which returns need anyway.
+- Until A6 ships, the restore steps in the deploy runbook (§5) stay.
+
+### 12. Reports show what they don't include yet (amendment of 22 Dec 2026)
+
+- Until S3 posts them, counter bills aren't in the books. The trial balance shows "N counter bills received, not yet posted" whenever any exist for the company, and the bills held for review, with a link to the Devices page for those who may see it (`PendingCounterBills`, the `CounterBillsNotice` component).
+- Every report on the books added later (day reports, ledgers by day, the sales register) shows the same notice. It links to the list of waiting bills once that list exists.
+
 ## Consequences
 
 - Counters can push from now on. Numbers, gaps, PIN events and customers reach the server before S3, and the outbox can be tested end to end.
 - The books don't show counter sales until S3 ships and `sync:post-waiting` has run. Until then, sales reports must not count `device_bills`.
 - `WaitingBillPoster` is replaced by S3's poster. S3 adds a record of postings, which narrows "waiting to post" (now every `device_bills` row).
 - A restored PC is caught on its first push. The cost is that a restored PC can't push again until it is replaced.
-- A restored **server** database loses what counters pushed after the restore point, which the counters have marked as sent. Each counter's next push shows as a jump. The counter app needs a way to send its entries again from a given number (C0 onwards); until then the deploy runbook (§5) lists what to check.
+- A restored **server** database loses what counters pushed after the restore point, which the counters have marked as sent. Each counter resends it, from `accepted_through` (§11), once A6 ships; until then the deploy runbook (§5) lists what to check.
 - Later:
   - a page for the gap report and the cancelled numbers (with W2);
   - linking a held customer to an existing party (S7a can only reject it);

@@ -258,6 +258,7 @@ describe('The trial balance', () => {
             await violations(
                 <TrialBalancePage
                     companies={[{ id: 'c-1', name: 'Asha Stores' }]}
+                    counterBills={{ waiting: 0, held: 0, held_link: true }}
                     book={trial}
                 />,
             ),
@@ -280,10 +281,48 @@ describe('The trial balance', () => {
         expect(screen.queryByText('Liabilities')).toBeNull();
     });
 
+    it('Says how many counter bills the totals don’t include yet, and links the held ones', async () => {
+        expect(
+            await violations(
+                <TrialBalancePage
+                    companies={[]}
+                    counterBills={{ waiting: 2, held: 1, held_link: true }}
+                    book={trial}
+                />,
+            ),
+        ).toEqual([]);
+
+        const notice = screen.getAllByRole('status')[0];
+        expect(notice.textContent).toContain(
+            '2 counter bills received, not yet posted. These totals don’t include them yet.',
+        );
+        expect(notice.textContent).toContain('1 counter bill held for review.');
+        expect(
+            within(notice)
+                .getByRole('link', {
+                    name: 'Review them on Counters and devices',
+                })
+                .getAttribute('href'),
+        ).toContain('/devices');
+        cleanup();
+
+        // Without the right to see them: the count, no link.
+        render(
+            <TrialBalancePage
+                companies={[]}
+                counterBills={{ waiting: 0, held: 1, held_link: false }}
+                book={trial}
+            />,
+        );
+        expect(screen.queryByRole('link', { name: /Review them/ })).toBeNull();
+        expect(screen.queryByText(/not yet posted/)).toBeNull();
+    });
+
     it('Says when the debits and credits differ, and when nothing is posted', () => {
         render(
             <TrialBalancePage
                 companies={[]}
+                counterBills={null}
                 book={{ ...trial, credits: 6_100_000, balanced: false }}
             />,
         );
@@ -292,7 +331,9 @@ describe('The trial balance', () => {
         );
         cleanup();
 
-        render(<TrialBalancePage companies={[]} book={null} />);
+        render(
+            <TrialBalancePage companies={[]} counterBills={null} book={null} />,
+        );
         expect(screen.getByText('Nothing posted yet')).toBeTruthy();
     });
 
@@ -300,6 +341,7 @@ describe('The trial balance', () => {
         render(
             <TrialBalancePage
                 companies={[]}
+                counterBills={null}
                 book={{ ...trial, opening_difference: -150_000 }}
             />,
         );
@@ -313,6 +355,7 @@ describe('The trial balance', () => {
         render(
             <TrialBalancePage
                 companies={[]}
+                counterBills={null}
                 book={{
                     ...trial,
                     opening_difference: -150_000,
