@@ -6,6 +6,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **Where a counter resends from (ADR 0039 §11).** Every push and pull answer, and a push's 409 and 422 refusals once the device has proved its key, carries `accepted_through`: the highest sequence number up to which the server has every entry of the device, received or held. It stays below a gap (a jump, or a database restored to an earlier point), so the counter resends from the next one; A6 makes that a requirement, with sent entries kept for at least 30 days.
+- **The trial balance says what it doesn't include yet.** Whenever a company has counter bills received but not yet posted, or held for review, the trial balance shows how many, with a link to the Devices page for those who may see it. Every later report on the books shows the same notice.
 - **Counter sync: the push, first part (S7a, ADR 0039).** `POST /api/v1/sync/push` receives what a counter's outbox holds: bills, credit notes, PIN events and new customers.
   - **A deviation from architecture §8 step 3:** a bill is stored as received and numbered on receipt, then handed to a `BillPoster`, which leaves it waiting until S3 posts it (`php artisan sync:post-waiting`). The acknowledgement means "stored and numbered".
   - Batches are signed with the device's key over the whole body. Each entry has its UUID and its place in the device's sequence. A batch sent again gets the same answers, and nothing is stored twice.

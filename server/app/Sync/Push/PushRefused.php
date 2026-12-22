@@ -17,9 +17,23 @@ final class PushRefused extends RuntimeException
 
     public const SEQUENCE_CONFLICT = 'sequence_conflict';
 
-    private function __construct(public readonly string $reason, string $message, public readonly int $httpStatus, public readonly ?int $seq = null)
-    {
+    private function __construct(
+        public readonly string $reason,
+        string $message,
+        public readonly int $httpStatus,
+        public readonly ?int $seq = null,
+        public readonly ?int $acceptedThrough = null,
+    ) {
         parent::__construct($message);
+    }
+
+    /**
+     * The same refusal, saying where the device's entries are complete
+     * (ADR 0039 §11): every answer to a proven device carries it.
+     */
+    public function withAcceptedThrough(int $acceptedThrough): self
+    {
+        return new self($this->reason, $this->getMessage(), $this->httpStatus, $this->seq, $acceptedThrough);
     }
 
     public static function malformed(string $message): self

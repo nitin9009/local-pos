@@ -17,6 +17,7 @@ use App\Models\Tenant;
 use App\Notices\Notices;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -39,6 +40,9 @@ use InvalidArgumentException;
  *    received, then by kind (a bill numbered and posted or waiting, a PIN
  *    event audited, a customer created or linked). What can't be applied
  *    is held in the quarantine, never refused, so the outbox drains.
+ *  - Every answer to a device that proved its key carries
+ *    accepted_through: where the server has all its entries. A counter
+ *    that has sent beyond it resends from the next one (§11).
  *  - A revoked device has no token: it proves itself by the batch
  *    signature against its stored key, for 90 days after the revoke if it
  *    was ever approved. Everything new it sends is held for an Admin.
@@ -60,12 +64,13 @@ final readonly class SyncPush
         private CounterCustomers $customers,
         private AuditLogger $audit,
         private Notices $notices,
+        private AcceptedThrough $accepted,
     ) {}
 
     /**
      * A batch from an approved device, authenticated by its token.
      *
-     * @return array{accepted_through: int|null, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}
+     * @return array{accepted_through: int, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}
      *
      * @throws DeviceRefused|PushRefused
      */
@@ -75,20 +80,22 @@ final readonly class SyncPush
             throw DeviceRefused::batch();
         }
 
-        $batch = PushBatch::parse($body, self::maxEntries());
+        return $this->answering($device, function () use ($device, $body, $signature): array {
+            $batch = PushBatch::parse($body, self::maxEntries());
 
-        if ($batch->tenantId !== $device->tenant_id || $batch->deviceId !== $device->id) {
-            throw PushRefused::malformed((string) __('The batch names another device than the token’s.'));
-        }
+            if ($batch->tenantId !== $device->tenant_id || $batch->deviceId !== $device->id) {
+                throw PushRefused::malformed((string) __('The batch names another device than the token’s.'));
+            }
 
-        return $this->process($device, $batch, $body, $signature, self::VIA_TOKEN);
+            return $this->process($device, $batch, $body, $signature, self::VIA_TOKEN);
+        });
     }
 
     /**
      * A batch from a revoked device, which has no token: proven only by its
      * signature. Until it is, every refusal is the same.
      *
-     * @return array{accepted_through: int|null, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}
+     * @return array{accepted_through: int, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}
      *
      * @throws DeviceRefused|PushRefused
      */
@@ -113,8 +120,26 @@ final readonly class SyncPush
                 throw DeviceRefused::batch();
             }
 
-            return $this->process($device, PushBatch::parse($body, self::maxEntries()), $body, $signature, self::VIA_SIGNATURE);
+            return $this->answering($device, fn (): array => $this->process($device, PushBatch::parse($body, self::maxEntries()), $body, $signature, self::VIA_SIGNATURE));
         });
+    }
+
+    /**
+     * A refusal to a device that proved its key says where its entries
+     * are complete, as an answer does.
+     *
+     * @param  Closure(): array{accepted_through: int, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}  $push
+     * @return array{accepted_through: int, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}
+     *
+     * @throws PushRefused
+     */
+    private function answering(Device $device, Closure $push): array
+    {
+        try {
+            return $push();
+        } catch (PushRefused $refused) {
+            throw $refused->withAcceptedThrough($this->accepted->settle($device));
+        }
     }
 
     public static function maxEntries(): int
@@ -123,7 +148,7 @@ final readonly class SyncPush
     }
 
     /**
-     * @return array{accepted_through: int|null, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}
+     * @return array{accepted_through: int, results: list<array{id: string, seq: int, result: string, reason: string|null}>, server_time: string}
      *
      * @throws PushRefused
      */
@@ -206,7 +231,7 @@ final readonly class SyncPush
         ksort($results);
 
         return [
-            'accepted_through' => $revoked ? null : (int) Device::query()->whereKey($device->id)->value('sync_last_seq'),
+            'accepted_through' => $this->accepted->settle($device),
             'results' => array_values($results),
             'server_time' => $receivedAt->toIso8601String(),
         ];

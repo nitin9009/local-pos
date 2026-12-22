@@ -8,6 +8,7 @@ use App\Devices\DeviceRefused;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Http\Middleware\AuthenticatePush;
+use App\Sync\Push\AcceptedThrough;
 use App\Sync\Push\OutboxReports;
 use App\Sync\Push\PushBatch;
 use App\Sync\Push\PushRefused;
@@ -31,9 +32,10 @@ final class SyncController extends Controller
     /**
      * Resolved per request, not in the constructor: a route keeps its
      * controller, and SyncPull carries request-scoped Settings. The counter
-     * reports its outbox with each pull too.
+     * reports its outbox with each pull too, and every answer says where
+     * the device's entries are complete (ADR 0039 §11).
      */
-    public function pull(Request $request, SyncPull $pull, TenantContext $tenants): JsonResponse
+    public function pull(Request $request, SyncPull $pull, TenantContext $tenants, AcceptedThrough $accepted): JsonResponse
     {
         $input = $request->validate([
             'cursor' => ['nullable', 'string', 'max:16384'],
@@ -50,7 +52,10 @@ final class SyncController extends Controller
             PushBatch::time($input['outbox_oldest_at'] ?? null),
         );
 
-        return response()->json($pull->page($device, $tenant, $input['cursor'] ?? null));
+        return response()->json([
+            ...$pull->page($device, $tenant, $input['cursor'] ?? null),
+            'accepted_through' => $accepted->settle($device),
+        ]);
     }
 
     /**
@@ -76,6 +81,7 @@ final class SyncController extends Controller
                 'message' => $refused->getMessage(),
                 'status' => $refused->reason,
                 'seq' => $refused->seq,
+                'accepted_through' => $refused->acceptedThrough,
             ], fn (mixed $value): bool => $value !== null), $refused->httpStatus);
         }
 

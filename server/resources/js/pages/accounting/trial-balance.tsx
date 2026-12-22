@@ -3,6 +3,8 @@ import { Form, Head, Link } from '@inertiajs/react';
 import { Scale } from 'lucide-react';
 import type { CompanyOption } from '@/components/company-picker';
 import CompanyPicker from '@/components/company-picker';
+import type { CounterBills } from '@/components/counter-bills-notice';
+import CounterBillsNotice from '@/components/counter-bills-notice';
 import DateField from '@/components/date-field';
 import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
@@ -41,6 +43,7 @@ type Book = {
 type Props = {
     companies: CompanyOption[];
     book: Book | null;
+    counterBills: CounterBills | null;
 };
 
 const NATURE_LABELS: Record<Nature, string> = {
@@ -88,7 +91,11 @@ function Amounts({ balance }: { balance: number }) {
  * day, by posting date, in its group, with the check that the debits
  * equal the credits.
  */
-export default function TrialBalancePage({ companies, book }: Props) {
+export default function TrialBalancePage({
+    companies,
+    book,
+    counterBills,
+}: Props) {
     const { t, locale } = useTrans();
     const empty =
         book === null ||
@@ -151,6 +158,8 @@ export default function TrialBalancePage({ companies, book }: Props) {
                         )}
                     </Form>
                 )}
+
+                <CounterBillsNotice bills={counterBills} />
 
                 {book !== null && !empty && (
                     <p

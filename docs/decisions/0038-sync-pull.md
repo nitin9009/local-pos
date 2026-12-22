@@ -1,6 +1,6 @@
 # 0038. Sync API: what a counter pulls
 
-- Status: Accepted, amended 2026-12-22 (§7 apply order, §8 customers decided)
+- Status: Accepted, amended 2026-12-22 (§7 apply order, §8 customers decided), and `accepted_through` (ADR 0039)
 - Date: 2026-12-22
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md §8 (offline counter and synchronisation, step 4: `GET /sync/pull?since=<cursor>`), security table; ADRs 0014 (tenancy), 0021 (privilege drift and table guards), 0022 (devices), 0023 (cashier PINs, §6 offline sign-in), 0025 (settings), 0029 (parties), 0037 (device-issued numbers); the Phase 2 plan, S6
@@ -157,3 +157,7 @@ The S6 answers asked that customers be limited to the counter's company. **A par
 - Stock snapshots and batches for the counter (§8 "Data held on the counter").
 - `POST /sync/push` (S7), signed with the device key.
 
+
+## Amendment (2026-12-22): `accepted_through` on every pull (ADR 0039 §11)
+
+- Every pull answer, `{"full_resync": true}` included, also carries `accepted_through`: the highest sequence number up to which the server has every entry the device pushed. A counter that has sent beyond it resends from the next one.

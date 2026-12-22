@@ -10,9 +10,11 @@ use App\Accounting\TrialBalance;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\User;
+use App\Sync\Push\PendingCounterBills;
 use App\Tax\TaxRates;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -27,6 +29,7 @@ final class TrialBalanceController extends Controller
         private readonly TrialBalance $trialBalance,
         private readonly AccountingAccess $access,
         private readonly FinancialYears $years,
+        private readonly PendingCounterBills $counterBills,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -42,6 +45,12 @@ final class TrialBalanceController extends Controller
         return Inertia::render('accounting/trial-balance', [
             'companies' => array_map(fn (Company $one): array => ['id' => $one->id, 'name' => $one->name], $companies),
             'book' => $company === null ? null : $this->book($company, $asOn),
+            // Counter bills the books don't show yet (ADR 0039); the held
+            // ones are listed on the Devices page.
+            'counterBills' => $company === null ? null : [
+                ...$this->counterBills->forCompany($company),
+                'held_link' => Gate::forUser($user)->allows('devices.manage'),
+            ],
         ]);
     }
 

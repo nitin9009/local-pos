@@ -250,7 +250,7 @@ it('marks a PC restored from a backup as needing attention, refuses its new entr
 
     // …then makes a new entry 3, another bill under the same number.
     $restored = puEntry(3, 'sales_invoice', puBill(3));
-    puPush(puBody([$restored]))->assertStatus(409)->assertJsonPath('status', 'sequence_conflict')->assertJsonPath('seq', 3);
+    puPush(puBody([$restored]))->assertStatus(409)->assertJsonPath('status', 'sequence_conflict')->assertJsonPath('seq', 3)->assertJsonPath('accepted_through', 3);
     puPush(puBody([$restored, puEntry(4, 'sales_invoice', puBill(4))]))->assertStatus(409);
 
     puIn(function () use ($restored) {
@@ -277,7 +277,9 @@ it('marks a PC restored from a backup as needing attention, refuses its new entr
 
 it('accepts a jump in the sequence, audits it and tells the Admins, and takes the skipped entries later', function () {
     puPush(puBody([puEntry(1, 'sales_invoice', puBill(1))]))->assertOk();
-    puPush(puBody([puEntry(5, 'sales_invoice', puBill(5))]))->assertOk()->assertJsonPath('accepted_through', 5);
+
+    // Accepted through 1, not 5: the counter resends from 2.
+    puPush(puBody([puEntry(5, 'sales_invoice', puBill(5))]))->assertOk()->assertJsonPath('accepted_through', 1);
 
     puIn(function () {
         $audit = DB::table('audit_log')->where('action', 'device.sequence_jumped')->sole();
@@ -294,6 +296,42 @@ it('accepts a jump in the sequence, audits it and tells the Admins, and takes th
 
     expect(puCounts())->toMatchArray(['entries' => 5, 'bills' => 5])
         ->and(puIn(fn () => DB::table('audit_log')->where('action', 'device.sequence_jumped')->count()))->toBe(1);
+});
+
+it('tells the counter where its entries are complete with every push and pull, so it resends what the server lacks', function () {
+    $sent = [
+        puEntry(1, 'sales_invoice', puBill(1)),
+        puEntry(2, 'pin_event', ['event' => 'unheard_of', 'membership_id' => (string) Str::uuid7()]),
+        puEntry(3, 'sales_invoice', puBill(3)),
+    ];
+    $pull = fn () => $this->getJson(route('api.v1.sync.pull'), ['Authorization' => "Bearer {$this->token}"])->assertOk();
+
+    // Nothing yet: 0, on the pull's first page as on every other.
+    $pull()->assertJsonPath('accepted_through', 0);
+
+    puPush(puBody([$sent[0]]))->assertOk()->assertJsonPath('accepted_through', 1);
+
+    // Entry 2 lost on the way (or with a database restored to an earlier
+    // point): 3 arrives, and both answers stay at 1.
+    puPush(puBody([$sent[2]]))->assertOk()->assertJsonPath('accepted_through', 1);
+    $pull()->assertJsonPath('accepted_through', 1);
+
+    // The counter resends from 2: entry 3 gets its first answer again,
+    // and nothing is stored twice. A held entry counts as received.
+    puPush(puBody([$sent[1], $sent[2]]))
+        ->assertOk()
+        ->assertJsonPath('accepted_through', 3)
+        ->assertJsonPath('results.0.result', 'held')
+        ->assertJsonPath('results.1.result', 'stored');
+    expect(puCounts())->toMatchArray(['entries' => 3, 'held' => 1, 'bills' => 2]);
+
+    // A refused batch says it too.
+    puPush(puBody([puEntry(3, 'sales_invoice', puBill(3))]))->assertStatus(409)->assertJsonPath('accepted_through', 3);
+
+    // A value lost (a rollback, then forward again) is worked out again.
+    puIn(fn () => Device::query()->whereKey($this->device->id)->toBase()->update(['sync_accepted_through' => null]));
+    $pull()->assertJsonPath('accepted_through', 3);
+    expect(puIn(fn () => Device::query()->whereKey($this->device->id)->value('sync_accepted_through')))->toBe(3);
 });
 
 it('holds the whole bill when its number is refused, acknowledges it and tells the Admins', function () {
@@ -414,7 +452,7 @@ it('takes a revoked device\'s late batches by its signature alone, into the quar
     $late = puBody([puEntry(2, 'sales_invoice', puBill(2)), puEntry(3, 'pin_event', ['event' => 'locked', 'membership_id' => (string) Str::uuid7()])]);
     $first = puPush($late, token: null)
         ->assertOk()
-        ->assertJsonPath('accepted_through', null)
+        ->assertJsonPath('accepted_through', 3)
         ->assertJsonPath('results.0.reason', 'device_revoked')
         ->assertJsonPath('results.1.reason', 'device_revoked')
         ->json('results');
@@ -601,4 +639,20 @@ it('lets an Admin accept a held bill from the Devices page, under a missing numb
         ->assertSessionHasNoErrors();
 
     expect(puIn(fn () => DeviceBill::query()->findOrFail($wrong['id'])->number))->toBe('F1/2627/00001');
+});
+
+it('tells the trial balance how many counter bills it doesn’t include yet, waiting or held', function () {
+    $this->actingAs($this->admin)->get(route('trial-balance.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('counterBills', ['waiting' => 0, 'held' => 0, 'held_link' => true]));
+
+    puPush(puBody([
+        puEntry(1, 'sales_invoice', puBill(1)),
+        // Numbered in last year's series: the whole bill is held.
+        puEntry(2, 'sales_invoice', puBill(2, prefix: 'F1/2526/')),
+        puEntry(3, 'pin_event', ['event' => 'unheard_of', 'membership_id' => (string) Str::uuid7()]),
+    ]))->assertOk();
+
+    // A held PIN event isn't a bill.
+    assertMaxQueries(30, fn () => $this->actingAs($this->admin)->get(route('trial-balance.index')))
+        ->assertInertia(fn (Assert $page) => $page->where('counterBills', ['waiting' => 1, 'held' => 1, 'held_link' => true]));
 });

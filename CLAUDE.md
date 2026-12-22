@@ -124,6 +124,8 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Never refuse what a counter printed: what can't be applied is held in the quarantine (`sync_held_entries`), acknowledged, and noticed. Only an Admin (`devices.handover`) accepts or rejects it, through `SyncHeldEntries`.
   - A sequence number resent with other content refuses the batch and marks the device as needing attention; recovery is revoke and hand over. A revoked device pushes by its signature alone, for 90 days, into the quarantine.
   - Counter customers go through `PartyService::createForCounter()`, keyed by the counter's UUID (`counter_customer_links`). PIN events are audited with the device's time and the receipt time, never a PIN.
+  - Every push and pull answer to a proven device carries `accepted_through` from `AcceptedThrough::settle()`: contiguous, received or held, only walked forward. The counter resends from the next one (A6).
+  - Until S3 posts them, counter bills aren't in the books: every report on the books shows `CounterBillsNotice` (from `PendingCounterBills`) whenever any wait or are held.
 - Cashier PINs (ADR 0023):
   - Hash only through `PinHasher`: bcrypt over hex HMAC, never raw binary. Change PINs only through `CashierPins` and sign in only through `CounterSessions`.
   - Peppers are `PIN_PEPPER_V{n}` in `.env` only. Never change or remove one outside the rotation in the deploy runbook.

@@ -41,7 +41,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property CarbonImmutable|null $nonce_expires_at
  * @property CarbonImmutable|null $last_seen_at
  * @property string|null $last_seen_ip
- * @property int|null $sync_last_seq the last entry accepted in its sequence (ADR 0039)
+ * @property int|null $sync_last_seq the highest entry received in its sequence (ADR 0039)
+ * @property int|null $sync_accepted_through every entry up to this one received or held (ADR 0039 §11)
  * @property CarbonImmutable|null $sync_last_push_at
  * @property CarbonImmutable|null $sync_last_pull_at
  * @property int|null $outbox_count bills and events waiting on the counter, as it reports
@@ -133,6 +134,7 @@ class Device extends Model
             'nonce_expires_at' => 'immutable_datetime',
             'last_seen_at' => 'immutable_datetime',
             'sync_last_seq' => 'integer',
+            'sync_accepted_through' => 'integer',
             'sync_last_push_at' => 'immutable_datetime',
             'sync_last_pull_at' => 'immutable_datetime',
             'outbox_count' => 'integer',
