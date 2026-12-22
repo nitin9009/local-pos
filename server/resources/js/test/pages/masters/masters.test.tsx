@@ -396,6 +396,34 @@ describe('masters pages', () => {
         ).toBeTruthy();
     });
 
+    it("A price in the band above its tax rate's slab, and the prices either side", async () => {
+        page.flash = {
+            inBand: [
+                {
+                    is_default: false,
+                    options: { Size: 'L' },
+                    pack: null,
+                    price_paise: 280_000,
+                    rate: '18',
+                    lower_rate: '5',
+                    lower_up_to_paise: 262_500,
+                    clear_from_paise: 295_001,
+                },
+            ],
+        };
+
+        expect(
+            await violations(<ItemPage {...itemProps} item={shirt} />),
+        ).toEqual([]);
+        const warning = screen.getByRole('status');
+        expect(warning.textContent).toContain(
+            'Saved. Check the tax on these prices, which include tax:',
+        );
+        expect(warning.textContent).toContain(
+            'Size: L, ₹2,800. At this price the 18% rate applies. ₹2,625 or less is taxed at 5%; ₹2,950.01 or more is clear of the band.',
+        );
+    });
+
     it('A measured item packs in counts or its own kind of measure', () => {
         render(
             <ItemPage

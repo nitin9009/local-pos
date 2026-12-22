@@ -27,6 +27,8 @@ use App\Models\User;
 use App\Pricing\PriceListAccess;
 use App\Pricing\PriceListReader;
 use App\Pricing\PriceRows;
+use App\Sales\SlabBand;
+use App\Sales\TaxTerms;
 use App\Settings\Settings;
 use App\Stock\Quantity;
 use App\Stock\StockAccess;
@@ -159,6 +161,7 @@ final class ItemsController extends Controller
                 'kind' => (string) $input['kind'],
                 'base_unit_id' => (string) $input['base_unit_id'],
             ], self::variantData($input, $request), isset($input['barcode']) ? (string) $input['barcode'] : null);
+            $this->warnInBand($item);
         }, __('Item added.'));
 
         return $item instanceof Item ? to_route('items.edit', $item->id) : $response;
@@ -302,12 +305,17 @@ final class ItemsController extends Controller
         $found = Item::query()->findOrFail($item);
 
         $includedTax = $found->prices_include_tax;
+        $rate = $found->tax_rate_id;
 
-        return $this->attempt(function () use ($user, $found, $input, $includedTax): void {
+        return $this->attempt(function () use ($user, $found, $input, $includedTax, $rate): void {
             $this->items->update($user, $found, self::itemData($input));
 
             if ($found->prices_include_tax !== $includedTax) {
                 $this->warnAboveMrp($found);
+            }
+
+            if ($found->prices_include_tax !== $includedTax || $found->tax_rate_id !== $rate) {
+                $this->warnInBand($found);
             }
         }, __('Item saved.'));
     }
@@ -340,7 +348,10 @@ final class ItemsController extends Controller
         ]);
         $found = Item::query()->findOrFail($item);
 
-        return $this->attempt(fn () => $this->items->addVariant($user, $found, self::variantData($input, $request), self::options($input['main_options'] ?? [])), __('Variant added.'));
+        return $this->attempt(function () use ($user, $found, $input, $request): void {
+            $added = $this->items->addVariant($user, $found, self::variantData($input, $request), self::options($input['main_options'] ?? []));
+            $this->warnInBand($found, $added->id);
+        }, __('Variant added.'));
     }
 
     public function updateVariant(Request $request, #[CurrentUser] User $user, string $variant): RedirectResponse
@@ -349,12 +360,17 @@ final class ItemsController extends Controller
         $found = ItemVariant::query()->with('item')->findOrFail($variant);
 
         $mrp = $found->mrp_paise;
+        $price = $found->sale_price_paise;
 
-        return $this->attempt(function () use ($user, $found, $input, $request, $mrp): void {
+        return $this->attempt(function () use ($user, $found, $input, $request, $mrp, $price): void {
             $this->items->updateVariant($user, $found, self::variantData($input, $request));
 
             if ($found->mrp_paise !== null && $found->mrp_paise !== $mrp) {
                 $this->warnAboveMrp($found->item, $found->id);
+            }
+
+            if ($found->sale_price_paise !== $price) {
+                $this->warnInBand($found->item, $found->id);
             }
         }, __('Variant saved.'));
     }
@@ -544,6 +560,55 @@ final class ItemsController extends Controller
 
         if ($above !== []) {
             Inertia::flash('aboveMrp', $above);
+        }
+    }
+
+    /**
+     * The change is saved; the page names each price, tax included, in the
+     * band above its tax rate's price slab, where billing charges the
+     * higher rate (ADR 0030 amendment of 22 Dec 2026). A warning, never a
+     * refusal. Variants' own prices only: a pack's price and a list's
+     * don't warn. $variantId: only that one.
+     */
+    private function warnInBand(Item $item, ?string $variantId = null): void
+    {
+        if (! $item->prices_include_tax) {
+            return;
+        }
+
+        $version = $this->rates->on($item->tax_rate_id, TaxRates::today());
+        $band = $version === null ? null : SlabBand::of(TaxTerms::of($version));
+
+        if ($band === null) {
+            return;
+        }
+
+        $variants = ItemVariant::query()
+            ->where('item_id', $item->id)
+            ->whereNull('archived_at')
+            ->when($variantId !== null, fn ($query) => $query->where('id', $variantId))
+            ->orderByDesc('is_default')
+            ->orderBy('id')
+            ->get(['id', 'is_default', 'options', 'sale_price_paise']);
+        $rows = [];
+
+        foreach ($variants as $variant) {
+            if ($band->contains($variant->sale_price_paise)) {
+                $rows[] = [
+                    'is_default' => $variant->is_default,
+                    'options' => (object) $variant->options,
+                    'pack' => null,
+                    'price_paise' => $variant->sale_price_paise,
+                    'rate' => $band->higherRate,
+                    'lower_rate' => $band->lowerRate,
+                    'lower_up_to_paise' => $band->lowerUpToPaise,
+                    'clear_from_paise' => $band->clearFromPaise,
+                ];
+            }
+        }
+
+        if ($rows !== []) {
+            Inertia::flash('inBand', $rows);
         }
     }
 
