@@ -2,6 +2,8 @@
 
 Retail POS: Laravel back office and API, offline-first counter app, GST compliance.
 
+**Proprietary.** This code is not open source. Copyright (c) 2026 Nitin Singh, all rights reserved; see [LICENSE.md](LICENSE.md). Being able to see the repository grants no right to use, copy or distribute it.
+
 ## Documents
 
 | Document | Purpose |
@@ -13,6 +15,7 @@ Retail POS: Laravel back office and API, offline-first counter app, GST complian
 | [docs/runbooks/phase0-host-checks.md](docs/runbooks/phase0-host-checks.md) | Host checks to run before the first deploy |
 | [CLAUDE.md](CLAUDE.md) | Standing rules for development sessions |
 | [CHANGELOG.md](CHANGELOG.md) | Changes by release |
+| [LICENSE.md](LICENSE.md) | Proprietary: all rights reserved |
 
 ## Repository layout
 

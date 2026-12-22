@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **`LICENSE.md`: proprietary, all rights reserved.** The README says so too. While the repository is public, seeing it grants no right to use, copy or distribute the code.
 - **Sales invoices: tables and builder (S1b, ADR 0036 amendment of 22 Dec 2026).**
   - `sales_invoices` and `sales_invoice_lines`, insert-only. Each line keeps what it was taxed at: rate version, HSN/SAC, applied rate, cess, slab, tax basis and UQC.
   - `App\Sales\InvoiceBuilder` prices a bill and refuses, by field, what a save would refuse:
