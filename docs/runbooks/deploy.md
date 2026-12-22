@@ -239,6 +239,7 @@ JetBackup in cPanel keeps backups of the home directory (including `~/apps/local
 2. cPanel → **JetBackup → Database Backups** → choose `adaptiv1_pos` and the restore point → **Restore**.
 3. Bring the schema up to the live release, if the backup is older: `php artisan migrate --database=pgsql_owner --force`
 4. Make every counter pull again from zero (ADR 0038 §4): `php artisan sync:reset --all --reason="Database restored to <restore point>"`. The restored sync sequence and snapshots no longer match what the counters hold, so without this they could miss changes.
+   - **Pushed bills (ADR 0039).** Whatever counters pushed after the restore point is gone from the server, but the counters marked it as sent. Each counter's next push shows as a sequence jump (an audit entry and a notice per counter). Until the counter app can send its entries again from a given number, list those jumps and treat the skipped numbers as unexplained gaps to check against the counters' receipts.
 5. `php artisan up`, then check `/up`.
 6. If the restore recreated the database, check its permissions again: host check H4, plus the `REVOKE CONNECT, TEMPORARY ON DATABASE adaptiv1_pos FROM PUBLIC` step (ADR 0006).
 
@@ -271,6 +272,13 @@ Keep a copy of the value in your password manager. Without it, a lost `.env` mea
 1. Deploys stop at the pepper check. Restore the value if you can.
 2. If you can't, add a new version (`V2`), set `PIN_PEPPER_VERSION=2`, and remove `V1`. The check then only warns.
 3. Ask each business's Admin to use **Reset all PINs**. It needs a password confirmation and a reason, gives every cashier a temporary PIN shown once as a printable list, and signs everyone out of the counters.
+
+## 5b. Counter bills waiting to post (ADR 0039)
+
+Counters' bills are stored and numbered when they arrive, then handed to the bill poster. Until S3 the poster leaves them waiting, and the Devices page counts them.
+
+- When S3 ships, post what waits: `php artisan sync:post-waiting` (every business) or `php artisan sync:post-waiting <tenant-id>`. It works 100 bills at a time, each in its own transaction, and prints how many were posted, waited or were held. Run it again at any time: the Posting Service's idempotency key (the bill) never posts a bill twice.
+- A bill the posting refuses is held for review on the Devices page, with an Admin notice, never dropped.
 
 ## 6. Troubleshooting
 

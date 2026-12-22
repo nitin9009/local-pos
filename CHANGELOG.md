@@ -6,6 +6,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **Counter sync: the push, first part (S7a, ADR 0039).** `POST /api/v1/sync/push` receives what a counter's outbox holds: bills, credit notes, PIN events and new customers.
+  - **A deviation from architecture §8 step 3:** a bill is stored as received and numbered on receipt, then handed to a `BillPoster`, which leaves it waiting until S3 posts it (`php artisan sync:post-waiting`). The acknowledgement means "stored and numbered".
+  - Batches are signed with the device's key over the whole body. Each entry has its UUID and its place in the device's sequence. A batch sent again gets the same answers, and nothing is stored twice.
+  - A sequence number resent with other content (a forged batch, or a PC restored from a backup) refuses the batch. The device is marked "Needs attention" on the Devices page, audited, and the Admins get a security notice. A jump is accepted, audited and noticed.
+  - Nothing a counter printed is refused. A bill whose number `record()` refuses or quarantines, a customer `PartyService` refuses, or an entry that can't be read is held in the quarantine with its reason, acknowledged, and noticed. An Admin accepts a held bill under its number or a corrected one, or rejects it with a reason; a rejected bill's number is marked cancelled (for GSTR-1 Table 13).
+  - A revoked device pushes without a token, proven by its signature, for 90 days after the revoke, and everything it sends is held. The body is capped at 1 MiB and 200 entries, and pushes are rate-limited.
+  - PIN events are audited with the device as actor, with both the device's time and the time received.
+  - Counter customers are keyed by the counter's UUID: a GSTIN on file links to that party; a phone on file creates the customer and flags a possible duplicate.
+  - The counter reports its unsent entries and its oldest unsent bill with each push and pull. The Devices page shows them with the last pull and push, bills waiting to post and entries held, and warns after an hour and after a day.
+- **The Phase 2 plan** is kept in `docs/plan/phase-2.md`, with a status row per step.
 - **Counter sync: the pull (S6, ADR 0038).** `GET /api/v1/sync/pull`, for devices with the new `sync` ability (counter tokens gain it at their next hourly refresh).
   - Every pull starts with who may sign in at the counter, in full, with PIN versions (anyone missing or changed is revoked there), and the counter's settings. Then come the changed units, tax rates, items, variants, packs, barcodes, price lists, customer groups and customers, parents first, 500 rows a page.
   - Archived rows are sent as such. Never cost or margin, and never a customer's email or address. A party that isn't a customer is sent as just that, so the counter drops it.
@@ -62,6 +72,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **The Items list names a tax rate once:** "Exempt (0%)", with a space, and "Apparel (5% up to ₹2,500 a piece, 18% above)" without the rates repeated after it, as the item form already does.
+- **ADR 0038 amended:** every customer of the business goes to each counter (revisit only for separate customer bases or a slow pull), and the counter applies pulled rows without enforcing parent-before-child order.
 - **A credit note series that would be too long now says "Credit note numbers at …"**, not "Invoice numbers at …".
 - **Counter codes may have up to 5 letters or digits** (was 4), so an invoice reads `GWL01/2627/00001`.
 - **A counter has one approved device at a time** (ADR 0022 amendment). Approving a second is refused until the first is revoked and its last numbers are recorded.

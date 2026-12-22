@@ -1,6 +1,6 @@
 # 0037. Device-issued invoice numbers
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-22 (received bills, ADR 0039)
 - Date: 2026-12-22
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md §8 (offline sync), NFR-6; CGST Rules 46 (1)(b) and 53, GSTR-1 Table 13; ADRs 0022 (devices, amended here), 0025 (settings and numbering, amended here), 0035 (web counter), 0036 (sales invoices); the Phase 2 plan, S2
@@ -100,3 +100,11 @@ All are tenant tables, insert-only for the runtime user (SELECT and INSERT; `gua
 - Resolving a quarantined number (credit the bill, re-issue it, or accept it as an exception) is a later decision. The table keeps what arrived, and resolutions will be rows of their own.
 - A handover covers the counter's series for the current financial year. An old device's bills in another series (another year, or a prefix from before a format change) are recorded normally, and still quarantined if their number was taken.
 - Revisit the 1,000 jump threshold and the 90% warning after the pilot.
+
+## Amendment (2026-12-22): received bills, corrected numbers and cancelled numbers (ADR 0039)
+
+- **`record()` is called when a bill arrives**, inside the transaction that stores the received bill (`device_bills`), before the bill is posted (ADR 0039 §1).
+- **A refused or quarantined number holds the whole bill**, stored as received with its reason, acknowledged to the counter, with a notice to the Admins. A printed bill is never lost.
+- **§5, "if the old device syncs later"**: a revoked device's bills now all go to the quarantine first (ADR 0039 §4). An Admin accepting one under its number fills its gap, as a late arrival would.
+- **`recordCorrected()`** records an accepted bill under the number it printed or a corrected one: in the counter's device series for the bill's year, and free; at or below the cutoff for a device handed over; a missing number for a device still approved.
+- **`cancel()`** marks a rejected bill's number cancelled: a `document_number_gaps` row with the reason `cancelled`, for GSTR-1 Table 13. `document_number_gaps.reason` now allows `cancelled`.

@@ -41,6 +41,14 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property CarbonImmutable|null $nonce_expires_at
  * @property CarbonImmutable|null $last_seen_at
  * @property string|null $last_seen_ip
+ * @property int|null $sync_last_seq the last entry accepted in its sequence (ADR 0039)
+ * @property CarbonImmutable|null $sync_last_push_at
+ * @property CarbonImmutable|null $sync_last_pull_at
+ * @property int|null $outbox_count bills and events waiting on the counter, as it reports
+ * @property CarbonImmutable|null $outbox_oldest_at its oldest unsent bill, by its own clock
+ * @property CarbonImmutable|null $outbox_reported_at
+ * @property string|null $attention_reason ATTENTION_SEQUENCE_CONFLICT
+ * @property CarbonImmutable|null $attention_at
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Branch $branch
@@ -65,6 +73,12 @@ class Device extends Model
     public const STATUS_REJECTED = 'rejected';
 
     public const STATUS_REVOKED = 'revoked';
+
+    /**
+     * A batch reused sequence numbers with other content: forged, or the PC
+     * was restored from a backup (ADR 0039). Revoke it and hand over.
+     */
+    public const ATTENTION_SEQUENCE_CONFLICT = 'sequence_conflict';
 
     /** Nothing is mass-assignable: DeviceEnrolments sets each field. */
     protected $guarded = ['*'];
@@ -118,6 +132,13 @@ class Device extends Model
             'revoked_at' => 'immutable_datetime',
             'nonce_expires_at' => 'immutable_datetime',
             'last_seen_at' => 'immutable_datetime',
+            'sync_last_seq' => 'integer',
+            'sync_last_push_at' => 'immutable_datetime',
+            'sync_last_pull_at' => 'immutable_datetime',
+            'outbox_count' => 'integer',
+            'outbox_oldest_at' => 'immutable_datetime',
+            'outbox_reported_at' => 'immutable_datetime',
+            'attention_at' => 'immutable_datetime',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

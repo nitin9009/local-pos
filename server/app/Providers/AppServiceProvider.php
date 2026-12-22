@@ -48,6 +48,8 @@ use App\Observers\UserObserver;
 use App\Settings\Settings;
 use App\SupportAccess\SupportContext;
 use App\SupportAccess\SupportPermissions;
+use App\Sync\Push\BillPoster;
+use App\Sync\Push\WaitingBillPoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -76,6 +78,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(AuditSource::class);
         // Settings read once per request or job (ADR 0025).
         $this->app->scoped(Settings::class);
+        // Received counter bills wait until S3 posts sales (ADR 0039).
+        $this->app->bind(BillPoster::class, WaitingBillPoster::class);
     }
 
     /**
@@ -188,6 +192,13 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(50)->by('enrol-hour:'.$request->ip()),
             // Across all addresses: bounds guessing from many IPs at once.
             Limit::perHour(300)->by('enrol-all'),
+        ]);
+
+        // Pushed batches (ADR 0039): per address, and per device named in the
+        // body (a revoked device has no token to count by).
+        RateLimiter::for('sync-push', fn (Request $request): array => [
+            Limit::perMinute(60)->by('sync-push-ip:'.$request->ip()),
+            Limit::perMinute(30)->by('sync-push-device:'.$request->string('device_id')->limit(64, '')),
         ]);
 
         RateLimiter::for('device-auth', fn (Request $request): array => [

@@ -4,6 +4,7 @@ use App\Http\Controllers\HealthController;
 use App\Http\ErrorPage;
 use App\Http\Middleware\AuthenticateCounterSession;
 use App\Http\Middleware\AuthenticateDevice;
+use App\Http\Middleware\AuthenticatePush;
 use App\Http\Middleware\EndTenancy;
 use App\Http\Middleware\EnforceAbsoluteSessionLifetime;
 use App\Http\Middleware\EnsureTenantSelected;
@@ -44,6 +45,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'tenant' => EnsureTenantSelected::class,
             // Device API routes: device:<ability> (ADR 0022).
             'device' => AuthenticateDevice::class,
+            'device.push' => AuthenticatePush::class,
             // The cashier's PIN session, after device: (ADR 0023).
             'counter.session' => AuthenticateCounterSession::class,
         ]);

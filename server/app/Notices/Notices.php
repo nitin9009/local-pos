@@ -44,6 +44,18 @@ final class Notices
     /** A counter's series reached 90% of its highest number. */
     public const NUMBERS_NEARLY_FULL = 'numbers.nearly_full';
 
+    /** Counter sync (ADR 0039): a batch reused sequence numbers with other content. */
+    public const SYNC_SEQUENCE_CONFLICT = 'sync.sequence_conflict';
+
+    /** A device's sequence jumped: entries in between never arrived. */
+    public const SYNC_SEQUENCE_JUMPED = 'sync.sequence_jumped';
+
+    /** Entries a counter pushed went to the quarantine. */
+    public const SYNC_HELD = 'sync.held';
+
+    /** A counter added a customer whose phone another party has. */
+    public const PARTIES_POSSIBLE_DUPLICATE = 'parties.possible_duplicate';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -56,6 +68,10 @@ final class Notices
         self::NUMBERS_QUARANTINED,
         self::NUMBERS_JUMPED,
         self::NUMBERS_NEARLY_FULL,
+        self::SYNC_SEQUENCE_CONFLICT,
+        self::SYNC_SEQUENCE_JUMPED,
+        self::SYNC_HELD,
+        self::PARTIES_POSSIBLE_DUPLICATE,
     ];
 
     /**

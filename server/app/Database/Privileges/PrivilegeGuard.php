@@ -80,6 +80,13 @@ class PrivilegeGuard
         'counter_handovers' => ['SELECT', 'INSERT'],
         'document_number_gaps' => ['SELECT', 'INSERT'],
         'document_number_conflicts' => ['SELECT', 'INSERT'],
+        // What counters push (ADR 0039): kept as received, decided once.
+        'sync_batches' => ['SELECT', 'INSERT'],
+        'sync_entries' => ['SELECT', 'INSERT'],
+        'sync_held_entries' => ['SELECT', 'INSERT'],
+        'sync_held_decisions' => ['SELECT', 'INSERT'],
+        'device_bills' => ['SELECT', 'INSERT'],
+        'counter_customer_links' => ['SELECT', 'INSERT'],
         // Platform masters, changed only by migration (ADR 0026).
         'gst_states' => ['SELECT'],
         'uqc_codes' => ['SELECT'],

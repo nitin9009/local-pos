@@ -91,6 +91,8 @@ it('lists items in the same number of queries for 2 items or 12', function () {
         ->where('items.0.cost_paise', 50_000)
         ->where('items.0.variants', 2)
         ->where('items.0.rate_today', '5%')
+        // The label says the rate once: the built-in name already has it.
+        ->where('items.0.tax_rate', 'GST 5%')
         ->where('next', null)
         ->where('canManage', true)
         ->where('canSeeCost', true));

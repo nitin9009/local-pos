@@ -1,6 +1,6 @@
 # 0023. Cashier PIN sign-in at a registered counter
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-22 (offline PIN events, ADR 0039)
 - Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md security table ("cashiers use a PIN on a registered counter"), §8 (offline sync); build-brief.md §5; ADRs 0004, 0014, 0015, 0017, 0018, 0021, 0022
@@ -247,3 +247,9 @@ What shapes the decision:
 - The bell in the header shows the unread count, at one query per tenant page. The page query caps rise by one for it.
 - The Notices page lists and marks only the member's own notices (`RouteAccess::SELF_SERVICE`).
 - Support access (ADR 0024) uses the same mechanism.
+
+## Amendment (2026-12-22): offline PIN events arrive by the push (ADR 0039)
+
+- §6's failures and offline sessions arrive as `pin_event` entries of the counter's push. They are audited with the device as actor and its sequence number as `cashier.pin_failed_offline`, `cashier.pin_locked_offline`, `counter_session.started_offline` and `counter_session.ended_offline`.
+- Each entry keeps **both the device's time and the server's receipt time**; the device's is marked as such and never trusted for a decision. A PIN is never sent or audited.
+- The alert for a cashier locked out offline comes with S8.

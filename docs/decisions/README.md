@@ -46,6 +46,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0036](0036-sales-invoice-tax.md) | Sales invoices: how tax and totals are worked out | Accepted |
 | [0037](0037-device-issued-numbers.md) | Device-issued invoice numbers: record, quarantine, one device per counter, handover | Accepted |
 | [0038](0038-sync-pull.md) | Sync API: what a counter pulls; the cursor, overlap window, revocations, full resync | Accepted |
+| [0039](0039-sync-push.md) | Sync API: what a counter pushes; bills stored and numbered on receipt, posting behind `BillPoster` (deviation from architecture §8 step 3), the quarantine | Accepted |
 
 ## Template
 

@@ -6,6 +6,7 @@ import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { tk, useTrans } from '@/lib/i18n';
+import { index as devicesIndex } from '@/routes/devices';
 import { index as financialYearsIndex } from '@/routes/financial-years';
 import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
@@ -228,6 +229,71 @@ function NoticeText({ notice }: { notice: Notice }) {
                           ':counter has used 90% of this year’s invoice numbers: it has reached :number, and the last is :highest. Widen the running number in the format before it runs out.',
                           numbers,
                       )}
+            </p>
+        );
+    }
+
+    // Counter sync (ADR 0039).
+    if (notice.kind === 'sync.sequence_conflict') {
+        return (
+            <p className="text-sm">
+                {t(
+                    ':device at :counter sent entries the server already has, with other content: a forged batch, or a PC restored from a backup. Its new entries are refused. Revoke it and record its last numbers.',
+                    numbers,
+                )}{' '}
+                <Link
+                    href={devicesIndex()}
+                    className="underline underline-offset-4"
+                >
+                    {t('Open Counters and devices')}
+                </Link>
+            </p>
+        );
+    }
+
+    if (notice.kind === 'sync.sequence_jumped') {
+        return (
+            <p className="text-sm">
+                {tc(
+                    ':device at :counter skipped :count entry in its sequence: it never arrived. Check the PC.|:device at :counter skipped :count entries in its sequence: they never arrived. Check the PC.',
+                    Number(notice.data.skipped ?? 0),
+                    numbers,
+                )}
+            </p>
+        );
+    }
+
+    if (notice.kind === 'sync.held') {
+        return (
+            <p className="text-sm">
+                {notice.data.revoked
+                    ? tc(
+                          ':device at :counter sent :count entry after it was revoked. It waits for an Admin to accept or reject it.|:device at :counter sent :count entries after it was revoked. They wait for an Admin to accept or reject them.',
+                          Number(notice.data.count ?? 0),
+                          numbers,
+                      )
+                    : tc(
+                          ':count entry from :device at :counter couldn’t be applied. It waits for an Admin to accept or reject it.|:count entries from :device at :counter couldn’t be applied. They wait for an Admin to accept or reject them.',
+                          Number(notice.data.count ?? 0),
+                          numbers,
+                      )}{' '}
+                <Link
+                    href={devicesIndex()}
+                    className="underline underline-offset-4"
+                >
+                    {t('Open Counters and devices')}
+                </Link>
+            </p>
+        );
+    }
+
+    if (notice.kind === 'parties.possible_duplicate') {
+        return (
+            <p className="text-sm">
+                {t(
+                    ':device at :counter added a customer whose phone number is already saved for another party. Check the customers list for a duplicate.',
+                    numbers,
+                )}
             </p>
         );
     }

@@ -1,6 +1,6 @@
 # 0038. Sync API: what a counter pulls
 
-- Status: Accepted
+- Status: Accepted, amended 2026-12-22 (§7 apply order, §8 customers decided)
 - Date: 2026-12-22
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md §8 (offline counter and synchronisation, step 4: `GET /sync/pull?since=<cursor>`), security table; ADRs 0014 (tenancy), 0021 (privilege drift and table guards), 0022 (devices), 0023 (cashier PINs, §6 offline sign-in), 0025 (settings), 0029 (parties), 0037 (device-issued numbers); the Phase 2 plan, S6
@@ -28,7 +28,7 @@ A counter bills offline from its own copy of the masters: items, prices, tax rat
 - Indexes `(tenant_id, sync_seq)` and `(tenant_id, sync_xid)` on each synced table. Both filters are integer ranges, which stay index-friendly under row-level security (ADR 0014, V5).
 - `sync_stamp` is in `PrivilegeGuard::TRIGGERS`. `db:privileges:check` reports a synced table without it, because counters would never hear of that table's changes.
 
-The synced tables are listed in `App\Sync\SyncTables`, in the order a counter applies them, parents first:
+The synced tables are listed in `App\Sync\SyncTables`, parents first. That order is a convenience, not a promise: the counter must not rely on it (§7).
 
 1. units and conversions, then tax rates and their versions;
 2. categories, brands, items, variants, packs and barcodes;
@@ -121,13 +121,18 @@ The previous release neither reads nor writes the columns, and the trigger stamp
   - Never cost or margin. Billing doesn't need them, and a device has no role to check `see_cost_and_margin` against.
   - Customers with name, registration type, GSTIN, state, customer group, phone in full (E.164; cashiers look customers up by it), credit limit and days, and when anonymised or archived. **Never their email, address, city or PIN code.** A party that isn't a customer is sent as `{"id": …, "is_customer": false}`, so the counter drops it.
 - Numbers are integers (paise), decimals are strings, timestamps are UTC ISO 8601.
-- The counter must accept a row whose parent it hasn't received yet: a parent changed during a pull comes in the next one.
+- **The counter applies pulled rows without enforcing parent-before-child order** (amendment of 22 Dec 2026). A child can arrive a pull before its parent: a parent changed during a pull comes in the next one. So the counter's local tables don't enforce foreign keys between synced rows, and a child whose parent hasn't arrived waits until it does (for example, a variant isn't sold until its item is there). Phase 2 plan, A3.
 
-### 8. Customers and companies (open)
+### 8. Customers and companies (decided 22 Dec 2026)
 
 The S6 answers asked that customers be limited to the counter's company. **A party has no company:** ADR 0029 makes one `parties` table, shared by every company in the business, like items, and no table links a party to a company. So this pull sends every customer of the business to each of its counters, which is what billing at any company's counter needs today.
 
-Limiting customers by company would need a decision first. One option is to link parties to companies, which would amend ADR 0029. Another is to send only customers with entries in the counter's company, but then a customer added at the back office wouldn't reach the counter until their first bill. It is recorded here and not decided.
+**Decision:** keep sending every customer of the business to each of its counters. Parties stay shared across companies, as ADR 0029 decides.
+
+**Revisit only if** a pilot business has several companies with separate customer bases, or the pull gets slow. The options then:
+
+- link parties to companies, which would amend ADR 0029;
+- send only customers with entries in the counter's company, but then a customer added at the back office wouldn't reach the counter until their first bill.
 
 ## Consequences
 
@@ -151,4 +156,4 @@ Limiting customers by company would need a decision first. One option is to link
 - The tombstone table, with the first synced table that deletes rows.
 - Stock snapshots and batches for the counter (§8 "Data held on the counter").
 - `POST /sync/push` (S7), signed with the device key.
-- The answer to §8.
+

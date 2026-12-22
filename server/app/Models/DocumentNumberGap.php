@@ -20,7 +20,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $series_id
  * @property int $from_seq
  * @property int $to_seq
- * @property string $reason 'lost_with_device'
+ * @property string $reason 'lost_with_device', or 'cancelled' (a rejected bill, ADR 0039)
  * @property string|null $device_id
  * @property string|null $handover_id
  * @property string $created_by
@@ -33,6 +33,9 @@ class DocumentNumberGap extends Model
     use HasUuids;
 
     public const LOST_WITH_DEVICE = 'lost_with_device';
+
+    /** A printed bill an Admin rejected from the quarantine (ADR 0039; GSTR-1 Table 13). */
+    public const CANCELLED = 'cancelled';
 
     protected $guarded = ['*'];
 

@@ -44,4 +44,10 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::get('sync/pull', [SyncController::class, 'pull'])
         ->middleware(['device:'.DeviceAbility::SYNC, 'throttle:120,1'])
         ->name('sync.pull');
+
+    // What a counter pushes (ADR 0039): signed batches. A revoked device has
+    // no token and proves itself by the signature (`device.push`).
+    Route::post('sync/push', [SyncController::class, 'push'])
+        ->middleware(['throttle:sync-push', 'device.push'])
+        ->name('sync.push');
 });

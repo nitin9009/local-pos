@@ -1,6 +1,6 @@
 # 0022. Counters and devices: sign-up, approval, keys and tokens
 
-- Status: Accepted, with the sign-up code amendment (2026-12-03), one device per counter (2026-12-22, ADR 0037) and the `sync` ability (2026-12-22, ADR 0038)
+- Status: Accepted, with the sign-up code amendment (2026-12-03), one device per counter (2026-12-22, ADR 0037), the `sync` ability (2026-12-22, ADR 0038) and signed batches (2026-12-22, ADR 0039)
 - Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md TDR-5, TDR-9, ADM-04, §8 (offline sync), security table; build-brief.md §5 (Cashier PIN only on a registered device); ADRs 0004, 0005, 0014, 0015, 0016, 0018, 0021
@@ -182,3 +182,9 @@ A counter's device numbers its bills offline (ADR 0037), so two PCs on one count
 
 - §4 said `sync` would come with the counter phase. It comes now, with the pull (`GET /api/v1/sync/pull`, ADR 0038): `DeviceAbility::SYNC`, given to counter tokens.
 - Tokens issued before this gain it at their next hourly refresh, as `pin-login` did.
+
+## Amendment (2026-12-22): signed batches and the revoked path (ADR 0039)
+
+- §7's signed batches are built: the signature covers `local-pos/sync-batch/v1`, a newline, then the whole body (tenant, device, every sequence number and every entry's content), so a batch can't be replayed under another device or altered.
+- §7, revoked while offline: a revoked device pushes to `POST /api/v1/sync/push` without a token, proven only by its batch signature against its stored key. Only a device approved once and revoked within the last 90 days is heard; anything else gets the same refusal. Everything new it sends goes to the quarantine for an Admin to accept or reject (ADR 0039 §4–5). Entries the server acknowledged before the revoke stay as they were.
+- A device that resends a sequence number with other content (a forged batch, or a PC restored from a backup) is marked as needing attention on the Devices page. Recovery is revoke and hand over.
