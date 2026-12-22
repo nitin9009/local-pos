@@ -6,6 +6,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **Sales invoice tax (S1a, ADR 0036).** `App\Sales\InvoiceMath` works out an invoice's tax and totals from plain values, with no database:
+  - gross, the line's discount and its share of the bill's discount;
+  - the rate by the value of a piece after discount, with the higher rate in the band above a price slab;
+  - CGST and SGST, or IGST, and cess, each half up per line;
+  - the total rounded by `billing.rounding`, with the difference as round-off.
+
+  `tests/Fixtures/invoice-tax.json` holds 15 cases worked out by hand, which the counter's TypeScript calculator will pass too. `TaxRateVersion::rateFor()` now shares the calculator's slab rule.
+- **Rollback runs recorded** in the deploy runbook (section 3.1): back to #104 and forward to #105 on staging on 22 Dec 2026, both clean. Phase 1's rollback criterion is met.
 - **ADR 0035: a web counter,** online only, at `/counter` in the back office. It comes after posting sales and returns (S3, S4), and before the Tauri app (A1), so billing can be tested on staging before the counter hardware arrives. Its billing screen is built once, in `packages/ui`, for both counters. Its numbers are issued by the server, and a bill is never printed unless it is saved.
 - **Pilot runbook** (`docs/runbooks/pilot.md`): what the Phase 3 pilot business must meet, starting with an AATO under ₹5 crore, because B2B e-invoices with an IRN come in Phase 5.
 - **Import packs** (Masters menu) from a CSV file, on the import framework (ADR 0033, amendment of 22 Dec 2026): a variant’s SKU, the pack’s unit and how much it holds, and optionally its barcode and price. Lines for the same item, unit and factor make one pack, each adding its variant’s barcode. A pack the item already has is skipped, saying whether the file’s price or barcodes differ. The file check refuses what the item form refuses, in the same words.

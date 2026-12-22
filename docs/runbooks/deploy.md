@@ -204,7 +204,18 @@ To redeploy the current `main` by hand, use **Actions → Deploy → Run workflo
 
 Running Rollback twice goes forward again, because the release you left becomes `previous`.
 
+**To roll forward after a test,** run Rollback again with the newer release's full SHA. It is still on the server, so no redeploy is needed.
+
 Migrations are not reversed. If a migration itself is the problem, fix it forward with a new migration in a new pull request.
+
+### 3.1 Rollback runs on staging
+
+| Date | Run | Release | Result |
+| --- | --- | --- | --- |
+| 22 Dec 2026 | Rollback #2, release `4dd232be77fcd8cceea04c9d2be87a4e286ffe21` | Forward to #105 | Succeeded in 16 s. `/up` ok. The trial balance was unchanged at ₹38,616.50 each side. |
+| 22 Dec 2026 | Rollback #1, release left empty | Back to #104 (`991f3fbdb3ccfac3db05ce37e1a59d503ba3bea6`) | Succeeded in 34 s. `/up` reported that SHA, with the database and PIN peppers ok. The old release ran on #105's schema (`stock_move_count` NOT NULL, `roles.requires_two_factor` dropped): `/stock` and `/roles` loaded correctly. |
+
+This closes Phase 1's "a deploy succeeds and rolls back cleanly" criterion: automatic rollback had already run for real on Deploy #13.
 
 ## 4. Rotate the deploy key
 
