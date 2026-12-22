@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **`LICENSE.md`: proprietary, all rights reserved.** The README says so too. While the repository is public, seeing it grants no right to use, copy or distribute the code.
 - **Sales invoice tax (S1a, ADR 0036).** `App\Sales\InvoiceMath` works out an invoice's tax and totals from plain values, with no database:
   - gross, the line's discount and its share of the bill's discount;
   - the rate by the value of a piece after discount, with the higher rate in the band above a price slab;
