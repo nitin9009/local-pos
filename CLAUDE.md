@@ -162,7 +162,9 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Show a list price both with and without tax (`TaxedPrice`, for display only; billing uses the document's date). Send margin, like cost, only where `see_cost_and_margin` allows it.
 - Sales invoices (ADR 0036):
   - Work out an invoice's tax and totals only through `App\Sales\InvoiceMath`, which stays pure (no queries): the counters run the same rules. A rule changes only with its cases in `tests/Fixtures/invoice-tax.json`.
-  - Tax is per line, each component half up to the paisa. A price that includes tax keeps its total, and the bill rounds by `billing.rounding`, with the difference to Round-off.
+  - Tax is per line, each component half up to the paisa. A price that includes tax keeps its total, and the bill rounds by `billing.rounding`, with the difference to Round-off. A bill's prices all include tax, or none do.
+  - Build a bill only through `App\Sales\InvoiceBuilder`, which refuses what a save would refuse; save it only through `App\Sales\InvoiceStore`, inside the transaction that numbers and posts it. `sales_invoices` and `sales_invoice_lines` are insert-only: an issued invoice is credited, never edited, and its lines keep what they were taxed at.
+  - A role's discount limit holds per line (its own discount plus its share of the bill's, against its gross) and for the bill.
 - Imports (ADR 0033):
   - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.
   - Imports only create, never update: a record already there is skipped, with the columns that differ.

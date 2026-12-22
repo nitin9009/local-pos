@@ -36,7 +36,7 @@ S1 is split in two, as 13a–c and 16b/16c were:
 
 - **It is a percentage or an amount for the whole bill.** A percentage is first turned into an amount: the lines' value after their own discounts, times the percentage, half up.
 - **The amount is shared over the lines by that value, exactly.** Each line takes its share rounded down. The paise left over go one each to the largest remainders, the earlier line first on a tie. The shares always add up to the bill's discount.
-- **Lines whose prices include tax and lines whose prices don't** are shared by their values as they stand. A bill rarely mixes the two, and the rule stays simple enough for both calculators to match.
+- **Lines whose prices include tax and lines whose prices don't** are shared by their values as they stand. A bill rarely mixes the two, and the rule stays simple enough for both calculators to match. *Changed on 22 Dec 2026: a bill never mixes them (amendment below).*
 
 ### 3. The bill
 
@@ -61,3 +61,74 @@ S1 is split in two, as 13a–c and 16b/16c were:
   - the Rule 46 ₹200 consolidated invoice (a possible Phase 3 setting);
   - cess beyond carrying a rate (none since 1 Feb 2026).
 - **Revisit** if a CA asks for tax worked out on the bill rather than the line. Line-wise is the common practice, and it is what GSTR-1's HSN summary adds up.
+
+## Amendment (2026-12-22): S1b, the tables and the builder
+
+Nitin reviewed S1a on 22 Dec 2026 (7 of the 15 cases checked by hand) and asked for four changes, made in S1b.
+
+### One tax basis per invoice (replaces §2's last bullet)
+
+- **An invoice's lines all have prices that include tax, or all prices before tax.** The bill's discount is shared by the lines' values, and a value with tax and one without can't be compared.
+- `InvoiceMath` throws on a mix. The builder refuses it first: "Every item on a bill must have prices that include tax, or every item prices before tax. Bill these items separately."
+- The fixture file holds valid input only, so the refusal is tested in PHP.
+
+### Slab boundaries
+
+Seven hand-worked cases join `invoice-tax.json`, for the rule "not exceeding ₹2,500":
+- ₹2,500.00 before tax takes 5%, and ₹2,500.01 takes 18%;
+- ₹2,625.00 including tax backs out to exactly ₹2,500.00 at 5%, so it takes 5%; ₹2,625.01 takes 18%;
+- a share of the bill's discount brings a piece from ₹2,501 to ₹2,496, so 5%;
+- between states, including tax, with cess, on both sides of the boundary.
+
+### The tables
+
+- **`sales_invoices`:**
+  - the counter, branch, company and financial year;
+  - the number, unique in the year across the company (Rule 46);
+  - the document date and when it was issued;
+  - the buyer's name, GSTIN and address as copied (ADR 0029 §5);
+  - the supplier's GSTIN and state, and the place of supply;
+  - the tax basis, the rounding, the bill's discount, the totals and the round-off;
+  - who issued it: a user or a device.
+- **`sales_invoice_lines` keep what each line was taxed at:**
+  - the tax rate and its version;
+  - the HSN or SAC code;
+  - the rate applied, cess, and the slab's threshold and rate above;
+  - the tax basis and the UQC;
+  - the item's name with its options, the unit, quantity, factor, price, its source and the MRP;
+  - every amount.
+
+  A later rate change or a reprint never alters an issued bill.
+- **The rules hold in the database too.** CHECKs keep:
+  - CGST equal to SGST, and IGST alone between states;
+  - each line's total equal to its taxable value plus its taxes;
+  - the invoice's total equal to its taxable value, taxes and round-off;
+  - round-off within ±50 paise.
+- **Both tables are insert-only**, like vouchers:
+  - the runtime user has SELECT and INSERT only;
+  - each has a `*_immutable` BEFORE UPDATE trigger and `guard_delete`;
+  - both triggers are in `PrivilegeGuard::TRIGGERS`.
+- **`App\Sales\InvoiceStore` saves a draft exactly as built,** only inside a transaction. Its callers are the code that numbers and posts the invoice (S3, W2, S7); nothing saves an invoice on its own.
+
+### The builder (`App\Sales\InvoiceBuilder`)
+
+It takes a bill as asked for: the invoice's UUID, the counter, the date, the lines, the customer, the bill's discount and the biller's discount limit. It refuses with translated reasons by field:
+- an archived counter, branch or company;
+- no financial year for the date;
+- a customer who isn't an active customer;
+- a registered buyer while e-invoicing applies;
+- an item, variant or pack not for sale;
+- a quantity that doesn't fit its unit's decimal places;
+- an item whose rate has no version on the date;
+- a mixed tax basis;
+- a discount above the line's or the bill's value;
+- discounts beyond the limit.
+
+The place of supply is the customer's (ADR 0029), or the company's state with no customer. Prices come from `PriceResolver` with the customer's price list, and rates from `TaxRates`. It runs a fixed number of queries, however many lines there are (tested).
+
+### Discount limits
+
+- **The role's limit applies to each line:** its own discount plus its share of the bill's discount, as a part of the line's gross. Two discounts within the limit can't add up past it.
+- **It also applies to the bill as a whole:** all discounts against all gross.
+- **A paisa of rounding is allowed.** The most a limit allows is rounded up to the paisa, because a shared or percentage discount rounds half up and may land a paisa over the exact figure. One basis point above the limit is refused (tested at the limit and one above).
+- **The limit comes from the caller:** the role's limit at the counter (`TenantAccess::limits`) or the PIN session's (`CounterSessions::limits`). A manager's approval beyond it comes with the counter PRs.

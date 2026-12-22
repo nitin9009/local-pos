@@ -65,6 +65,9 @@ class PrivilegeGuard
         'stock_moves' => ['SELECT', 'INSERT'],
         // Why stock was adjusted, written with its voucher (ADR 0032).
         'stock_adjustments' => ['SELECT', 'INSERT'],
+        // Issued invoices are credited, never edited or deleted (ADR 0036).
+        'sales_invoices' => ['SELECT', 'INSERT'],
+        'sales_invoice_lines' => ['SELECT', 'INSERT'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the
@@ -142,6 +145,8 @@ class PrivilegeGuard
         'stock_moves_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['stock_moves']],
         // Stock adjustments (ADR 0032): the reason is kept as posted.
         'stock_adjustments_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['stock_adjustments']],
+        'sales_invoices_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoices']],
+        'sales_invoice_lines_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoice_lines']],
     ];
 
     public const REQUIRED_FUNCTIONS = [

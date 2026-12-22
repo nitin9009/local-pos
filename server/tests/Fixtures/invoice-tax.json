@@ -258,7 +258,9 @@
                         "slab_threshold": null,
                         "rate_above": null
                     },
-                    "discount": { "basis_points": 1000 }
+                    "discount": {
+                        "basis_points": 1000
+                    }
                 }
             ],
             "expect": {
@@ -293,7 +295,9 @@
             "name": "a ₹10 bill discount shared by value: ₹7.50 and ₹2.50",
             "inter_state": false,
             "rounding": "1.00",
-            "bill_discount": { "paise": 1000 },
+            "bill_discount": {
+                "paise": 1000
+            },
             "lines": [
                 {
                     "quantity": "1",
@@ -367,7 +371,9 @@
             "name": "a bill discount that doesn't divide evenly: the paisa left over goes to the earlier line on a tie",
             "inter_state": false,
             "rounding": "none",
-            "bill_discount": { "paise": 100 },
+            "bill_discount": {
+                "paise": 100
+            },
             "lines": [
                 {
                     "quantity": "1",
@@ -467,7 +473,9 @@
             "name": "a 5% bill discount goes by the largest remainder, then the bill rounds down",
             "inter_state": false,
             "rounding": "1.00",
-            "bill_discount": { "basis_points": 500 },
+            "bill_discount": {
+                "basis_points": 500
+            },
             "lines": [
                 {
                     "quantity": "2",
@@ -650,7 +658,9 @@
                         "slab_threshold": 250000,
                         "rate_above": "18"
                     },
-                    "discount": { "paise": 20000 }
+                    "discount": {
+                        "paise": 20000
+                    }
                 }
             ],
             "expect": {
@@ -823,6 +833,370 @@
                 "before_rounding": 10050,
                 "round_off": 50,
                 "total": 10100
+            }
+        },
+        {
+            "name": "slab boundary: ₹2,500.00 before tax is not above the threshold, so 5%",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 250000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 250000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 250000,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 6250,
+                        "sgst": 6250,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 262500
+                    }
+                ],
+                "gross": 250000,
+                "discount": 0,
+                "taxable": 250000,
+                "cgst": 6250,
+                "sgst": 6250,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 262500,
+                "round_off": 0,
+                "total": 262500
+            }
+        },
+        {
+            "name": "slab boundary: ₹2,500.01 before tax is above it, so 18%",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 250001,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 250001,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 250001,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 22500,
+                        "sgst": 22500,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 295001
+                    }
+                ],
+                "gross": 250001,
+                "discount": 0,
+                "taxable": 250001,
+                "cgst": 22500,
+                "sgst": 22500,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 295001,
+                "round_off": -1,
+                "total": 295000
+            }
+        },
+        {
+            "name": "slab boundary: ₹2,625.00 including tax backs out to exactly ₹2,500.00 at 5%, so 5%",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 262500,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 262500,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 250000,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 6250,
+                        "sgst": 6250,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 262500
+                    }
+                ],
+                "gross": 262500,
+                "discount": 0,
+                "taxable": 250000,
+                "cgst": 6250,
+                "sgst": 6250,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 262500,
+                "round_off": 0,
+                "total": 262500
+            }
+        },
+        {
+            "name": "slab boundary: ₹2,625.01 including tax backs out to ₹2,500.01 at 5%, so 18%",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 262501,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 262501,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 222459,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 20021,
+                        "sgst": 20021,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 262501
+                    }
+                ],
+                "gross": 262501,
+                "discount": 0,
+                "taxable": 222459,
+                "cgst": 20021,
+                "sgst": 20021,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 262501,
+                "round_off": -1,
+                "total": 262500
+            }
+        },
+        {
+            "name": "slab boundary: a share of the bill discount brings ₹2,501 to ₹2,496, so 5%; the paisa left over goes to the larger remainder",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": {
+                "paise": 600
+            },
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 250100,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 49900,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 250100,
+                        "line_discount": 0,
+                        "bill_discount": 500,
+                        "taxable": 249600,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 6240,
+                        "sgst": 6240,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 262080
+                    },
+                    {
+                        "gross": 49900,
+                        "line_discount": 0,
+                        "bill_discount": 100,
+                        "taxable": 49800,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 4482,
+                        "sgst": 4482,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 58764
+                    }
+                ],
+                "gross": 300000,
+                "discount": 600,
+                "taxable": 299400,
+                "cgst": 10722,
+                "sgst": 10722,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 320844,
+                "round_off": -44,
+                "total": 320800
+            }
+        },
+        {
+            "name": "slab boundary between states, price including tax, with cess: ₹2,650.00 at 5% and 1% backs out to exactly ₹2,500.00, so 5%",
+            "inter_state": true,
+            "rounding": "none",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 265000,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "1",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 265000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 250000,
+                        "rate": "5",
+                        "cess_rate": "1",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 12500,
+                        "cess": 2500,
+                        "total": 265000
+                    }
+                ],
+                "gross": 265000,
+                "discount": 0,
+                "taxable": 250000,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 12500,
+                "cess": 2500,
+                "before_rounding": 265000,
+                "round_off": 0,
+                "total": 265000
+            }
+        },
+        {
+            "name": "slab boundary between states, price including tax, with cess: ₹2,650.01 backs out above ₹2,500, so 18%",
+            "inter_state": true,
+            "rounding": "none",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 265001,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "1",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 265001,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 222690,
+                        "rate": "18",
+                        "cess_rate": "1",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 40084,
+                        "cess": 2227,
+                        "total": 265001
+                    }
+                ],
+                "gross": 265001,
+                "discount": 0,
+                "taxable": 222690,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 40084,
+                "cess": 2227,
+                "before_rounding": 265001,
+                "round_off": 0,
+                "total": 265001
             }
         }
     ]

@@ -7,6 +7,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 
 - **`LICENSE.md`: proprietary, all rights reserved.** The README says so too. While the repository is public, seeing it grants no right to use, copy or distribute the code.
+- **Sales invoices: tables and builder (S1b, ADR 0036 amendment of 22 Dec 2026).**
+  - `sales_invoices` and `sales_invoice_lines`, insert-only. Each line keeps what it was taxed at: rate version, HSN/SAC, applied rate, cess, slab, tax basis and UQC.
+  - `App\Sales\InvoiceBuilder` prices a bill and refuses, by field, what a save would refuse:
+    - an inactive customer, or a registered buyer while e-invoicing applies;
+    - items not for sale, or quantities that don't fit their unit;
+    - a rate with no version on the date, or a mixed tax basis;
+    - discounts beyond the role's limit, per line (its own plus its share of the bill's) and for the bill.
+  - `App\Sales\InvoiceStore` saves a built invoice, for S3 to call when it posts.
+- **Seven slab boundary cases** in `invoice-tax.json`, worked out by hand. `InvoiceMath` refuses a bill that mixes prices with and without tax.
 - **Sales invoice tax (S1a, ADR 0036).** `App\Sales\InvoiceMath` works out an invoice's tax and totals from plain values, with no database:
   - gross, the line's discount and its share of the bill's discount;
   - the rate by the value of a piece after discount, with the higher rate in the band above a price slab;
