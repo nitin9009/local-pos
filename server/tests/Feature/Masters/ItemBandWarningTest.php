@@ -106,16 +106,16 @@ it('warns for a variant added or repriced in the band, that variant only', funct
 
     // Out of the band: no warning.
     session()->forget('inertia.flash_data');
-    $this->actingAs($this->admin)->put(route('items.variants.update', $variant->id), ['sale_price' => '3100'])->assertSessionHasNoErrors();
+    $this->actingAs($this->admin)->put(route('items.variants.update', $variant->id), ['options' => [['name' => 'Size', 'value' => 'XL']], 'sale_price' => '3100'])->assertSessionHasNoErrors();
     expect(bwFlash())->toBeNull();
 
     // Back into it: warned.
-    $this->actingAs($this->admin)->put(route('items.variants.update', $variant->id), ['sale_price' => '2700'])->assertSessionHasNoErrors();
+    $this->actingAs($this->admin)->put(route('items.variants.update', $variant->id), ['options' => [['name' => 'Size', 'value' => 'XL']], 'sale_price' => '2700'])->assertSessionHasNoErrors();
     expect(bwFlash())->toHaveCount(1);
 
     // The same price again, with only the MRP changed: no new warning.
     session()->forget('inertia.flash_data');
-    $this->actingAs($this->admin)->put(route('items.variants.update', $variant->id), ['sale_price' => '2700', 'mrp' => '2999'])->assertSessionHasNoErrors();
+    $this->actingAs($this->admin)->put(route('items.variants.update', $variant->id), ['options' => [['name' => 'Size', 'value' => 'XL']], 'sale_price' => '2700', 'mrp' => '2999'])->assertSessionHasNoErrors();
     expect(bwFlash())->toBeNull();
 });
 
