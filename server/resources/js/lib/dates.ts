@@ -81,3 +81,20 @@ export function formatCalendarDate(
 export function formatTime(iso: Iso, locale: string, empty = ''): string {
     return format(iso, locale, TIME, empty);
 }
+
+/**
+ * "Nov 2026" for a month ("2026-11"), such as a bill's tax period: the same
+ * month in every time zone.
+ */
+export function formatMonth(ym: Iso, locale: string, empty = ''): string {
+    if (ym === null || ym === undefined || ym === '') {
+        return empty;
+    }
+
+    return format(
+        `${ym}-01`,
+        locale,
+        { month: 'short', year: 'numeric', timeZone: 'UTC' },
+        empty,
+    );
+}

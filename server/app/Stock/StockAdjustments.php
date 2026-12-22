@@ -37,8 +37,11 @@ use LogicException;
  *  - Lines are read like opening stock's (StockLines).
  *  - Each line is valued when posted, from the branch's stock of the
  *    variant on the posting date (AdjustmentValue): the weighted average,
- *    else the saved cost. Only where neither is there may a rate be typed,
- *    and only by a role with see_cost_and_margin; otherwise it is refused.
+ *    else the saved cost. Only where neither is there, or where stock found
+ *    fills a hole below zero with no saved cost, may a rate be typed, and
+ *    only by a role with see_cost_and_margin; otherwise it is refused.
+ *  - Stock found that fills a hole below zero corrects the cost of what
+ *    went out for it, in Cost of goods sold (ADR 0040 §5).
  *  - Dated today or earlier; on a locked day only on the first open day
  *    after the lock, reported late (PostingService).
  */
@@ -222,7 +225,8 @@ final readonly class StockAdjustments
                 $below = true;
             }
 
-            if (! $needsRate && $line->valuePaise !== 0) {
+            // A rate may also correct the cost of what was sold below zero (ADR 0040 §5).
+            if ($line->valuePaise !== 0 && ! AdjustmentValue::acceptsRate($out, $quantity, $value, $milli, $cost)) {
                 $refusals->add("lines.{$i}.rate", (string) __('This item is valued from its stock on hand or its saved cost. Leave the rate empty.'));
 
                 continue;
@@ -236,11 +240,13 @@ final readonly class StockAdjustments
                 continue;
             }
 
-            $found = AdjustmentValue::of($out, $quantity, $value, $milli, $cost, $needsRate ? abs($line->valuePaise) : null)
+            $typed = $line->valuePaise === 0 ? null : abs($line->valuePaise);
+            $found = AdjustmentValue::of($out, $quantity, $value, $milli, $cost, $typed)
                 ?? throw new LogicException('A line with a rate where one is needed is valued.');
             $paise = $found[0];
+            $correction = AdjustmentValue::correction($out, $quantity, $value, $milli, $cost, $typed);
 
-            if ($paise > PostingService::MAX_PAISE) {
+            if ($paise > PostingService::MAX_PAISE || abs($correction) > PostingService::MAX_PAISE) {
                 $refusals->add("lines.{$i}.quantity", (string) __('That line is worth more than one voucher can hold. Enter it in parts.'));
 
                 continue;
@@ -252,7 +258,7 @@ final readonly class StockAdjustments
                 'quantity' => $line->entered['quantity'] ?? $line->quantity,
                 'pack_id' => $line->entered['pack_id'] ?? null,
                 'rate' => $found[1],
-            ]);
+            ], $correction);
         }
 
         if ($below) {

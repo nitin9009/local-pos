@@ -60,11 +60,12 @@ class Voucher extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    public const KINDS = ['opening', 'journal', 'reversal', 'opening_stock', 'stock_adjustment'];
+    public const KINDS = ['opening', 'journal', 'reversal', 'opening_stock', 'stock_adjustment', 'sale'];
 
     /**
      * The document number type of each kind (DocumentNumbering). Opening
-     * stock shares the opening balances' series (ADR 0032).
+     * stock shares the opening balances' series (ADR 0032). A sale carries
+     * its invoice's number (ADR 0040), so it has none.
      */
     public const NUMBER_TYPES = [
         'opening' => 'opening_voucher',

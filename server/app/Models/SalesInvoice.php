@@ -57,6 +57,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Collection<int, SalesInvoiceLine> $lines
+ * @property-read Collection<int, SalesInvoicePayment> $payments
  */
 class SalesInvoice extends Model
 {
@@ -69,6 +70,12 @@ class SalesInvoice extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(SalesInvoiceLine::class, 'invoice_id')->orderBy('line_no');
+    }
+
+    /** @return HasMany<SalesInvoicePayment, $this> */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(SalesInvoicePayment::class, 'invoice_id')->orderBy('line_no');
     }
 
     protected function performUpdate(Builder $query): never

@@ -27,6 +27,7 @@ use App\Sales\InvoiceDraft;
 use App\Sales\InvoiceRequest;
 use App\Sales\InvoiceRequestLine;
 use App\Sales\InvoiceStore;
+use App\Sales\Payment;
 use App\Settings\Gstin;
 use App\Settings\Settings;
 use App\Support\Decimal;
@@ -305,7 +306,7 @@ it('saves an invoice exactly as built, and a later rate change or a reprint neve
         $draft = ibBuild($this->counter, [new InvoiceRequestLine(ibVariant($this->soap), '2')]);
         $version = $draft->lines[0]->version;
 
-        $invoice = DB::transaction(fn () => $store->insert($draft, 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now()));
+        $invoice = DB::transaction(fn () => $store->insert($draft, 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now(), [new Payment('cash', 20_000)]));
         $line = $invoice->lines->sole();
 
         expect($invoice->total_paise)->toBe(20_000)
@@ -354,7 +355,7 @@ it('saves exempt, nil-rated and non-GST values apart from the taxable value, and
         $salt = ibItem($this->owner, 'Rock salt', 'kg', 'exempt', 2_000, true, '1006');
         $draft = ibBuild($this->counter, [new InvoiceRequestLine(ibVariant($this->soap), '1'), new InvoiceRequestLine(ibVariant($salt), '2')]);
 
-        $invoice = DB::transaction(fn () => app(InvoiceStore::class)->insert($draft, 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now()));
+        $invoice = DB::transaction(fn () => app(InvoiceStore::class)->insert($draft, 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now(), [new Payment('upi', $draft->tax->totalPaise)]));
         $lines = $invoice->lines->sortBy('line_no')->values();
 
         expect($invoice->only(['taxable_paise', 'exempt_paise', 'nil_rated_paise', 'non_gst_paise', 'total_paise']))->toBe([
@@ -375,8 +376,9 @@ it('refuses a second invoice with the same number in the year', function () {
     $this->context->run($this->tenant, function () {
         $store = app(InvoiceStore::class);
         $line = [new InvoiceRequestLine(ibVariant($this->soap), '1')];
-        DB::transaction(fn () => $store->insert(ibBuild($this->counter, $line), 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now()));
+        $paid = [new Payment('cash', 10_000)];
+        DB::transaction(fn () => $store->insert(ibBuild($this->counter, $line), 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now(), $paid));
 
-        expectSqlState('23505', fn () => $store->insert(ibBuild($this->counter, $line), 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now()));
+        expectSqlState('23505', fn () => $store->insert(ibBuild($this->counter, $line), 'C1/26-27/00001', $this->owner, null, CarbonImmutable::now(), $paid));
     });
 });

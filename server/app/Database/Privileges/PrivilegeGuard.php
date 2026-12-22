@@ -69,6 +69,9 @@ class PrivilegeGuard
         // Issued invoices are credited, never edited or deleted (ADR 0036).
         'sales_invoices' => ['SELECT', 'INSERT'],
         'sales_invoice_lines' => ['SELECT', 'INSERT'],
+        // How an invoice was paid, and what a voucher leaves for review (ADR 0040).
+        'sales_invoice_payments' => ['SELECT', 'INSERT'],
+        'voucher_flags' => ['SELECT', 'INSERT'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the
@@ -164,6 +167,11 @@ class PrivilegeGuard
         'stock_adjustments_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['stock_adjustments']],
         'sales_invoices_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoices']],
         'sales_invoice_lines_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoice_lines']],
+        // Posting a sale (ADR 0040): payments add up to the total at commit; payments and flags never change.
+        'sales_invoices_paid' => ['function' => 'check_invoice_paid', 'tables' => ['sales_invoices']],
+        'sales_invoice_payments_paid' => ['function' => 'check_invoice_paid', 'tables' => ['sales_invoice_payments']],
+        'sales_invoice_payments_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoice_payments']],
+        'voucher_flags_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['voucher_flags']],
         // What a counter pulls (ADR 0038): every insert and update gets the next sync_seq and its transaction's ID.
         'sync_stamp' => ['function' => 'stamp_sync_version', 'tables' => SyncTables::TABLES],
     ];

@@ -10,17 +10,30 @@ use App\Audit\RequestContext;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Device;
 use App\Models\FinancialYear;
 use App\Models\Godown;
+use App\Models\Item;
+use App\Models\ItemVariant;
 use App\Models\Party;
+use App\Models\SalesInvoice;
+use App\Models\SalesInvoiceLine;
+use App\Models\SalesInvoicePayment;
 use App\Models\StockMove;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
+use App\Notices\Notices;
 use App\Settings\DocumentNumbering;
+use App\Stock\AdjustmentValue;
+use App\Stock\Godowns;
+use App\Stock\Quantity;
 use App\Stock\StockAccess;
+use App\Stock\StockLedger;
 use App\Support\Decimal;
 use App\Support\FieldErrors;
+use App\Support\Ratio;
 use App\Support\Refusals;
 use App\Support\Rupees;
 use App\SupportAccess\SupportContext;
@@ -71,6 +84,12 @@ final readonly class PostingService
     /** Advisory locks on a godown's stock of a variant (holdStock). */
     private const STOCK_LOCK_CLASS = 7215;
 
+    /** The account each payment mode debits (ADR 0040 §2). */
+    private const PAYMENT_ACCOUNTS = ['cash' => 'cash', 'upi' => 'upi_clearing', 'card' => 'card_clearing', 'credit' => 'customers'];
+
+    /** Every move posted so far: opening stock meets them all (ADR 0040 §5). */
+    private const EVERY_MOVE = '9999-12-31';
+
     /** The deferred checks, run early so a refusal comes back here. */
     private const BALANCE_CHECKS = 'public.vouchers_balanced, public.voucher_lines_balanced, public.vouchers_stock_value, public.stock_moves_stock_value';
 
@@ -82,6 +101,9 @@ final readonly class PostingService
         private AuditLogger $audit,
         private DatabaseManager $db,
         private StockAccess $stock,
+        private StockLedger $ledger,
+        private Godowns $godowns,
+        private Notices $notices,
     ) {}
 
     /**
@@ -108,7 +130,7 @@ final readonly class PostingService
             $existing = $this->existing($locked, $draft->sourceType, $draft->sourceId, 'post');
 
             if ($existing !== null) {
-                return $this->sentAgain($existing, $hash, $actor);
+                return $this->sentAgain($existing, $hash, Actor::user($actor->id));
             }
 
             $years = $this->years->years($locked);
@@ -128,7 +150,7 @@ final readonly class PostingService
             $refusals->throwIfAny();
             [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
 
-            return $this->write($locked, $year, $actor, $hash, [
+            return $this->write($locked, $year, $actor, Actor::user($actor->id), $hash, [
                 'kind' => $draft->kind,
                 'document_date' => $documentDate,
                 'posting_date' => $postingDate,
@@ -170,7 +192,7 @@ final readonly class PostingService
             $existing = $this->existing($locked, $draft->sourceType, $draft->sourceId, 'post');
 
             if ($existing !== null) {
-                return $this->sentAgain($existing, $hash, $actor);
+                return $this->sentAgain($existing, $hash, Actor::user($actor->id));
             }
 
             $years = $this->years->years($locked);
@@ -188,20 +210,24 @@ final readonly class PostingService
                 throw new LogicException('Opening stock goes into godowns of its own branch.');
             }
 
-            $accounts = Account::query()->where('company_id', $locked->id)->whereIn('system_key', ['stock', 'opening_difference'])->pluck('id', 'system_key');
             $total = array_sum(array_map(fn (StockDraftLine $line): int => $line->valuePaise, $draft->stockLines));
 
             if ($total > self::MAX_PAISE) {
                 throw FieldErrors::of('lines', (string) __('The stock is worth more than one voucher can hold. Enter it in parts.'));
             }
 
-            $lines = [
-                new DraftLine((string) ($accounts['stock'] ?? throw new LogicException('The Stock account is missing.')), $total, 0),
-                new DraftLine((string) ($accounts['opening_difference'] ?? throw new LogicException('The opening difference account is missing.')), 0, $total),
-            ];
+            $moves = $this->fillingHoles($locked, $branch, $draft->stockLines);
+            $stocked = array_sum(array_map(fn (StockDraftLine $line): int => $line->valuePaise, $moves));
+            $corrected = $total - $stocked;
+            $keys = $this->systemAccounts($locked, ['stock', 'opening_difference', 'cost_of_goods_sold']);
+            $lines = self::nonZero([
+                new DraftLine($keys['stock'], $stocked, 0),
+                new DraftLine($keys['cost_of_goods_sold'], max($corrected, 0), max(-$corrected, 0)),
+                new DraftLine($keys['opening_difference'], 0, $total),
+            ]);
             [$postingDate, $year] = $this->postingDay($locked, $years, $begin, false);
 
-            return $this->write($locked, $year, $actor, $hash, [
+            $voucher = $this->write($locked, $year, $actor, Actor::user($actor->id), $hash, [
                 'kind' => 'opening_stock',
                 'document_date' => $begin,
                 'posting_date' => $postingDate,
@@ -210,7 +236,13 @@ final readonly class PostingService
                 'source_id' => $draft->sourceId,
                 'action' => 'post',
                 'reverses_voucher_id' => null,
-            ], $lines, null, $draft->stockLines);
+            ], $lines, null, $moves);
+
+            if ($voucher instanceof Voucher) {
+                $this->flagCorrections($voucher, $branch, $moves);
+            }
+
+            return $voucher;
         });
 
         return $result instanceof PostingConflict ? throw $result : $result;
@@ -250,7 +282,7 @@ final readonly class PostingService
             $existing = $this->existing($locked, $draft->sourceType, $draft->sourceId, 'post');
 
             if ($existing !== null) {
-                return $this->sentAgain($existing, $hash, $actor);
+                return $this->sentAgain($existing, $hash, Actor::user($actor->id));
             }
 
             $documentDate = TaxRates::day(trim($draft->documentDate));
@@ -268,39 +300,48 @@ final readonly class PostingService
             $this->holdStock($locked, $draft->stockLines);
             $moves = $value($postingDate);
             $total = 0;
+            $corrected = 0;
 
             foreach ($draft->stockLines as $i => $asked) {
                 $move = $moves[$i] ?? throw new LogicException('Each line asked for is valued.');
 
                 if ($move->godownId !== $asked->godownId || $move->variantId !== $asked->variantId || $move->quantity !== $asked->quantity
-                    || ($out ? $move->valuePaise > 0 : $move->valuePaise < 0)) {
-                    throw new LogicException('A valued move is the move asked for, worth something of the same sign.');
+                    || ($out ? $move->valuePaise > 0 : $move->valuePaise < 0)
+                    || ($out && $move->costOfSalesPaise !== 0)) {
+                    throw new LogicException('A valued move is the move asked for, worth something of the same sign; only a move in corrects the cost of sales.');
                 }
 
                 $total += abs($move->valuePaise);
+                $corrected += $move->costOfSalesPaise;
             }
 
             if (count($moves) !== count($draft->stockLines)) {
                 throw new LogicException('Each line asked for is valued, once.');
             }
 
-            if ($total === 0) {
+            // Found stock is credited at its whole incoming value: what went
+            // into Stock, and what corrected the cost of sales (ADR 0040 §5).
+            $against = $total + $corrected;
+
+            if ($against === 0 && $total === 0) {
                 throw FieldErrors::of('lines', (string) __('At cost, these items are worth nothing, so there is nothing to post. Check their saved costs.'));
             }
 
-            if ($total > self::MAX_PAISE) {
+            if ($total > self::MAX_PAISE || $against > self::MAX_PAISE) {
                 throw FieldErrors::of('lines', (string) __('The stock is worth more than one voucher can hold. Enter it in parts.'));
             }
 
             $other = $out ? 'stock_written_off' : 'stock_found';
-            $accounts = Account::query()->where('company_id', $locked->id)->whereIn('system_key', ['stock', $other])->pluck('id', 'system_key');
-            $stock = (string) ($accounts['stock'] ?? throw new LogicException('The Stock account is missing.'));
-            $against = (string) ($accounts[$other] ?? throw new LogicException("The {$other} account is missing."));
+            $keys = $this->systemAccounts($locked, ['stock', $other, 'cost_of_goods_sold']);
             $lines = $out
-                ? [new DraftLine($against, $total, 0), new DraftLine($stock, 0, $total)]
-                : [new DraftLine($stock, $total, 0), new DraftLine($against, 0, $total)];
+                ? [new DraftLine($keys[$other], $total, 0), new DraftLine($keys['stock'], 0, $total)]
+                : self::nonZero([
+                    new DraftLine($keys['stock'], $total, 0),
+                    new DraftLine($keys['cost_of_goods_sold'], max($corrected, 0), max(-$corrected, 0)),
+                    new DraftLine($keys[$other], 0, $against),
+                ]);
 
-            return $this->write($locked, $year, $actor, $hash, [
+            $voucher = $this->write($locked, $year, $actor, Actor::user($actor->id), $hash, [
                 'kind' => 'stock_adjustment',
                 'document_date' => $documentDate,
                 'posting_date' => $postingDate,
@@ -310,6 +351,12 @@ final readonly class PostingService
                 'action' => 'post',
                 'reverses_voucher_id' => null,
             ], $lines, null, $moves, $draft->meta);
+
+            if ($voucher instanceof Voucher) {
+                $this->flagCorrections($voucher, $branch, $moves);
+            }
+
+            return $voucher;
         });
 
         return $result instanceof PostingConflict ? throw $result : $result;
@@ -328,6 +375,11 @@ final readonly class PostingService
 
         if ($original->isReversal()) {
             throw new InvalidArgumentException((string) __('A reversal can’t be reversed. Post a new journal instead.'));
+        }
+
+        // An issued invoice is credited, never undone (ADR 0036, S4).
+        if ($original->kind === 'sale') {
+            throw new InvalidArgumentException((string) __('A sale isn’t reversed: issue a credit note against its bill instead.'));
         }
 
         $refusals = new Refusals;
@@ -374,7 +426,7 @@ final readonly class PostingService
                 $line->place_of_supply,
             ))->reversed(), $original->lines()->get()->all()));
 
-            $reversal = $this->write($locked, $year, $actor, $hash, [
+            $reversal = $this->write($locked, $year, $actor, Actor::user($actor->id), $hash, [
                 'kind' => 'reversal',
                 'document_date' => $day,
                 'posting_date' => $postingDate,
@@ -387,6 +439,105 @@ final readonly class PostingService
 
             return $reversal instanceof Voucher ? $reversal : throw $reversal;
         });
+    }
+
+    /**
+     * Posts a saved sales invoice (ADR 0040): its payments, sales by rate,
+     * output tax, round-off, and its cost moved from Stock to Cost of goods
+     * sold at weighted average, with one move out per variant. Called inside
+     * the transaction that saved and numbered the invoice, by the user or
+     * device that issued it; the caller has already decided who may bill.
+     *
+     * A bill dated in a locked period is never refused: it posts on the
+     * first open day, reported late, and the owner and Accountants are told.
+     * Nothing the caller sends changes the voucher: it is built from the
+     * stored invoice, its lines and its payments. Posting it again returns
+     * the first voucher.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function postSale(SalesInvoice $invoice, ?User $user, ?Device $device): Voucher
+    {
+        if ($this->db->connection()->transactionLevel() === 0) {
+            throw new LogicException('A sale is posted inside the transaction that saves its invoice.');
+        }
+
+        $this->refuseSupport();
+
+        $actor = match (true) {
+            $user !== null && $device === null && $invoice->created_by === $user->id => Actor::user($user->id),
+            $device !== null && $user === null && $invoice->device_id === $device->id => Actor::device($device->id),
+            default => throw new LogicException('A sale is posted by the user or the device that issued its invoice.'),
+        };
+
+        $company = Company::query()->findOrFail($invoice->company_id);
+        $branch = Branch::query()->findOrFail($invoice->branch_id);
+
+        $result = $this->db->connection()->transaction(function () use ($invoice, $user, $actor, $company, $branch): Voucher|PostingConflict {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, 'sales_invoice', $invoice->id, 'post');
+
+            // An invoice never changes, so the same one again is the first posting.
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $documentDate = $invoice->document_date->toDateString();
+            $refusals = new Refusals;
+            $day = $refusals->check('document_date', fn (): array => $this->postingDay($locked, $this->years->years($locked), $documentDate, true));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
+
+            $stored = SalesInvoice::query()->with(['lines', 'payments'])->findOrFail($invoice->id);
+            $keys = $this->systemAccounts($locked, ['cash', 'upi_clearing', 'card_clearing', 'customers', 'sales', 'output_cgst', 'output_sgst', 'output_igst', 'output_cess', 'round_off', 'cost_of_goods_sold', 'stock']);
+            [$moves, $cost, $uncosted] = $this->saleCost($locked, $branch, $stored, $postingDate, $actor);
+            $lines = self::nonZero($this->saleLines($stored, $keys, $cost));
+            $draft = new VoucherDraft('sale', 'sales_invoice', $stored->id, $documentDate, $lines, null, true, $moves);
+
+            $voucher = $this->write($locked, $year, $user, $actor, $draft->hash(), [
+                'kind' => 'sale',
+                'document_date' => $documentDate,
+                'posting_date' => $postingDate,
+                'narration' => null,
+                'source_type' => 'sales_invoice',
+                'source_id' => $stored->id,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines, null, $moves, [], $stored->number);
+
+            if (! $voucher instanceof Voucher || ! $voucher->wasRecentlyCreated) {
+                return $voucher;
+            }
+
+            $flags = array_map(fn (string $variantId): array => [
+                'flag' => VoucherFlag::SOLD_WITHOUT_COST,
+                'variant_id' => $variantId,
+                'branch_id' => $branch->id,
+                'amount_paise' => null,
+            ], $uncosted);
+            $over = $this->overCreditLimit($locked, $stored, $keys['customers']);
+
+            if ($over !== null) {
+                $flags[] = ['flag' => VoucherFlag::OVER_CREDIT_LIMIT, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => $over];
+            }
+
+            $this->writeFlags($voucher, $flags);
+
+            if ($voucher->reported_late) {
+                $this->notices->toOwnerAndAccountants(Notices::SALES_REPORTED_LATE, [
+                    'number' => $stored->number,
+                    'company' => $locked->name,
+                    'document_date' => $documentDate,
+                    // The tax period the bill belongs to: the month of its own date.
+                    'period' => substr($documentDate, 0, 7),
+                    'posting_date' => $postingDate,
+                ]);
+            }
+
+            return $voucher;
+        });
+
+        return $result instanceof PostingConflict ? throw $result : $result;
     }
 
     /**
@@ -583,6 +734,289 @@ final readonly class PostingService
             'SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(k)) FROM pg_catalog.unnest(?::text[]) AS k ORDER BY k',
             [self::STOCK_LOCK_CLASS, '{'.implode(',', $keys).'}'],
         );
+    }
+
+    /**
+     * A sale's lines, debits first (ADR 0040 §2): a line per payment mode,
+     * round-off when the bill rounds down, the cost; then sales per kind
+     * and rate, output tax per rate, round-off when it rounds up, and Stock.
+     * Lines worth nothing are left for nonZero() to drop.
+     *
+     * @param  array<string, string>  $keys  system key => account ID
+     * @return list<DraftLine>
+     */
+    private function saleLines(SalesInvoice $invoice, array $keys, int $cost): array
+    {
+        $supplyTo = $invoice->buyer_gstin !== null ? 'b2b' : 'b2c';
+        $place = $invoice->place_of_supply;
+        $paid = array_fill_keys(array_keys(self::PAYMENT_ACCOUNTS), 0);
+
+        foreach ($invoice->payments as $payment) {
+            /** @var SalesInvoicePayment $payment */
+            $paid[$payment->mode] = ($paid[$payment->mode] ?? 0) + $payment->amount_paise;
+        }
+
+        $sales = [];
+        $taxes = [];
+
+        foreach ($invoice->lines as $line) {
+            /** @var SalesInvoiceLine $line */
+            $rate = $line->tax_kind === 'taxable' ? Decimal::trim($line->tax_rate) : null;
+            $key = $line->tax_kind.'|'.($rate ?? '');
+            $sales[$key] = [$line->tax_kind, $rate, ($sales[$key][2] ?? 0) + $line->taxable_paise];
+
+            if ($rate !== null) {
+                $taxes[$rate] = [
+                    'output_cgst' => ($taxes[$rate]['output_cgst'] ?? 0) + $line->cgst_paise,
+                    'output_sgst' => ($taxes[$rate]['output_sgst'] ?? 0) + $line->sgst_paise,
+                    'output_igst' => ($taxes[$rate]['output_igst'] ?? 0) + $line->igst_paise,
+                    'output_cess' => ($taxes[$rate]['output_cess'] ?? 0) + $line->cess_paise,
+                ];
+            }
+        }
+
+        ksort($sales, SORT_STRING);
+        ksort($taxes, SORT_STRING);
+        $sold = array_sum(array_column($sales, 2));
+        $taxed = array_sum(array_map(fn (array $amounts): int => array_sum($amounts), $taxes));
+
+        // The invoice's own totals, which its database checks hold.
+        if ($sold !== $invoice->taxable_paise + $invoice->exempt_paise + $invoice->nil_rated_paise + $invoice->non_gst_paise
+            || $taxed !== $invoice->cgst_paise + $invoice->sgst_paise + $invoice->igst_paise + $invoice->cess_paise) {
+            throw new LogicException('An invoice’s lines add up to its totals.');
+        }
+
+        $lines = [];
+
+        foreach (self::PAYMENT_ACCOUNTS as $mode => $key) {
+            $lines[] = new DraftLine($keys[$key], $paid[$mode], 0, $mode === 'credit' && $paid[$mode] > 0 ? $invoice->party_id : null);
+        }
+
+        $lines[] = new DraftLine($keys['round_off'], max(-$invoice->round_off_paise, 0), 0);
+        $lines[] = new DraftLine($keys['cost_of_goods_sold'], $cost, 0);
+
+        foreach ($sales as [$kind, $rate, $amount]) {
+            $lines[] = new DraftLine($keys['sales'], 0, $amount, null, $rate, $kind, $supplyTo, $place);
+        }
+
+        foreach ($taxes as $rate => $amounts) {
+            foreach ($amounts as $key => $amount) {
+                $lines[] = new DraftLine($keys[$key], 0, $amount, null, (string) $rate, 'taxable', $supplyTo, $place);
+            }
+        }
+
+        $lines[] = new DraftLine($keys['round_off'], 0, max($invoice->round_off_paise, 0));
+        $lines[] = new DraftLine($keys['stock'], 0, $cost);
+
+        return $lines;
+    }
+
+    /**
+     * A sale's stock moves (ADR 0040 §4): one out of the branch's main
+     * godown per variant of goods, in the base unit, valued at the weighted
+     * average on the posting date, else the saved cost, else nil (sold
+     * without a cost). The stock is held first, as for adjustments.
+     *
+     * @return array{0: list<StockDraftLine>, 1: int, 2: list<string>} the moves, their cost, and the variants sold without one
+     */
+    private function saleCost(Company $company, Branch $branch, SalesInvoice $invoice, string $postingDate, Actor $actor): array
+    {
+        $kinds = Item::query()->whereIn('id', $invoice->lines->pluck('item_id')->unique()->values()->all())->pluck('kind', 'id');
+        $milli = [];
+
+        foreach ($invoice->lines as $line) {
+            /** @var SalesInvoiceLine $line */
+            if ($kinds[$line->item_id] !== 'goods') {
+                continue;
+            }
+
+            $milli[$line->variant_id] = ($milli[$line->variant_id] ?? 0)
+                + Ratio::halfUp(Decimal::scaled($line->quantity, 3), Decimal::scaled($line->factor, 3), 1000);
+        }
+
+        if ($milli === []) {
+            return [[], 0, []];
+        }
+
+        $godown = $this->godowns->main($branch, $actor);
+        $asked = array_map(fn (string $variantId): StockDraftLine => new StockDraftLine($godown->id, $variantId, Quantity::fromMilli(-$milli[$variantId]), 0), array_keys($milli));
+        $this->holdStock($company, $asked);
+
+        $costs = ItemVariant::query()->whereIn('id', array_keys($milli))->pluck('cost_paise', 'id');
+        $positions = [];
+
+        foreach ($this->ledger->onHandAt(array_keys($milli), [$branch], $postingDate) as $row) {
+            $positions[$row['variant_id']] = [$row['quantity'], $row['value_paise']];
+        }
+
+        $moves = [];
+        $cost = 0;
+        $uncosted = [];
+
+        foreach ($milli as $variantId => $quantity) {
+            [$onHand, $value] = $positions[$variantId] ?? [0, 0];
+            $saved = $costs[$variantId] ?? null;
+            $found = AdjustmentValue::of(true, $onHand, $value, $quantity, $saved === null ? null : (int) $saved);
+
+            if ($found === null) {
+                $uncosted[] = $variantId;
+            }
+
+            $paise = $found[0] ?? 0;
+            $cost += $paise;
+            $moves[] = new StockDraftLine($godown->id, $variantId, Quantity::fromMilli(-$quantity), -$paise, [
+                'quantity' => Quantity::fromMilli($quantity),
+                'pack_id' => null,
+                'rate' => $found[1] ?? 'none',
+            ]);
+        }
+
+        if ($cost > self::MAX_PAISE) {
+            throw new LogicException('A sale’s cost fits in one voucher.');
+        }
+
+        return [$moves, $cost, $uncosted];
+    }
+
+    /**
+     * How far a credit sale took its customer over their credit limit, once
+     * posted, or null: never refused, only flagged (the counter enforces the
+     * limit, ADR 0040 §3). One query on the party's lines.
+     */
+    private function overCreditLimit(Company $company, SalesInvoice $invoice, string $customersId): ?int
+    {
+        $credit = (int) $invoice->payments->where('mode', 'credit')->sum('amount_paise');
+
+        if ($credit === 0 || $invoice->party_id === null) {
+            return null;
+        }
+
+        $limit = Party::query()->whereKey($invoice->party_id)->value('credit_limit_paise');
+
+        if ($limit === null) {
+            return null;
+        }
+
+        $row = VoucherLine::query()
+            ->where('company_id', $company->id)
+            ->where('party_id', $invoice->party_id)
+            ->where('account_id', $customersId)
+            ->selectRaw('coalesce(sum(debit_paise), 0) - coalesce(sum(credit_paise), 0) AS balance')
+            ->toBase()
+            ->first();
+        $balance = is_object($row) ? (int) ((array) $row)['balance'] : 0;
+
+        return $balance > (int) $limit ? $balance - (int) $limit : null;
+    }
+
+    /**
+     * Opening stock's moves, meeting every move posted so far at the branch
+     * (ADR 0040 §5): a line that fills a hole below zero is worth its value
+     * less the correction, which goes to Cost of goods sold. Two lines of
+     * one variant: the second meets what the first leaves. The stock is
+     * held first.
+     *
+     * @param  list<StockDraftLine>  $lines
+     * @return list<StockDraftLine>
+     */
+    private function fillingHoles(Company $company, Branch $branch, array $lines): array
+    {
+        $this->holdStock($company, $lines);
+        $variantIds = array_values(array_unique(array_map(fn (StockDraftLine $line): string => $line->variantId, $lines)));
+        $positions = [];
+
+        foreach ($this->ledger->onHandAt($variantIds, [$branch], self::EVERY_MOVE) as $row) {
+            $positions[$row['variant_id']] = [$row['quantity'], $row['value_paise']];
+        }
+
+        $moves = [];
+
+        foreach ($lines as $line) {
+            [$quantity, $value] = $positions[$line->variantId] ?? [0, 0];
+            $milli = Decimal::scaled(ltrim($line->quantity, '-'), 3);
+            $correction = AdjustmentValue::holeCorrection($quantity, $value, $milli, $line->valuePaise);
+            $moves[] = new StockDraftLine($line->godownId, $line->variantId, $line->quantity, $line->valuePaise - $correction, $line->entered, $correction);
+            $positions[$line->variantId] = [$quantity + $milli, $value + $line->valuePaise - $correction];
+        }
+
+        return $moves;
+    }
+
+    /**
+     * Flags each variant whose move in corrected the cost of sales, with
+     * the amount (ADR 0040 §6).
+     *
+     * @param  list<StockDraftLine>  $moves
+     */
+    private function flagCorrections(Voucher $voucher, Branch $branch, array $moves): void
+    {
+        $corrected = [];
+
+        foreach ($moves as $move) {
+            $corrected[$move->variantId] = ($corrected[$move->variantId] ?? 0) + $move->costOfSalesPaise;
+        }
+
+        $flags = [];
+
+        foreach ($corrected as $variantId => $amount) {
+            if ($amount !== 0) {
+                $flags[] = ['flag' => VoucherFlag::COST_CORRECTED, 'variant_id' => (string) $variantId, 'branch_id' => $branch->id, 'amount_paise' => $amount];
+            }
+        }
+
+        $this->writeFlags($voucher, $flags);
+    }
+
+    /**
+     * Writes a new voucher's flags, never a voucher found already posted.
+     *
+     * @param  list<array{flag: string, variant_id: string|null, branch_id: string|null, amount_paise: int|null}>  $flags
+     */
+    private function writeFlags(Voucher $voucher, array $flags): void
+    {
+        if ($flags === [] || ! $voucher->wasRecentlyCreated) {
+            return;
+        }
+
+        $now = CarbonImmutable::now();
+
+        VoucherFlag::query()->insert(array_map(fn (array $flag): array => [
+            'id' => (string) Str::uuid7(),
+            'tenant_id' => $voucher->tenant_id,
+            'voucher_id' => $voucher->id,
+            ...$flag,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $flags));
+    }
+
+    /**
+     * The company's built-in accounts by key: one query.
+     *
+     * @param  list<string>  $keys
+     * @return array<string, string> system key => account ID
+     */
+    private function systemAccounts(Company $company, array $keys): array
+    {
+        $found = Account::query()->where('company_id', $company->id)->whereIn('system_key', $keys)->pluck('id', 'system_key');
+        $accounts = [];
+
+        foreach ($keys as $key) {
+            $accounts[$key] = (string) ($found[$key] ?? throw new LogicException("The {$key} account is missing."));
+        }
+
+        return $accounts;
+    }
+
+    /**
+     * Lines worth something: a voucher has no line of nil.
+     *
+     * @param  list<DraftLine>  $lines
+     * @return list<DraftLine>
+     */
+    private static function nonZero(array $lines): array
+    {
+        return array_values(array_filter($lines, fn (DraftLine $line): bool => $line->debitPaise > 0 || $line->creditPaise > 0));
     }
 
     /**
@@ -783,13 +1217,14 @@ final readonly class PostingService
      * @param  list<DraftLine>  $lines
      * @param  list<StockDraftLine>  $stockLines
      * @param  array<string, string|null>  $meta
+     * @param  string|null  $number  the document's own number (a sale's is its invoice's); otherwise the next in the kind's company series
      */
-    private function write(Company $company, FinancialYear $year, User $actor, string $hash, array $values, array $lines, ?Voucher $reverses = null, array $stockLines = [], array $meta = []): Voucher|PostingConflict
+    private function write(Company $company, FinancialYear $year, ?User $user, Actor $actor, string $hash, array $values, array $lines, ?Voucher $reverses = null, array $stockLines = [], array $meta = [], ?string $number = null): Voucher|PostingConflict
     {
         $connection = $this->db->connection();
 
         try {
-            return $connection->transaction(function () use ($connection, $company, $year, $actor, $hash, $values, $lines, $reverses, $stockLines, $meta): Voucher {
+            return $connection->transaction(function () use ($connection, $company, $year, $user, $actor, $hash, $values, $lines, $reverses, $stockLines, $meta, $number): Voucher {
                 // Whatever moves stock waits for a stock adjustment valuing it.
                 $this->holdStock($company, $stockLines);
                 $now = CarbonImmutable::now();
@@ -799,14 +1234,14 @@ final readonly class PostingService
                     ...$values,
                     'company_id' => $company->id,
                     'financial_year_id' => $year->id,
-                    'number' => $this->numbers->issueForCompany($company, Voucher::NUMBER_TYPES[$values['kind']], CarbonImmutable::parse($values['posting_date'], TaxRates::TIMEZONE)),
+                    'number' => $number ?? $this->numbers->issueForCompany($company, Voucher::NUMBER_TYPES[$values['kind']], CarbonImmutable::parse($values['posting_date'], TaxRates::TIMEZONE)),
                     'reported_late' => $values['posting_date'] > $values['document_date'],
                     'content_hash' => $hash,
                     'line_count' => count($lines),
                     // Moves added to the voucher later are refused (ADR 0032 §1).
                     'stock_move_count' => count($stockLines),
                     'total_paise' => $total,
-                    'posted_by' => $actor->id,
+                    'posted_by' => $user?->id,
                     'posted_at' => $now,
                 ]);
                 $voucher->save();
@@ -893,11 +1328,12 @@ final readonly class PostingService
                             'quantity' => $line->quantity,
                             'value_paise' => $line->valuePaise,
                             ...($line->entered === null ? [] : ['entered' => $line->entered]),
+                            ...($line->costOfSalesPaise === 0 ? [] : ['cost_of_sales_paise' => $line->costOfSalesPaise]),
                         ], $stockLines)]),
                         ...($meta === [] ? [] : ['meta' => $meta]),
                     ],
                     RequestContext::fromRequest(request()),
-                    Actor::user($actor->id),
+                    $actor,
                 );
 
                 return $voucher;
@@ -925,7 +1361,7 @@ final readonly class PostingService
      * The same document again: the first posting when the content matches;
      * otherwise a conflict, logged and audited (no party data in either).
      */
-    private function sentAgain(Voucher $existing, string $hash, User $actor): Voucher|PostingConflict
+    private function sentAgain(Voucher $existing, string $hash, Actor $actor): Voucher|PostingConflict
     {
         if (hash_equals($existing->content_hash, $hash)) {
             return $existing;
@@ -940,7 +1376,7 @@ final readonly class PostingService
             'source_type' => $existing->source_type,
             'source_id' => $existing->source_id,
             'content_hash' => $hash,
-        ], RequestContext::fromRequest(request()), Actor::user($actor->id));
+        ], RequestContext::fromRequest(request()), $actor);
 
         return new PostingConflict($existing);
     }

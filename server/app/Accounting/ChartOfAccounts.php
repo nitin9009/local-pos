@@ -80,6 +80,9 @@ final class ChartOfAccounts
         // Stock adjustments (ADR 0032): written off with a reason, or found.
         'stock_written_off' => ['Stock written off', 'indirect_expenses'],
         'stock_found' => ['Stock found', 'indirect_incomes'],
+        // Posting a sale (ADR 0040): each sale's cost, and cess on what is sold.
+        'cost_of_goods_sold' => ['Cost of goods sold', 'direct_expenses'],
+        'output_cess' => ['Output cess', 'duties_taxes'],
         'output_cgst' => ['Output CGST', 'duties_taxes'],
         'output_sgst' => ['Output SGST', 'duties_taxes'],
         'output_igst' => ['Output IGST', 'duties_taxes'],
