@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
 import {
     approve,
+    handover,
     index as devicesIndex,
     reject,
     revoke,
@@ -47,6 +48,9 @@ type Device = {
     signed_up_at: string | null;
     approved_by: string | null;
     reason: string | null;
+    awaits_handover: boolean;
+    /** Only for someone who may record the handover (ADR 0037). */
+    handover: { invoice_example: string; credit_note_example: string } | null;
 };
 
 type Props = {
@@ -83,6 +87,7 @@ export default function DevicesIndex({
     const ended = devices.filter(
         (device) => device.status === 'revoked' || device.status === 'rejected',
     );
+    const replaced = devices.filter((device) => device.awaits_handover);
 
     return (
         <>
@@ -124,6 +129,35 @@ export default function DevicesIndex({
                                             key={device.id}
                                             device={device}
                                             confirmLength={confirmLength}
+                                        />
+                                    ))}
+                                </ul>
+                            </section>
+                        )}
+
+                        {replaced.length > 0 && (
+                            <section
+                                aria-labelledby="replaced-heading"
+                                className="grid gap-4"
+                            >
+                                <h2
+                                    id="replaced-heading"
+                                    className="text-lg font-semibold"
+                                >
+                                    {t(
+                                        'Replaced PCs: record their last numbers',
+                                    )}
+                                </h2>
+                                <p className="text-sm text-muted-foreground">
+                                    {t(
+                                        'A replaced PC may have printed bills it never sent. Before its counter gets a new device, an Admin enters the last numbers on its receipts, or confirms that nothing is missing. The new device starts after them.',
+                                    )}
+                                </p>
+                                <ul className="grid gap-4">
+                                    {replaced.map((device) => (
+                                        <ReplacedDevice
+                                            key={device.id}
+                                            device={device}
                                         />
                                     ))}
                                 </ul>
@@ -360,6 +394,117 @@ function EndedDevice({ device }: { device: Device }) {
     );
 }
 
+function ReplacedDevice({ device }: { device: Device }) {
+    const { t } = useTrans();
+    const form = device.handover;
+
+    return (
+        <li className="grid gap-4 rounded-xl border p-4">
+            <DeviceTitle device={device} />
+            {form === null ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t(
+                        'Waiting for an Admin to record the last numbers this PC printed.',
+                    )}
+                </p>
+            ) : (
+                <Form
+                    noValidate
+                    {...handover.form(device.id)}
+                    options={{ preserveScroll: true }}
+                    className="grid gap-3"
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            <FormErrors />
+                            <div className="grid gap-2">
+                                <Label htmlFor={`last-invoice-${device.id}`}>
+                                    {t('Last invoice number on its receipts')}
+                                </Label>
+                                <Input
+                                    id={`last-invoice-${device.id}`}
+                                    name="last_invoice"
+                                    maxLength={16}
+                                    autoComplete="off"
+                                    aria-describedby={`last-invoice-${device.id}-hint`}
+                                />
+                                <p
+                                    id={`last-invoice-${device.id}-hint`}
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    {t('Like :example', {
+                                        example: form.invoice_example,
+                                    })}
+                                </p>
+                                <InputError
+                                    id={`last-invoice-${device.id}-error`}
+                                    message={errors.last_invoice}
+                                />
+                            </div>
+                            <div className="grid gap-2">
+                                <Label
+                                    htmlFor={`last-credit-note-${device.id}`}
+                                >
+                                    {t(
+                                        'Last credit note number on its receipts',
+                                    )}
+                                </Label>
+                                <Input
+                                    id={`last-credit-note-${device.id}`}
+                                    name="last_credit_note"
+                                    maxLength={16}
+                                    autoComplete="off"
+                                    aria-describedby={`last-credit-note-${device.id}-hint`}
+                                />
+                                <p
+                                    id={`last-credit-note-${device.id}-hint`}
+                                    className="text-sm text-muted-foreground"
+                                >
+                                    {t('Like :example', {
+                                        example: form.credit_note_example,
+                                    })}
+                                </p>
+                                <InputError
+                                    id={`last-credit-note-${device.id}-error`}
+                                    message={errors.last_credit_note}
+                                />
+                            </div>
+                            <div className="flex items-start gap-2">
+                                <input
+                                    id={`nothing-missing-${device.id}`}
+                                    type="checkbox"
+                                    name="nothing_missing"
+                                    value="1"
+                                    className="mt-0.5 size-4"
+                                />
+                                <label
+                                    htmlFor={`nothing-missing-${device.id}`}
+                                    className="text-sm"
+                                >
+                                    {t(
+                                        'For any number left blank, nothing is missing: the server has every bill this PC printed.',
+                                    )}
+                                </label>
+                            </div>
+                            <div>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    disabled={processing}
+                                >
+                                    {t('Record the last numbers of :name', {
+                                        name: device.name,
+                                    })}
+                                </Button>
+                            </div>
+                        </>
+                    )}
+                </Form>
+            )}
+        </li>
+    );
+}
+
 function DeviceTitle({ device }: { device: Device }) {
     const { t } = useTrans();
 
@@ -514,13 +659,13 @@ function CountersSection({
                         />
                         <Label htmlFor="counter-code">
                             {t(
-                                'Counter code for invoice numbers (optional, up to 4 letters or digits)',
+                                'Counter code for invoice numbers (optional, up to 5 letters or digits)',
                             )}
                         </Label>
                         <Input
                             id="counter-code"
                             name="code"
-                            maxLength={4}
+                            maxLength={5}
                             className="max-w-24 font-mono uppercase"
                         />
                         <InputError
@@ -613,7 +758,7 @@ function CounterRow({ counter }: { counter: Counter }) {
                                 <Input
                                     id={`code-${counter.id}`}
                                     name="code"
-                                    maxLength={4}
+                                    maxLength={5}
                                     defaultValue={counter.code ?? ''}
                                     className="w-20 font-mono uppercase"
                                 />

@@ -12,6 +12,7 @@ use App\Models\Counter;
 use App\Models\Device;
 use App\Models\User;
 use App\Settings\SeriesCheck;
+use App\Settings\SeriesFormat;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
 use InvalidArgumentException;
@@ -146,8 +147,8 @@ final readonly class CounterService
     {
         $code = strtoupper(trim($code));
 
-        if (preg_match('/^[A-Z0-9]{1,4}$/', $code) !== 1) {
-            throw new InvalidArgumentException((string) __('A counter code is 1 to 4 letters or digits.'));
+        if (preg_match('/^[A-Z0-9]{1,'.SeriesFormat::MAX_COUNTER_CODE.'}$/', $code) !== 1) {
+            throw new InvalidArgumentException((string) __('A counter code is 1 to 5 letters or digits.'));
         }
 
         return $code;

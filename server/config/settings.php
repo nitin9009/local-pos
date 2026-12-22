@@ -57,6 +57,19 @@ return [
             'counter' => true,
         ],
 
+        // CGST Rule 53: credit notes have their own consecutive series
+        // (ADR 0037). "R" for return; the printed title says "Credit note".
+        'billing.credit_note_series_format' => [
+            'label' => 'Credit note number format',
+            'group' => 'billing',
+            'type' => 'series_format',
+            'default' => '{CTR}/R{FY}/{SEQ:4}',
+            'scopes' => ['company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+            'counter' => true,
+        ],
+
         'billing.rounding' => [
             'label' => 'Round bill totals to',
             'group' => 'billing',

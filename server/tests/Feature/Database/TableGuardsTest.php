@@ -61,7 +61,7 @@ it('guards every table in public against TRUNCATE', function () {
 it('guards the never-delete tables against DELETE', function () {
     $triggers = triggersByTable();
 
-    expect(TableGuards::NEVER_DELETE)->toBe(['users', 'tenants', 'memberships', 'roles', 'permissions', 'tenant_invitations', 'member_invitations', 'counters', 'devices', 'device_enrolments', 'cashier_pins', 'pin_peppers', 'support_sessions', 'support_elevations', 'platform_settings', 'document_series', 'document_numbers', 'gst_states', 'uqc_codes', 'units', 'unit_conversions', 'tax_rates', 'tax_rate_versions', 'hsn_codes', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals', 'item_categories', 'brands', 'items', 'item_variants', 'item_packs', 'item_barcodes', 'customer_groups', 'parties', 'price_lists', 'price_list_prices', 'companies', 'branches', 'financial_years', 'account_groups', 'accounts', 'vouchers', 'voucher_lines', 'stock_moves', 'stock_adjustments', 'sales_invoices', 'sales_invoice_lines']);
+    expect(TableGuards::NEVER_DELETE)->toBe(['users', 'tenants', 'memberships', 'roles', 'permissions', 'tenant_invitations', 'member_invitations', 'counters', 'devices', 'device_enrolments', 'cashier_pins', 'pin_peppers', 'support_sessions', 'support_elevations', 'platform_settings', 'document_series', 'document_numbers', 'gst_states', 'uqc_codes', 'units', 'unit_conversions', 'tax_rates', 'tax_rate_versions', 'hsn_codes', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals', 'item_categories', 'brands', 'items', 'item_variants', 'item_packs', 'item_barcodes', 'customer_groups', 'parties', 'price_lists', 'price_list_prices', 'companies', 'branches', 'financial_years', 'account_groups', 'accounts', 'vouchers', 'voucher_lines', 'stock_moves', 'stock_adjustments', 'sales_invoices', 'sales_invoice_lines', 'counter_handovers', 'document_number_gaps', 'document_number_conflicts']);
 
     foreach (TableGuards::NEVER_DELETE as $table) {
         expect($triggers[$table] ?? [])->toContain('guard_delete');
@@ -81,6 +81,7 @@ it('pins the trigger allowlist', function () {
         'financial_years_default_books_begin_on',
         'memberships_sync_directory',
         'document_numbers_immutable',
+        'document_series_fixed',
         'tax_rate_versions_frozen',
         'tax_rate_versions_not_backdated',
         'vouchers_balanced',
@@ -140,7 +141,7 @@ it('never leaves a write the runtime user may not make to its missing grant alon
 
     expect($grantsAlone)->toBe([])
         ->and(TableGuards::OWNER_WRITES)->toBe(['migrations', 'tenants', 'user_tenant_directory', 'gst_states', 'uqc_codes', 'hsn_codes'])
-        ->and(TableGuards::NEVER_UPDATE)->toBe(['device_enrolments', 'pin_peppers', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals']);
+        ->and(TableGuards::NEVER_UPDATE)->toBe(['device_enrolments', 'pin_peppers', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals', 'counter_handovers', 'document_number_gaps', 'document_number_conflicts']);
 });
 
 it('stops the runtime role inserting into or updating guarded tables while cPanel has re-granted everything', function () {

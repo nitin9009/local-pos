@@ -1,6 +1,6 @@
 # 0022. Counters and devices: sign-up, approval, keys and tokens
 
-- Status: Accepted
+- Status: Accepted, with the sign-up code amendment (2026-12-03) and one device per counter (2026-12-22, ADR 0037)
 - Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md TDR-5, TDR-9, ADM-04, §8 (offline sync), security table; build-brief.md §5 (Cashier PIN only on a registered device); ADRs 0004, 0005, 0014, 0015, 0016, 0018, 0021
@@ -165,3 +165,15 @@ Facts that shape the decision:
 **Consequences.**
 - **Grant drift:** while cPanel's re-grant is in effect, the runtime user could read the table again, for up to 5 minutes until `db:privileges:check --repair` revokes it. This is the same window as for every table (ADR 0021). The HMAC keeps the hashes useless without the application key.
 - **Tests:** tests that read `device_enrolments` directly move to the functions in the contract step.
+
+## Amendment (2026-12-22): one device per counter, and the handover (ADR 0037)
+
+A counter's device numbers its bills offline (ADR 0037), so two PCs on one counter would print the same numbers.
+
+- **One approved device per counter.** Approving a device is refused while its counter has another approved device. The counter's row is locked, so two approvals can't both pass. This replaces §2's "the old one is revoked" as the way to swap: the old one must be revoked first.
+- **The handover.** Before a replacement is approved, an Admin records the last invoice and credit note numbers the revoked PC printed, from its receipts, or confirms nothing is missing.
+  - It needs the new permission `devices.handover`, which only the Admin role may hold (`permissions.admin_only`).
+  - It is audited as `device.handed_over`.
+  - The Devices page lists revoked PCs that wait for it, with the form for those who may record it.
+  - The new device starts after those numbers. If the old device syncs later, its bills up to them fill gaps, and those above them go to the quarantine.
+- **§7, revoked while offline:** this fixes what happens to a revoked device's numbers. How its batches are accepted still comes with the sync design (S7).

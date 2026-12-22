@@ -24,6 +24,9 @@ final class SeriesFormat
 {
     public const MAX_LENGTH = 16;
 
+    /** A counter code's longest length (ADR 0037): "GWL01/R2627/0001" is 16. */
+    public const MAX_COUNTER_CODE = 5;
+
     private const TOKEN = '/\{(FY|FY:-|BR|CTR|SEQ:(\d{1,2}))\}/';
 
     /**
@@ -100,6 +103,21 @@ final class SeriesFormat
      */
     public static function assertFits(string $format, int $longestBranchCode, int $longestCounterCode): void
     {
+        $length = self::longest($format, $longestBranchCode, $longestCounterCode);
+
+        if ($length > self::MAX_LENGTH) {
+            throw new InvalidArgumentException((string) __('Invoice numbers in this format can reach :length characters; the GST limit is 16. Shorten the format or the codes it uses.', ['length' => $length]));
+        }
+    }
+
+    /**
+     * The length of the longest number the format can make: the highest
+     * running number, with the longest branch and counter codes.
+     *
+     * @throws InvalidArgumentException with a translated reason
+     */
+    public static function longest(string $format, int $longestBranchCode, int $longestCounterCode): int
+    {
         $length = 0;
         foreach (self::parse($format) as [$kind, $text]) {
             $length += match ($kind) {
@@ -112,9 +130,7 @@ final class SeriesFormat
             };
         }
 
-        if ($length > self::MAX_LENGTH) {
-            throw new InvalidArgumentException((string) __('Invoice numbers in this format can reach :length characters; the GST limit is 16. Shorten the format or the codes it uses.', ['length' => $length]));
-        }
+        return $length;
     }
 
     /**

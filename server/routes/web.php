@@ -94,6 +94,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('devices/{device}/approve', [DevicesController::class, 'approve'])->whereUuid('device')->middleware('throttle:20,1')->name('approve');
             Route::post('devices/{device}/reject', [DevicesController::class, 'reject'])->whereUuid('device')->name('reject');
             Route::post('devices/{device}/revoke', [DevicesController::class, 'revoke'])->whereUuid('device')->name('revoke');
+            Route::post('devices/{device}/handover', [DevicesController::class, 'handover'])->whereUuid('device')->name('handover');
         });
 
         // The member's own notices (ADR 0023 amendment): self-service.

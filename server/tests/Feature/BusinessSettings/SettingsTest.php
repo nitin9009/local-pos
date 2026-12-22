@@ -53,7 +53,7 @@ it('has a sound catalogue whose defaults pass their own validation', function ()
     foreach ($catalogue->all() as $key => $definition) {
         $rules = $catalogue->rules($definition);
         if ($definition['type'] === 'series_format') {
-            expect(fn () => SeriesFormat::assertFits($definition['default'], 10, 4))->not->toThrow(InvalidArgumentException::class);
+            expect(fn () => SeriesFormat::assertFits($definition['default'], 10, SeriesFormat::MAX_COUNTER_CODE))->not->toThrow(InvalidArgumentException::class);
         }
 
         expect(Validator::make(['value' => $definition['default']], $rules)->passes())->toBeTrue("{$key}: its default fails its own rules");

@@ -1,6 +1,6 @@
 # 0025. Settings: typed definitions, scoped values, one resolver
 
-- Status: Accepted, with the document numbering amendment (2026-12-06), immutable issued numbers (2026-12-08), and the invoice and state-list amendment (2026-12-08)
+- Status: Accepted, with the document numbering amendment (2026-12-06), immutable issued numbers (2026-12-08), the invoice and state-list amendment (2026-12-08), and device-issued numbers (2026-12-22, ADR 0037)
 - Date: 2026-12-08
 - Deciders: Nitin (product owner)
 - Relates to: build-brief.md §4 ("Nothing a business would reasonably want to change is hard-coded"), §5 (setup wizard), §6, PR-10 in the milestone plan; architecture.md ADM-06, the caching row ("per-tenant masters … cached … invalidated on change"), §8 (offline sync); ADRs 0001, 0003, 0014, 0015, 0018, 0019, 0022, 0024
@@ -205,6 +205,20 @@ Agreed in the PR-11 plan review (ADR 0026):
 
   Until then, `document_numbers` has no link column, and nothing in the application issues numbers.
 - **The GST state list moved.** It was `config/gst.php`, which §5 used for the GSTIN's state code. It is now the platform table `gst_states` (ADR 0026 §1), and `companies.state_code` references it. Codes 25 and 28 are marked legacy: companies that have them keep them, and new or changed companies can't choose them. 96 Foreign Country is a place of supply only.
+
+## Amendment (2026-12-22): device-issued numbers and credit notes (ADR 0037)
+
+- **Two ways to number a series.**
+  - `issue()` stays for server documents and web counters.
+  - A counter's device numbers its own bills offline, and the server records each number it printed through `DocumentNumbering::record()`, inside the transaction that saves the bill.
+  - `document_series.mode` says which way a series is numbered, and each call refuses the other kind. See ADR 0037 for what `record()` accepts, refuses and quarantines.
+- **Credit notes** are numbered by `billing.credit_note_series_format`, default `{CTR}/R{FY}/{SEQ:4}` (CGST Rule 53).
+- **Counter codes** are up to 5 letters or digits (Question 5 said 4), so `GWL01/R2627/0001` fits in 16 characters.
+- **`SeriesCheck`** (§5) now:
+  - checks both formats;
+  - judges length by the longest counter and branch codes in the company, with the highest running number;
+  - refuses a credit note prefix that overlaps an invoice prefix.
+- **A series only moves forward:** the `document_series_fixed` trigger refuses any change but a higher last number.
 
 ## Questions for Nitin (my default in brackets)
 

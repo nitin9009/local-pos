@@ -7,6 +7,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added
 
 - **`LICENSE.md`: proprietary, all rights reserved.** The README says so too. While the repository is public, seeing it grants no right to use, copy or distribute the code.
+- **Device-issued invoice and credit note numbers (S2, ADR 0037).** A counter's device prints its own numbers offline; the server records them and never refuses what a printed bill carries.
+  - `DocumentNumbering::record()` accepts the next or a later number (the gap is kept), an earlier missing number as a late arrival that fills its gap, and the same bill sent again (answered with its first record). It refuses a number from another financial year than the bill's date, another counter's prefix or a malformed number.
+  - A number already recorded for another bill, or printed by a replaced PC after its handover, goes to the quarantine (`document_number_conflicts`) with an Admin notice and an audit entry. A jump of more than 1,000 is accepted, audited and noticed. A series nearing 90% of its highest number sends one notice.
+  - A series is issued by the server or recorded from a device (`document_series.mode`), and only moves forward (`document_series_fixed` trigger).
+  - **Credit notes** get their own format, `billing.credit_note_series_format`, by default `{CTR}/R{FY}/{SEQ:4}` (`GWL01/R2627/0001`, 16 characters). `SeriesCheck` now measures every format with the company's longest counter code and refuses a credit note prefix that overlaps an invoice prefix (CGST Rule 53).
+  - **Replacing a counter PC:** after the old device is revoked, an Admin records the last numbers its receipts show, or confirms none are missing, on the Devices page (`devices.handover`, Admin only, audited). The skipped range is kept as a gap "lost with device X", with its reason, for GSTR-1 Table 13. If the old PC later syncs, bills up to that number fill their gaps and later ones are quarantined.
+  - `NumberGaps` reads a year's gaps by counter, with their reasons, and the quarantine. Their pages come with the reports.
 - **Sales invoices: tables and builder (S1b, ADR 0036 amendment of 22 Dec 2026).**
   - `sales_invoices` and `sales_invoice_lines`, insert-only. Each line keeps what it was taxed at: rate version, HSN/SAC, applied rate, cess, slab, tax basis and UQC.
   - `App\Sales\InvoiceBuilder` prices a bill and refuses, by field, what a save would refuse:
@@ -48,6 +55,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Changed
 
+- **Counter codes may have up to 5 letters or digits** (was 4), so an invoice reads `GWL01/2627/00001`.
+- **A counter has one approved device at a time** (ADR 0022 amendment). Approving a second is refused until the first is revoked and its last numbers are recorded.
 - **`vouchers.stock_move_count` is required** (contract step, ADR 0032). Any voucher still without a count is counted from its stock moves first, one business at a time. Every release since the column came sets it.
 - **`roles.requires_two_factor` is dropped** (contract step, ADR 0027). No deployed release reads or writes it.
 - **ADR 0031 amended:**

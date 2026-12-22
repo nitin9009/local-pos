@@ -112,6 +112,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - The server stores only a device's public key (ECDSA P-256; the host has no sodium). Tokens come only from a signed, one-use challenge (`DeviceTokens`) and last an hour.
   - Device API routes go behind `device:<ability>` (`AuthenticateDevice`), never `auth:sanctum`; abilities live in `DeviceAbility`.
   - Before a device proves its key, refuse with the same `DeviceRefused` answer whatever the cause. Never log codes, nonces, signatures or tokens.
+  - A counter has one approved device at a time (ADR 0037). A replacement is approved only after the old one is revoked and an Admin has recorded its last numbers through `CounterHandovers` (`devices.handover`, Admin only).
 - Cashier PINs (ADR 0023):
   - Hash only through `PinHasher`: bcrypt over hex HMAC, never raw binary. Change PINs only through `CashierPins` and sign in only through `CounterSessions`.
   - Peppers are `PIN_PEPPER_V{n}` in `.env` only. Never change or remove one outside the rotation in the deploy runbook.
@@ -128,8 +129,9 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Settings (ADR 0025):
   - Declare every setting in `config/settings.php` (type, default, scopes, permission, label); never hard-code a value a business might change, and never store a secret as a setting.
   - Read through `App\Settings\Settings` (scoped, one load per request) and change only through `SettingsService`. Retire a key with `retired: true`; never delete it.
-  - Invoice number formats go through `SeriesFormat` and `SeriesCheck` (CGST Rule 46: ≤ 16 characters, unique per year across the company's counters).
-  - Issue document numbers only through `DocumentNumbering::issue()`, inside the transaction that saves the document. `document_numbers` enforces Rule 46 in the database. Never delete a number or a series, and never change an issued number: the runtime user has no UPDATE on `document_numbers`, and the `document_numbers_immutable` trigger refuses it anyway.
+  - Invoice and credit note number formats go through `SeriesFormat` and `SeriesCheck` (CGST Rules 46 and 53): every possible number ≤ 16 characters with the company's longest codes, unique per year across the company's counters, and no credit note prefix overlapping an invoice prefix. Counter codes are up to 5 characters.
+  - Number documents only through `DocumentNumbering`, inside the transaction that saves the document: `issue()` for server documents and web counters, `record()` for a number a counter's device printed (ADR 0037). A series is one or the other (`document_series.mode`). `record()` never refuses what a printed bill carries: a taken number or one after a handover goes to the quarantine (`document_number_conflicts`), with an Admin notice and an audit entry. Read gaps and the quarantine through `NumberGaps`.
+  - `document_numbers` enforces Rule 46 in the database. Never delete a number or a series, and never change an issued number: the runtime user has no UPDATE on `document_numbers`, and the `document_numbers_immutable` trigger refuses it anyway. A series only moves forward (`document_series_fixed`).
 - Tax and unit masters (ADR 0026):
   - GST states (`gst_states`) and UQC codes (`uqc_codes`) are platform tables, changed only by migration; the runtime user may only read them.
   - Read what a tax rate is on a date only through `App\Tax\TaxRates` (a calendar date in India). Change rates only through `TaxRateService` and units only through `UnitService`; changes need the manage key for the whole business (`MasterAccess`).

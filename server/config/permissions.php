@@ -39,6 +39,7 @@ return [
         'financial_years.manage' => 'Open financial years',
         'financial_years.lock' => 'Lock and unlock the books',
         'devices.manage' => 'Register and revoke counters and devices',
+        'devices.handover' => 'Record the last numbers a replaced counter PC printed',
         'support.view' => 'See and end support access to this business; the owner also approves it',
         'settings.view' => 'See business settings',
         'settings.manage' => 'Change business settings',
@@ -119,9 +120,10 @@ return [
 
     /*
     | Permissions only the Admin role may hold, whatever an Admin would like
-    | to give: locking and unlocking the books (ADR 0031).
+    | to give: locking and unlocking the books (ADR 0031), and recording a
+    | replaced counter PC's last numbers (ADR 0037).
     */
-    'admin_only' => ['financial_years.lock'],
+    'admin_only' => ['financial_years.lock', 'devices.handover'],
 
     /*
     | Role limits (brief §3). Every role stores every limit. When a member has

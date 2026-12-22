@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Audit\AuditLogger;
 use App\Models\Counter;
+use App\Notices\Notices;
 use App\Settings\DocumentNumbering;
 use App\Settings\Settings;
 use Carbon\CarbonImmutable;
@@ -25,10 +27,12 @@ function numberingAtLevel(int $level, MockInterface&ConnectionInterface $connect
     $db = Mockery::mock(DatabaseManager::class);
     $db->shouldReceive('connection')->andReturn($connection);
 
-    // issue() refuses before it reads a setting.
+    // issue() refuses before it reads a setting, tells anyone or audits anything.
     $settings = (new ReflectionClass(Settings::class))->newInstanceWithoutConstructor();
+    $notices = (new ReflectionClass(Notices::class))->newInstanceWithoutConstructor();
+    $audit = (new ReflectionClass(AuditLogger::class))->newInstanceWithoutConstructor();
 
-    return new DocumentNumbering($settings, $db);
+    return new DocumentNumbering($settings, $db, $notices, $audit);
 }
 
 afterEach(fn () => Mockery::close());
