@@ -13,6 +13,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **The taxable value included exempt, nil-rated and non-GST values.** A shirt at ₹799 (5%) and dal at ₹140 (exempt) showed "Taxable value ₹900.96"; it is now ₹760.96, with "Exempt ₹140" on its own line, on screen and on the receipt. `InvoiceMath` totals each kind apart (new cases in `tests/Fixtures/invoice-tax.json`), and saved invoices keep the split (`exempt_paise`, `nil_rated_paise`, `non_gst_paise`) and each line's tax kind, for GSTR-1.
 - **F9 with a refused line opened the payment** with "Total: updating…". It now refuses at once: "Correct the bill first: see what needs attention." W2's save refuses on the server too.
 - **While a line is refused**, the total says "Last good total: fix the line to update" instead of "updating…", since nothing updates until it is fixed.
+- **The receipt's no-address warning** now says where the address is added: "Settings → Business profile" (Hindi too).
 
 ### Added (after the second web counter tests on staging)
 

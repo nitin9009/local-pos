@@ -125,7 +125,7 @@ export function ReceiptPreview({
                 ) : (
                     <p className="text-destructive">
                         {t(
-                            'No address set. An Admin adds it in Settings, under Address printed on bills.',
+                            'No address set. An Admin adds it in Settings → Business profile.',
                         )}
                     </p>
                 )}
