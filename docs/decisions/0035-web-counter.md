@@ -179,7 +179,26 @@ Nitin retested on staging with the test GSTIN. These follow from that.
 
 - When W2 adds the buyer, a GST-registered buyer's bill with both taxable and exempt (or nil-rated, or non-GST) lines is refused: "For a GST-registered buyer, bill exempt items separately." Rule 46A's invoice-cum-bill of supply is for buyers who aren't registered.
 - Splitting such a bill into a tax invoice and a bill of supply waits for a pilot shop that needs it.
-- **For the CA:** may bills of supply share the tax invoice series, or do they need their own series per counter? Until the CA answers, a web counter numbers every document from its one series.
+- **For the CA:** may bills of supply share the tax invoice series, or do they need their own series per counter? Until the CA answers, a web counter numbers every document from its one series. (Answered provisionally in §11.)
+
+### 11. The CA questions' provisional answers (amendment of 22 Dec 2026)
+
+Nitin answered the sample receipts' questions 3 to 7 (`docs/ca/sample-receipts.md`) on 22 Dec 2026. The answers are **provisional, pending CA confirmation before any real shop bills**: they are his, not yet signed by a practising CA. Questions 1 and 2 (the particulars, and the choice of document) have no answer yet.
+
+**Bills of supply have their own series per counter (question 3).**
+
+- A new setting, `billing.bill_of_supply_series_format`, default `{CTR}/B{FY}/{SEQ:5}` (for example `WEB1/B2627/00001`, 16 characters). A bill of supply is numbered from it; a tax invoice and an invoice-cum-bill of supply use the tax invoice series (`billing.series_format`).
+- `SeriesCheck` treats it like the other two formats: every possible number at most 16 characters with the company's longest codes, unique per year across the company's counters, and no prefix overlapping another document's series. `document_series` gets a bill of supply kind, `issue()` for web counters and `record()` for device counters (ADR 0037), with the same Rule 46 checks in the database.
+- **Open point:** with a counter code of 5 characters (the most allowed), the default makes 17 characters (`ABCDE/B2627/00001`). `SeriesCheck` refuses that, as it would any format: such a counter code is refused until the company sets a shorter format, such as `{CTR}/B{FY}/{SEQ:4}`. Nitin decides whether the default stays or becomes `{SEQ:4}`, like the credit notes'.
+- This replaces §10's "a web counter numbers every document from its one series". It is built before W2 saves a bill.
+
+**A registered buyer's mixed bill is refused (question 4).** §10 stands.
+
+**B2B bills (question 5).** A bill to a registered buyer prints the buyer's name, address and GSTIN; the place of supply with the state's name and code; and an HSN code on every line (4 digits up to ₹5 crore aggregate turnover, 6 above), refusing a line without one. W2 builds it. **E-way bills for delivered goods over ₹50,000 are out of scope** for the counter.
+
+**The signatory (question 6).** A new setting, "Signatory name", printed under "Authorised signatory" on every receipt and A4 or A5 copy; left blank, the line is left out. After a B2B bill is saved, the counter offers an A4 copy to sign (S8's PDF; until S8, the browser's print of the receipt).
+
+**Rule 46(f) (question 7).** W2 requires the buyer's name, address, delivery address, and state with its code when the bill's **total including tax** is ₹50,000 or more, for an unregistered buyer. The rule's wording is on the taxable value; the total including tax is never lower, so this never misses a bill the rule covers. The save refuses without them.
 
 ## Consequences
 

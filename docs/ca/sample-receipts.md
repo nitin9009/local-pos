@@ -10,7 +10,7 @@ The counter chooses the document from the items on the bill:
 
 The prices include GST. Tax is worked out per line, and each tax is rounded to the paisa. The bill total is rounded to the rupee, with any difference shown as "Round off". The shirt's rate is 5% because it costs up to ₹2,500 a piece; above that, the rate would be 18%.
 
-Each counter numbers its documents consecutively within the financial year, in the format counter code / year / sequence. For example, the first invoice at the counter coded WEB1 in 2026-27 is WEB1/2627/00001 (15 characters; Rule 46(b) allows 16). Credit notes have their own series, for example WEB1/R2627/0001. Numbers are given when a bill is saved. The samples show the numbers the three bills would get if they were the counter's first three of the year.
+Each counter numbers its documents consecutively within the financial year, in the format counter code / year / sequence. For example, the first invoice at the counter coded WEB1 in 2026-27 is WEB1/2627/00001 (15 characters; Rule 46(b) allows 16). Bills of supply have their own series per counter, for example WEB1/B2627/00001 (16 characters). Invoice-cum-bills of supply use the tax invoice series. Credit notes have their own series, for example WEB1/R2627/0001. Numbers are given when a bill is saved. The samples show the numbers the three bills would get if they were the counter's first bills of the year.
 
 
 ## 1. Tax invoice: one shirt at ₹799, GST 5%
@@ -61,7 +61,7 @@ HSN 6205 is for woven shirts. A knitted shirt would be 6105.
           Madhya Pradesh 474001
        State: Madhya Pradesh (23)
 ------------------------------------------
-Bill no.         WEB1/2627/00002
+Bill no.         WEB1/B2627/00001
 Date             22 Dec 2026
 Counter          Web counter 1
 ------------------------------------------
@@ -91,7 +91,7 @@ A bill of supply leaves out the taxable value, the taxes, the tax table, the pla
           Madhya Pradesh 474001
        State: Madhya Pradesh (23)
 ------------------------------------------
-Invoice no.      WEB1/2627/00003
+Invoice no.      WEB1/2627/00002
 Date             22 Dec 2026
 Counter          Web counter 1
 Place of supply  Madhya Pradesh (23)
@@ -125,14 +125,16 @@ Paid by                               Cash
 
 ## Bills of ₹50,000 or more to unregistered buyers
 
-Rule 46(f) requires the buyer's name and address, the delivery address, and the state with its code on a bill to an unregistered buyer when the value is ₹50,000 or more. The counter can't record a customer yet. We plan for the next step to require these details on such bills, and to refuse to save the bill without them.
+Rule 46(f) requires the buyer's name and address, the delivery address, and the state with its code on a bill to an unregistered buyer when the taxable value is ₹50,000 or more. The counter can't record a customer yet. The next step requires these details when the bill's total including tax is ₹50,000 or more, and refuses to save the bill without them. The total including tax is never lower than the taxable value, so no bill the rule covers is missed.
 
 ## What we'd like you to check
 
+Questions 1 and 2 are open. For questions 3 to 7 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
+
 1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
 2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
-3. May bills of supply share the tax invoice series, as in the samples (00001, 00002, 00003), or do they need their own series per counter?
-4. For a GST-registered buyer, we plan to refuse a bill that mixes taxable and exempt items and ask the cashier to bill the exempt items separately. Is that acceptable for now?
-5. Bills to registered buyers come next. They will print the buyer's name, address and GSTIN, and refuse a line without an HSN code (4 digits up to ₹5 crore turnover, 6 above). Is anything else needed on a B2B bill at the counter?
-6. A thermal receipt carries "Authorised signatory" with no signature. Is that acceptable for a counter bill?
-7. For a bill of ₹50,000 or more to an unregistered buyer, is it right to require the buyer's name, address, delivery address and state, and to refuse to save the bill without them (Rule 46(f))? Is the ₹50,000 threshold the taxable value or the invoice value?
+3. **Series.** Bills of supply have their own series per counter (WEB1/B2627/00001, as in the samples). Invoice-cum-bills of supply use the tax invoice series.
+4. **Registered buyers' mixed bills.** For a GST-registered buyer, a bill that mixes taxable and exempt items is refused, and the cashier bills the exempt items separately.
+5. **B2B bills.** They print the buyer's name, address and GSTIN; the place of supply with the state's name and code; and an HSN code on every line (4 digits up to ₹5 crore turnover, 6 above), refusing a line without one. E-way bills for delivered goods over ₹50,000 are not handled by the counter.
+6. **Signature.** A "Signatory name" setting prints the name under "Authorised signatory". For B2B bills, the counter offers an A4 copy to sign.
+7. **Rule 46(f).** The buyer's name, address, delivery address and state are required when the bill's total including tax is ₹50,000 or more, as above.

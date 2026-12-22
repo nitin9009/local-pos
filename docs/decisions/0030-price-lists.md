@@ -107,3 +107,12 @@ Prices the list works out are rounded **half up**, once, from the exact amount: 
 - **Harder.** Changing a pack's factor or an item's sale price now moves prices on lists too, where they aren't fixed. That is the point of a percentage, but the item page is where it shows.
 - **Not included, on purpose:** quantity breaks and offers (schemes, Phase 3), start and end dates, a list for one customer or one branch, and CSV import.
 - **Revisit** when schemes arrive: they come off the price this resolves.
+
+## Amendment (22 Dec 2026): the apparel band, a provisional CA answer
+
+Nitin answered the CA question on the apparel band on 22 Dec 2026. The answer is **provisional, pending CA confirmation before any real shop bills**: it is his, not yet signed by a practising CA.
+
+- **18% stays** for a tax-inclusive price that fits neither side of a slab. For apparel and footwear (₹2,500 a piece at 5%, above it at 18%), that is above ₹2,625 and up to and including ₹2,950. §5 and §7 point 4 stand.
+- **The item form warns** when a price that includes tax falls in that band, for an item whose tax rate has a price slab. For apparel it reads: "At this price the 18% rate applies. ₹2,625 or less is taxed at 5%; ₹2,951 or more is clear of the band." It is a warning, never a refusal: the price is saved, and the warning shows through `SaveWarnings` (ADR 0028 amendment of 9 Dec 2026).
+- **The band comes from the rate's own slab,** not from fixed figures: above the threshold plus tax at the lower rate, and up to the threshold plus tax at the higher rate, from `TaxRateVersion` in force today. A rate without a slab never warns. The warning names the two prices either side of the band, worked out the same way.
+- It is built in its own small PR, before the counter bills apparel. List prices and pack prices keep §5's display (both with and without tax); whether they warn too is decided with that PR.

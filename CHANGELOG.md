@@ -14,6 +14,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Documentation
 
+- **The CA questions have provisional answers** (Nitin's, 22 Dec 2026; pending a practising CA's confirmation before any real shop bills), recorded in ADRs 0030, 0031, 0032 and 0035 §11 and in the Phase 2 plan: books per GSTIN, with Phase 7's per-PAN report eliminating stock transfers between GSTINs; purchases to Stock and the cost of goods sold per sale; weighted average by default, FIFO optional, fixed for a year once it has outward moves; 18% for the apparel band, with a warning on the item form; retention; late credit notes as financial credit notes without GST; bills of supply on their own series per counter (`{CTR}/B{FY}/{SEQ:5}`); B2B particulars; a signatory name; and Rule 46(f) on the bill's total including tax. The sample receipts show the bill of supply's own series. Backlog: #121 (write-down to net realisable value) and #122 (DPDP erasure of contact details).
 - **Sample receipts for the CA** (`docs/ca/sample-receipts.md`): a tax invoice, a bill of supply and an invoice-cum-bill of supply as the counter prints them, with the questions to send with them. Their HSN codes are now the ones set on the staging items, and a seventh question asks about Rule 46(f): an unregistered buyer's details on bills of ₹50,000 or more, which the W2 plan requires.
 
 ### Fixed (after the second web counter tests on staging, ADR 0035 §10)
