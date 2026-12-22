@@ -8,7 +8,8 @@
 # Commands:
 #   prepare  <sha> <sha256>  check PHP, unpack the uploaded archive, link the
 #                            shared .env and storage, migrate as the owner
-#                            user, cache config/routes/views
+#                            user, import the HSN/SAC master if it changed,
+#                            cache config/routes/views
 #   activate <sha>           point `current` at the release (atomic) and
 #                            remember the old one as `previous`
 #   rollback [<sha>]         point `current` back at `previous`, or at <sha>
@@ -52,6 +53,7 @@ REQUIRED_RELEASE_PATHS=(
     vendor/autoload.php bootstrap/app.php config/app.php config/permissions.php routes/web.php routes/api.php
     public/index.php public/build/manifest.json resources/views/app.blade.php
     lang/hi.json lang/hi/auth.php lang/hi/passwords.php lang/hi/validation.php
+    database/data/hsn/HSN_MSTR.csv database/data/hsn/SAC_MSTR.csv
 )
 
 log() { printf '[deploy] %s\n' "$*"; }
@@ -178,6 +180,13 @@ cmd_prepare() {
 
     log "migrating as the owner user"
     (cd "$release" && "$php" artisan migrate --database=pgsql_owner --force --no-interaction)
+
+    # The bundled HSN/SAC master (ADR 0026, server/database/data/hsn), as the
+    # owner. Skipped, writing nothing, when the last import used the same
+    # files; a failure stops the release like a failed migration.
+    log "importing the HSN/SAC master if it changed"
+    (cd "$release" && "$php" artisan hsn:import database/data/hsn/HSN_MSTR.csv database/data/hsn/SAC_MSTR.csv --if-changed --no-interaction) \
+        || die "hsn:import failed; release not activated (ADR 0026, docs/runbooks/hsn-import.md)"
 
     # cPanel can re-grant ALL to its per-database group role at any time, and
     # the runtime user inherits it (ADR 0016). Revoke, then refuse to go live

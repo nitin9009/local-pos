@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (before W2)
+
+- **The HSN/SAC library is bundled and loaded by the deploy (ADR 0026 amendment).** The GST portal's published master (8 Dec 2026: 21,935 HSN and 681 SAC codes) is committed as CSVs under `server/database/data/hsn/`, with a README of its source, hashes and counts, and `scripts/hsn-xlsx-to-csv.php` to convert a newer workbook. Every deploy runs `hsn:import --if-changed` as the owner before the release goes live: it skips, writing nothing, when the files match the last import, and a failure stops the release. The runbook says to check the portal's file quarterly and after any GST rate change.
+
 ### Changed
 
 - **Ctrl+K is labelled "Go to a page…"**, not "Search": it finds pages and actions, not records. The dialog, the box and its list say so too, in English and Hindi. Record search stays in Phase 3 (#102).

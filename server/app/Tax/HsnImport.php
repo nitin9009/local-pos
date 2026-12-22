@@ -184,6 +184,45 @@ final readonly class HsnImport
         return $counts;
     }
 
+    /**
+     * Whether the last recorded run used exactly these files: the same
+     * names and SHA-256s, in any order, and a rates file only if it had
+     * one. The deploy uses it (hsn:import --if-changed) to skip a run that
+     * would change nothing, and to write no audit entry for it.
+     *
+     * @param  list<string>  $files  master CSVs
+     */
+    public function alreadyImported(array $files, ?string $ratesFile): bool
+    {
+        $sources = array_map(fn (string $file): array => ['file' => basename($file), 'sha256' => $this->checksum($file)], $files);
+
+        if ($ratesFile !== null) {
+            $sources[] = ['file' => basename($ratesFile), 'sha256' => $this->checksum($ratesFile), 'rates' => true];
+        }
+
+        $last = $this->db->connection(self::CONNECTION)->table('platform_audit_log')
+            ->where('action', 'hsn.imported')
+            ->orderByDesc('seq')
+            ->value('context');
+
+        $recorded = is_string($last) ? json_decode($last, true) : null;
+        $previous = is_array($recorded) && is_array($recorded['files'] ?? null) ? $recorded['files'] : null;
+
+        if ($previous === null) {
+            return false;
+        }
+
+        $key = fn (mixed $source): string => is_array($source)
+            ? implode('|', [(string) ($source['file'] ?? ''), (string) ($source['sha256'] ?? ''), ($source['rates'] ?? false) === true ? 'rates' : 'master'])
+            : '';
+        $now = array_map($key, $sources);
+        $then = array_map($key, $previous);
+        sort($now);
+        sort($then);
+
+        return $now === $then;
+    }
+
     /** "101" from a spreadsheet is 0101; codes have 2, 4, 6 or 8 digits. */
     public static function normaliseCode(string $raw): ?string
     {

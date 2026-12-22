@@ -247,3 +247,20 @@ Nitin decided this after #62. It narrows point 1 of the amendment after #57: pas
    - **The earliest date allowed is still 1 Jul 2017** (the CHECK constraint and `TaxRateService::GST_START`).
    - Needs `taxes.manage` for the whole business, like every other rate change.
 4. **Acceptance test for the first invoice PR.** A line whose tax rate has no version in force on the document's date is refused, and nothing is saved. Point 3 is safe only because of this rule. `TaxRateSlabsTest` names it in a skipped test until then.
+
+## Amendment (2026-12-22, before W2): the master is bundled and imported by the deploy
+
+**Context.** Staging never had the library loaded, because the runbook's manual run needs files uploaded and SSH access, and the deploy key stays with the deploy pipeline. W2 refuses a B2B line without an HSN code, so without the library every B2B bill would be blocked.
+
+**Decision.**
+
+- The GST portal's published HSN/SAC master is committed as the two CSVs `hsn:import` reads, under `server/database/data/hsn/`. They are converted from the portal's workbook by `scripts/hsn-xlsx-to-csv.php`, which uses no packages. A README records the source URL, the portal's date, the SHA-256 of the workbook and of each CSV, and the code counts. No licence is claimed: it is the portal's published master.
+- `hsn:import --if-changed` skips a run whose files match, by name and SHA-256, the files of the last recorded `hsn.imported` run. A skipped run writes nothing, not even an audit entry.
+- Every deploy runs `hsn:import` with the bundled files and `--if-changed`, as the owner. It runs after the migrations and before the release goes live. A failure stops the release like a failed migration. The release must contain both files (`REQUIRED_RELEASE_PATHS`).
+- The portal's file is checked every quarter and after any GST rate change. An update is a PR with the new CSVs and a new dated entry in the README (runbook §6).
+- Suggested rates aren't bundled. A rates file still needs each rate's notification, and is run by hand (runbook §1–2).
+
+**Consequences.**
+
+- The first deploy with the bundle imports about 22,600 codes in one transaction. Later deploys skip in one query.
+- Codes that leave a later master are retired by the deploy that brings it, never deleted.
