@@ -136,6 +136,14 @@ type AboveMrp = Pick<PriceRow, 'is_default' | 'options' | 'pack'> & {
     price_paise: number;
     mrp_paise: number;
 };
+/** A price in the band above its tax rate's price slab (ADR 0030). */
+type InBand = Pick<PriceRow, 'is_default' | 'options' | 'pack'> & {
+    price_paise: number;
+    rate: string;
+    lower_rate: string;
+    lower_up_to_paise: number;
+    clear_from_paise: number;
+};
 type Props = {
     item: Item | null;
     pricesIncludeTax: boolean;
@@ -280,6 +288,37 @@ export default function ItemPage(props: Props) {
                                     price: rupees(row.price_paise),
                                     mrp: rupees(row.mrp_paise),
                                 })}
+                            </>
+                        )}
+                    </SaveWarnings>
+                )}
+
+                {item !== null && (
+                    <SaveWarnings<InBand>
+                        from="inBand"
+                        title={t(
+                            'Saved. Check the tax on these prices, which include tax:',
+                        )}
+                    >
+                        {(row) => (
+                            <>
+                                {t(':what, :price.', {
+                                    what: rowLabel(
+                                        row,
+                                        item.base_unit.symbol,
+                                        t,
+                                    ),
+                                    price: rupees(row.price_paise),
+                                })}{' '}
+                                {t(
+                                    'At this price the :rate% rate applies. :below or less is taxed at :low_rate%; :clear or more is clear of the band.',
+                                    {
+                                        rate: row.rate,
+                                        below: rupees(row.lower_up_to_paise),
+                                        low_rate: row.lower_rate,
+                                        clear: rupees(row.clear_from_paise),
+                                    },
+                                )}
                             </>
                         )}
                     </SaveWarnings>
