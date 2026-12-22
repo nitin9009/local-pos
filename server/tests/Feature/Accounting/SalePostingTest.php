@@ -71,7 +71,7 @@ beforeEach(function () {
     $set = $this->context->run($this->tenant, function (): array {
         giveRole($this->owner, 'admin', owner: true);
         $companies = app(CompanyService::class);
-        $company = $companies->create($this->owner, ['name' => 'Asha Stores', 'gstin' => spGstin('27AAACA1234A1Z'), 'state_code' => '27']);
+        $company = $companies->create($this->owner, ['name' => 'Asha Stores', 'gstin' => spoGstin('27AAACA1234A1Z'), 'state_code' => '27']);
         $branch = $companies->createBranch($this->owner, $company, 'Pune', 'PUN');
         giveRole($this->accountant, 'accountant', $company);
 
@@ -79,11 +79,11 @@ beforeEach(function () {
             'company' => $company,
             'branch' => $branch,
             'counter' => app(CounterService::class)->create($this->owner, $branch, 'Counter 1', 'C1'),
-            'soap' => spItem($this->owner, 'Neem soap', 'pcs', 'gst_18', 10_000, 4_000),
-            'rice' => spItem($this->owner, 'Basmati rice', 'kg', 'gst_5', 8_000, 6_000),
-            'milk' => spItem($this->owner, 'Fresh milk', 'pcs', 'exempt', 5_000, 3_000),
-            'bolt' => spItem($this->owner, 'Steel bolt', 'pcs', 'gst_18', 15_000, null),
-            'towel' => spItem($this->owner, 'Cotton towel', 'pcs', 'gst_5', 12_000, null),
+            'soap' => spoItem($this->owner, 'Neem soap', 'pcs', 'gst_18', 10_000, 4_000),
+            'rice' => spoItem($this->owner, 'Basmati rice', 'kg', 'gst_5', 8_000, 6_000),
+            'milk' => spoItem($this->owner, 'Fresh milk', 'pcs', 'exempt', 5_000, 3_000),
+            'bolt' => spoItem($this->owner, 'Steel bolt', 'pcs', 'gst_18', 15_000, null),
+            'towel' => spoItem($this->owner, 'Cotton towel', 'pcs', 'gst_5', 12_000, null),
         ];
     });
 
@@ -92,12 +92,12 @@ beforeEach(function () {
     }
 });
 
-function spGstin(string $first14): string
+function spoGstin(string $first14): string
 {
     return $first14.Gstin::checkCharacter($first14);
 }
 
-function spItem(User $admin, string $name, string $unit, string $rate, int $sale, ?int $cost): Item
+function spoItem(User $admin, string $name, string $unit, string $rate, int $sale, ?int $cost): Item
 {
     return app(ItemService::class)->create($admin, [
         'name' => $name,
@@ -111,12 +111,12 @@ function spItem(User $admin, string $name, string $unit, string $rate, int $sale
     ], ['sku' => null, 'options' => [], 'mrp_paise' => null, 'sale_price_paise' => $sale, 'cost_paise' => $cost]);
 }
 
-function spVariant(Item $item): string
+function spoVariant(Item $item): string
 {
     return ItemVariant::query()->where('item_id', $item->id)->where('is_default', true)->sole()->id;
 }
 
-function spCustomer(User $owner, string $name, ?string $gstin = null, ?int $creditLimit = null): Party
+function spoCustomer(User $owner, string $name, ?string $gstin = null, ?int $creditLimit = null): Party
 {
     return app(PartyService::class)->create($owner, [
         'name' => $name,
@@ -137,12 +137,12 @@ function spCustomer(User $owner, string $name, ?string $gstin = null, ?int $cred
  * @param  (Closure(int): list<Payment>)|null  $payments
  * @return array{0: SalesInvoice, 1: Voucher}
  */
-function spSell(object $test, array $lines, ?Closure $payments = null, ?Party $party = null, string $date = '2026-12-10', ?Device $device = null): array
+function spoSell(object $test, array $lines, ?Closure $payments = null, ?Party $party = null, string $date = '2026-12-10', ?Device $device = null): array
 {
     $number = sprintf('C1/26-27/%05d', ++$test->bills);
 
     return DB::transaction(function () use ($test, $lines, $payments, $party, $date, $device, $number): array {
-        $invoice = spSave($test, $lines, $payments, $party, $date, $device, $number);
+        $invoice = spoSave($test, $lines, $payments, $party, $date, $device, $number);
 
         return [$invoice, app(PostingService::class)->postSale($invoice, $device === null ? $test->owner : null, $device)];
     });
@@ -154,14 +154,14 @@ function spSell(object $test, array $lines, ?Closure $payments = null, ?Party $p
  * @param  list<array{0: Item, 1: string}>  $lines
  * @param  (Closure(int): list<Payment>)|null  $payments
  */
-function spSave(object $test, array $lines, ?Closure $payments = null, ?Party $party = null, string $date = '2026-12-10', ?Device $device = null, ?string $number = null): SalesInvoice
+function spoSave(object $test, array $lines, ?Closure $payments = null, ?Party $party = null, string $date = '2026-12-10', ?Device $device = null, ?string $number = null): SalesInvoice
 {
     $number ??= sprintf('C1/26-27/%05d', ++$test->bills);
     $draft = app(InvoiceBuilder::class)->build(new InvoiceRequest(
         (string) Str::uuid7(),
         $test->counter,
         $date,
-        array_map(fn (array $line): InvoiceRequestLine => new InvoiceRequestLine(spVariant($line[0]), $line[1]), $lines),
+        array_map(fn (array $line): InvoiceRequestLine => new InvoiceRequestLine(spoVariant($line[0]), $line[1]), $lines),
         10_000,
         $party?->id,
     ));
@@ -176,7 +176,7 @@ function spSave(object $test, array $lines, ?Closure $payments = null, ?Party $p
  *
  * @return list<list<int|string|null>>
  */
-function spLines(Voucher $voucher): array
+function spoLines(Voucher $voucher): array
 {
     $keys = Account::query()->where('company_id', $voucher->company_id)->pluck('system_key', 'id');
 
@@ -187,36 +187,36 @@ function spLines(Voucher $voucher): array
 }
 
 /** @return list<array{0: string, 1: string, 2: int}> a voucher's moves: variant, quantity, value */
-function spMoves(Voucher $voucher): array
+function spoMoves(Voucher $voucher): array
 {
     return $voucher->stockMoves()->get()->map(fn (StockMove $move): array => [$move->variant_id, $move->quantity, $move->value_paise])->all();
 }
 
-function spBalance(object $test, string $key): int
+function spoBalance(object $test, string $key): int
 {
     return PostingService::balanceOf(Account::query()->where('company_id', $test->company->id)->where('system_key', $key)->sole());
 }
 
 /** @return array{quantity: int, value_paise: int} what the branch has of the item, as on $date */
-function spOnHand(object $test, Item $item, string $date = '2026-12-31'): array
+function spoOnHand(object $test, Item $item, string $date = '2026-12-31'): array
 {
-    $row = app(StockLedger::class)->onHandAt([spVariant($item)], [$test->branch], $date)[0] ?? ['quantity' => 0, 'value_paise' => 0];
+    $row = app(StockLedger::class)->onHandAt([spoVariant($item)], [$test->branch], $date)[0] ?? ['quantity' => 0, 'value_paise' => 0];
 
     return ['quantity' => $row['quantity'], 'value_paise' => $row['value_paise']];
 }
 
 /** @param list<array{0: Item, 1: string, 2: string}> $rows item, quantity, rate */
-function spOpening(object $test, array $rows): Voucher
+function spoOpening(object $test, array $rows): Voucher
 {
     return app(OpeningStock::class)->post($test->owner, $test->branch, (string) Str::uuid7(),
-        array_map(fn (array $row): array => ['variant_id' => spVariant($row[0]), 'quantity' => $row[1], 'pack_id' => null, 'rate' => $row[2]], $rows));
+        array_map(fn (array $row): array => ['variant_id' => spoVariant($row[0]), 'quantity' => $row[1], 'pack_id' => null, 'rate' => $row[2]], $rows));
 }
 
 /** @param list<array{0: Item, 1: string, 2: string}> $rows item, quantity, rate */
-function spFound(object $test, array $rows, string $date): Voucher
+function spoFound(object $test, array $rows, string $date): Voucher
 {
     return app(StockAdjustments::class)->post($test->owner, $test->branch, (string) Str::uuid7(), 'found', null, $date, false,
-        array_map(fn (array $row): array => ['variant_id' => spVariant($row[0]), 'quantity' => $row[1], 'pack_id' => null, 'rate' => $row[2]], $rows));
+        array_map(fn (array $row): array => ['variant_id' => spoVariant($row[0]), 'quantity' => $row[1], 'pack_id' => null, 'rate' => $row[2]], $rows));
 }
 
 it('posts a cash sale: payments by mode, sales by kind and rate, output tax by rate, round-off, and its cost from Stock', function () {
@@ -225,7 +225,7 @@ it('posts a cash sale: payments by mode, sales by kind and rate, output tax by r
         // Rice: 1.333 kg × ₹80 = ₹106.64 at 5%: 10664 × 2.5% ÷ 105% = 253.90 → 254 each; ₹101.56 taxable.
         // Milk: ₹50, exempt. ₹356.64 in all, rounded up to ₹357: 36 paise to Round-off.
         // Paid ₹200 in cash (₹500 handed over, ₹300 change) and ₹157 by UPI.
-        [$invoice, $voucher] = spSell($this, [[$this->soap, '2'], [$this->rice, '1.333'], [$this->milk, '1']],
+        [$invoice, $voucher] = spoSell($this, [[$this->soap, '2'], [$this->rice, '1.333'], [$this->milk, '1']],
             fn (int $total): array => [new Payment('cash', 20_000, 50_000), new Payment('upi', $total - 20_000)]);
 
         // The cost at the saved costs, with nothing on hand: 2 × ₹40 + 1.333 × ₹60 + ₹30 = ₹189.98.
@@ -240,7 +240,7 @@ it('posts a cash sale: payments by mode, sales by kind and rate, output tax by r
             ->and($voucher->posting_date->toDateString())->toBe('2026-12-10')
             ->and($voucher->reported_late)->toBeFalse()
             ->and($voucher->stock_move_count)->toBe(3)
-            ->and(spLines($voucher))->toBe([
+            ->and(spoLines($voucher))->toBe([
                 ['cash', 20_000, 0, null, null, null, null, null],
                 ['upi_clearing', 15_700, 0, null, null, null, null, null],
                 ['cost_of_goods_sold', 18_998, 0, null, null, null, null, null],
@@ -254,17 +254,17 @@ it('posts a cash sale: payments by mode, sales by kind and rate, output tax by r
                 ['round_off', 0, 36, null, null, null, null, null],
                 ['stock', 0, 18_998, null, null, null, null, null],
             ])
-            ->and(spMoves($voucher))->toBe([
-                [spVariant($this->soap), '-2.000', -8_000],
-                [spVariant($this->rice), '-1.333', -7_998],
-                [spVariant($this->milk), '-1.000', -3_000],
+            ->and(spoMoves($voucher))->toBe([
+                [spoVariant($this->soap), '-2.000', -8_000],
+                [spoVariant($this->rice), '-1.333', -7_998],
+                [spoVariant($this->milk), '-1.000', -3_000],
             ])
-            ->and(spOnHand($this, $this->soap))->toBe(['quantity' => -2_000, 'value_paise' => -8_000]);
+            ->and(spoOnHand($this, $this->soap))->toBe(['quantity' => -2_000, 'value_paise' => -8_000]);
 
         // The payments are kept with the bill; the change is never posted.
         expect($invoice->payments->map(fn (SalesInvoicePayment $payment): array => [$payment->line_no, $payment->mode, $payment->amount_paise, $payment->tendered_paise, $payment->party_id])->all())
             ->toBe([[1, 'cash', 20_000, 50_000, null], [2, 'upi', 15_700, null, null]])
-            ->and(spBalance($this, 'cash'))->toBe(20_000)
+            ->and(spoBalance($this, 'cash'))->toBe(20_000)
             ->and(VoucherFlag::query()->count())->toBe(0);
 
         $audit = DB::table('audit_log')->where('action', 'voucher.posted')->where('subject_id', $voucher->id)->sole();
@@ -288,7 +288,7 @@ it('balances every sale, whatever its lines, quantities and payments', function 
                     : (string) mt_rand(1, 6)];
             }
 
-            [, $voucher] = spSell($this, $lines, function (int $total): array {
+            [, $voucher] = spoSell($this, $lines, function (int $total): array {
                 $cash = mt_rand(0, $total);
                 $card = mt_rand(0, $total - $cash);
 
@@ -315,16 +315,16 @@ it('balances every sale, whatever its lines, quantities and payments', function 
 
 it('posts a credit sale to its customer, and flags one that takes them over their limit instead of refusing it', function () {
     $this->context->run($this->tenant, function () {
-        $meena = spCustomer($this->owner, 'Meena Joshi', creditLimit: 15_000);
+        $meena = spoCustomer($this->owner, 'Meena Joshi', creditLimit: 15_000);
 
         // ₹100 on credit: within the ₹150 limit.
-        [, $first] = spSell($this, [[$this->soap, '1']], fn (int $total): array => [new Payment('credit', $total)], $meena);
+        [, $first] = spoSell($this, [[$this->soap, '1']], fn (int $total): array => [new Payment('credit', $total)], $meena);
         // ₹200, half in cash: ₹100 more on credit takes Meena ₹50 over.
-        [$invoice, $second] = spSell($this, [[$this->soap, '2']], fn (int $total): array => [new Payment('cash', 10_000), new Payment('credit', $total - 10_000)], $meena);
+        [$invoice, $second] = spoSell($this, [[$this->soap, '2']], fn (int $total): array => [new Payment('cash', 10_000), new Payment('credit', $total - 10_000)], $meena);
 
-        expect(spLines($first)[0])->toBe(['customers', 10_000, 0, $meena->id, null, null, null, null])
+        expect(spoLines($first)[0])->toBe(['customers', 10_000, 0, $meena->id, null, null, null, null])
             ->and(VoucherFlag::query()->where('voucher_id', $first->id)->count())->toBe(0)
-            ->and(array_slice(spLines($second), 0, 2))->toBe([
+            ->and(array_slice(spoLines($second), 0, 2))->toBe([
                 ['cash', 10_000, 0, null, null, null, null, null],
                 ['customers', 10_000, 0, $meena->id, null, null, null, null],
             ])
@@ -337,13 +337,13 @@ it('posts a credit sale to its customer, and flags one that takes them over thei
 
 it('marks a registered buyer’s sale B2B with its place of supply, and taxes it IGST between states', function () {
     $this->context->run($this->tenant, function () {
-        $buyer = spCustomer($this->owner, 'Bengaluru Traders', spGstin('29AABCB1234L1Z'));
+        $buyer = spoCustomer($this->owner, 'Bengaluru Traders', spoGstin('29AABCB1234L1Z'));
 
         // ₹100 at 18% to Karnataka: 10000 × 18% ÷ 118% = 1525.42 → 1525 IGST.
-        [$invoice, $voucher] = spSell($this, [[$this->soap, '1']], fn (int $total): array => [new Payment('credit', $total)], $buyer);
+        [$invoice, $voucher] = spoSell($this, [[$this->soap, '1']], fn (int $total): array => [new Payment('credit', $total)], $buyer);
 
         expect($invoice->place_of_supply)->toBe('29')
-            ->and(spLines($voucher))->toBe([
+            ->and(spoLines($voucher))->toBe([
                 ['customers', 10_000, 0, $buyer->id, null, null, null, null],
                 ['cost_of_goods_sold', 4_000, 0, null, null, null, null, null],
                 ['sales', 0, 8_475, null, '18.00', 'taxable', 'b2b', '29'],
@@ -357,7 +357,7 @@ it('refuses payments that don’t come to the bill exactly, in the store and in 
     $this->context->run($this->tenant, function () {
         $refusals = function (Closure $payments, ?Party $party = null): array {
             try {
-                DB::transaction(fn () => spSave($this, [[$this->soap, '2']], $payments, $party));
+                DB::transaction(fn () => spoSave($this, [[$this->soap, '2']], $payments, $party));
             } catch (FieldErrors $e) {
                 return array_map(fn (array|string $messages): string => is_array($messages) ? (string) $messages[0] : $messages, $e->errors);
             }
@@ -371,9 +371,9 @@ it('refuses payments that don’t come to the bill exactly, in the store and in 
             ->and($refusals(fn (int $total): array => [new Payment('cash', $total, $total - 1)]))->toBe(['payments' => 'Cash handed over can’t be less than the amount it pays.'])
             ->and(SalesInvoice::query()->count())->toBe(0);
 
-        $meena = spCustomer($this->owner, 'Meena Joshi');
-        $ravi = spCustomer($this->owner, 'Ravi Kumar');
-        $invoice = DB::transaction(fn () => spSave($this, [[$this->soap, '2']], fn (int $total): array => [new Payment('credit', $total)], $meena));
+        $meena = spoCustomer($this->owner, 'Meena Joshi');
+        $ravi = spoCustomer($this->owner, 'Ravi Kumar');
+        $invoice = DB::transaction(fn () => spoSave($this, [[$this->soap, '2']], fn (int $total): array => [new Payment('credit', $total)], $meena));
         $checkNow = 'SET CONSTRAINTS public.sales_invoices_paid, public.sales_invoice_payments_paid';
         $payment = fn (string $invoiceId, string $mode, int $amount, ?string $partyId, int $lineNo = 1): array => [
             'id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->id, 'invoice_id' => $invoiceId, 'line_no' => $lineNo,
@@ -417,7 +417,7 @@ it('refuses payments that don’t come to the bill exactly, in the store and in 
 
 it('posts the same invoice once, only for whoever issued it, never for support access, and never reverses a sale', function () {
     $this->context->run($this->tenant, function () {
-        [$invoice, $voucher] = spSell($this, [[$this->bolt, '1']]);
+        [$invoice, $voucher] = spoSell($this, [[$this->bolt, '1']]);
         $posting = app(PostingService::class);
 
         $again = DB::transaction(fn () => $posting->postSale($invoice, $this->owner, null));
@@ -432,7 +432,7 @@ it('posts the same invoice once, only for whoever issued it, never for support a
         $superAdmin = User::factory()->superAdmin()->create();
         $session = (new SupportSession)->forceFill(['id' => (string) Str::uuid7(), 'requested_by' => $superAdmin->id]);
         $elevation = (new SupportElevation)->forceFill(['id' => (string) Str::uuid7(), 'permissions' => ['sales.bill']]);
-        $other = DB::transaction(fn () => spSave($this, [[$this->soap, '1']]));
+        $other = DB::transaction(fn () => spoSave($this, [[$this->soap, '1']]));
         app(SupportContext::class)->start($session, [$elevation]);
 
         try {
@@ -450,7 +450,7 @@ it('posts a counter’s bill with the device as the actor, and nobody as the pos
     [$device] = approvedCounterDevice($this->tenant, $this->counter);
 
     $this->context->run($this->tenant, function () use ($device) {
-        [$invoice, $voucher] = spSell($this, [[$this->soap, '1']], device: $device);
+        [$invoice, $voucher] = spoSell($this, [[$this->soap, '1']], device: $device);
 
         expect($invoice->device_id)->toBe($device->id)
             ->and($invoice->created_by)->toBeNull()
@@ -460,17 +460,17 @@ it('posts a counter’s bill with the device as the actor, and nobody as the pos
         expect($audit->actor_type)->toBe('device')
             ->and($audit->actor_id)->toBeNull()
             ->and($audit->device_id)->toBe($device->id)
-            ->and(fn () => DB::transaction(fn () => app(PostingService::class)->postSale(DB::transaction(fn () => spSave($this, [[$this->soap, '1']], device: $device)), $this->owner, null)))
+            ->and(fn () => DB::transaction(fn () => app(PostingService::class)->postSale(DB::transaction(fn () => spoSave($this, [[$this->soap, '1']], device: $device)), $this->owner, null)))
             ->toThrow(LogicException::class, 'A sale is posted by the user or the device that issued its invoice.');
     });
 });
 
 it('posts a bill dated in a locked period on the first open day, reported late, and tells the owner and Accountants its number and period', function () {
     $this->context->run($this->tenant, function () {
-        spSell($this, [[$this->soap, '1']], date: '2026-12-01');
+        spoSell($this, [[$this->soap, '1']], date: '2026-12-01');
         app(FinancialYears::class)->lock($this->owner, $this->company->fresh(), '2026-12-05');
 
-        [$invoice, $voucher] = spSell($this, [[$this->soap, '1']], date: '2026-12-03');
+        [$invoice, $voucher] = spoSell($this, [[$this->soap, '1']], date: '2026-12-03');
 
         expect($voucher->document_date->toDateString())->toBe('2026-12-03')
             ->and($voucher->posting_date->toDateString())->toBe('2026-12-06')
@@ -492,33 +492,33 @@ it('posts a bill dated in a locked period on the first open day, reported late, 
 it('sells without a cost at nil, flags it, and corrects Cost of goods sold when stock coming in fills the hole', function (string $coming) {
     $sale = $this->context->run($this->tenant, function () use ($coming): Voucher {
         // Two bolts sold with no cost known: nothing to move from Stock.
-        [, $sale] = spSell($this, [[$this->bolt, '2']]);
+        [, $sale] = spoSell($this, [[$this->bolt, '2']]);
 
-        expect(spLines($sale))->toBe([
+        expect(spoLines($sale))->toBe([
             ['cash', 30_000, 0, null, null, null, null, null],
             ['sales', 0, 25_424, null, '18.00', 'taxable', 'b2c', '27'],
             ['output_cgst', 0, 2_288, null, '18.00', 'taxable', 'b2c', '27'],
             ['output_sgst', 0, 2_288, null, '18.00', 'taxable', 'b2c', '27'],
         ])
-            ->and(spMoves($sale))->toBe([[spVariant($this->bolt), '-2.000', 0]])
+            ->and(spoMoves($sale))->toBe([[spoVariant($this->bolt), '-2.000', 0]])
             ->and(app(VoucherFlags::class)->forVouchers([$sale->id])[$sale->id])->toBe([[
-                'flag' => 'sold_without_cost', 'variant_id' => spVariant($this->bolt), 'branch_id' => $this->branch->id, 'amount_paise' => null, 'corrected_on' => null,
+                'flag' => 'sold_without_cost', 'variant_id' => spoVariant($this->bolt), 'branch_id' => $this->branch->id, 'amount_paise' => null, 'corrected_on' => null,
             ]]);
 
         // Two days later, five come in at ₹100: the two sold cost ₹200.
         $this->travelTo(CarbonImmutable::parse('2026-12-12 10:00', 'Asia/Kolkata'));
-        $in = $coming === 'opening stock' ? spOpening($this, [[$this->bolt, '5', '100']]) : spFound($this, [[$this->bolt, '5', '100']], '2026-12-12');
+        $in = $coming === 'opening stock' ? spoOpening($this, [[$this->bolt, '5', '100']]) : spoFound($this, [[$this->bolt, '5', '100']], '2026-12-12');
 
-        expect(spLines($in))->toBe([
+        expect(spoLines($in))->toBe([
             ['stock', 30_000, 0, null, null, null, null, null],
             ['cost_of_goods_sold', 20_000, 0, null, null, null, null, null],
             [$coming === 'opening stock' ? 'opening_difference' : 'stock_found', 0, 50_000, null, null, null, null, null],
         ])
-            ->and(spMoves($in))->toBe([[spVariant($this->bolt), '5.000', 30_000]])
-            ->and(spOnHand($this, $this->bolt))->toBe(['quantity' => 3_000, 'value_paise' => 30_000])
-            ->and(spBalance($this, 'cost_of_goods_sold'))->toBe(20_000)
+            ->and(spoMoves($in))->toBe([[spoVariant($this->bolt), '5.000', 30_000]])
+            ->and(spoOnHand($this, $this->bolt))->toBe(['quantity' => 3_000, 'value_paise' => 30_000])
+            ->and(spoBalance($this, 'cost_of_goods_sold'))->toBe(20_000)
             ->and(VoucherFlag::query()->where('voucher_id', $in->id)->get(['flag', 'variant_id', 'branch_id', 'amount_paise'])->toArray())
-            ->toBe([['flag' => 'cost_corrected', 'variant_id' => spVariant($this->bolt), 'branch_id' => $this->branch->id, 'amount_paise' => 20_000]])
+            ->toBe([['flag' => 'cost_corrected', 'variant_id' => spoVariant($this->bolt), 'branch_id' => $this->branch->id, 'amount_paise' => 20_000]])
             ->and(app(VoucherFlags::class)->forVouchers([$sale->id])[$sale->id][0]['corrected_on'])->toBe('2026-12-12')
             ->and(app(StockLedger::class)->leftovers('2026-12-31'))->toBe([]);
 
@@ -534,23 +534,23 @@ it('sells without a cost at nil, flags it, and corrects Cost of goods sold when 
 it('corrects a stale average when stock coming in fills the hole', function (string $coming) {
     $this->context->run($this->tenant, function () use ($coming) {
         // One towel at ₹50, then four sold at that average: ₹200, leaving −3 worth −₹150.
-        spOpening($this, [[$this->towel, '1', '50']]);
-        [, $sale] = spSell($this, [[$this->towel, '4']]);
+        spoOpening($this, [[$this->towel, '1', '50']]);
+        [, $sale] = spoSell($this, [[$this->towel, '4']]);
 
-        expect(spMoves($sale))->toBe([[spVariant($this->towel), '-4.000', -20_000]])
-            ->and(spOnHand($this, $this->towel))->toBe(['quantity' => -3_000, 'value_paise' => -15_000])
+        expect(spoMoves($sale))->toBe([[spoVariant($this->towel), '-4.000', -20_000]])
+            ->and(spoOnHand($this, $this->towel))->toBe(['quantity' => -3_000, 'value_paise' => -15_000])
             ->and(VoucherFlag::query()->where('voucher_id', $sale->id)->count())->toBe(0);
 
         // Five come in at ₹80: the three in the hole cost ₹240, not ₹150, so ₹90 more.
-        $in = $coming === 'opening stock' ? spOpening($this, [[$this->towel, '5', '80']]) : spFound($this, [[$this->towel, '5', '80']], '2026-12-10');
+        $in = $coming === 'opening stock' ? spoOpening($this, [[$this->towel, '5', '80']]) : spoFound($this, [[$this->towel, '5', '80']], '2026-12-10');
 
-        expect(spLines($in))->toBe([
+        expect(spoLines($in))->toBe([
             ['stock', 31_000, 0, null, null, null, null, null],
             ['cost_of_goods_sold', 9_000, 0, null, null, null, null, null],
             [$coming === 'opening stock' ? 'opening_difference' : 'stock_found', 0, 40_000, null, null, null, null, null],
         ])
-            ->and(spOnHand($this, $this->towel))->toBe(['quantity' => 2_000, 'value_paise' => 16_000])
-            ->and(spBalance($this, 'cost_of_goods_sold'))->toBe(29_000)
+            ->and(spoOnHand($this, $this->towel))->toBe(['quantity' => 2_000, 'value_paise' => 16_000])
+            ->and(spoBalance($this, 'cost_of_goods_sold'))->toBe(29_000)
             ->and(VoucherFlag::query()->where('voucher_id', $in->id)->value('amount_paise'))->toBe(9_000)
             ->and(app(StockLedger::class)->leftovers('2026-12-31'))->toBe([]);
     });
@@ -564,10 +564,10 @@ it('posts a sale in the same number of queries however many lines it has', funct
     $this->context->run($this->tenant, function () {
         $posting = app(PostingService::class);
         // The first posting fixes the day the books begin.
-        spSell($this, [[$this->soap, '1']]);
+        spoSell($this, [[$this->soap, '1']]);
 
         $count = function (array $lines) use ($posting): int {
-            $invoice = spSave($this, $lines);
+            $invoice = spoSave($this, $lines);
             app(Settings::class)->forget();
             DB::flushQueryLog();
             DB::enableQueryLog();
