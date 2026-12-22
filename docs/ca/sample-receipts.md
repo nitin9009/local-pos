@@ -12,7 +12,6 @@ The prices include GST. Tax is worked out per line, and each tax is rounded to t
 
 Each counter numbers its documents consecutively within the financial year, in the format counter code / year / sequence. For example, the first invoice at the counter coded WEB1 in 2026-27 is WEB1/2627/00001 (15 characters; Rule 46(b) allows 16). Credit notes have their own series, for example WEB1/R2627/0001. Numbers are given when a bill is saved. The samples show the numbers the three bills would get if they were the counter's first three of the year.
 
-The HSN codes marked "example" aren't set on our test items yet. We show the codes these items would normally carry.
 
 ## 1. Tax invoice: one shirt at ₹799, GST 5%
 
@@ -31,7 +30,7 @@ Place of supply  Madhya Pradesh (23)
 Reverse charge   No
 ------------------------------------------
 QA Import Cotton shirt (L)
-HSN 6205 (example) · 1 pc (PCS) × ₹799
+HSN 6205 · 1 pc (PCS) × ₹799
 Value                                 ₹799
 Taxable value, GST 5%              ₹760.96
 ------------------------------------------
@@ -67,7 +66,7 @@ Date             22 Dec 2026
 Counter          Web counter 1
 ------------------------------------------
 QA Import Toor dal
-HSN 0713 (example) · 1 kg (KGS) × ₹140
+HSN 0713 · 1 kg (KGS) × ₹140
 Value                                 ₹140
 Value, Exempt                         ₹140
 ------------------------------------------
@@ -99,11 +98,11 @@ Place of supply  Madhya Pradesh (23)
 Reverse charge   No
 ------------------------------------------
 QA Import Cotton shirt (L)
-HSN 6205 (example) · 1 pc (PCS) × ₹799
+HSN 6205 · 1 pc (PCS) × ₹799
 Value                                 ₹799
 Taxable value, GST 5%              ₹760.96
 QA Import Toor dal
-HSN 0713 (example) · 1 kg (KGS) × ₹140
+HSN 0713 · 1 kg (KGS) × ₹140
 Value                                 ₹140
 Value, Exempt                         ₹140
 ------------------------------------------
@@ -117,12 +116,16 @@ Total                                 ₹939
 Tax by rate
 GST       Taxable      CGST      SGST
 5%         760.96     19.02     19.02
-Exempt     140.00      0.00      0.00
+Exempt        140         0         0
 ------------------------------------------
 Paid by                               Cash
              For Gwalior POS
           Authorised signatory
 ```
+
+## Bills of ₹50,000 or more to unregistered buyers
+
+Rule 46(f) requires the buyer's name and address, the delivery address, and the state with its code on a bill to an unregistered buyer when the value is ₹50,000 or more. The counter can't record a customer yet. We plan for the next step to require these details on such bills, and to refuse to save the bill without them.
 
 ## What we'd like you to check
 
@@ -132,3 +135,4 @@ Paid by                               Cash
 4. For a GST-registered buyer, we plan to refuse a bill that mixes taxable and exempt items and ask the cashier to bill the exempt items separately. Is that acceptable for now?
 5. Bills to registered buyers come next. They will print the buyer's name, address and GSTIN, and refuse a line without an HSN code (4 digits up to ₹5 crore turnover, 6 above). Is anything else needed on a B2B bill at the counter?
 6. A thermal receipt carries "Authorised signatory" with no signature. Is that acceptable for a counter bill?
+7. For a bill of ₹50,000 or more to an unregistered buyer, is it right to require the buyer's name, address, delivery address and state, and to refuse to save the bill without them (Rule 46(f))? Is the ₹50,000 threshold the taxable value or the invoice value?
