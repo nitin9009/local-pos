@@ -122,6 +122,7 @@ function rawVoucher(Company $company, array $lines, array $overrides = []): stri
         'action' => 'post',
         'content_hash' => str_repeat('a', 64),
         'line_count' => count($lines),
+        'stock_move_count' => 0,
         'total_paise' => $total,
         'posted_at' => $now,
         'created_at' => $now,
@@ -256,6 +257,15 @@ it('lets nothing posted change or go, for the runtime user, with the database’
             SQL));
         sort($triggers);
         expect($triggers)->toBe(['guard_delete', 'guard_delete', 'guard_truncate', 'guard_truncate', 'voucher_lines_balanced', 'voucher_lines_immutable', 'voucher_lines_party', 'vouchers_balanced', 'vouchers_immutable', 'vouchers_open_period', 'vouchers_stock_value']);
+    });
+});
+
+it('has the database refuse a voucher without its stock move count (contract step, ADR 0032)', function () {
+    $this->context->run($this->tenant, function () {
+        $cash = ledger($this->company, 'cash')->id;
+        $sales = ledger($this->company, 'sales')->id;
+
+        expectSqlState('23502', fn () => rawVoucher($this->company, [[$cash, 100, 0, null], [$sales, 0, 100, null]], ['stock_move_count' => null]));
     });
 });
 

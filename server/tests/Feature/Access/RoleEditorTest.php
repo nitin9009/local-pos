@@ -9,6 +9,7 @@ use App\Models\Role;
 use App\Models\RolePermission;
 use App\Models\User;
 use App\Tenancy\TenantContext;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
@@ -40,6 +41,10 @@ beforeEach(function () {
         $this->managerRole = Role::query()->where('system_key', 'manager')->with('permissions')->firstOrFail();
         $this->adminRole = Role::query()->where('system_key', 'admin')->firstOrFail();
     });
+});
+
+it('keeps no two-factor flag on roles: two-factor is each user’s choice (ADR 0027)', function () {
+    expect(Schema::hasColumn('roles', 'requires_two_factor'))->toBeFalse();
 });
 
 it('creates a custom role with whole-number limits', function () {
