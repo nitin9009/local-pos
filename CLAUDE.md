@@ -160,6 +160,9 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Never rename or remove a `PriceSource` value: invoice lines and counters store them.
   - A fixed price is never rounded. Other list prices round half up, once, to the paisa or the list's ₹1 (`App\Support\Ratio`).
   - Show a list price both with and without tax (`TaxedPrice`, for display only; billing uses the document's date). Send margin, like cost, only where `see_cost_and_margin` allows it.
+- Sales invoices (ADR 0036):
+  - Work out an invoice's tax and totals only through `App\Sales\InvoiceMath`, which stays pure (no queries): the counters run the same rules. A rule changes only with its cases in `tests/Fixtures/invoice-tax.json`.
+  - Tax is per line, each component half up to the paisa. A price that includes tax keeps its total, and the bill rounds by `billing.rounding`, with the difference to Round-off.
 - Imports (ADR 0033):
   - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.
   - Imports only create, never update: a record already there is skipped, with the columns that differ.

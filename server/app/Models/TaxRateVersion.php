@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Support\Decimal;
+use App\Sales\TaxTerms;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use InvalidArgumentException;
 use LogicException;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
@@ -60,15 +59,7 @@ class TaxRateVersion extends Model
      */
     public function rateFor(int $piecePaise): string
     {
-        if ($piecePaise < 0) {
-            throw new InvalidArgumentException('A piece\'s value is never negative.');
-        }
-
-        if ($this->hasSlab() && $piecePaise > (int) $this->slab_threshold_paise) {
-            return Decimal::trim((string) $this->rate_above);
-        }
-
-        return Decimal::trim($this->rate);
+        return TaxTerms::of($this)->rateFor($piecePaise);
     }
 
     protected function performDeleteOnModel(): never

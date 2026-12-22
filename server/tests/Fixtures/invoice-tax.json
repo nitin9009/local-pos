@@ -1,0 +1,829 @@
+{
+    "about": "The invoice tax rules of ADR 0036. App\\Sales\\InvoiceMath passes every case; the counter's TypeScript calculator must too. Paise are integers; quantities, factors and rates are decimal strings. A discount is null, {\"basis_points\": n} or {\"paise\": n}. Every expected figure was worked out by hand from the rules.",
+    "cases": [
+        {
+            "name": "within the state, price before tax: CGST and SGST at half the rate each",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "2",
+                    "factor": "1",
+                    "price": 10000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 20000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 20000,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 1800,
+                        "sgst": 1800,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 23600
+                    }
+                ],
+                "gross": 20000,
+                "discount": 0,
+                "taxable": 20000,
+                "cgst": 1800,
+                "sgst": 1800,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 23600,
+                "round_off": 0,
+                "total": 23600
+            }
+        },
+        {
+            "name": "price includes tax: the total stays the price, taxable value is what is left",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 11800,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 11800,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 10000,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 900,
+                        "sgst": 900,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 11800
+                    }
+                ],
+                "gross": 11800,
+                "discount": 0,
+                "taxable": 10000,
+                "cgst": 900,
+                "sgst": 900,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 11800,
+                "round_off": 0,
+                "total": 11800
+            }
+        },
+        {
+            "name": "tax half up per component, then the bill rounds up to the nearest rupee",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "3",
+                    "factor": "1",
+                    "price": 9999,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 29997,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 28569,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 714,
+                        "sgst": 714,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 29997
+                    }
+                ],
+                "gross": 29997,
+                "discount": 0,
+                "taxable": 28569,
+                "cgst": 714,
+                "sgst": 714,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 29997,
+                "round_off": 3,
+                "total": 30000
+            }
+        },
+        {
+            "name": "between states: IGST at the whole rate; a part quantity; rounding down to 50 paise",
+            "inter_state": true,
+            "rounding": "0.50",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1.5",
+                    "factor": "1",
+                    "price": 8000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 12000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 12000,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 2160,
+                        "cess": 0,
+                        "total": 14160
+                    }
+                ],
+                "gross": 12000,
+                "discount": 0,
+                "taxable": 12000,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 2160,
+                "cess": 0,
+                "before_rounding": 14160,
+                "round_off": -10,
+                "total": 14150
+            }
+        },
+        {
+            "name": "between states, price includes tax, 750 g of a price per kg",
+            "inter_state": true,
+            "rounding": "none",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "0.75",
+                    "factor": "1",
+                    "price": 20000,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 15000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 14286,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 714,
+                        "cess": 0,
+                        "total": 15000
+                    }
+                ],
+                "gross": 15000,
+                "discount": 0,
+                "taxable": 14286,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 714,
+                "cess": 0,
+                "before_rounding": 15000,
+                "round_off": 0,
+                "total": 15000
+            }
+        },
+        {
+            "name": "a 10% line discount on a price that includes tax",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 105000,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": { "basis_points": 1000 }
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 105000,
+                        "line_discount": 10500,
+                        "bill_discount": 0,
+                        "taxable": 90000,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 2250,
+                        "sgst": 2250,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 94500
+                    }
+                ],
+                "gross": 105000,
+                "discount": 10500,
+                "taxable": 90000,
+                "cgst": 2250,
+                "sgst": 2250,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 94500,
+                "round_off": 0,
+                "total": 94500
+            }
+        },
+        {
+            "name": "a ₹10 bill discount shared by value: ₹7.50 and ₹2.50",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": { "paise": 1000 },
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 30000,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 10000,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 30000,
+                        "line_discount": 0,
+                        "bill_discount": 750,
+                        "taxable": 24788,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 2231,
+                        "sgst": 2231,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 29250
+                    },
+                    {
+                        "gross": 10000,
+                        "line_discount": 0,
+                        "bill_discount": 250,
+                        "taxable": 8262,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 744,
+                        "sgst": 744,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 9750
+                    }
+                ],
+                "gross": 40000,
+                "discount": 1000,
+                "taxable": 33050,
+                "cgst": 2975,
+                "sgst": 2975,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 39000,
+                "round_off": 0,
+                "total": 39000
+            }
+        },
+        {
+            "name": "a bill discount that doesn't divide evenly: the paisa left over goes to the earlier line on a tie",
+            "inter_state": false,
+            "rounding": "none",
+            "bill_discount": { "paise": 100 },
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 1000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "0",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 1000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "0",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 1000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "0",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 1000,
+                        "line_discount": 0,
+                        "bill_discount": 34,
+                        "taxable": 966,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 966
+                    },
+                    {
+                        "gross": 1000,
+                        "line_discount": 0,
+                        "bill_discount": 33,
+                        "taxable": 967,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 967
+                    },
+                    {
+                        "gross": 1000,
+                        "line_discount": 0,
+                        "bill_discount": 33,
+                        "taxable": 967,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 967
+                    }
+                ],
+                "gross": 3000,
+                "discount": 100,
+                "taxable": 2900,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 2900,
+                "round_off": 0,
+                "total": 2900
+            }
+        },
+        {
+            "name": "a 5% bill discount goes by the largest remainder, then the bill rounds down",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": { "basis_points": 500 },
+            "lines": [
+                {
+                    "quantity": "2",
+                    "factor": "1",
+                    "price": 4999,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                },
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 2,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "18",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 9998,
+                        "line_discount": 0,
+                        "bill_discount": 500,
+                        "taxable": 9498,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 855,
+                        "sgst": 855,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 11208
+                    },
+                    {
+                        "gross": 2,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 2,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 2
+                    }
+                ],
+                "gross": 10000,
+                "discount": 500,
+                "taxable": 9500,
+                "cgst": 855,
+                "sgst": 855,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 11210,
+                "round_off": -10,
+                "total": 11200
+            }
+        },
+        {
+            "name": "price slab: two pieces at ₹2,400 before tax take the lower rate",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "2",
+                    "factor": "1",
+                    "price": 240000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 480000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 480000,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 12000,
+                        "sgst": 12000,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 504000
+                    }
+                ],
+                "gross": 480000,
+                "discount": 0,
+                "taxable": 480000,
+                "cgst": 12000,
+                "sgst": 12000,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 504000,
+                "round_off": 0,
+                "total": 504000
+            }
+        },
+        {
+            "name": "price slab, price includes tax: ₹2,800 is in the band above ₹2,625 and takes the higher rate",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 280000,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 280000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 237288,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "cgst": 21356,
+                        "sgst": 21356,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 280000
+                    }
+                ],
+                "gross": 280000,
+                "discount": 0,
+                "taxable": 237288,
+                "cgst": 21356,
+                "sgst": 21356,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 280000,
+                "round_off": 0,
+                "total": 280000
+            }
+        },
+        {
+            "name": "price slab after discount: ₹2,600 less ₹200 takes the lower rate",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 260000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": { "paise": 20000 }
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 260000,
+                        "line_discount": 20000,
+                        "bill_discount": 0,
+                        "taxable": 240000,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 6000,
+                        "sgst": 6000,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 252000
+                    }
+                ],
+                "gross": 260000,
+                "discount": 20000,
+                "taxable": 240000,
+                "cgst": 6000,
+                "sgst": 6000,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 252000,
+                "round_off": 0,
+                "total": 252000
+            }
+        },
+        {
+            "name": "price slab on a pack: a pack of 3 at ₹6,000 is ₹2,000 a piece",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "3",
+                    "price": 600000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 600000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 600000,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 15000,
+                        "sgst": 15000,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 630000
+                    }
+                ],
+                "gross": 600000,
+                "discount": 0,
+                "taxable": 600000,
+                "cgst": 15000,
+                "sgst": 15000,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 630000,
+                "round_off": 0,
+                "total": 630000
+            }
+        },
+        {
+            "name": "cess is charged on the taxable value beside IGST",
+            "inter_state": true,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 10000,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "28",
+                        "cess": "12",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 10000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 10000,
+                        "rate": "28",
+                        "cess_rate": "12",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 2800,
+                        "cess": 1200,
+                        "total": 14000
+                    }
+                ],
+                "gross": 10000,
+                "discount": 0,
+                "taxable": 10000,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 2800,
+                "cess": 1200,
+                "before_rounding": 14000,
+                "round_off": 0,
+                "total": 14000
+            }
+        },
+        {
+            "name": "rounding half up: ₹100.50 is ₹101",
+            "inter_state": false,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "1",
+                    "factor": "1",
+                    "price": 10050,
+                    "includes_tax": false,
+                    "terms": {
+                        "rate": "0",
+                        "cess": "0",
+                        "slab_threshold": null,
+                        "rate_above": null
+                    },
+                    "discount": null
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 10050,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 10050,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 10050
+                    }
+                ],
+                "gross": 10050,
+                "discount": 0,
+                "taxable": 10050,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 0,
+                "cess": 0,
+                "before_rounding": 10050,
+                "round_off": 50,
+                "total": 10100
+            }
+        }
+    ]
+}
