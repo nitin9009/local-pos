@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **Import packs** (Masters menu) from a CSV file, on the import framework (ADR 0033, amendment of 22 Dec 2026): a variant’s SKU, the pack’s unit and how much it holds, and optionally its barcode and price. Lines for the same item, unit and factor make one pack, each adding its variant’s barcode. A pack the item already has is skipped, saying whether the file’s price or barcodes differ. The file check refuses what the item form refuses, in the same words.
 - **Import opening stock** (Stock menu) and **Import opening balances** (Accounts menu) from CSV files, on the import framework (ADR 0033, amendment of 20 Dec 2026). The file is checked first, with nothing posted, and confirmed by the uploader within 24 hours.
   - Opening stock: by branch code, an item’s SKU, barcode, or name and options, and a quantity in its base unit or a pack. The rate is optional, and only for roles that see costs; otherwise the saved cost is used.
   - Opening balances: by company, a party’s GSTIN, or name and phone, or exact name, with an amount and Dr or Cr. A party that is both a customer and a supplier goes on Customers when Dr and on Suppliers when Cr.
@@ -14,6 +15,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Security
 
+- **league/commonmark 2.10.15 → 2.11.1** (a dependency of Laravel, lock file only), for advisory GHSA-3jp3-hwvj-8g9p of 22 Dec 2026: about 32 KB of Markdown could get past its table and placeholder limits and use up 128 MB of memory. `composer audit` failed CI on every branch until this update.
 - **Privilege drift is repaired every minute**, instead of every 5 minutes. cPanel's grant synchronisation re-grants ALL on every table to its group role about twice a day, at 06:20 and 18:20 UTC (441 grants).
 - **Each drift window is recorded:** the last clean check, when it was found and when it was repaired (UTC), and the rights that came back by kind, not every table. The record is in the log and the platform audit chain. `php artisan db:privileges:history` lists the windows, for the host.
 - **CRITICAL only for something new.** A repaired drift of kinds already seen logs one WARNING, "Database privilege drift repaired (known recurrence)". A new kind of right, any other problem (a trigger, an owner, a missing guard), and a drift the repair can't fix stay CRITICAL.

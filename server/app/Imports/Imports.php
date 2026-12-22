@@ -66,6 +66,7 @@ final readonly class Imports
         private PartyImport $parties,
         private OpeningStockImport $openingStock,
         private OpeningBalanceImport $openingBalances,
+        private PackImport $packs,
         private Gate $gate,
         private PermissionCatalogue $permissions,
         private SupportContext $support,
@@ -82,6 +83,7 @@ final readonly class Imports
             'parties' => $this->parties,
             'opening_stock' => $this->openingStock,
             'opening_balances' => $this->openingBalances,
+            'packs' => $this->packs,
             default => throw new LogicException("Unknown import kind [{$kind}]."),
         };
     }

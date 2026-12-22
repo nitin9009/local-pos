@@ -81,6 +81,19 @@ type ItemShown = {
     }[];
 };
 
+type PackShown = {
+    name: string | null;
+    item_id: string | null;
+    /** "bag (30 kg)" */
+    pack: string | null;
+    price_paise: number | null;
+    variants: {
+        sku: string | null;
+        options: Record<string, string>;
+        barcode: string | null;
+    }[];
+};
+
 type PartyShown = {
     name: string | null;
     customer: boolean;
@@ -542,10 +555,15 @@ function ReadySummary({
                                 ':count item will be added.|:count items will be added.',
                                 summary.create,
                             )
-                          : tc(
-                                ':count customer or supplier will be added.|:count customers and suppliers will be added.',
-                                summary.create,
-                            )}
+                          : kind === 'packs'
+                            ? tc(
+                                  ':count pack will be added.|:count packs will be added.',
+                                  summary.create,
+                              )
+                            : tc(
+                                  ':count customer or supplier will be added.|:count customers and suppliers will be added.',
+                                  summary.create,
+                              )}
                 </li>
                 {summary.skip > 0 && (
                     <li>
@@ -645,7 +663,7 @@ function Rows({
                                 {t('Lines')}
                             </th>
                             <th scope="col" className="py-2 pr-4">
-                                {kind === 'items' ? t('Item') : t('Party')}
+                                {kind === 'parties' ? t('Party') : t('Item')}
                             </th>
                             <th scope="col" className="py-2 pr-4">
                                 {t('Details')}
@@ -667,7 +685,9 @@ function Rows({
                                         : `${row.first_line}–${row.last_line}`}
                                 </td>
                                 <td className="py-2 pr-4">
-                                    {isItem(row.shown) || isParty(row.shown)
+                                    {isItem(row.shown) ||
+                                    isParty(row.shown) ||
+                                    isPack(row.shown)
                                         ? (row.shown.name ?? '—')
                                         : '—'}
                                 </td>
@@ -676,7 +696,9 @@ function Rows({
                                         ? itemDetails(row.shown, canSeeCost, t)
                                         : isParty(row.shown)
                                           ? partyDetails(row.shown, t)
-                                          : '—'}
+                                          : isPack(row.shown)
+                                            ? packDetails(row.shown, t)
+                                            : '—'}
                                 </td>
                                 <td className="py-2">
                                     <RowResult row={row} kind={kind} t={t} />
@@ -691,11 +713,56 @@ function Rows({
 }
 
 function isItem(shown: unknown): shown is ItemShown {
-    return typeof shown === 'object' && shown !== null && 'variants' in shown;
+    return typeof shown === 'object' && shown !== null && 'tax_rate' in shown;
 }
 
 function isParty(shown: unknown): shown is PartyShown {
     return typeof shown === 'object' && shown !== null && 'customer' in shown;
+}
+
+function isPack(shown: unknown): shown is PackShown {
+    return typeof shown === 'object' && shown !== null && 'pack' in shown;
+}
+
+function packDetails(pack: PackShown, t: T) {
+    return (
+        <div className="grid gap-1">
+            <span>
+                {[
+                    pack.pack,
+                    pack.price_paise === null
+                        ? null
+                        : t('Price :amount', {
+                              amount: `₹${formatRupees(pack.price_paise)}`,
+                          }),
+                ]
+                    .filter((part) => part !== null && part !== '')
+                    .join(' · ')}
+            </span>
+            <ul className="grid gap-1">
+                {pack.variants
+                    .filter((variant) => variant.barcode !== null)
+                    .map((variant) => (
+                        <li
+                            key={variant.barcode}
+                            className="text-muted-foreground"
+                        >
+                            {t('Barcode :barcode for :variant', {
+                                barcode: variant.barcode ?? '',
+                                variant:
+                                    Object.entries(variant.options)
+                                        .map(
+                                            ([name, value]) =>
+                                                `${name}: ${value}`,
+                                        )
+                                        .join(', ') ||
+                                    (variant.sku ?? '—'),
+                            })}
+                        </li>
+                    ))}
+            </ul>
+        </div>
+    );
 }
 
 function itemDetails(item: ItemShown, canSeeCost: boolean, t: T) {
@@ -760,8 +827,11 @@ function partyDetails(party: PartyShown, t: T) {
 }
 
 function RowResult({ row, kind, t }: { row: Row; kind: ImportKind; t: T }) {
+    // A pack's links go to its item.
     const edit = (id: string) =>
-        kind === 'items' ? editItem.url(id) : editParty.url(id);
+        kind === 'parties'
+            ? editParty.url(id)
+            : editItem.url(isPack(row.shown) ? (row.shown.item_id ?? id) : id);
 
     const sameName =
         isParty(row.shown) && row.shown.same_name ? (
