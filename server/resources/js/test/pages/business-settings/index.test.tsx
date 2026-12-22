@@ -23,6 +23,7 @@ const profile = {
     gstin: '23ZZZCQ9999Z1Z0',
     state_code: '23',
     address: '12 Main Road, Bhopal',
+    signatory_name: 'Asha Verma',
     one_of: 1,
     can_change: true,
     states: [
@@ -76,6 +77,16 @@ describe('business-settings/index, Business profile', () => {
                 ) as HTMLInputElement
             ).value,
         ).toBe('12 Main Road, Bhopal');
+        const signatory = form.getByLabelText(
+            'Signatory name printed on bills',
+        ) as HTMLInputElement;
+        expect(signatory.value).toBe('Asha Verma');
+        expect(signatory.name).toBe('signatory_name');
+        expect(
+            document.getElementById('profile-signatory-hint')?.textContent,
+        ).toBe(
+            'Printed under “Authorised signatory”. Leave it empty to leave the line out.',
+        );
         expect(
             form.getByRole('button', { name: 'Save business profile' }),
         ).toBeTruthy();

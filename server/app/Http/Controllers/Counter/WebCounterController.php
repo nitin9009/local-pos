@@ -199,6 +199,7 @@ final class WebCounterController extends Controller
                 'legal_name' => $company->legal_name ?? $company->name,
                 'gstin' => $company->gstin,
                 'address' => trim((string) $settings->get('business.address', $branch)),
+                'signatory' => trim((string) $settings->get('business.signatory_name', $branch)),
                 'state_code' => $company->state_code,
                 'state_name' => $state->name ?? $company->state_code,
                 'intra_state_levy' => $state->intra_state_levy ?? 'SGST',

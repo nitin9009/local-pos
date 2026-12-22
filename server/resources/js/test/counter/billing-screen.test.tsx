@@ -46,6 +46,7 @@ const till: Till = {
         state_code: '27',
         state_name: 'Maharashtra',
         intra_state_levy: 'SGST',
+        signatory: '',
     },
     today: '2026-12-10',
 };

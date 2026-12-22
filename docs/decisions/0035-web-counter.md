@@ -196,7 +196,7 @@ Nitin answered the sample receipts' questions 3 to 7 (`docs/ca/sample-receipts.m
 
 **B2B bills (question 5).** A bill to a registered buyer prints the buyer's name, address and GSTIN; the place of supply with the state's name and code; and an HSN code on every line (4 digits up to ₹5 crore aggregate turnover, 6 above), refusing a line without one. W2 builds it. **E-way bills for delivered goods over ₹50,000 are out of scope** for the counter.
 
-**The signatory (question 6).** A new setting, "Signatory name", printed under "Authorised signatory" on every receipt and A4 or A5 copy; left blank, the line is left out. After a B2B bill is saved, the counter offers an A4 copy to sign (the browser-printed A4 page below).
+**The signatory (question 6).** A new setting, "Signatory name", printed under "Authorised signatory" on every receipt and A4 or A5 copy; left blank, the line is left out. After a B2B bill is saved, the counter offers an A4 copy to sign (the browser-printed A4 page below). *Built before W2a (23 Dec 2026): `business.signatory_name`, on each company's business profile, a branch overriding it; W1's preview prints it.*
 
 **Rule 46(f) (question 7).** W2 requires the buyer's name, address, delivery address, and state with its code when the bill's **total including tax** is ₹50,000 or more, for an unregistered buyer. The rule's wording is on the taxable value; the total including tax is never lower, so this never misses a bill the rule covers. The save refuses without them.
 

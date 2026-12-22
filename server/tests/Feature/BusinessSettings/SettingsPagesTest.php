@@ -91,7 +91,7 @@ it('shows each level\'s settings, where they come from, and lets an Admin set an
         ->assertInertia(fn (Assert $page) => $page->where('settings.4.set_here', false));
 });
 
-it('shows the business profile and lets an Admin change it, the address printed on bills too', function () {
+it('shows the business profile and lets an Admin change it, the address and signatory printed on bills too', function () {
     $company = withCompany();
     $this->context->run($this->tenant, fn () => giveRole($this->admin, 'admin', owner: true));
     $gstin = '07AAACA1234A1Z'.Gstin::checkCharacter('07AAACA1234A1Z');
@@ -103,10 +103,11 @@ it('shows the business profile and lets an Admin change it, the address printed 
             ->where('businessProfile.company_id', $company->id)
             ->where('businessProfile.name', 'Main company')
             ->where('businessProfile.address', '')
+            ->where('businessProfile.signatory_name', '')
             ->where('businessProfile.can_change', true)
             ->where('businessProfile.states', fn ($states) => collect($states)->contains('code', '07')));
 
-    $profile = ['name' => 'Asha Stores', 'legal_name' => 'Asha Stores Pvt Ltd', 'gstin' => strtolower($gstin), 'state_code' => '07', 'address' => '12 Main Road, Delhi'];
+    $profile = ['name' => 'Asha Stores', 'legal_name' => 'Asha Stores Pvt Ltd', 'gstin' => strtolower($gstin), 'state_code' => '07', 'address' => '12 Main Road, Delhi', 'signatory_name' => ' Asha Verma '];
     $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), $profile)->assertSessionHasNoErrors();
 
     $this->context->run($this->tenant, function () use ($company, $gstin) {
@@ -114,6 +115,7 @@ it('shows the business profile and lets an Admin change it, the address printed 
 
         expect($saved->only(['name', 'legal_name', 'gstin']))->toBe(['name' => 'Asha Stores', 'legal_name' => 'Asha Stores Pvt Ltd', 'gstin' => $gstin])
             ->and(app(Settings::class)->get('business.address', $saved))->toBe('12 Main Road, Delhi')
+            ->and(app(Settings::class)->get('business.signatory_name', $saved))->toBe('Asha Verma')
             ->and(DB::table('audit_log')->where('action', 'company.changed')->count())->toBe(1);
     });
 
@@ -124,7 +126,9 @@ it('shows the business profile and lets an Admin change it, the address printed 
     $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id]))
         ->assertInertia(fn (Assert $page) => $page
             ->where('businessProfile.address', '12 Main Road, Delhi')
-            ->where('settings', fn ($settings) => ! collect($settings)->contains('key', 'business.address')));
+            ->where('businessProfile.signatory_name', 'Asha Verma')
+            ->where('settings', fn ($settings) => ! collect($settings)->contains('key', 'business.address')
+                && ! collect($settings)->contains('key', 'business.signatory_name')));
 });
 
 it('refuses a business profile by its fields, all at once', function () {
@@ -135,6 +139,8 @@ it('refuses a business profile by its fields, all at once', function () {
         ->assertSessionHasErrors(['name']);
     $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), ['name' => 'Asha Stores', 'state_code' => '07', 'gstin' => '27AAACA1234A1Z5', 'address' => str_repeat('x', 201)])
         ->assertSessionHasErrors(['address']);
+    $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), ['name' => 'Asha Stores', 'state_code' => '07', 'gstin' => '', 'address' => '', 'signatory_name' => str_repeat('x', 61)])
+        ->assertSessionHasErrors(['signatory_name']);
     $this->actingAs($this->admin)->put(route('business-settings.profile', $company->id), ['name' => 'Asha Stores', 'state_code' => '07', 'gstin' => '27AAACA1234A1Z5', 'address' => ''])
         ->assertSessionHasErrors(['gstin'])
         ->assertSessionDoesntHaveErrors(['name', 'state_code']);

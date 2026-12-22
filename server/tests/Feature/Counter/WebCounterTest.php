@@ -16,6 +16,7 @@ use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Settings\Gstin;
+use App\Settings\SettingsService;
 use App\Tax\HsnImport;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -175,7 +176,20 @@ it('sends a Cashier from the dashboard to their counter, which opens at once', f
             ->where('till.receipt.gstin', $this->company->gstin)
             ->where('till.receipt.state_code', '27')
             ->where('till.receipt.address', '')
+            ->where('till.receipt.signatory', '')
             ->where('till.today', '2026-12-10'));
+});
+
+it('prints the signatory name set for the company, or the branch’s own', function () {
+    $this->context->run($this->tenant, fn () => app(SettingsService::class)->set($this->owner, 'business.signatory_name', $this->company, 'Asha Verma'));
+
+    $this->actingAs($this->cashier)->get(route('counter.show'))
+        ->assertInertia(fn (Assert $page) => $page->where('till.receipt.signatory', 'Asha Verma'));
+
+    $this->context->run($this->tenant, fn () => app(SettingsService::class)->set($this->owner, 'business.signatory_name', $this->branch, 'Ravi Kumar'));
+
+    $this->actingAs($this->cashier)->get(route('counter.show'))
+        ->assertInertia(fn (Assert $page) => $page->where('till.receipt.signatory', 'Ravi Kumar'));
 });
 
 it('lets an Admin choose among the web counters, never a counter app\'s', function () {

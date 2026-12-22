@@ -58,6 +58,18 @@ return [
             'rules' => ['max:200'],
         ],
 
+        // Printed under "Authorised signatory" on every receipt and A4 or A5
+        // copy (ADR 0035 §11, question 6); left blank, the line is left out.
+        'business.signatory_name' => [
+            'label' => 'Signatory name printed on bills',
+            'group' => 'business',
+            'type' => 'string',
+            'default' => '',
+            'scopes' => ['company', 'branch'],
+            'permission' => 'settings.manage',
+            'rules' => ['max:60'],
+        ],
+
         'billing.series_format' => [
             'label' => 'Invoice number format',
             'group' => 'billing',
