@@ -388,17 +388,10 @@ final readonly class ItemService
 
         $refusals = new Refusals;
         $base = $item->baseUnit;
+        $unitRefusal = self::packUnitRefusal($base, $unit);
 
-        if ($unit->isArchived()) {
-            $refusals->add('unit_id', (string) __('Choose a unit in use.'));
-        } elseif ($unit->id === $item->base_unit_id) {
-            $refusals->add('unit_id', (string) __('A pack is in a different unit from the item’s own unit.'));
-        } elseif (! UnitKinds::mayPack($base->uqc_code, $unit->uqc_code)) {
-            // A measured item may pack in counts (1 bag = 25 kg) or its own
-            // kind of measure, never another kind; a counted item only in counts.
-            $refusals->add('unit_id', UnitKinds::measures($base->uqc_code)
-                ? (string) __('This item is sold in :unit, so a pack is either counted, such as a bag or a tin, or measured the same way as :unit. :pack measures something else.', ['unit' => self::unitPlural($base), 'pack' => self::unitName($unit)])
-                : (string) __('This item is counted in :unit, so its packs are counted too, such as a box or a dozen.', ['unit' => self::unitPlural($base)]));
+        if ($unitRefusal !== null) {
+            $refusals->add('unit_id', $unitRefusal);
         }
 
         if (! in_array($purpose, ItemPack::PURPOSES, true)) {
@@ -408,17 +401,12 @@ final readonly class ItemService
         $factor = Decimal::parse($factor, 12, 3);
 
         if ($factor === null || Decimal::isZero($factor)) {
-            $refusals->add('factor', (string) __('Enter how many :unit are in one pack, with up to 3 decimal places.', ['unit' => DefaultMasters::shownSymbol($base->system_key, $base->symbol)]));
-        } elseif (! $refusals->has('unit_id')) {
-            $refusals->check('factor', fn () => $this->assertConversionFactor($item, $base, $unit, $factor));
-            $places = str_contains($factor, '.') ? strlen($factor) - (int) strpos($factor, '.') - 1 : 0;
+            $refusals->add('factor', self::packFactorMissing($base));
+        } elseif ($unitRefusal === null) {
+            $factorRefusal = self::packFactorRefusal($base, $unit, $factor, $this->conversionBetween($base, $unit));
 
-            if ($places > $base->decimals) {
-                $refusals->add('factor', (string) __('A quantity in :unit can have up to :places decimal places, so a pack can’t hold :factor.', [
-                    'unit' => self::unitPlural($base),
-                    'places' => $base->decimals,
-                    'factor' => $factor,
-                ]));
+            if ($factorRefusal !== null) {
+                $refusals->add('factor', $factorRefusal);
             }
         }
 
@@ -862,42 +850,81 @@ final readonly class ItemService
     }
 
     /**
-     * Between the pack's unit and the item's unit, a fixed conversion
-     * decides the factor: 1 kg = 1000 g makes a 500 g pack of a kg item
-     * 0.5, and a kg pack of a g item 1000.
+     * Why $unit can't be a pack of an item counted in $base, or null (§5).
+     * A measured item may pack in counts (1 bag = 25 kg) or its own kind of
+     * measure, never another kind; a counted item only in counts.
      */
-    private function assertConversionFactor(Item $item, Unit $base, Unit $unit, string $factor): void
+    public static function packUnitRefusal(Unit $base, Unit $unit): ?string
     {
-        $conversion = UnitConversion::query()
+        return match (true) {
+            $unit->isArchived() => (string) __('Choose a unit in use.'),
+            $unit->id === $base->id => (string) __('A pack is in a different unit from the item’s own unit.'),
+            UnitKinds::mayPack($base->uqc_code, $unit->uqc_code) => null,
+            UnitKinds::measures($base->uqc_code) => (string) __('This item is sold in :unit, so a pack is either counted, such as a bag or a tin, or measured the same way as :unit. :pack measures something else.', ['unit' => self::unitPlural($base), 'pack' => self::unitName($unit)]),
+            default => (string) __('This item is counted in :unit, so its packs are counted too, such as a box or a dozen.', ['unit' => self::unitPlural($base)]),
+        };
+    }
+
+    public static function packFactorMissing(Unit $base): string
+    {
+        return (string) __('Enter how many :unit are in one pack, with up to 3 decimal places.', ['unit' => DefaultMasters::shownSymbol($base->system_key, $base->symbol)]);
+    }
+
+    /**
+     * Why one pack in $unit can't hold $factor (parsed, above zero) of
+     * $base, or null. Between the two units, a fixed conversion decides the
+     * factor: 1 kg = 1000 g makes a 500 g pack of a kg item 0.5, and a kg
+     * pack of a g item 1000. Otherwise it has no more decimals than $base
+     * allows.
+     *
+     * @param  UnitConversion|null  $conversion  the one in use between the two units
+     */
+    public static function packFactorRefusal(Unit $base, Unit $unit, string $factor, ?UnitConversion $conversion): ?string
+    {
+        if ($conversion !== null) {
+            $stored = Decimal::trim($conversion->factor);
+            $required = $conversion->from_unit_id === $unit->id
+                ? Decimal::parse($stored, 12, 3)
+                : self::reciprocal($stored);
+
+            if ($required === null) {
+                return (string) __('A pack in :unit can’t be made for this item: the fixed conversion between :unit and :base needs more than 3 decimal places.', [
+                    'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
+                    'base' => DefaultMasters::shownSymbol($base->system_key, $base->symbol),
+                ]);
+            }
+
+            if (Decimal::compare($required, $factor) !== 0) {
+                return (string) __('1 :unit is :factor :base by the fixed conversion, so enter :factor.', [
+                    'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
+                    'factor' => $required,
+                    'base' => DefaultMasters::shownSymbol($base->system_key, $base->symbol),
+                ]);
+            }
+        }
+
+        $places = str_contains($factor, '.') ? strlen($factor) - (int) strpos($factor, '.') - 1 : 0;
+
+        if ($places > $base->decimals) {
+            return (string) __('A quantity in :unit can have up to :places decimal places, so a pack can’t hold :factor.', [
+                'unit' => self::unitPlural($base),
+                'places' => $base->decimals,
+                'factor' => $factor,
+            ]);
+        }
+
+        return null;
+    }
+
+    /** The fixed conversion in use between two units, either way round. */
+    private function conversionBetween(Unit $base, Unit $unit): ?UnitConversion
+    {
+        return UnitConversion::query()
             ->whereNull('archived_at')
             ->where(fn ($query) => $query
-                ->where(fn ($pair) => $pair->where('from_unit_id', $unit->id)->where('to_unit_id', $item->base_unit_id))
-                ->orWhere(fn ($pair) => $pair->where('from_unit_id', $item->base_unit_id)->where('to_unit_id', $unit->id)))
+                ->where(fn ($pair) => $pair->where('from_unit_id', $unit->id)->where('to_unit_id', $base->id))
+                ->orWhere(fn ($pair) => $pair->where('from_unit_id', $base->id)->where('to_unit_id', $unit->id)))
             ->first();
-
-        if ($conversion === null) {
-            return;
-        }
-
-        $stored = Decimal::trim($conversion->factor);
-        $required = $conversion->from_unit_id === $unit->id
-            ? Decimal::parse($stored, 12, 3)
-            : self::reciprocal($stored);
-
-        if ($required === null) {
-            throw new InvalidArgumentException((string) __('A pack in :unit can’t be made for this item: the fixed conversion between :unit and :base needs more than 3 decimal places.', [
-                'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
-                'base' => DefaultMasters::shownSymbol($base->system_key, $base->symbol),
-            ]));
-        }
-
-        if (Decimal::compare($required, $factor) !== 0) {
-            throw new InvalidArgumentException((string) __('1 :unit is :factor :base by the fixed conversion, so enter :factor.', [
-                'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
-                'factor' => $required,
-                'base' => DefaultMasters::shownSymbol($base->system_key, $base->symbol),
-            ]));
-        }
     }
 
     /**

@@ -210,3 +210,35 @@ Nitin agreed the following for the first two import kinds that post vouchers. Pa
 - **Queries:** the check still runs a fixed number of queries.
   - Opening stock: branches, companies, financial years, variants by SKU, barcodes, items by name, packs, units, godowns, and existing opening stock.
   - Opening balances: companies, financial years, parties by GSTIN and by name, and existing opening balances.
+
+## Amendment, 22 Dec 2026: packs (16c)
+
+A third kind on the same framework, agreed with Nitin on 20 Dec 2026, built as #103's opening entries were.
+
+### Packs (`packs`, Masters → Import packs)
+
+- **Permission:** `items.manage` somewhere, as for items.
+- **Columns:**
+  - `sku`: of the item's variant (an item without variants has one, its default). It finds the item the pack belongs to, and the variant a barcode is for.
+  - `pack_unit`: a unit's symbol or name, such as bag.
+  - `factor`: how many of the item's own unit are in one pack.
+  - `pack_barcode` and `pack_price` (rupees) are optional.
+- **One pack, several lines:**
+  - A pack belongs to the item, and its barcodes to a variant and the pack.
+  - Lines for the same item, unit and factor (30 and 30.000 alike) are one record, so a shirt's "box of 10" can carry a barcode for size M and another for size L.
+  - The lines agree on the price: empty, or one price.
+  - The same SKU twice for one pack is a problem.
+- **Saved through `ItemService::addPack`**, for selling and buying (the item form's default), then `addBarcode` for each line's barcode, all in one transaction: a refused barcode leaves no pack behind.
+- **The same checks as the item form, in the same words:**
+  - `ItemService::packUnitRefusal()` and `packFactorRefusal()` are shared by the form and the file check: a unit in use, not the item's own, counted or measured like it, and a factor above zero that equals a fixed conversion where one applies, with no more decimals than the item's unit allows.
+  - Services and archived items or variants are problems.
+- **Already there:**
+  - A pack in use on the item with the same unit and factor is skipped, never changed.
+  - It differs (`pack_price`, `pack_barcode`) when the file's price is another, or a line's barcode isn't on it for that variant.
+  - A pack added between the check and the run is found again and skipped.
+- **Barcodes:** a barcode on two lines, or already on anything but that pack for that variant, is a problem. One taken between the check and the run fails that pack only; the rest go on (not `StopsOnFailure`).
+- **Prices follow the item form:**
+  - `items.manage` anywhere adds a pack with its price, as the item's page does (ADR 0028 §3).
+  - The whole business is needed only to change an existing price, which an import never does.
+- **Schema:** `imports_kind_check` accepts `packs` (expand-only), as above.
+- **Queries:** the check runs a fixed number: variants by SKU and their items, units, packs, barcodes and their items, and conversions.

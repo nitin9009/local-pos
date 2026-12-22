@@ -6,7 +6,7 @@ import type { Replacements } from '@/lib/i18n';
  */
 
 export type ImportKind =
-    'items' | 'parties' | 'opening_stock' | 'opening_balances';
+    'items' | 'packs' | 'parties' | 'opening_stock' | 'opening_balances';
 
 /** Kinds whose records are opening vouchers, each posted whole. */
 export function isOpeningKind(
@@ -24,6 +24,8 @@ export function kindTitle(kind: ImportKind, t: T): string {
     switch (kind) {
         case 'items':
             return t('Import items');
+        case 'packs':
+            return t('Import packs');
         case 'parties':
             return t('Import customers and suppliers');
         case 'opening_stock':
@@ -38,6 +40,8 @@ export function templateName(kind: ImportKind): string {
     switch (kind) {
         case 'items':
             return 'items-template.csv';
+        case 'packs':
+            return 'packs-template.csv';
         case 'parties':
             return 'customers-and-suppliers-template.csv';
         case 'opening_stock':

@@ -163,6 +163,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Imports (ADR 0033):
   - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.
   - Imports only create, never update: a record already there is skipped, with the columns that differ.
+  - A kind checks in the preview what its service would refuse, through the service's own public checks (such as `ItemService::packUnitRefusal()`), never a copy of them.
   - Read files only through `CsvFile` (CSV UTF-8, 1 MB, 2,000 lines). Never store the file, only its name, size and SHA-256.
   - The job takes IDs only. Audit entries hold names and counts, never a line's values; a record's own entry carries `import_id` through `AuditSource::during()`.
   - Support access never imports. `imports:prune` clears a parties or opening balances file's details 7 days after it finishes.

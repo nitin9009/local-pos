@@ -202,14 +202,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('customer-groups/{group}/restore', [CustomerGroupsController::class, 'restore'])->whereUuid('group')->name('customer-groups.restore');
         });
 
-        // Imports (ADR 0033): items need items.manage, customers and
+        // Imports (ADR 0033): items and packs need items.manage, customers and
         // suppliers parties.manage, opening stock stock.adjust and opening
         // balances vouchers.post (somewhere: each branch or company is
         // checked again). Imports asks again, refuses support access, and
         // lets only the person who uploaded a file confirm it; each record's
         // own service checks its rights as it saves. The controller takes
         // the kind from the route's name.
-        foreach (['items' => 'items.manage', 'parties' => 'parties.manage', 'opening_stock' => 'stock.adjust', 'opening_balances' => 'vouchers.post'] as $kind => $permission) {
+        foreach (['items' => 'items.manage', 'parties' => 'parties.manage', 'opening_stock' => 'stock.adjust', 'opening_balances' => 'vouchers.post', 'packs' => 'items.manage'] as $kind => $permission) {
             Route::middleware("can:{$permission}")->prefix('imports/'.str_replace('_', '-', $kind))->name("imports.{$kind}.")->group(function () {
                 Route::get('/', [ImportsController::class, 'index'])->name('index');
                 Route::get('{import}', [ImportsController::class, 'show'])->whereUuid('import')->name('show');

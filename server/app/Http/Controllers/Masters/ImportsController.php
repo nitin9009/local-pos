@@ -28,7 +28,7 @@ use Inertia\Response;
 use InvalidArgumentException;
 
 /**
- * Masters → Import items, and Import customers and suppliers; Stock →
+ * Masters → Import items, Import packs, and Import customers and suppliers; Stock →
  * Import opening stock; Accounts → Import opening balances (ADR 0033).
  * One page per kind: the route's name says which, and its `can:` asks for
  * that kind's permission. Imports asks for it again, and refuses support
@@ -76,9 +76,9 @@ final class ImportsController extends Controller
             'canImport' => $this->imports->may($user, $kind),
             'canSeeCost' => in_array($kind, ['items', 'opening_stock'], true) && $this->items->canSeeCost($user),
             'canSetCredit' => $kind === 'parties' && $this->parties->canManageWholeBusiness($user),
-            // What the tax_rate, unit, branch and company columns accept, to copy from.
+            // What the tax_rate, unit, pack_unit, branch and company columns accept, to copy from.
             'taxRateNames' => $kind === 'items' ? array_column($this->taxRates->today(), 'label') : [],
-            'unitNames' => in_array($kind, ['items', 'opening_stock'], true) ? Unit::query()->whereNull('archived_at')->orderBy('name')->get(['name', 'symbol', 'system_key'])->map(fn (Unit $unit): array => [
+            'unitNames' => in_array($kind, ['items', 'opening_stock', 'packs'], true) ? Unit::query()->whereNull('archived_at')->orderBy('name')->get(['name', 'symbol', 'system_key'])->map(fn (Unit $unit): array => [
                 'name' => DefaultMasters::shownName('units', $unit->system_key, $unit->name),
                 'symbol' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
             ])->values()->all() : [],
@@ -232,6 +232,7 @@ final class ImportsController extends Controller
                 'items' => self::item($row->data, $seeCost),
                 'parties' => self::party($row->data),
                 'opening_stock' => self::openingStock($row->data, $seeCost),
+                'packs' => self::pack($row->data),
                 default => self::openingBalances($row->data),
             },
         ];
@@ -339,6 +340,30 @@ final class ImportsController extends Controller
                 'sale_price_paise' => $variant['sale_price_paise'] ?? null,
                 'mrp_paise' => $variant['mrp_paise'] ?? null,
                 'cost_paise' => $seeCost ? ($variant['cost_paise'] ?? null) : null,
+            ] : [], $variants)),
+        ];
+    }
+
+    /**
+     * A pack of an item, with its price and each variant's barcode for it;
+     * links go to the item.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private static function pack(array $data): array
+    {
+        $variants = is_array($data['variants'] ?? null) ? $data['variants'] : [];
+
+        return [
+            'name' => $data['item'] ?? null,
+            'item_id' => $data['item_id'] ?? null,
+            'pack' => $data['pack'] ?? null,
+            'price_paise' => $data['price_paise'] ?? null,
+            'variants' => array_values(array_map(fn (mixed $variant): array => is_array($variant) ? [
+                'sku' => $variant['sku'] ?? null,
+                'options' => $variant['options'] ?? [],
+                'barcode' => $variant['barcode'] ?? null,
             ] : [], $variants)),
         ];
     }

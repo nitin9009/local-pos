@@ -896,3 +896,125 @@ describe('opening entry imports', () => {
         expect(screen.getByRole('button', { name: 'Carry on' })).toBeTruthy();
     });
 });
+
+const packRows: ShowProps['rows'] = [
+    {
+        position: 0,
+        first_line: 2,
+        last_line: 3,
+        status: 'pending',
+        existing_id: null,
+        record_id: null,
+        differs: [],
+        message: null,
+        shown: {
+            name: 'Cotton shirt',
+            item_id: 'item-shirt',
+            pack: 'box (10 pcs)',
+            price_paise: 650_000,
+            variants: [
+                {
+                    sku: 'SH-M',
+                    options: { Size: 'M' },
+                    barcode: '8901234567890',
+                },
+                { sku: 'SH-L', options: { Size: 'L' }, barcode: null },
+            ],
+        },
+    },
+    {
+        position: 1,
+        first_line: 4,
+        last_line: 4,
+        status: 'skip',
+        existing_id: 'pack-bag',
+        record_id: null,
+        differs: ['pack_price'],
+        message: null,
+        shown: {
+            name: 'Toor dal',
+            item_id: 'item-dal',
+            pack: 'bag (30 kg)',
+            price_paise: null,
+            variants: [{ sku: 'DAL-1', options: {}, barcode: '8901234567807' }],
+        },
+    },
+];
+
+describe('pack imports', () => {
+    it('Upload: the guide says what each column takes and lists the units to copy', async () => {
+        expect(
+            await violations(
+                <ImportIndex
+                    {...index}
+                    kind="packs"
+                    columns={[
+                        'sku',
+                        'pack_unit',
+                        'factor',
+                        'pack_barcode',
+                        'pack_price',
+                    ].map((key) => ({
+                        key,
+                        required: ['sku', 'pack_unit', 'factor'].includes(key),
+                    }))}
+                    taxRateNames={[]}
+                    recent={[]}
+                />,
+            ),
+        ).toEqual([]);
+
+        expect(
+            screen.getByRole('heading', { name: 'Import packs' }),
+        ).toBeTruthy();
+        expect(screen.getByText('kg (Kilogram)').tagName).toBe('CODE');
+        expect(
+            screen.getByText(
+                'How many of the item’s own unit are in one pack, such as 30. No more decimals than that unit allows.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Before typing, format the SKU and pack barcode columns as Text, so Excel keeps every digit.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('A checked packs file: each pack with its price and barcodes, a pack already there skipped, links to the item', async () => {
+        expect(
+            await violations(
+                <ImportShow
+                    kind="packs"
+                    import={{
+                        ...ready,
+                        file_name: 'packs.csv',
+                        summary: { create: 1, skip: 1, differ: 1, new: {} },
+                    }}
+                    rows={packRows}
+                    failedRows={[]}
+                    canSeeCost={false}
+                    canUnlock={false}
+                />,
+            ),
+        ).toEqual([]);
+
+        expect(screen.getByText('1 pack will be added.')).toBeTruthy();
+        expect(screen.getByRole('columnheader', { name: 'Item' })).toBeTruthy();
+        expect(screen.getByText('box (10 pcs) · Price ₹6,500')).toBeTruthy();
+        expect(
+            screen.getByText('Barcode 8901234567890 for Size: M'),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('Barcode 8901234567807 for DAL-1'),
+        ).toBeTruthy();
+        expect(screen.getByText('bag (30 kg)')).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'Already there: skipped' })
+                .getAttribute('href'),
+        ).toContain('item-dal');
+        expect(
+            screen.getByText('Different in the file: pack_price'),
+        ).toBeTruthy();
+    });
+});

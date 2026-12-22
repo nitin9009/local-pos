@@ -6,6 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Added
 
+- **Import packs** (Masters menu) from a CSV file, on the import framework (ADR 0033, amendment of 22 Dec 2026): a variant’s SKU, the pack’s unit and how much it holds, and optionally its barcode and price. Lines for the same item, unit and factor make one pack, each adding its variant’s barcode. A pack the item already has is skipped, saying whether the file’s price or barcodes differ. The file check refuses what the item form refuses, in the same words.
 - **Import opening stock** (Stock menu) and **Import opening balances** (Accounts menu) from CSV files, on the import framework (ADR 0033, amendment of 20 Dec 2026). The file is checked first, with nothing posted, and confirmed by the uploader within 24 hours.
   - Opening stock: by branch code, an item’s SKU, barcode, or name and options, and a quantity in its base unit or a pack. The rate is optional, and only for roles that see costs; otherwise the saved cost is used.
   - Opening balances: by company, a party’s GSTIN, or name and phone, or exact name, with an amount and Dr or Cr. A party that is both a customer and a supplier goes on Customers when Dr and on Suppliers when Cr.

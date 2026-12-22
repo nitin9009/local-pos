@@ -40,7 +40,7 @@ type Props = {
     canSetCredit: boolean;
     /** Items: the tax rates as the item form lists them, to copy. */
     taxRateNames: string[];
-    /** Items and opening stock: the units' names and symbols, to copy. */
+    /** Items, packs and opening stock: the units' names and symbols, to copy. */
     unitNames: { name: string; symbol: string }[];
     /** Opening stock: each branch's code and name, to copy. */
     branchCodes: string[];
@@ -50,7 +50,7 @@ type Props = {
 };
 
 /**
- * Masters → Import items, and Import customers and suppliers; Stock →
+ * Masters → Import items, Import packs, and Import customers and suppliers; Stock →
  * Import opening stock; Accounts → Import opening balances (ADR 0033):
  * upload a CSV file to have it checked. Nothing is saved until the check
  * is confirmed on its own page. Records already there are skipped, never
@@ -169,9 +169,13 @@ export default function ImportIndex({
                                   ? t(
                                         'Before typing, format the phone column as Text, so Excel keeps every digit.',
                                     )
-                                  : t(
-                                        'Before typing, format the sku and barcode columns as Text, so Excel keeps every digit.',
-                                    )}
+                                  : kind === 'packs'
+                                    ? t(
+                                          'Before typing, format the SKU and pack barcode columns as Text, so Excel keeps every digit.',
+                                      )
+                                    : t(
+                                          'Before typing, format the sku and barcode columns as Text, so Excel keeps every digit.',
+                                      )}
                         </li>
                         <li>
                             {t(
@@ -187,6 +191,13 @@ export default function ImportIndex({
                             <li>
                                 {t(
                                     'Lines with the same name make one item with variants, such as sizes: the first line is its main variant.',
+                                )}
+                            </li>
+                        )}
+                        {kind === 'packs' && (
+                            <li>
+                                {t(
+                                    'Add the items first. Lines for the same item, unit and factor are one pack: each line can add its variant’s barcode for it. A pack the item already has is skipped, never changed.',
                                 )}
                             </li>
                         )}
@@ -233,6 +244,10 @@ export default function ImportIndex({
                                     {
                                         tax_rate: taxRateNames,
                                         unit: unitNames.map(
+                                            (unit) =>
+                                                `${unit.symbol} (${unit.name})`,
+                                        ),
+                                        pack_unit: unitNames.map(
                                             (unit) =>
                                                 `${unit.symbol} (${unit.name})`,
                                         ),
@@ -396,6 +411,10 @@ function description(kind: ImportKind, t: T): string {
             return t(
                 'Add many items at once from a CSV file. Items already there are skipped, never changed.',
             );
+        case 'packs':
+            return t(
+                'Add packs of items you already have, such as a bag of 30 kg, from a CSV file. Packs already there are skipped, never changed.',
+            );
         case 'parties':
             return t(
                 'Add many customers and suppliers at once from a CSV file. Parties already there are skipped, never changed.',
@@ -476,84 +495,104 @@ function guide(
                     amount: t('The balance in rupees, such as 1,250.50.'),
                     dr_cr: t('Dr if they owe you, Cr if you owe them.'),
                 }
-              : kind === 'items'
+              : kind === 'packs'
                 ? {
-                      name: t(
-                          'The item’s name. Lines with the same name are one item.',
-                      ),
-                      kind: t('goods or service. Empty means goods.'),
-                      unit: t(
-                          'A unit’s symbol or name from Masters → Units, such as kg or pcs.',
-                      ),
-                      tax_rate: t(
-                          'A tax rate as the item form lists it, such as GST 5% or Exempt (0%), or just its name.',
-                      ),
-                      hsn_code: t(
-                          'The HSN code for goods, or SAC for services.',
-                      ),
-                      prices_include_tax: t(
-                          'yes or no. Empty follows the business’s setting.',
-                      ),
-                      sale_price: t('The price in rupees, such as 49.50.'),
-                      mrp: t(
-                          'The MRP in rupees, if it has one. A price that includes tax can’t be above it.',
-                      ),
-                      cost: canSeeCost
-                          ? t('What it costs you, in rupees.')
-                          : t(
-                                'Leave this column out: your role doesn’t show costs.',
-                            ),
                       sku: t(
-                          'Your own code for it: up to 40 letters, digits or symbols, with no spaces.',
+                          'The SKU of the item, or of the variant the barcode is for.',
                       ),
-                      barcode: t(
-                          'The barcode printed on it, with its check digit. One per line.',
+                      pack_unit: t(
+                          'The pack’s unit, such as bag or box: counted, or measured like the item’s own unit.',
                       ),
-                      category: t(
-                          'Its category. One that isn’t there yet is added.',
+                      factor: t(
+                          'How many of the item’s own unit are in one pack, such as 30. No more decimals than that unit allows.',
                       ),
-                      brand: t('Its brand. One that isn’t there yet is added.'),
-                      option: t(
-                          'For variants: up to three options and their values, such as Size and M.',
+                      pack_barcode: t(
+                          'The barcode printed on the pack, with its check digit, if it has one.',
+                      ),
+                      pack_price: t(
+                          'The pack’s price in rupees, such as 1,500. Empty means it has no price of its own.',
                       ),
                   }
-                : {
-                      name: t('The customer’s or supplier’s name.'),
-                      customer: t('yes if they buy from you.'),
-                      supplier: t(
-                          'yes if you buy from them. A party can be both.',
-                      ),
-                      registration: t(
-                          'One of :types. Empty means regular with a GSTIN, else unregistered.',
-                          {
-                              types: 'regular, composition, unregistered, consumer, sez_unit, sez_developer, overseas',
-                          },
-                      ),
-                      gstin: t(
-                          'Their 15-character GSTIN, if registered. It decides their state.',
-                      ),
-                      phone: t('A 10-digit Indian mobile or phone number.'),
-                      email: t('Their email address.'),
-                      address: t('Their address.'),
-                      city: t('Their town or city.'),
-                      state: t(
-                          'The state’s name or two-digit GST code. Empty means your business’s state.',
-                      ),
-                      pincode: t('A 6-digit PIN code.'),
-                      customer_group: t(
-                          'A customer group, such as Wholesale. One that isn’t there yet is added.',
-                      ),
-                      credit_limit: canSetCredit
-                          ? t('The most they may owe you, in rupees.')
-                          : t(
-                                'Leave this column out: credit needs your role for the whole business.',
-                            ),
-                      credit_days: canSetCredit
-                          ? t('Days they have to pay, from 0 to 365.')
-                          : t(
-                                'Leave this column out: credit needs your role for the whole business.',
-                            ),
-                  };
+                : kind === 'items'
+                  ? {
+                        name: t(
+                            'The item’s name. Lines with the same name are one item.',
+                        ),
+                        kind: t('goods or service. Empty means goods.'),
+                        unit: t(
+                            'A unit’s symbol or name from Masters → Units, such as kg or pcs.',
+                        ),
+                        tax_rate: t(
+                            'A tax rate as the item form lists it, such as GST 5% or Exempt (0%), or just its name.',
+                        ),
+                        hsn_code: t(
+                            'The HSN code for goods, or SAC for services.',
+                        ),
+                        prices_include_tax: t(
+                            'yes or no. Empty follows the business’s setting.',
+                        ),
+                        sale_price: t('The price in rupees, such as 49.50.'),
+                        mrp: t(
+                            'The MRP in rupees, if it has one. A price that includes tax can’t be above it.',
+                        ),
+                        cost: canSeeCost
+                            ? t('What it costs you, in rupees.')
+                            : t(
+                                  'Leave this column out: your role doesn’t show costs.',
+                              ),
+                        sku: t(
+                            'Your own code for it: up to 40 letters, digits or symbols, with no spaces.',
+                        ),
+                        barcode: t(
+                            'The barcode printed on it, with its check digit. One per line.',
+                        ),
+                        category: t(
+                            'Its category. One that isn’t there yet is added.',
+                        ),
+                        brand: t(
+                            'Its brand. One that isn’t there yet is added.',
+                        ),
+                        option: t(
+                            'For variants: up to three options and their values, such as Size and M.',
+                        ),
+                    }
+                  : {
+                        name: t('The customer’s or supplier’s name.'),
+                        customer: t('yes if they buy from you.'),
+                        supplier: t(
+                            'yes if you buy from them. A party can be both.',
+                        ),
+                        registration: t(
+                            'One of :types. Empty means regular with a GSTIN, else unregistered.',
+                            {
+                                types: 'regular, composition, unregistered, consumer, sez_unit, sez_developer, overseas',
+                            },
+                        ),
+                        gstin: t(
+                            'Their 15-character GSTIN, if registered. It decides their state.',
+                        ),
+                        phone: t('A 10-digit Indian mobile or phone number.'),
+                        email: t('Their email address.'),
+                        address: t('Their address.'),
+                        city: t('Their town or city.'),
+                        state: t(
+                            'The state’s name or two-digit GST code. Empty means your business’s state.',
+                        ),
+                        pincode: t('A 6-digit PIN code.'),
+                        customer_group: t(
+                            'A customer group, such as Wholesale. One that isn’t there yet is added.',
+                        ),
+                        credit_limit: canSetCredit
+                            ? t('The most they may owe you, in rupees.')
+                            : t(
+                                  'Leave this column out: credit needs your role for the whole business.',
+                              ),
+                        credit_days: canSetCredit
+                            ? t('Days they have to pay, from 0 to 365.')
+                            : t(
+                                  'Leave this column out: credit needs your role for the whole business.',
+                              ),
+                    };
     const rows: GuideRow[] = [];
     const options = columns.filter((c) => c.key.startsWith('option'));
 
