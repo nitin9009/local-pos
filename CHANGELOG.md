@@ -12,6 +12,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - **Ctrl+K is labelled "Go to a page…"**, not "Search": it finds pages and actions, not records. The dialog, the box and its list say so too, in English and Hindi. Record search stays in Phase 3 (#102).
 
+### Documentation
+
+- **Sample receipts for the CA** (`docs/ca/sample-receipts.md`): a tax invoice, a bill of supply and an invoice-cum-bill of supply as the counter prints them, with the questions to send with them.
+
 ### Fixed (after the second web counter tests on staging, ADR 0035 §10)
 
 - **The taxable value included exempt, nil-rated and non-GST values.** A shirt at ₹799 (5%) and dal at ₹140 (exempt) showed "Taxable value ₹900.96"; it is now ₹760.96, with "Exempt ₹140" on its own line, on screen and on the receipt. `InvoiceMath` totals each kind apart (new cases in `tests/Fixtures/invoice-tax.json`), and saved invoices keep the split (`exempt_paise`, `nil_rated_paise`, `non_gst_paise`) and each line's tax kind, for GSTR-1.
