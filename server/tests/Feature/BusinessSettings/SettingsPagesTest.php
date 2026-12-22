@@ -83,11 +83,11 @@ it('shows each level\'s settings, where they come from, and lets an Admin set an
 
     $this->actingAs($this->admin)->put(route('business-settings.update'), ['key' => 'billing.rounding', 'level' => 'company:'.$company->id, 'value' => 'none'])->assertSessionHasNoErrors();
     $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id]))
-        ->assertInertia(fn (Assert $page) => $page->where('settings.3.value', 'none')->where('settings.3.set_here', true));
+        ->assertInertia(fn (Assert $page) => $page->where('settings.4.value', 'none')->where('settings.4.set_here', true));
 
     $this->actingAs($this->admin)->post(route('business-settings.reset'), ['key' => 'billing.rounding', 'level' => 'company:'.$company->id])->assertSessionHasNoErrors();
     $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id]))
-        ->assertInertia(fn (Assert $page) => $page->where('settings.3.set_here', false));
+        ->assertInertia(fn (Assert $page) => $page->where('settings.4.set_here', false));
 });
 
 it('lets a Manager see settings but not change them', function () {

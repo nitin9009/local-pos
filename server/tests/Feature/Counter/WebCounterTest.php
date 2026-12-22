@@ -99,7 +99,7 @@ function wcItem(User $admin, string $name, string $rate, int $sale, string $hsn,
 
 function wcVariant(Item $item): string
 {
-    return ItemVariant::query()->where('item_id', $item->id)->where('is_default', true)->sole()->id;
+    return app(TenantContext::class)->run(test()->tenant, fn (): string => ItemVariant::query()->where('item_id', $item->id)->where('is_default', true)->sole()->id);
 }
 
 /** The Cashier role at one counter only, as an Admin would give it. */
@@ -264,10 +264,11 @@ it('answers an empty bill with nothing, and refuses by field what a save would r
 
 it('works out a bill in the same number of queries however many lines it has', function () {
     $line = fn (Item $item): array => ['variant_id' => wcVariant($item), 'quantity' => '1', 'pack_id' => null, 'discount_basis_points' => null, 'discount_paise' => null];
+    [$shampoo, $paste] = [$line($this->shampoo), $line($this->paste)];
     $this->actingAs($this->cashier);
 
-    $one = wcQueries(fn () => $this->postJson(route('counter.preview'), wcPreview($this->web, [$line($this->shampoo)]))->assertOk());
-    $two = wcQueries(fn () => $this->postJson(route('counter.preview'), wcPreview($this->web, [$line($this->shampoo), $line($this->paste)]))->assertOk());
+    $one = wcQueries(fn () => $this->postJson(route('counter.preview'), wcPreview($this->web, [$shampoo]))->assertOk());
+    $two = wcQueries(fn () => $this->postJson(route('counter.preview'), wcPreview($this->web, [$shampoo, $paste]))->assertOk());
 
     expect($two)->toBe($one);
 });
@@ -282,6 +283,6 @@ it('creates a web counter, which never takes a counter app', function () {
         ->assertSessionHasErrors('kind');
 
     $this->actingAs($this->owner)->post(route('devices.codes.store', $created->id))
-        ->assertSessionHasErrors('devices');
-    expect($this->context->run($this->tenant, fn () => DB::table('device_enrolments')->where('counter_id', $created->id)->count()))->toBe(0);
+        ->assertSessionHasErrors(['devices' => 'This is a web counter: it bills in the browser at /counter, without a PC to sign up. For the counter app, create a counter of that kind.']);
+    expect(data_get(session('inertia.flash_data'), 'enrolment'))->toBeNull();
 });
