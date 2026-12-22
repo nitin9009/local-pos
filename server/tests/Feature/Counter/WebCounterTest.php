@@ -332,12 +332,13 @@ it('doesn\'t bill for a business without a GSTIN', function () {
 
         return app(CounterService::class)->create($this->owner, $branch, 'Web N', 'WN', Counter::KIND_WEB);
     });
+    $profile = route('business-settings.index', ['level' => 'company:'.$this->context->run($this->tenant, fn () => $unregistered->branch->company_id)], false).'#business-profile';
 
     $this->actingAs($this->owner)->get(route('counter.show', ['counter' => $unregistered->id]))
         ->assertInertia(fn (Assert $page) => $page
             ->where('till.id', $unregistered->id)
             ->where('till.registered', false)
-            ->where('profileLink', route('business-settings.index', ['level' => 'company:'.$unregistered->branch->company_id], false).'#business-profile'));
+            ->where('profileLink', $profile));
     $this->actingAs($this->owner)->get(route('counter.show', ['counter' => $this->web->id]))
         ->assertInertia(fn (Assert $page) => $page->where('till.registered', true));
 
