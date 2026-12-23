@@ -56,7 +56,7 @@ From S3 on (Nitin, 22 Dec 2026):
 | S2 | Done: #109 (ADR 0037) |
 | S3 | Done: #124 (ADR 0040): sales posted with their payments and cost; stock coming in below zero corrects the cost of sales |
 | Bill of supply series | Done: #125 (ADR 0035 §11) |
-| Signatory name | In review (ADR 0035 §11) |
+| Signatory name | Done: #126 (ADR 0035 §11) |
 | Band warning | In review (ADR 0030 amendment of 22 Dec 2026) |
 | W2a-1 | In review (ADR 0035 §13): saving, numbering, posting, payments with the UPI QR, receipts |
 | W2a-2 | After W2a-1: the customer picker, the B2B rules, Rule 46(f), the A4 and A5 copies |
