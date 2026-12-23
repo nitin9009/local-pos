@@ -74,7 +74,7 @@ class Voucher extends Model
         'journal' => 'journal_voucher',
         'reversal' => 'reversal_voucher',
         'stock_adjustment' => 'adjustment_voucher',
-        'shift_difference' => 'cash_difference_voucher',
+        'shift_difference' => 'cash_diff_voucher',
     ];
 
     protected $guarded = ['*'];

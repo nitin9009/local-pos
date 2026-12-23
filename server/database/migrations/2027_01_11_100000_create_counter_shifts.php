@@ -42,7 +42,7 @@ return new class extends Migration
 {
     private const TABLES = ['counter_shifts', 'shift_handovers', 'shift_cash_moves', 'shift_counts', 'shift_closes', 'shift_approvals', 'cleared_bills'];
 
-    private const NUMBER_TYPES = "'sales_invoice', 'bill_of_supply', 'credit_note', 'journal_voucher', 'opening_voucher', 'reversal_voucher', 'adjustment_voucher', 'cash_difference_voucher'";
+    private const NUMBER_TYPES = "'sales_invoice', 'bill_of_supply', 'credit_note', 'journal_voucher', 'opening_voucher', 'reversal_voucher', 'adjustment_voucher', 'cash_diff_voucher'";
 
     public function up(): void
     {

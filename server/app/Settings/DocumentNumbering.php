@@ -65,7 +65,7 @@ final readonly class DocumentNumbering
         'reversal_voucher' => 'RV',
         'adjustment_voucher' => 'SA',
         // A shift's cash short or over (ADR 0042).
-        'cash_difference_voucher' => 'CD',
+        'cash_diff_voucher' => 'CD',
     ];
 
     /** A device's number more than this far past the series' last is flagged (and recorded). */

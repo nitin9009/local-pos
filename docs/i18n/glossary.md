@@ -4,7 +4,7 @@ How the interface says things in Hindi (ADR 0019). The people using it are shop 
 
 Rules:
 - Use the **Use** column in `lang/hi.json` and `lang/hi/*.php`. Don't use the **Avoid** column.
-- Keep product and standard names in Latin script: GST, GSTIN, HSN/SAC, QR, TOTP, 2FA, PIN, Ctrl.
+- Keep product and standard names in Latin script: GST, GSTIN, HSN/SAC, UPI, QR, TOTP, 2FA, PIN, Ctrl.
 - Keep `:placeholders` exactly as in English (`TranslationsTest` checks this).
 - Use the polite imperative for buttons and actions: करें, देखें, बदलें, जोड़ें.
 - A native speaker reviews `hi.json` before customers see it. Change the glossary first, then the strings.

@@ -60,7 +60,7 @@ Expected totals come only from posted documents (`ShiftTotals`, from `ShiftFigur
 - Only the difference at the close posts. It uses voucher kind `shift_difference`, built by `PostingService::postShiftDifference()`:
   - when short: Dr Cash short or over / Cr Cash;
   - when over: the reverse.
-- It is numbered in the company's `cash_difference_voucher` series (`CD/26-27/00001`), with source `counter_shift`, and dated the day the shift closed.
+- It is numbered in the company's `cash_diff_voucher` series (`CD/26-27/00001`), with source `counter_shift`, and dated the day the shift closed.
 - If that day is locked, it posts on the first open day, reported late, with a notice to the owner and Accountants (as for a sale, ADR 0040).
 - An even count posts nothing.
 - **Cash short or over** (`cash_short_over`, under Indirect expenses) is a new required account. `permissions:sync` installs it in every company's books.
