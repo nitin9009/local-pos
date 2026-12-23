@@ -61,7 +61,7 @@ it('guards every table in public against TRUNCATE', function () {
 it('guards the never-delete tables against DELETE', function () {
     $triggers = triggersByTable();
 
-    expect(TableGuards::NEVER_DELETE)->toBe(['users', 'tenants', 'memberships', 'roles', 'permissions', 'tenant_invitations', 'member_invitations', 'counters', 'devices', 'device_enrolments', 'cashier_pins', 'pin_peppers', 'support_sessions', 'support_elevations', 'platform_settings', 'document_series', 'document_numbers', 'gst_states', 'uqc_codes', 'units', 'unit_conversions', 'tax_rates', 'tax_rate_versions', 'hsn_codes', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals', 'item_categories', 'brands', 'items', 'item_variants', 'item_packs', 'item_barcodes', 'customer_groups', 'parties', 'price_lists', 'price_list_prices', 'companies', 'branches', 'financial_years', 'account_groups', 'accounts', 'vouchers', 'voucher_lines', 'stock_moves', 'stock_adjustments', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_payments', 'voucher_flags', 'counter_handovers', 'document_number_gaps', 'document_number_conflicts', 'sync_batches', 'sync_entries', 'sync_held_entries', 'sync_held_decisions', 'device_bills', 'counter_customer_links']);
+    expect(TableGuards::NEVER_DELETE)->toBe(['users', 'tenants', 'memberships', 'roles', 'permissions', 'tenant_invitations', 'member_invitations', 'counters', 'devices', 'device_enrolments', 'cashier_pins', 'pin_peppers', 'support_sessions', 'support_elevations', 'platform_settings', 'document_series', 'document_numbers', 'gst_states', 'uqc_codes', 'units', 'unit_conversions', 'tax_rates', 'tax_rate_versions', 'hsn_codes', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals', 'item_categories', 'brands', 'items', 'item_variants', 'item_packs', 'item_barcodes', 'customer_groups', 'parties', 'price_lists', 'price_list_prices', 'companies', 'branches', 'financial_years', 'account_groups', 'accounts', 'vouchers', 'voucher_lines', 'stock_moves', 'stock_adjustments', 'sales_invoices', 'sales_invoice_lines', 'sales_invoice_payments', 'voucher_flags', 'counter_handovers', 'document_number_gaps', 'document_number_conflicts', 'sync_batches', 'sync_entries', 'sync_held_entries', 'sync_held_decisions', 'device_bills', 'counter_customer_links', 'sales_credit_notes', 'sales_credit_note_lines', 'sales_credit_note_refunds']);
 
     foreach (TableGuards::NEVER_DELETE as $table) {
         expect($triggers[$table] ?? [])->toContain('guard_delete');
@@ -101,6 +101,14 @@ it('pins the trigger allowlist', function () {
         'sales_invoice_payments_paid',
         'sales_invoice_payments_immutable',
         'voucher_flags_immutable',
+        'sales_credit_notes_immutable',
+        'sales_credit_note_lines_immutable',
+        'sales_credit_note_refunds_immutable',
+        'sales_credit_notes_refunded',
+        'sales_credit_note_refunds_refunded',
+        'sales_credit_note_lines_returned',
+        'sales_credit_note_refunds_exchange',
+        'sales_invoice_payments_exchange',
         'sync_stamp',
     ]);
 });

@@ -949,6 +949,8 @@ export function BillingScreen({
                                     type="button"
                                     autoFocus
                                     className={primary}
+                                    // Apart from the "Clear the bill" button that opened it.
+                                    aria-label={t('Yes, clear the bill')}
                                     onClick={clearBill}
                                 >
                                     {t('Clear the bill')}

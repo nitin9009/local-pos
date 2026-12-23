@@ -100,6 +100,9 @@ final class TableGuards
         'sync_held_decisions',
         'device_bills',
         'counter_customer_links',
+        'sales_credit_notes',
+        'sales_credit_note_lines',
+        'sales_credit_note_refunds',
     ];
 
     /**

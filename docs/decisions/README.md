@@ -48,6 +48,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0038](0038-sync-pull.md) | Sync API: what a counter pulls; the cursor, overlap window, revocations, full resync | Accepted |
 | [0039](0039-sync-push.md) | Sync API: what a counter pushes; bills stored and numbered on receipt, posting behind `BillPoster` (deviation from architecture §8 step 3), the quarantine, where a counter resends from | Accepted |
 | [0040](0040-posting-a-sale.md) | Posting a sale: payments by mode (stored per invoice, adding up exactly), sales by rate and supply, output tax, the cost from Stock at weighted average; never refused for a locked period, a missing cost or a credit limit, only flagged; stock coming in below zero corrects the cost of sales (amends ADR 0032) | Accepted |
+| [0041](0041-returns-and-credit-notes.md) | Returns and credit notes: shares by running total, the invoice's own tax, place of supply and rounding; the s.34(2) cutoff and the annual return's date; bill of supply returns and the ITC reversal proviso (provisional); refunds by mode and return limits; stock back at the sale's cost; exchanges through Exchange adjustments | Accepted (parts provisional) |
 
 ## Template
 

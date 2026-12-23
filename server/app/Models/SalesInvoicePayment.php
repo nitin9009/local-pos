@@ -20,10 +20,11 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $tenant_id
  * @property string $invoice_id
  * @property int $line_no
- * @property string $mode cash, upi, card or credit
+ * @property string $mode cash, upi, card, credit, or exchange: set against a credit note's refund (ADR 0041)
  * @property int $amount_paise what is applied to the bill
  * @property int|null $tendered_paise cash only: what was handed over; the change is never posted
  * @property string|null $party_id a credit row's party: the invoice's
+ * @property string|null $credit_note_id an exchange row's credit note
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -32,7 +33,11 @@ class SalesInvoicePayment extends Model
     use BelongsToTenant;
     use HasUuids;
 
+    /** The modes a bill is paid in at a counter. */
     public const MODES = ['cash', 'upi', 'card', 'credit'];
+
+    /** In an exchange, the part of the new bill its credit note pays (ADR 0041). */
+    public const EXCHANGE = 'exchange';
 
     protected $guarded = ['*'];
 

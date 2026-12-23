@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Accounting\TrialBalance;
 use App\Models\Company;
 use App\Models\Tenant;
+use App\Sales\Exchanges;
 use App\Stock\StockLedger;
 use App\Tax\TaxRates;
 use App\Tenancy\TenantContext;
@@ -20,7 +21,8 @@ use Illuminate\Support\Facades\Log;
  * must equal the credits. The database makes every voucher balance, so a
  * difference means something reached the books another way. Also flags
  * any variant at a branch with nothing on hand but a value left over
- * (ADR 0032), which weighted average never leaves. Logs the
+ * (ADR 0032), which weighted average never leaves, and any exchange whose
+ * Exchange adjustments don't net to nil (ADR 0041 §7). Logs the
  * business and company by ID only, never an account's name or a party.
  * Read only; one business's failure never stops the others.
  *
@@ -42,7 +44,7 @@ final class BooksCheckCommand extends Command
     /** @var string */
     protected $description = 'Check that every company’s trial balance balances';
 
-    public function handle(TenantContext $tenants, TrialBalance $trialBalance, StockLedger $stock): int
+    public function handle(TenantContext $tenants, TrialBalance $trialBalance, StockLedger $stock, Exchanges $exchanges): int
     {
         $today = TaxRates::today()->toDateString();
         $businesses = 0;
@@ -60,7 +62,7 @@ final class BooksCheckCommand extends Command
                 /** @var array{checked: int, problems: int} $result */
                 $result = DB::transaction(fn (): array => $tenants->run(
                     $tenant,
-                    fn (): array => $this->checkBusiness($tenant, $trialBalance, $stock, $today),
+                    fn (): array => $this->checkBusiness($tenant, $trialBalance, $stock, $exchanges, $today),
                 ));
                 $checked += $result['checked'];
                 $problems += $result['problems'];
@@ -80,7 +82,7 @@ final class BooksCheckCommand extends Command
      *
      * @return array{checked: int, problems: int}
      */
-    private function checkBusiness(Tenant $tenant, TrialBalance $trialBalance, StockLedger $stock, string $today): array
+    private function checkBusiness(Tenant $tenant, TrialBalance $trialBalance, StockLedger $stock, Exchanges $exchanges, string $today): array
     {
         if (TenantSession::current(DB::connection()) !== $tenant->id) {
             Log::critical('books:check could not set the business on the database session, so row-level security would hide its books.', [
@@ -115,6 +117,18 @@ final class BooksCheckCommand extends Command
                 'tenant_id' => $tenant->id,
                 ...$leftover,
             ]);
+        }
+
+        // An exchange's credit note and new bill meet in Exchange adjustments,
+        // which nets to nil per exchange and for each company (ADR 0041 §7).
+        foreach ($exchanges->unsettled() as $unsettled) {
+            $problems++;
+            Log::error($unsettled['credit_note_id'] === null
+                ? 'books:check found Exchange adjustments that do not net to nil for a company.'
+                : 'books:check found an exchange whose Exchange adjustments do not net to nil.', [
+                    'tenant_id' => $tenant->id,
+                    ...$unsettled,
+                ]);
         }
 
         return ['checked' => $checked, 'problems' => $problems];

@@ -194,6 +194,12 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Payments are rows of `sales_invoice_payments` (cash, UPI, card, credit naming the bill's party); a deferred trigger makes them add up to the total exactly. Change is never posted.
   - A bill is never refused for a locked period (first open day, reported late, a notice to the owner and Accountants with its number and tax period), a missing cost (moved out at ₹0, flagged `sold_without_cost`) or a credit limit (flagged `over_credit_limit`).
   - Flags go only into `voucher_flags`, written with the voucher; read them through `App\Accounting\VoucherFlags`.
+- Returns and credit notes (ADR 0041):
+  - Take a return only through `App\Counter\WebCounterReturns` (`sales.return` covering the counter), built by `SalesReturns`, saved by `CreditNoteStore`, numbered by `issue()` in the counter's credit note series and posted by `PostingService::postReturn`, in one transaction. `sales_credit_notes`, their lines and refunds are insert-only.
+  - Work out a return only through `App\Sales\ReturnMath`, which stays pure: shares by running total, the invoice's own tax, place of supply and rounding. A rule changes only with its cases in `tests/Fixtures/credit-note-tax.json`.
+  - Whether a note reduces GST comes only from `CreditNoteCutoff` (30 November after the year, or the annual return's date) and the document kind; a bill of supply's return never does. Never post output tax on a note without `gst_reduced`.
+  - Refunds add up to the note exactly, credit only to the bill's party, each mode capped unless `sales.approve`; the return limit is the role's `max_return_paise`. Stock comes back at the sale's own cost.
+  - Lock a return with `pg_advisory_xact_lock(SalesReturns::RETURNS_LOCK_CLASS, hashtext(invoice_id))`, never a row lock. An exchange goes through Exchange adjustments (`exchange_clearing`), which journals never touch.
 - Imports (ADR 0033):
   - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.
   - Imports only create, never update: a record already there is skipped, with the columns that differ.

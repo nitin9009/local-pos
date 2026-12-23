@@ -17,6 +17,9 @@ use App\Models\Godown;
 use App\Models\Item;
 use App\Models\ItemVariant;
 use App\Models\Party;
+use App\Models\SalesCreditNote;
+use App\Models\SalesCreditNoteLine;
+use App\Models\SalesCreditNoteRefund;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceLine;
 use App\Models\SalesInvoicePayment;
@@ -86,7 +89,10 @@ final readonly class PostingService
     private const STOCK_LOCK_CLASS = 7215;
 
     /** The account each payment mode debits (ADR 0040 §2). */
-    private const PAYMENT_ACCOUNTS = ['cash' => 'cash', 'upi' => 'upi_clearing', 'card' => 'card_clearing', 'credit' => 'customers'];
+    private const PAYMENT_ACCOUNTS = ['cash' => 'cash', 'upi' => 'upi_clearing', 'card' => 'card_clearing', 'credit' => 'customers', 'exchange' => 'exchange_clearing'];
+
+    /** The account each refund mode credits (ADR 0041 §6): the same as a payment's. */
+    private const REFUND_ACCOUNTS = self::PAYMENT_ACCOUNTS;
 
     /** Every move posted so far: opening stock meets them all (ADR 0040 §5). */
     private const EVERY_MOVE = '9999-12-31';
@@ -490,7 +496,14 @@ final readonly class PostingService
             [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
 
             $stored = SalesInvoice::query()->with(['lines', 'payments'])->findOrFail($invoice->id);
-            $keys = $this->systemAccounts($locked, ['cash', 'upi_clearing', 'card_clearing', 'customers', 'sales', 'output_cgst', 'output_sgst', 'output_igst', 'output_cess', 'round_off', 'cost_of_goods_sold', 'stock']);
+            $names = ['cash', 'upi_clearing', 'card_clearing', 'customers', 'sales', 'output_cgst', 'output_sgst', 'output_igst', 'output_cess', 'round_off', 'cost_of_goods_sold', 'stock'];
+
+            // An exchange's new bill, part paid by its credit note (ADR 0041 §7).
+            if ($stored->payments->contains('mode', SalesInvoicePayment::EXCHANGE)) {
+                $names[] = 'exchange_clearing';
+            }
+
+            $keys = $this->systemAccounts($locked, $names);
             [$moves, $cost, $uncosted] = $this->saleCost($locked, $branch, $stored, $postingDate, $actor);
             $lines = self::nonZero($this->saleLines($stored, $keys, $cost));
             $narration = self::saleNarration($stored);
@@ -542,6 +555,114 @@ final readonly class PostingService
                     'company' => $locked->name,
                     'document_date' => $documentDate,
                     // The tax period the bill belongs to: the month of its own date.
+                    'period' => substr($documentDate, 0, 7),
+                    'posting_date' => $postingDate,
+                ]);
+            }
+
+            return $voucher;
+        });
+
+        return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * Posts a saved credit note (ADR 0041): Sales returns split as the sale
+     * was (by kind and rate, B2B or B2C, the invoice's place of supply),
+     * output tax back by rate on a note that reduces GST, round-off, the
+     * refunds by mode, and the stock back at the sale's own cost: Dr Stock,
+     * Cr Cost of goods sold, into the returning branch's main godown. Called
+     * inside the transaction that saved and numbered the note, by the user
+     * or device that issued it.
+     *
+     * A financial credit note (after the s.34(2) cutoff) posts its whole
+     * refund to Sales returns and no tax; it and a note against a bill of
+     * supply are flagged gst_not_reduced, a GST note to a registered buyer
+     * itc_reversal_pending. Never refused for a locked period: it posts on
+     * the first open day, reported late, as a sale does. Posting it again
+     * returns the first voucher.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function postReturn(SalesCreditNote $note, ?User $user, ?Device $device): Voucher
+    {
+        if ($this->db->connection()->transactionLevel() === 0) {
+            throw new LogicException('A credit note is posted inside the transaction that saves it.');
+        }
+
+        $this->refuseSupport();
+
+        $actor = match (true) {
+            $user !== null && $device === null && $note->created_by === $user->id => Actor::user($user->id),
+            $device !== null && $user === null && $note->device_id === $device->id => Actor::device($device->id),
+            default => throw new LogicException('A credit note is posted by the user or the device that issued it.'),
+        };
+
+        $company = Company::query()->findOrFail($note->company_id);
+        $branch = Branch::query()->findOrFail($note->branch_id);
+
+        $result = $this->db->connection()->transaction(function () use ($note, $user, $actor, $company, $branch): Voucher|PostingConflict {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, 'sales_credit_note', $note->id, 'post');
+
+            // A credit note never changes, so the same one again is the first posting.
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $documentDate = $note->document_date->toDateString();
+            $refusals = new Refusals;
+            $day = $refusals->check('document_date', fn (): array => $this->postingDay($locked, $this->years->years($locked), $documentDate, true));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
+
+            $stored = SalesCreditNote::query()->with(['lines', 'refunds', 'invoice:id,number'])->findOrFail($note->id);
+            $names = ['cash', 'upi_clearing', 'card_clearing', 'customers', 'sales_returns', 'output_cgst', 'output_sgst', 'output_igst', 'output_cess', 'round_off', 'cost_of_goods_sold', 'stock'];
+
+            if ($stored->refunds->contains('mode', SalesInvoicePayment::EXCHANGE)) {
+                $names[] = 'exchange_clearing';
+            }
+
+            $keys = $this->systemAccounts($locked, $names);
+            $moves = $this->returnedMoves($locked, $branch, $stored, $actor);
+            $stocked = array_sum(array_map(fn (StockDraftLine $move): int => $move->valuePaise, $moves));
+            $lines = self::nonZero($this->returnLines($stored, $keys, $stocked));
+            $narration = self::returnNarration($stored);
+            $draft = new VoucherDraft('sale_return', 'sales_credit_note', $stored->id, $documentDate, $lines, $narration, true, $moves);
+
+            $voucher = $this->write($locked, $year, $user, $actor, $draft->hash(), [
+                'kind' => 'sale_return',
+                'document_date' => $documentDate,
+                'posting_date' => $postingDate,
+                'narration' => $narration,
+                'source_type' => 'sales_credit_note',
+                'source_id' => $stored->id,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines, null, $moves, [], $stored->number);
+
+            if (! $voucher instanceof Voucher || ! $voucher->wasRecentlyCreated) {
+                return $voucher;
+            }
+
+            $flags = [];
+
+            if (! $stored->gst_reduced) {
+                $flags[] = ['flag' => VoucherFlag::GST_NOT_REDUCED, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => null];
+            }
+
+            if ($stored->awaits_recipient_reversal) {
+                $flags[] = ['flag' => VoucherFlag::ITC_REVERSAL_PENDING, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => null];
+            }
+
+            $this->writeFlags($voucher, $flags);
+            $this->flagCorrections($voucher, $branch, $moves);
+
+            if ($voucher->reported_late) {
+                $this->notices->toOwnerAndAccountants(Notices::SALES_RETURN_REPORTED_LATE, [
+                    'number' => $stored->number,
+                    'company' => $locked->name,
+                    'document_date' => $documentDate,
                     'period' => substr($documentDate, 0, 7),
                     'posting_date' => $postingDate,
                 ]);
@@ -802,7 +923,9 @@ final readonly class PostingService
         $lines = [];
 
         foreach (self::PAYMENT_ACCOUNTS as $mode => $key) {
-            $lines[] = new DraftLine($keys[$key], $paid[$mode], 0, $mode === 'credit' && $paid[$mode] > 0 ? $invoice->party_id : null);
+            if ($paid[$mode] > 0) {
+                $lines[] = new DraftLine($keys[$key], $paid[$mode], 0, $mode === 'credit' ? $invoice->party_id : null);
+            }
         }
 
         $lines[] = new DraftLine($keys['round_off'], max(-$invoice->round_off_paise, 0), 0);
@@ -822,6 +945,154 @@ final readonly class PostingService
         $lines[] = new DraftLine($keys['stock'], 0, $cost);
 
         return $lines;
+    }
+
+    /**
+     * A credit note's lines, debits first (ADR 0041 §3): Sales returns per
+     * kind and rate, as the sale's (B2B or B2C, its place of supply);
+     * output tax back per rate; round-off when the refund rounds up; the
+     * stock back. Then the refunds by mode, round-off when it rounds down,
+     * and Cost of goods sold. Lines worth nothing are left for nonZero().
+     *
+     * @param  array<string, string>  $keys  system key => account ID
+     * @return list<DraftLine>
+     */
+    private function returnLines(SalesCreditNote $note, array $keys, int $stocked): array
+    {
+        $supplyTo = $note->buyer_gstin !== null ? 'b2b' : 'b2c';
+        $place = $note->place_of_supply;
+        $returns = [];
+        $taxes = [];
+
+        foreach ($note->lines as $line) {
+            /** @var SalesCreditNoteLine $line */
+            $rate = $line->tax_kind === 'taxable' ? Decimal::trim($line->tax_rate) : null;
+            $key = $line->tax_kind.'|'.($rate ?? '');
+            $returns[$key] = [$line->tax_kind, $rate, ($returns[$key][2] ?? 0) + $line->taxable_paise];
+
+            if ($rate !== null && $note->gst_reduced) {
+                $taxes[$rate] = [
+                    'output_cgst' => ($taxes[$rate]['output_cgst'] ?? 0) + $line->cgst_paise,
+                    'output_sgst' => ($taxes[$rate]['output_sgst'] ?? 0) + $line->sgst_paise,
+                    'output_igst' => ($taxes[$rate]['output_igst'] ?? 0) + $line->igst_paise,
+                    'output_cess' => ($taxes[$rate]['output_cess'] ?? 0) + $line->cess_paise,
+                ];
+            }
+        }
+
+        ksort($returns, SORT_STRING);
+        ksort($taxes, SORT_STRING);
+        $credited = array_sum(array_column($returns, 2));
+        $taxed = array_sum(array_map(fn (array $amounts): int => array_sum($amounts), $taxes));
+
+        // The note's own totals, which its database checks hold.
+        if ($credited !== $note->taxable_paise + $note->exempt_paise + $note->nil_rated_paise + $note->non_gst_paise
+            || $taxed !== $note->cgst_paise + $note->sgst_paise + $note->igst_paise + $note->cess_paise) {
+            throw new LogicException('A credit note’s lines add up to its totals.');
+        }
+
+        $refunded = array_fill_keys(array_keys(self::REFUND_ACCOUNTS), 0);
+
+        foreach ($note->refunds as $refund) {
+            /** @var SalesCreditNoteRefund $refund */
+            $refunded[$refund->mode] += $refund->amount_paise;
+        }
+
+        $lines = [];
+
+        foreach ($returns as [$kind, $rate, $amount]) {
+            $lines[] = new DraftLine($keys['sales_returns'], $amount, 0, null, $rate, $kind, $supplyTo, $place);
+        }
+
+        foreach ($taxes as $rate => $amounts) {
+            foreach ($amounts as $key => $amount) {
+                $lines[] = new DraftLine($keys[$key], $amount, 0, null, (string) $rate, 'taxable', $supplyTo, $place);
+            }
+        }
+
+        $lines[] = new DraftLine($keys['round_off'], max($note->round_off_paise, 0), 0);
+        $lines[] = new DraftLine($keys['stock'], $stocked, 0);
+
+        foreach (self::REFUND_ACCOUNTS as $mode => $key) {
+            if ($refunded[$mode] > 0) {
+                $lines[] = new DraftLine($keys[$key], 0, $refunded[$mode], $mode === 'credit' ? $note->party_id : null);
+            }
+        }
+
+        $lines[] = new DraftLine($keys['round_off'], 0, max(-$note->round_off_paise, 0));
+        // What the stock came back at, less any hole it filled below zero
+        // (ADR 0040 §5): the correction stays in Cost of goods sold.
+        $lines[] = new DraftLine($keys['cost_of_goods_sold'], 0, $stocked);
+
+        return $lines;
+    }
+
+    /**
+     * A credit note's narration: its counter, the bill it credits and how
+     * it was refunded, "Web counter 1 · Return of WEB1/2627/00005 · Cash
+     * ₹759", in the language of whoever posts it.
+     */
+    private static function returnNarration(SalesCreditNote $note): string
+    {
+        $counter = (string) Counter::query()->whereKey($note->counter_id)->value('name');
+        $refunds = $note->refunds->map(fn (SalesCreditNoteRefund $refund): string => (string) __(':mode ₹:amount', [
+            'mode' => match ($refund->mode) {
+                'cash' => (string) __('Cash'),
+                'upi' => (string) __('UPI'),
+                'card' => (string) __('Card'),
+                'credit' => (string) __('Credit'),
+                'exchange' => (string) __('Exchange'),
+                default => $refund->mode,
+            },
+            'amount' => Rupees::shown($refund->amount_paise),
+        ]))->implode(', ');
+        $invoice = $note->invoice->number;
+
+        return mb_substr($refunds === ''
+            ? (string) __(':counter · Return of :invoice', ['counter' => $counter, 'invoice' => $invoice])
+            : (string) __(':counter · Return of :invoice · :refunds', ['counter' => $counter, 'invoice' => $invoice, 'refunds' => $refunds]), 0, self::NARRATION_MAX);
+    }
+
+    /**
+     * A credit note's stock moves (ADR 0041 §5): one into the returning
+     * branch's main godown per variant of goods that came back, at the
+     * cost the note saved (the sale's own), meeting any hole below zero as
+     * every move in does (ADR 0040 §5).
+     *
+     * @return list<StockDraftLine>
+     */
+    private function returnedMoves(Company $company, Branch $branch, SalesCreditNote $note, Actor $actor): array
+    {
+        $kinds = Item::query()->whereIn('id', $note->lines->pluck('item_id')->unique()->values()->all())->pluck('kind', 'id');
+        $back = [];
+
+        foreach ($note->lines as $line) {
+            /** @var SalesCreditNoteLine $line */
+            $milli = Quantity::toMilli($line->base_quantity);
+
+            if ($milli === 0 || $kinds[$line->item_id] !== 'goods') {
+                continue;
+            }
+
+            $back[$line->variant_id] = [($back[$line->variant_id][0] ?? 0) + $milli, ($back[$line->variant_id][1] ?? 0) + $line->cost_paise];
+        }
+
+        if ($back === []) {
+            return [];
+        }
+
+        $godown = $this->godowns->main($branch, $actor);
+        $lines = [];
+
+        foreach ($back as $variantId => [$milli, $cost]) {
+            $lines[] = new StockDraftLine($godown->id, (string) $variantId, Quantity::fromMilli($milli), $cost, [
+                'quantity' => Quantity::fromMilli($milli),
+                'pack_id' => null,
+                'rate' => 'sale',
+            ]);
+        }
+
+        return $this->fillingHoles($company, $branch, $lines);
     }
 
     /**
@@ -1173,6 +1444,12 @@ final readonly class PostingService
             // is cleared by correcting them, never by a journal (ADR 0032 §1).
             // Opening balances add it themselves (withOpeningDifference), and
             // reversals mirror an opening entry without these checks.
+            // It nets to nil per exchange: a credit note's part set against
+            // the new bill, and that bill's part paid by it (ADR 0041 §7).
+            if ($account->system_key === 'exchange_clearing') {
+                $refusals->add("lines.{$i}.account_id", (string) __('Exchange adjustments changes only with exchanges at the counter. Choose another account.'));
+            }
+
             if (! $opening && $account->system_key === 'opening_difference') {
                 $refusals->add("lines.{$i}.account_id", (string) __('Difference in opening balances changes only with opening balances and opening stock. Correct those instead.'));
             }

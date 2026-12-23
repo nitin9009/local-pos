@@ -11,7 +11,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { formatCalendarDate } from '@/lib/dates';
 import { tk, useTrans } from '@/lib/i18n';
-import { begin, index, lock, open, unlock } from '@/routes/financial-years';
+import {
+    annualReturn,
+    begin,
+    index,
+    lock,
+    open,
+    unlock,
+} from '@/routes/financial-years';
 
 type Books = {
     company_id: string;
@@ -23,11 +30,16 @@ type Books = {
         starts_on: string;
         ends_on: string;
         current: boolean;
+        ended: boolean;
+        annual_return_filed_on: string | null;
+        /** The last day a credit note reduces GST on its bills (CGST s.34(2)). */
+        credit_notes_until: string;
     }[];
     /** "2027-28", or null when it is open already. */
     next: string | null;
     earliest: string;
     latest: string;
+    today: string;
     yesterday: string;
     last_month_end: string;
     has_postings: boolean;
@@ -80,6 +92,7 @@ export default function FinancialYearsPage({ companies, books }: Props) {
                         <Years books={books} />
                         <Begin books={books} />
                         <Lock books={books} />
+                        <AnnualReturns books={books} />
                     </div>
                 )}
             </div>
@@ -402,6 +415,100 @@ function UnlockForm({ books }: { books: Books }) {
                 )}
             </Form>
         </details>
+    );
+}
+
+/**
+ * When each ended year's annual return was filed (CGST s.34(2), ADR 0041):
+ * after it, or after 30 November following the year if earlier, a credit
+ * note against that year's bills can't reduce GST.
+ */
+function AnnualReturns({ books }: { books: Books }) {
+    const { t, locale } = useTrans();
+    const ended = books.years.filter((year) => year.ended);
+
+    if (ended.length === 0) {
+        return null;
+    }
+
+    return (
+        <section
+            aria-labelledby="annual-returns-heading"
+            className="grid max-w-xl gap-4 rounded-xl border p-4"
+        >
+            <h2 id="annual-returns-heading" className="text-lg font-semibold">
+                {t('Annual returns')}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+                {t(
+                    'A credit note reduces GST on a year’s bills only up to 30 November after the year, or the day its annual return was filed, if that is earlier.',
+                )}
+            </p>
+            {ended.map((year) => (
+                <div key={year.id} className="grid gap-2">
+                    <h3 className="font-medium">{year.label}</h3>
+                    <p className="text-sm">
+                        {t(
+                            'Credit notes reduce GST on this year’s bills up to :date.',
+                            {
+                                date: formatCalendarDate(
+                                    year.credit_notes_until,
+                                    locale,
+                                ),
+                            },
+                        )}
+                    </p>
+                    {books.canManage && (
+                        <Form
+                            noValidate
+                            {...annualReturn.form()}
+                            options={{ preserveScroll: true }}
+                            className="grid gap-3"
+                        >
+                            {({ processing, errors }) => (
+                                <>
+                                    <FormErrors errors={errors} />
+                                    <CompanyField books={books} />
+                                    <input
+                                        type="hidden"
+                                        name="financial_year_id"
+                                        value={year.id}
+                                    />
+                                    <DateField
+                                        id={`annual-return-${year.id}`}
+                                        name="annual_return_filed_on"
+                                        label={t(
+                                            'Annual return for :year filed on (leave empty if not filed)',
+                                            { year: year.label },
+                                        )}
+                                        min={year.ends_on}
+                                        max={books.today}
+                                        defaultValue={
+                                            year.annual_return_filed_on ?? ''
+                                        }
+                                        required={false}
+                                        shown={(date) =>
+                                            t('Filed on :date', { date })
+                                        }
+                                        error={errors.annual_return_filed_on}
+                                    />
+                                    <div>
+                                        <Button
+                                            type="submit"
+                                            size="sm"
+                                            variant="secondary"
+                                            disabled={processing}
+                                        >
+                                            {t('Save the date')}
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
+                        </Form>
+                    )}
+                </div>
+            ))}
+        </section>
     );
 }
 

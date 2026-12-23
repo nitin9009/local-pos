@@ -66,6 +66,13 @@ final class Notices
     public const SALES_REPORTED_LATE = 'sales.reported_late';
 
     /**
+     * A credit note dated in a locked period was posted on the first open
+     * day (ADR 0041): the owner and Accountants report it in the return for
+     * the month of its own date.
+     */
+    public const SALES_RETURN_REPORTED_LATE = 'sales.return_reported_late';
+
+    /**
      * A sale took its customer over their credit limit (ADR 0040 §3, flagged
      * over_credit_limit): told to those who approve sales at the bill's
      * branch, with its number and the customer's ID. The name is looked up
@@ -90,6 +97,7 @@ final class Notices
         self::SYNC_HELD,
         self::PARTIES_POSSIBLE_DUPLICATE,
         self::SALES_REPORTED_LATE,
+        self::SALES_RETURN_REPORTED_LATE,
         self::SALES_OVER_CREDIT_LIMIT,
     ];
 

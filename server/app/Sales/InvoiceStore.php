@@ -27,6 +27,11 @@ use LogicException;
  * Its payments are saved with it (ADR 0040 §3): they add up to its total
  * exactly, and a credit payment needs the bill's customer. The database
  * checks both too, here rather than at commit.
+ *
+ * In an exchange (ADR 0041), part of the bill is paid by its credit note:
+ * a payment of mode "exchange" naming the note, which only SalesReturns
+ * makes. The database checks that the note sets exactly that much against
+ * this bill.
  */
 final class InvoiceStore
 {
@@ -147,6 +152,7 @@ final class InvoiceStore
                 'amount_paise' => $payment->amountPaise,
                 'tendered_paise' => $payment->tenderedPaise,
                 'party_id' => $payment->mode === 'credit' ? $party?->id : null,
+                'credit_note_id' => $payment->mode === SalesInvoicePayment::EXCHANGE ? $payment->creditNoteId : null,
                 'created_at' => $now,
                 'updated_at' => $now,
             ], $payments, array_keys($payments)));
@@ -177,7 +183,9 @@ final class InvoiceStore
         $paid = 0;
 
         foreach ($payments as $payment) {
-            if (! in_array($payment->mode, SalesInvoicePayment::MODES, true) || $payment->amountPaise <= 0) {
+            $exchange = $payment->mode === SalesInvoicePayment::EXCHANGE && $payment->creditNoteId !== null;
+
+            if ((! $exchange && ! in_array($payment->mode, SalesInvoicePayment::MODES, true)) || $payment->amountPaise <= 0) {
                 throw FieldErrors::of('payments', (string) __('Each payment needs a mode (cash, UPI, card or credit) and an amount above zero.'));
             }
 

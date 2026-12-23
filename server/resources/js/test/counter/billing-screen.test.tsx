@@ -444,13 +444,17 @@ describe('BillingScreen', () => {
         expect(screen.getByText('Herbal shampoo')).toBeTruthy();
 
         fireEvent.click(screen.getByRole('button', { name: 'Clear the bill' }));
+        // The confirm button has its own name, apart from the one that opened it.
+        expect(
+            screen.getAllByRole('button', { name: 'Clear the bill' }),
+        ).toHaveLength(1);
         await act(async () => {
             fireEvent.click(
                 within(
                     screen
                         .getByRole('heading', { name: 'Clear this bill?' })
                         .closest('section') as HTMLElement,
-                ).getByRole('button', { name: 'Clear the bill' }),
+                ).getByRole('button', { name: 'Yes, clear the bill' }),
             );
         });
 
