@@ -10,6 +10,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - "As it printed" on a bill's page shows "Original for recipient", as the printed bill did, for tax invoices and invoice-cum-bills of supply saved at `/counter` since the marking shipped. Older bills show none.
 - A credit note with nothing taxable on it, such as exempt goods back from an invoice-cum-bill of supply, is labelled "No GST to reduce", not "Reduces GST". This applies in the list, its Document filter and on its page, which now shows what the note does for GST.
 - A field that links its own error message no longer has it read out twice by screen readers once the form shows its errors.
+- A credit note to a GST-registered buyer is marked "Waiting for the buyer's ITC reversal" only when it carries tax. A note at 0% GST, with no tax on it, has no credit to reverse (ADR 0041 amendment). An expand-only migration relaxes the database check to match.
 
 ### Added (S8: bills and credit notes in the back office, ADR 0043)
 

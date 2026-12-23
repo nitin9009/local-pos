@@ -168,3 +168,16 @@ The W2b-1 fixes in the same PR:
 - **A credit note line shows its gross and its discount share** ("1 pc × ₹799 · Discount ₹39.95"), on the receipt and the A4 and A5 copies, so the line adds up.
 - **A credit refund reads "Credited to the account of QA Traders"**, which works with any name, and the refund panel says "₹799 comes off the balance of QA Traders.".
 - **The return limit shows once**, in the refund panel.
+
+## Amendment of 23 Dec 2026: the ITC reversal flag needs tax on the note (after S8's staging test)
+
+- **The rule:** `awaits_recipient_reversal` (and the voucher's `itc_reversal_pending`) is set only when the note reduces GST, the buyer has a GSTIN, **and** the note carries tax (CGST, SGST, IGST or cess above nil). A note with no tax on it has no input tax credit for the buyer to reverse (s.34(2) proviso). This replaces §1's "set exactly when GST is reduced and the buyer has a GSTIN".
+- **The cases today:**
+  - a registered buyer's tax invoice at 0% (taxable, no tax): the note reduces GST and isn't flagged;
+  - a registered buyer's exempt-only bill is a bill of supply, whose note never reduces GST, so it was never flagged.
+  - Device bills (S7b) may bring a registered buyer's invoice-cum-bill of supply, whose exempt-only note isn't flagged either.
+- **The database:** migration `2027_01_14_100000_relax_credit_note_itc_check` replaces the exact check with two implications:
+  - the flag means GST reduced and a GSTIN;
+  - GST reduced, a GSTIN and tax mean the flag.
+
+  The previous release and every stored row still pass.

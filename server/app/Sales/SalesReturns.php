@@ -228,7 +228,10 @@ final readonly class SalesReturns
             documentDate: $date,
             gstReduced: $reducesGst,
             afterCutoff: $kind !== DocumentKind::BILL_OF_SUPPLY && ! $reducesGst,
-            awaitsRecipientReversal: $reducesGst && $invoice->buyer_gstin !== null,
+            // s.34(2) proviso: only a note that reduces tax has input tax
+            // credit for the buyer to reverse (ADR 0041, amended for S8).
+            awaitsRecipientReversal: $reducesGst && $invoice->buyer_gstin !== null
+                && $tax->cgstPaise + $tax->sgstPaise + $tax->igstPaise + $tax->cessPaise > 0,
             tax: $tax,
             lines: $lines,
             refundable: $this->refundable($invoice, array_values(array_map(fn (SalesCreditNote $note): string => $note->id, $earlier->all()))),

@@ -55,13 +55,11 @@ describe('CreditNotesPage', () => {
             <CreditNotesPage
                 branches={[{ id: 'b-1', name: 'Lashkar' }]}
                 list={listOf(
-                    rows
-                        .slice(1, 2)
-                        .map((row) => ({
-                            ...row,
-                            id: 'n-6',
-                            kind: 'no_gst' as const,
-                        })),
+                    rows.slice(1, 2).map((row) => ({
+                        ...row,
+                        id: 'n-6',
+                        kind: 'no_gst' as const,
+                    })),
                 )}
             />,
         );
