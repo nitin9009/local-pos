@@ -28,6 +28,7 @@ import {
     sortErrors,
 } from './bill';
 import type { BillKeeper, BillLine } from './bill';
+import { CASH_RECEIPT_LIMIT_PAISE } from './cash-limits';
 import { InvoicePage, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
@@ -2089,6 +2090,19 @@ function PaymentPanel({
     const upiPaise =
         shares.find((share) => share.mode === 'upi')?.paise ?? null;
     const splitSum = shares.reduce((sum, share) => sum + (share.paise ?? 0), 0);
+    // Income-tax Act 1961 s.269ST: never ₹2,00,000 or more in cash from one
+    // person (ADR 0042, S5-2). The server refuses it too.
+    const cashPaise = shares.reduce(
+        (sum, share) =>
+            share.mode === 'cash' ? sum + (share.paise ?? 0) : sum,
+        0,
+    );
+    const cashLimit =
+        paying && cashPaise >= CASH_RECEIPT_LIMIT_PAISE
+            ? t(
+                  'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.',
+              )
+            : null;
 
     // The QR for the UPI amount, asked for again when the amount changes.
     useEffect(() => {
@@ -2189,6 +2203,13 @@ function PaymentPanel({
             return;
         }
 
+        // Shown already, and gone once the cash is under the limit.
+        if (cashLimit !== null) {
+            setError(null);
+
+            return;
+        }
+
         if (upiPaise !== null && upiPaise > 0 && !upiReceived) {
             setError(t('Tick that the UPI payment has arrived.'));
 
@@ -2209,7 +2230,8 @@ function PaymentPanel({
         );
     };
 
-    const shown = error ?? (refunding ? refund.formError : null) ?? refusal;
+    const shown =
+        error ?? cashLimit ?? (refunding ? refund.formError : null) ?? refusal;
 
     return (
         <PanelFrame

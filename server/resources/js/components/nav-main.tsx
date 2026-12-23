@@ -7,6 +7,7 @@ import {
     CalendarDays,
     ClipboardList,
     ClipboardPen,
+    Clock,
     Contact,
     FileCheck,
     FileUp,
@@ -64,6 +65,7 @@ export const navIcons: Record<string, LucideIcon> = {
     'file-up': FileUp,
     'life-buoy': LifeBuoy,
     settings: Settings,
+    clock: Clock,
 };
 
 /**

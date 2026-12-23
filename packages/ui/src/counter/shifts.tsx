@@ -1,9 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { cn } from '../cn';
 import { formatRupees, rupeesToPaise } from '../money';
 import { useUiText } from '../text';
 import { uuid7 } from '../uuid';
+import { moveReasonLabel, ShiftReportView } from './shift-report';
 import type {
     AwaitingClose,
     ClosedShift,
@@ -12,9 +13,15 @@ import type {
     ShiftCountRequest,
     ShiftCountResult,
     ShiftMove,
+    ShiftPayOptions,
+    ShiftPayRequest,
+    ShiftReportData,
     ShiftTools,
     TillShift,
 } from './types';
+
+/** How often an open shift is fetched again: a move recorded on the Shifts page shows here. */
+export const SHIFT_REFRESH_MS = 30_000;
 
 const field =
     'h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -27,7 +34,7 @@ const primary =
 export const SHIFT_NOTES = [500, 200, 100, 50, 20, 10] as const;
 
 /** Fields the server names that aren't the form's own: shown as a message. */
-const GENERAL = ['counter_id', 'id', 'shift_id', 'recount_id'];
+const GENERAL = ['counter_id', 'id', 'shift_id', 'recount_id', 'corrects_id'];
 
 type Errors = Record<string, string>;
 
@@ -69,13 +76,17 @@ function typedPaise(text: string): number | null | undefined {
  * open shift the user holds: otherwise the user opens one, or takes over
  * the one open. The holder moves cash to and from the safe and closes the
  * shift with a count, blind by default. Those who approve shift closes see
- * the counter's closes waiting for them.
+ * the counter's closes waiting for them. S5-2: pay-outs and pay-ins that
+ * post, the X report while open and the Z report once closed; an open
+ * shift is fetched again every 30 seconds, so a move recorded on the
+ * Shifts page shows here, naming who recorded it.
  */
 export function ShiftGate({
     shift: initial,
     tools,
     formatDate,
     formatDateTime,
+    formatTime,
     openWork,
     children,
 }: {
@@ -83,6 +94,8 @@ export function ShiftGate({
     tools: ShiftTools;
     formatDate: (date: string) => string;
     formatDateTime: (iso: string) => string;
+    /** "4:29 pm" */
+    formatTime: (iso: string) => string;
     /** Whether this tab has an open bill, return or exchange. */
     openWork: () => boolean;
     children: ReactNode;
@@ -92,6 +105,28 @@ export function ShiftGate({
     const [closing, setClosing] = useState(false);
     const [closed, setClosed] = useState<ClosedShift | null>(null);
     const [message, setMessage] = useState<string | null>(null);
+    const [report, setReport] = useState<ShiftReportData | null>(null);
+    const hasOpen = shift.open !== null;
+    const refresh = tools.refresh;
+
+    useEffect(() => {
+        if (!hasOpen) {
+            return;
+        }
+
+        const timer = window.setInterval(() => {
+            refresh()
+                .then((answer) => {
+                    if (answer.shift !== null) {
+                        setShift(answer.shift);
+                    }
+                })
+                // A lost answer: the next one brings it.
+                .catch(() => undefined);
+        }, SHIFT_REFRESH_MS);
+
+        return () => window.clearInterval(timer);
+    }, [hasOpen, refresh]);
 
     const apply = (answer: ShiftAnswer): Errors | null => {
         if (answer.shift !== null) {
@@ -103,11 +138,35 @@ export function ShiftGate({
         return answer.errors;
     };
 
+    const showReport = (shiftId: string) => {
+        setMessage(null);
+        tools
+            .report(shiftId)
+            .then(setReport)
+            .catch(() =>
+                setMessage(t('The report couldn’t be loaded. Try again.')),
+            );
+    };
+
+    const reportView = report !== null && (
+        <ShiftReportView
+            report={report}
+            formatDate={formatDate}
+            formatDateTime={formatDateTime}
+            onBack={() => setReport(null)}
+        />
+    );
+
+    if (reportView !== false && closed !== null) {
+        return reportView;
+    }
+
     if (closed !== null) {
         return (
             <ClosedView
                 closed={closed}
                 tools={tools}
+                onReport={() => showReport(closed.shift_id)}
                 onApproved={(answer) => {
                     apply(answer);
 
@@ -154,63 +213,75 @@ export function ShiftGate({
             <p role="status" className="text-sm empty:hidden">
                 {message}
             </p>
-            {open !== null && mine && (
-                <ShiftBar
-                    open={open}
-                    tools={tools}
-                    formatDate={formatDate}
-                    formatDateTime={formatDateTime}
-                    apply={apply}
-                    onClose={() => {
-                        if (openWork()) {
-                            setMessage(
-                                t('Finish or clear the open bill first.'),
-                            );
+            {reportView}
+            {/* Kept while a report shows: the open bill is still there afterwards. */}
+            <div
+                className="flex min-h-0 flex-1 flex-col gap-3"
+                hidden={reportView !== false}
+            >
+                {open !== null && mine && (
+                    <ShiftBar
+                        open={open}
+                        today={shift.today}
+                        pay={shift.pay}
+                        tools={tools}
+                        formatDate={formatDate}
+                        formatDateTime={formatDateTime}
+                        formatTime={formatTime}
+                        apply={apply}
+                        onReport={() => showReport(open.id)}
+                        onClose={() => {
+                            if (openWork()) {
+                                setMessage(
+                                    t('Finish or clear the open bill first.'),
+                                );
 
-                            return;
-                        }
+                                return;
+                            }
 
-                        setMessage(null);
-                        setClosing(true);
-                    }}
-                />
-            )}
-            {open !== null && !mine && (
-                <TakeOver
-                    open={open}
-                    mayOwn={shift.may_own}
-                    required={shift.required}
-                    tools={tools}
-                    formatDateTime={formatDateTime}
-                    apply={apply}
-                />
-            )}
-            {open === null &&
-                (shift.may_own ? (
-                    <OpenShiftForm
+                            setMessage(null);
+                            setClosing(true);
+                        }}
+                    />
+                )}
+                {open !== null && !mine && (
+                    <TakeOver
+                        open={open}
+                        mayOwn={shift.may_own}
                         required={shift.required}
                         tools={tools}
+                        formatDateTime={formatDateTime}
+                        apply={apply}
+                        onReport={() => showReport(open.id)}
+                    />
+                )}
+                {open === null &&
+                    (shift.may_own ? (
+                        <OpenShiftForm
+                            required={shift.required}
+                            tools={tools}
+                            apply={apply}
+                        />
+                    ) : (
+                        shift.required && (
+                            <p className="rounded-md border border-border p-4 text-sm">
+                                {t(
+                                    'No shift is open at this counter. Ask someone who may open shifts to open one.',
+                                )}
+                            </p>
+                        )
+                    ))}
+                {shift.awaiting.length > 0 && (
+                    <Approvals
+                        awaiting={shift.awaiting}
+                        approve={tools.approve}
+                        formatDate={formatDate}
+                        formatDateTime={formatDateTime}
                         apply={apply}
                     />
-                ) : (
-                    shift.required && (
-                        <p className="rounded-md border border-border p-4 text-sm">
-                            {t(
-                                'No shift is open at this counter. Ask someone who may open shifts to open one.',
-                            )}
-                        </p>
-                    )
-                ))}
-            {shift.awaiting.length > 0 && (
-                <Approvals
-                    awaiting={shift.awaiting}
-                    tools={tools}
-                    formatDate={formatDate}
-                    formatDateTime={formatDateTime}
-                    apply={apply}
-                />
-            )}
-            {bills && children}
+                )}
+                {bills && children}
+            </div>
         </div>
     );
 }
@@ -303,6 +374,7 @@ function TakeOver({
     tools,
     formatDateTime,
     apply,
+    onReport,
 }: {
     open: OpenShift;
     mayOwn: boolean;
@@ -310,6 +382,7 @@ function TakeOver({
     tools: ShiftTools;
     formatDateTime: (iso: string) => string;
     apply: (answer: ShiftAnswer) => Errors | null;
+    onReport: () => void;
 }) {
     const { t } = useUiText();
     const ids = useId();
@@ -348,16 +421,29 @@ function TakeOver({
         },
     );
 
+    const reportButton = open.may_report && (
+        <button
+            type="button"
+            className={cn(button, 'self-start')}
+            onClick={onReport}
+        >
+            {t('X report')}
+        </button>
+    );
+
     if (!mayOwn) {
         return (
-            <p className="rounded-md border border-border p-4 text-sm">
-                {about}{' '}
-                {required
-                    ? t(
-                          'You can’t take over shifts here, so you can’t bill here until it is closed.',
-                      )
-                    : t('You can’t take over shifts here.')}
-            </p>
+            <div className="flex flex-col gap-2 rounded-md border border-border p-4">
+                <p className="text-sm">
+                    {about}{' '}
+                    {required
+                        ? t(
+                              'You can’t take over shifts here, so you can’t bill here until it is closed.',
+                          )
+                        : t('You can’t take over shifts here.')}
+                </p>
+                {reportButton}
+            </div>
         );
     }
 
@@ -402,29 +488,40 @@ function TakeOver({
                 )}
             </p>
             <FieldError id={`${ids}-count-error`} text={error} />
+            {reportButton}
         </form>
     );
 }
 
 function ShiftBar({
     open,
+    today,
+    pay,
     tools,
     formatDate,
     formatDateTime,
+    formatTime,
     apply,
     onClose,
+    onReport,
 }: {
     open: OpenShift;
+    today: string;
+    pay: ShiftPayOptions;
     tools: ShiftTools;
     formatDate: (date: string) => string;
     formatDateTime: (iso: string) => string;
+    formatTime: (iso: string) => string;
     apply: (answer: ShiftAnswer) => Errors | null;
     onClose: () => void;
+    onReport: () => void;
 }) {
     const { t } = useUiText();
-    const [moving, setMoving] = useState<'safe_drop' | 'safe_change' | null>(
-        null,
-    );
+    const [moving, setMoving] = useState<
+        'safe_drop' | 'safe_change' | 'pay' | null
+    >(null);
+    const toggle = (what: 'safe_drop' | 'safe_change' | 'pay') =>
+        setMoving(moving === what ? null : what);
 
     return (
         <section
@@ -433,9 +530,13 @@ function ShiftBar({
         >
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <p className="text-sm">
+                    {/* The date once while it is today's; both once it runs past midnight. */}
                     {t('Shift of :date, opened :opened · float ₹:float', {
                         date: formatDate(open.business_date),
-                        opened: formatDateTime(open.opened_at),
+                        opened:
+                            open.business_date === today
+                                ? formatTime(open.opened_at)
+                                : formatDateTime(open.opened_at),
                         float: formatRupees(open.float_paise),
                     })}
                 </p>
@@ -451,11 +552,7 @@ function ShiftBar({
                         type="button"
                         className={button}
                         aria-expanded={moving === 'safe_drop'}
-                        onClick={() =>
-                            setMoving(
-                                moving === 'safe_drop' ? null : 'safe_drop',
-                            )
-                        }
+                        onClick={() => toggle('safe_drop')}
                     >
                         {t('Cash to the safe')}
                     </button>
@@ -463,20 +560,35 @@ function ShiftBar({
                         type="button"
                         className={button}
                         aria-expanded={moving === 'safe_change'}
-                        onClick={() =>
-                            setMoving(
-                                moving === 'safe_change' ? null : 'safe_change',
-                            )
-                        }
+                        onClick={() => toggle('safe_change')}
                     >
                         {t('Change from the safe')}
                     </button>
+                    {pay.reasons.length > 0 && (
+                        <button
+                            type="button"
+                            className={button}
+                            aria-expanded={moving === 'pay'}
+                            onClick={() => toggle('pay')}
+                        >
+                            {t('Pay out or in')}
+                        </button>
+                    )}
+                    {open.may_report && (
+                        <button
+                            type="button"
+                            className={button}
+                            onClick={onReport}
+                        >
+                            {t('X report')}
+                        </button>
+                    )}
                     <button type="button" className={primary} onClick={onClose}>
                         {t('Close the shift')}
                     </button>
                 </div>
             </div>
-            {moving !== null && (
+            {(moving === 'safe_drop' || moving === 'safe_change') && (
                 <CashMoveForm
                     key={moving}
                     reason={moving}
@@ -485,8 +597,17 @@ function ShiftBar({
                     onDone={() => setMoving(null)}
                 />
             )}
+            {moving === 'pay' && (
+                <PayForm
+                    options={pay}
+                    send={(request) => tools.pay(open.id, request)}
+                    apply={apply}
+                    onDone={() => setMoving(null)}
+                />
+            )}
             {open.moves.length > 0 && (
                 <MoveList
+                    shiftId={open.id}
                     moves={open.moves}
                     tools={tools}
                     formatDateTime={formatDateTime}
@@ -494,6 +615,299 @@ function ShiftBar({
                 />
             )}
         </section>
+    );
+}
+
+/**
+ * A pay-out or pay-in that posts (ADR 0042 amendment, S5-2): the owner's
+ * drawings, the owner's cash in, or a petty expense to one of the
+ * company's chosen accounts, with a note saying what it was for. A petty
+ * expense above ₹10,000 asks for a second tick: the old Income-tax Act's
+ * s.40A(3) disallows a business expense paid in cash above ₹10,000 to one
+ * person in a day. Never refused for it. Used at the counter and on the
+ * Shifts page.
+ */
+export function PayForm({
+    options,
+    send,
+    apply,
+    onDone,
+}: {
+    options: ShiftPayOptions;
+    send: (request: ShiftPayRequest) => Promise<ShiftAnswer>;
+    apply: (answer: ShiftAnswer) => Errors | null;
+    onDone: () => void;
+}) {
+    const { t } = useUiText();
+    const ids = useId();
+    // Made once: a retry records the same move.
+    const [id] = useState(() => uuid7());
+    const [reason, setReason] = useState<string>(
+        options.reasons.length === 1 ? (options.reasons[0] ?? '') : '',
+    );
+    const [accountId, setAccountId] = useState<string>(
+        options.accounts.length === 1 ? (options.accounts[0]?.id ?? '') : '',
+    );
+    const [amountText, setAmountText] = useState('');
+    const [note, setNote] = useState('');
+    const [acknowledged, setAcknowledged] = useState(false);
+    const [errors, setErrors] = useState<Errors>({});
+    const [busy, setBusy] = useState(false);
+    const typed = typedPaise(amountText);
+    const petty = reason === 'petty_expense';
+    const warn =
+        petty && typeof typed === 'number' && typed > options.warn_above_paise;
+    const labels: Record<string, string> = {
+        petty_expense: t('Petty expense'),
+        owner_drawings: t('Owner’s drawings'),
+        owner_capital: t('Owner’s cash in'),
+    };
+    const hints: Record<string, string> = {
+        petty_expense: t('Out of the drawer, posted to the expense account.'),
+        owner_drawings: t('Out of the drawer, posted to Owner’s drawings.'),
+        owner_capital: t('Into the drawer, posted to Owner’s capital.'),
+    };
+    const order = [
+        'reason',
+        'account_id',
+        'amount_paise',
+        'note',
+        'acknowledge',
+    ];
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        const found: Errors = {};
+
+        if (reason === '') {
+            found.reason = t('Choose why the cash moves.');
+        }
+
+        if (petty && accountId === '') {
+            found.account_id =
+                options.accounts.length === 0
+                    ? t(
+                          'No petty expense accounts are chosen for this company. An Admin chooses them in Settings, under Shifts.',
+                      )
+                    : t('Choose one of the petty expense accounts.');
+        }
+
+        if (typed === undefined || typed === null || typed < 1) {
+            found.amount_paise = t('Type an amount above nil.');
+        }
+
+        if (note.trim() === '') {
+            found.note = t('Say what it was for.');
+        }
+
+        if (warn && !acknowledged) {
+            found.acknowledge = t(
+                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+            );
+        }
+
+        if (Object.keys(found).length > 0) {
+            setErrors(found);
+            focusFirst(
+                ids,
+                order.filter((key) => found[key] !== undefined),
+            );
+
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            const refused = apply(
+                await send({
+                    id,
+                    reason,
+                    amount_paise: typed as number,
+                    note: note.trim(),
+                    account_id: petty ? accountId : null,
+                    acknowledge: acknowledged,
+                }),
+            );
+
+            if (refused === null) {
+                onDone();
+            } else {
+                setErrors(refused);
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const describedBy = (key: string, hint?: string) =>
+        cn(hint, errors[key] !== undefined && `${ids}-${key}-error`) ||
+        undefined;
+
+    return (
+        <form
+            onSubmit={(event) => void submit(event)}
+            className="flex flex-col gap-3 rounded-md border border-border p-3"
+            aria-label={t('Pay out or in')}
+            noValidate
+        >
+            <fieldset
+                className="flex flex-col gap-1"
+                aria-describedby={describedBy('reason')}
+            >
+                <legend className="text-sm font-medium">
+                    {t('What is it?')}
+                </legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-1">
+                    {options.reasons.map((key, index) => (
+                        <label
+                            key={key}
+                            className="flex items-center gap-2 text-sm"
+                        >
+                            <input
+                                type="radio"
+                                name={`${ids}-reason`}
+                                id={index === 0 ? `${ids}-reason` : undefined}
+                                value={key}
+                                checked={reason === key}
+                                onChange={() => setReason(key)}
+                            />
+                            {labels[key] ?? key}
+                        </label>
+                    ))}
+                </div>
+                {reason !== '' && hints[reason] !== undefined && (
+                    <p className="text-xs text-muted-foreground">
+                        {hints[reason]}
+                    </p>
+                )}
+                <FieldError id={`${ids}-reason-error`} text={errors.reason} />
+            </fieldset>
+            {petty && (
+                <div className="flex max-w-md flex-col gap-1">
+                    <label
+                        htmlFor={`${ids}-account_id`}
+                        className="text-sm font-medium"
+                    >
+                        {t('Expense account')}
+                    </label>
+                    {options.accounts.length === 0 ? (
+                        <p className="text-sm">
+                            {t(
+                                'No petty expense accounts are chosen for this company. An Admin chooses them in Settings, under Shifts.',
+                            )}
+                        </p>
+                    ) : (
+                        <select
+                            id={`${ids}-account_id`}
+                            className={field}
+                            value={accountId}
+                            aria-invalid={errors.account_id !== undefined}
+                            aria-describedby={describedBy('account_id')}
+                            onChange={(event) =>
+                                setAccountId(event.target.value)
+                            }
+                        >
+                            <option value="">{t('Choose an account')}</option>
+                            {options.accounts.map((account) => (
+                                <option key={account.id} value={account.id}>
+                                    {account.name}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+                    {options.accounts.length > 0 && (
+                        <FieldError
+                            id={`${ids}-account_id-error`}
+                            text={errors.account_id}
+                        />
+                    )}
+                </div>
+            )}
+            <div className="flex flex-wrap items-start gap-3">
+                <div className="flex flex-col gap-1">
+                    <label
+                        htmlFor={`${ids}-amount_paise`}
+                        className="text-sm font-medium"
+                    >
+                        {t('Amount (₹)')}
+                    </label>
+                    <input
+                        id={`${ids}-amount_paise`}
+                        inputMode="decimal"
+                        autoComplete="off"
+                        className={cn(field, 'w-40')}
+                        value={amountText}
+                        aria-invalid={errors.amount_paise !== undefined}
+                        aria-describedby={describedBy('amount_paise')}
+                        onChange={(event) => {
+                            setAmountText(event.target.value);
+                            setAcknowledged(false);
+                        }}
+                    />
+                    <FieldError
+                        id={`${ids}-amount_paise-error`}
+                        text={errors.amount_paise}
+                    />
+                </div>
+                <div className="flex min-w-48 flex-1 flex-col gap-1">
+                    <label
+                        htmlFor={`${ids}-note`}
+                        className="text-sm font-medium"
+                    >
+                        {t('What was it for?')}
+                    </label>
+                    <input
+                        id={`${ids}-note`}
+                        autoComplete="off"
+                        maxLength={200}
+                        required
+                        className={field}
+                        value={note}
+                        aria-invalid={errors.note !== undefined}
+                        aria-describedby={describedBy('note')}
+                        onChange={(event) => setNote(event.target.value)}
+                    />
+                    <FieldError id={`${ids}-note-error`} text={errors.note} />
+                </div>
+            </div>
+            {warn && (
+                <div className="flex flex-col gap-1 rounded-md border border-border p-3">
+                    <p id={`${ids}-warning`} className="text-sm font-medium">
+                        {t(
+                            'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+                        )}
+                    </p>
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            id={`${ids}-acknowledge`}
+                            type="checkbox"
+                            checked={acknowledged}
+                            aria-describedby={describedBy(
+                                'acknowledge',
+                                `${ids}-warning`,
+                            )}
+                            onChange={(event) =>
+                                setAcknowledged(event.target.checked)
+                            }
+                        />
+                        {t('I understand: record it anyway')}
+                    </label>
+                    <FieldError
+                        id={`${ids}-acknowledge-error`}
+                        text={errors.acknowledge}
+                    />
+                </div>
+            )}
+            <div className="flex flex-wrap gap-2">
+                <button type="submit" className={primary} disabled={busy}>
+                    {t('Record and post')}
+                </button>
+                <button type="button" className={button} onClick={onDone}>
+                    {t('Cancel')}
+                </button>
+            </div>
+        </form>
     );
 }
 
@@ -615,28 +1029,16 @@ function CashMoveForm({
     );
 }
 
-function moveLabel(move: ShiftMove, t: (text: string) => string): string {
-    if (move.reason === 'safe_drop') {
-        return t('Cash to the safe');
-    }
-
-    if (move.reason === 'safe_change') {
-        return t('Change from the safe');
-    }
-
-    return move.direction === 'in'
-        ? t('Correction, back into the drawer')
-        : t('Correction, out of the drawer');
-}
-
 function MoveList({
+    shiftId,
     moves,
     tools,
     formatDateTime,
     apply,
 }: {
+    shiftId: string;
     moves: ShiftMove[];
-    tools: ShiftTools;
+    tools: Pick<ShiftTools, 'moveCash' | 'undo'>;
     formatDateTime: (iso: string) => string;
     apply: (answer: ShiftAnswer) => Errors | null;
 }) {
@@ -652,10 +1054,13 @@ function MoveList({
         setBusy(true);
 
         try {
-            if (
-                apply(await tools.moveCash({ id, corrects_id: move.id })) ===
-                null
-            ) {
+            // A move that posted is undone by reversing its voucher.
+            const answer =
+                move.voucher === null
+                    ? await tools.moveCash({ id, corrects_id: move.id })
+                    : await tools.undo(shiftId, move.id, id);
+
+            if (apply(answer) === null) {
                 setConfirming(null);
             }
         } finally {
@@ -675,17 +1080,34 @@ function MoveList({
                 >
                     <span>
                         {t(':what ₹:amount, :when', {
-                            what: moveLabel(move, t),
+                            what:
+                                moveReasonLabel(
+                                    move.reason,
+                                    move.direction,
+                                    t,
+                                ) +
+                                (move.account === null
+                                    ? ''
+                                    : `: ${move.account}`),
                             amount: formatRupees(move.amount_paise),
                             when: formatDateTime(move.moved_at),
                         })}
                         {move.note !== null && ` · ${move.note}`}
+                        {move.voucher !== null && ` · ${move.voucher}`}
+                        {move.recorded_by !== null &&
+                            ` · ${t('recorded by :name', { name: move.recorded_by })}`}
                     </span>
                     {move.correctable &&
                         (confirming === move.id ? (
                             <span className="flex flex-wrap items-center gap-2">
                                 <span>
-                                    {t('Record the opposite move to undo it?')}
+                                    {move.voucher === null
+                                        ? t(
+                                              'Record the opposite move to undo it?',
+                                          )
+                                        : t(
+                                              'Reverse its voucher and record the opposite move?',
+                                          )}
                                 </span>
                                 <button
                                     type="button"
@@ -1140,12 +1562,14 @@ function ClosedView({
     tools,
     message,
     onApproved,
+    onReport,
     onDone,
 }: {
     closed: ClosedShift;
     tools: ShiftTools;
     message: string | null;
     onApproved: (answer: ShiftAnswer) => void;
+    onReport: () => void;
     onDone: () => void;
 }) {
     const { t } = useUiText();
@@ -1200,30 +1624,41 @@ function ClosedView({
                 </div>
             )}
             <p className="text-sm empty:hidden">{message}</p>
-            <button
-                type="button"
-                className={cn(button, 'self-start')}
-                onClick={onDone}
-                autoFocus
-            >
-                {t('Done')}
-            </button>
+            <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} onClick={onReport}>
+                    {t('Print the Z report')}
+                </button>
+                <button
+                    type="button"
+                    className={button}
+                    onClick={onDone}
+                    autoFocus
+                >
+                    {t('Done')}
+                </button>
+            </div>
         </section>
     );
 }
 
-function Approvals({
+/**
+ * Closes waiting for approval: at the counter (its own), or on the Shifts
+ * page (the branch's, each naming its counter).
+ */
+export function Approvals({
     awaiting,
-    tools,
+    approve,
     formatDate,
     formatDateTime,
     apply,
+    showCounter = false,
 }: {
     awaiting: AwaitingClose[];
-    tools: ShiftTools;
+    approve: ShiftTools['approve'];
     formatDate: (date: string) => string;
     formatDateTime: (iso: string) => string;
     apply: (answer: ShiftAnswer) => Errors | null;
+    showCounter?: boolean;
 }) {
     const { t } = useUiText();
 
@@ -1239,10 +1674,11 @@ function Approvals({
                 <ApprovalItem
                     key={close.shift_id}
                     close={close}
-                    tools={tools}
+                    approve={approve}
                     formatDate={formatDate}
                     formatDateTime={formatDateTime}
                     apply={apply}
+                    showCounter={showCounter}
                 />
             ))}
         </section>
@@ -1251,16 +1687,18 @@ function Approvals({
 
 function ApprovalItem({
     close,
-    tools,
+    approve: send,
     formatDate,
     formatDateTime,
     apply,
+    showCounter,
 }: {
     close: AwaitingClose;
-    tools: ShiftTools;
+    approve: ShiftTools['approve'];
     formatDate: (date: string) => string;
     formatDateTime: (iso: string) => string;
     apply: (answer: ShiftAnswer) => Errors | null;
+    showCounter: boolean;
 }) {
     const { t } = useUiText();
     const [recounting, setRecounting] = useState(false);
@@ -1283,7 +1721,7 @@ function ApprovalItem({
         setBusy(true);
 
         try {
-            const refused = apply(await tools.approve(close.shift_id, request));
+            const refused = apply(await send(close.shift_id, request));
 
             if (refused !== null && recounting) {
                 recount.show(
@@ -1310,6 +1748,7 @@ function ApprovalItem({
             })}
         >
             <p className="text-sm">
+                {showCounter && `${close.counter}: `}
                 {t('Shift of :date, closed :closed by :name.', {
                     date: formatDate(close.business_date),
                     closed: formatDateTime(close.closed_at),

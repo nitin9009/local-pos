@@ -14,7 +14,7 @@ Nitin approved the plan on 23 Dec 2026 and answered eight decisions. S5 is split
 - **S5-1:** the model, the billing rule, open, handover, safe moves, the blind count, close, approval and posting.
 - **S5-2:** the X and Z reports (80 and 58 mm, and A4), the back-office Shifts page, and pay-outs and pay-ins that post.
 
-This record covers S5-1. S5-2 will add an amendment.
+This record covers S5-1. S5-2 is the amendment at the end (sections 13 to 17).
 
 ## Decision
 
@@ -125,3 +125,84 @@ Every change is audited in its own transaction, with names and amounts, never a 
 - Safe moves aren't in the books. If a business wants the drawer and the safe as separate accounts, that is a new decision (option B), not a setting.
 - The counter app (A8) will use these tables, with `source = device`, through the push API.
 - S5-2 adds the X and Z reports. The X report needs `shifts.approve` while blind counting is on; with it off, `shifts.own` may print it too. S5-2 also adds the Shifts page and posted pay-outs and pay-ins. Those pay-outs and pay-ins need a new permission or `shifts.approve`, to be proposed in S5-2.
+
+## Amendment (2026-12-23): S5-2, the reports, the Shifts page and pay-outs that post
+
+Nitin approved the S5-2 plan on 23 Dec 2026, with the proposals for its four decisions and three additions (5 to 7 below).
+
+### 13. Pay-outs and pay-ins that post
+
+| Reason | Drawer | Posts | Permission |
+| --- | --- | --- | --- |
+| `owner_drawings` | out | Dr Owner's drawings, Cr Cash | `shifts.owner_cash` (admin only) |
+| `owner_capital` | in | Dr Cash, Cr Owner's capital | `shifts.owner_cash` (admin only) |
+| `petty_expense` | out | Dr the chosen expense account, Cr Cash | `shifts.pay_expenses` (Manager and Admin by default) |
+
+- **Rights.** Rights are checked at the shift's counter. `permissions:sync` gives the new keys to existing Admin roles only. A business's existing Manager role gets `shifts.pay_expenses` only when an Admin adds it; new businesses have it by default.
+- **What each needs.** An amount and a note of up to 200 characters, saying what it was for.
+- **Storage and posting.** Each is a row of `shift_cash_moves`, which gains `account_id` and `voucher_id`. A check constraint fixes which reasons carry which. The move posts in the same transaction through `PostingService::postShiftCashMove`. The move's UUID is the idempotency key (source `shift_cash_move`). It counts in expected cash like any other move.
+- **Vouchers.**
+  - New kinds `cash_payment` and `cash_receipt`, numbered in the company series `CP/26-27/…` and `CR/26-27/…` (document types `cash_pay_voucher` and `cash_rcpt_voucher`).
+  - Dated the day recorded. On a locked day it posts on the first open day, reported late, with the notice `shifts.pay_reported_late` to the owner and Accountants.
+- **Accounts.**
+  - Owner's drawings and Owner's capital are found by system key. If either is archived, the move is refused with the reason.
+  - Petty expenses go only to the accounts in `shifts.petty_expense_accounts`, a company-level setting, empty by default. It takes up to 10 accounts, each active and under Direct or Indirect expenses, and never one the software posts to itself (`ChartOfAccounts::REQUIRED`: Cost of goods sold, Round-off, Cash short or over, Stock written off and the others). `PettyExpenseAccounts` checks it, in the settings save and in the pay-out. The settings page has a picker.
+- **Tax.** A petty expense posts at the amount paid. No input tax credit is claimed: a supplier's tax invoice is a purchase, a later stage.
+- **Undo.**
+  - While the shift is open, Undo reverses the voucher (`PostingService::reverseShiftCashMove`, dated today or the original's day if later) and records the opposite move, carrying the reversal's voucher.
+  - The same right as recording it is needed. The vouchers page never reverses `cash_payment` or `cash_receipt`. After the close, a mistake is put right with a journal.
+- **Where they are recorded.**
+  - At /counter: by the holder, from the shift bar.
+  - On the Shifts page: by anyone with the right at the counter, whoever holds the shift.
+  - A move recorded by someone else shows in the counter's shift bar with who recorded it, so the cashier sees why the drawer changed. The counter fetches its shift every 30 seconds while one is open (`GET /counter/shift-state`).
+
+### 14. Cash limits from the Income-tax Act
+
+Code and this record cite the Income-tax Act, 1961. The Income-tax Act, 2025 replaces it. Sources disagree on which of its sections correspond, so `docs/ca/sample-receipts.md` question 12 asks the CA to confirm them.
+
+- **Cash payments above ₹10,000: a warning (s.40A(3)).** A business expense paid in cash above ₹10,000 to one person in a day is disallowed.
+  - A petty expense above ₹10,000 shows that warning and needs a second tick: "Cash payments above ₹10,000 to one person in a day aren't allowed as a business expense for income tax."
+  - It is never refused. The tick is recorded in the audit entry (`cash_expense_acknowledged`).
+  - The software doesn't know the payee, so payments to one person in a day aren't added up.
+- **Cash receipts of ₹2,00,000 or more: a refusal (s.269ST; the penalty under s.271DA equals the amount).** The web counter refuses cash of ₹2,00,000 or more on one bill, including a split's cash rows, and on an exchange balance the customer pays: "Cash of ₹2,00,000 or more can't be taken from one person. Take the rest by UPI or card."
+  - The payment panel refuses it as soon as it's entered (the bill preview carries no payments), and the save refuses it again (`App\Sales\CashReceiptLimit`).
+  - **Limit:** it is per bill only. One customer's bills on one day aren't added up yet: at a counter the customer is often unknown.
+  - A device counter's printed bill is never refused (ADR 0039), so pushed bills aren't checked.
+
+### 15. The X and Z reports
+
+- **Who builds them.** `App\Shifts\ShiftReport` builds both, from the books and the shift's own rows, in a fixed number of queries.
+- **What they show:**
+  - the header (company, branch, counter, date, who opened and closed it and when, the float);
+  - handovers;
+  - bills (count, value, discounts), credit notes, exchanges (count, what customers paid and what was refunded) and cleared bills;
+  - totals by mode (taken, refunded, net);
+  - every cash move with its note, account, voucher and who recorded it, and the standing moves by reason;
+  - expected, counted and the difference by mode;
+  - the approval ("Approved by the person who closed it" when self-approved) and the difference's voucher;
+  - "Posted after the close": vouchers of the shift's documents and moves written after it closed, other than the difference.
+  - Never a customer or a bill's lines.
+- **The X report** is the same without counted, difference or approval, marked "Shift still open". It needs `shifts.approve` at the counter while blind counting is on. With blind counting off, the holder with `shifts.own` may print it too.
+- **The Z report** is for whoever opened, took over or closed the shift, and for approvers.
+- **Printing.** At the counter's `printing.paper` width (58 or 80 mm), or on A4 on request. A4 or A5 paper prints A4.
+- **Where.** The X report is printed from the shift bar and the Shifts page. The Z report is printed from the closed screen and reprinted on the Shifts page. The components (`ShiftReportView`, `PayForm`, `Approvals`) live in `packages/ui`.
+
+### 16. The Shifts page
+
+- **Access.** `/shifts`, behind `can:viewShifts` (`shifts.approve` or `shifts.own` held somewhere). It lists the branches where the user holds either right, at the branch or at one of its web counters.
+- **What each user sees.** Approvers at the branch see every shift. Anyone else sees the shifts they opened, took over or closed.
+- **Layout.** Open shifts, closes waiting for approval, and closed shifts in pages of 50 (keyset on the close time and ID).
+- **Actions.** Approve as counted or with the approver's own recount (no send-back), under the same self-approval rule. Print the X report, reprint the Z report, pay out or in, and undo.
+- **Approval stays at /counter too.** The approval notice now links to this page.
+
+### 17. Tidy-ups
+
+- When nothing on a bill or credit note is taxable, the receipt and the A4 and A5 copies leave out the zero CGST, SGST and IGST lines and the table of zero tax.
+- The shift bar shows the date once ("Shift of 23 Dec 2026, opened 4:29 pm") while the shift is the day's. It shows both date-times once the shift runs past midnight. Dates keep the year, as everywhere else (`@/lib/dates`).
+
+### Consequences of the amendment
+
+- **Drawer moves can post.** A drawer's cash leaving or entering for the owner or an expense is in the books the moment it is recorded. Safe moves still post nothing.
+- **Existing Managers.** An existing business's Managers can't pay petty expenses until an Admin adds `shifts.pay_expenses` to their role.
+- **Approval in two places.** Closes may be approved at /counter or on the Shifts page.
+- **Cash checks in two places.** The ₹2,00,000 refusal applies to the web counter's bills and exchanges. The counter app will need its own check before it prints (A8).

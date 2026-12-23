@@ -1,0 +1,440 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Accounting\PostingService;
+use App\Authorization\TenantAccess;
+use App\Business\CompanyService;
+use App\Devices\CounterService;
+use App\Items\ItemService;
+use App\Models\Account;
+use App\Models\Counter;
+use App\Models\CounterShift;
+use App\Models\ItemVariant;
+use App\Models\Membership;
+use App\Models\MembershipRole;
+use App\Models\Role;
+use App\Models\ShiftCashMove;
+use App\Models\TaxRate;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\Voucher;
+use App\Models\VoucherLine;
+use App\Settings\Gstin;
+use App\Settings\Settings;
+use App\Settings\SettingsService;
+use App\Tax\HsnImport;
+use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
+
+/*
+ * Shifts, S5-2 (ADR 0042 amendment): pay-outs and pay-ins that post, the
+ * X and Z reports, and the Shifts page.
+ *
+ * Gwalior Stores (Madhya Pradesh, 23) sells shirt L at ₹799 (5%) at WEB1,
+ * as on staging. The owner (Admin) holds shifts in the staging day; the
+ * Cashier there opens and closes shifts but pays nothing out.
+ */
+
+const SHIFT_REPORT_HSN_CODES = ['6109'];
+
+beforeEach(function () {
+    DB::connection(HsnImport::CONNECTION)->table('hsn_codes')->insertOrIgnore([
+        ['code' => '6109', 'kind' => 'hsn', 'description' => 'T-SHIRTS, SINGLETS AND OTHER VESTS, KNITTED OR CROCHETED', 'chapter' => '61', 'heading' => '6109', 'subheading' => null],
+    ]);
+
+    $this->travelTo(CarbonImmutable::parse('2026-12-23 16:29', 'Asia/Kolkata'));
+
+    $this->tenant = tenantWithRoles('Shift report shop');
+    $this->context = app(TenantContext::class);
+    $this->owner = User::factory()->withTwoFactor()->create(['name' => 'Asha Owner']);
+    $this->cashier = User::factory()->create(['name' => 'Ravi Cashier']);
+    $this->relief = User::factory()->create(['name' => 'Meena Cashier']);
+
+    $set = $this->context->run($this->tenant, function (): array {
+        giveRole($this->owner, 'admin', owner: true);
+        $companies = app(CompanyService::class);
+        $company = $companies->create($this->owner, ['name' => 'Gwalior Stores', 'gstin' => rpGstin('23AAACG1234A1Z'), 'state_code' => '23']);
+        $branch = $companies->createBranch($this->owner, $company, 'Lashkar', 'LSK');
+        $web = app(CounterService::class)->create($this->owner, $branch, 'Web counter 1', 'WEB1', Counter::KIND_WEB);
+        $shirt = app(ItemService::class)->create($this->owner, [
+            'name' => 'Shirt L',
+            'kind' => 'goods',
+            'category_id' => null,
+            'brand_id' => null,
+            'hsn_code' => '6109',
+            'tax_rate_id' => TaxRate::query()->where('system_key', 'gst_5')->sole()->id,
+            'base_unit_id' => Unit::query()->where('system_key', 'pcs')->sole()->id,
+            'prices_include_tax' => true,
+        ], ['sku' => null, 'options' => [], 'mrp_paise' => null, 'sale_price_paise' => 79_900, 'cost_paise' => 38_000]);
+        rpRoleAt($this->cashier, 'cashier', $web);
+        rpRoleAt($this->relief, 'cashier', $web);
+        $stationery = Account::query()->where('company_id', $company->id)->where('system_key', 'stationery')->sole();
+
+        return compact('company', 'branch', 'web', 'shirt', 'stationery');
+    });
+
+    foreach ($set as $key => $value) {
+        $this->{$key} = $value;
+    }
+});
+
+afterEach(function () {
+    $runtime = DB::connection();
+
+    while ($runtime->transactionLevel() > 0) {
+        $runtime->rollBack();
+    }
+
+    DB::connection(HsnImport::CONNECTION)->table('hsn_codes')->whereIn('code', SHIFT_REPORT_HSN_CODES)->delete();
+});
+
+function rpGstin(string $first14): string
+{
+    return $first14.Gstin::checkCharacter($first14);
+}
+
+/** A system role at one counter only, as an Admin would give it. */
+function rpRoleAt(User $user, string $role, Counter $counter): void
+{
+    $membership = Membership::query()->firstOrCreate(['user_id' => $user->id]);
+    MembershipRole::query()->create([
+        'membership_id' => $membership->id,
+        'role_id' => Role::query()->where('system_key', $role)->sole()->id,
+        'branch_id' => $counter->branch_id,
+        'counter_id' => $counter->id,
+    ]);
+    app(TenantAccess::class)->forget();
+}
+
+/** @param  callable(): mixed  $callback */
+function rpRun(object $test, callable $callback): mixed
+{
+    return $test->context->run($test->tenant, $callback);
+}
+
+function rpOpen(object $test, User $user, int $float = 200_000): string
+{
+    $id = (string) Str::uuid7();
+    $test->actingAs($user)->postJson(route('counter.shifts.open'), ['counter_id' => $test->web->id, 'id' => $id, 'float_paise' => $float])->assertOk();
+
+    return $id;
+}
+
+function rpBalance(object $test, string $key): int
+{
+    return rpRun($test, fn (): int => PostingService::balanceOf(
+        Account::query()->where('company_id', $test->company->id)->where('system_key', $key)->sole(),
+    ));
+}
+
+/** The company's petty expense accounts (a company-level setting). */
+function rpChoose(object $test, array $accountIds): void
+{
+    rpRun($test, fn () => app(SettingsService::class)->set($test->owner, 'shifts.petty_expense_accounts', $test->company, $accountIds));
+}
+
+/** @return array<string, mixed> */
+function rpPay(string $reason, int $paise, string $note = 'Printer paper', ?string $accountId = null, bool $acknowledge = false, ?string $id = null): array
+{
+    return ['id' => $id ?? (string) Str::uuid7(), 'reason' => $reason, 'amount_paise' => $paise, 'note' => $note, 'account_id' => $accountId, 'acknowledge' => $acknowledge];
+}
+
+/** @return list<array{0: string, 1: int, 2: int}> */
+function rpLines(object $test, string $number): array
+{
+    return rpRun($test, function () use ($number): array {
+        $voucher = Voucher::query()->where('number', $number)->sole();
+        $lines = VoucherLine::query()->where('voucher_id', $voucher->id)->orderBy('line_no')->get();
+        $keys = Account::query()->whereIn('id', $lines->pluck('account_id'))->pluck('system_key', 'id');
+
+        return array_values($lines->map(fn (VoucherLine $line): array => [(string) $keys[$line->account_id], $line->debit_paise, $line->credit_paise])->all());
+    });
+}
+
+/** Queries run by $callback on the runtime connection. */
+function rpQueries(Closure $callback): int
+{
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    $callback();
+    $count = count(DB::getQueryLog());
+    DB::disableQueryLog();
+
+    return $count;
+}
+
+it('runs the staging day: a sale, a cleared bill, a ₹100 petty expense, the X report, an even close and the Z report', function () {
+    rpChoose($this, [$this->stationery->id]);
+    $shift = rpOpen($this, $this->owner);
+    $variant = rpRun($this, fn (): string => ItemVariant::query()->where('item_id', $this->shirt->id)->sole()->id);
+
+    $this->actingAs($this->owner)->postJson(route('counter.invoices.store'), [
+        'counter_id' => $this->web->id,
+        'id' => (string) Str::uuid7(),
+        'lines' => [['variant_id' => $variant, 'quantity' => '1', 'pack_id' => null, 'discount_basis_points' => null, 'discount_paise' => null]],
+        'bill_discount_basis_points' => null,
+        'bill_discount_paise' => null,
+        'party_id' => null,
+        'buyer' => null,
+        'payments' => [['mode' => 'cash', 'amount_paise' => 79_900, 'tendered_paise' => null]],
+    ])->assertOk();
+    $this->actingAs($this->owner)->postJson(route('counter.cleared-bills.store'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'line_count' => 1, 'total_paise' => 79_900])->assertOk();
+
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 10_000, 'Printer paper', $this->stationery->id))
+        ->assertOk()
+        ->assertJsonPath('shift.open.moves.0.reason', 'petty_expense')
+        ->assertJsonPath('shift.open.moves.0.account', 'Printing and stationery')
+        ->assertJsonPath('shift.open.moves.0.voucher', 'CP/26-27/00001')
+        ->assertJsonPath('shift.open.moves.0.recorded_by', null)
+        ->assertJsonPath('shift.open.moves.0.correctable', true)
+        ->assertJsonPath('shift.today', '2026-12-23');
+
+    expect(rpLines($this, 'CP/26-27/00001'))->toBe([['stationery', 10_000, 0], ['cash', 0, 10_000]]);
+    rpRun($this, function (): void {
+        $voucher = Voucher::query()->where('number', 'CP/26-27/00001')->sole();
+        expect($voucher->kind)->toBe('cash_payment')
+            ->and($voucher->source_type)->toBe('shift_cash_move')
+            ->and($voucher->source_id)->toBe(ShiftCashMove::query()->sole()->id)
+            ->and($voucher->posting_date->toDateString())->toBe('2026-12-23');
+    });
+
+    $x = $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk()->json('report');
+    expect($x['final'])->toBeFalse()
+        ->and($x['counter'])->toBe('Web counter 1')
+        ->and($x['float_paise'])->toBe(200_000)
+        ->and($x['bills'])->toBe(['count' => 1, 'total_paise' => 79_900, 'discount_paise' => 0])
+        ->and($x['credit_notes'])->toBe(['count' => 0, 'total_paise' => 0])
+        ->and($x['cleared'])->toBe(['count' => 1, 'total_paise' => 79_900])
+        ->and($x['modes'][0])->toBe(['mode' => 'cash', 'taken_paise' => 79_900, 'refunded_paise' => 0])
+        ->and($x['move_totals'])->toBe([['reason' => 'petty_expense', 'account' => 'Printing and stationery', 'in_paise' => 0, 'out_paise' => 10_000]])
+        ->and($x['moves'][0]['note'])->toBe('Printer paper')
+        // 2,000 + 799 − 100.
+        ->and($x['expected'])->toBe(['cash_paise' => 269_900, 'upi_paise' => 0, 'card_paise' => 0, 'credit_paise' => 0])
+        ->and($x['count'])->toBeNull()
+        ->and($x['close'])->toBeNull();
+
+    $this->actingAs($this->owner)->postJson(route('counter.shifts.close'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'cash_paise' => 269_900])
+        ->assertOk()
+        ->assertJsonPath('closed.difference_paise', 0)
+        ->assertJsonPath('closed.voucher_number', null);
+
+    $z = $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk()->json('report');
+    expect($z['final'])->toBeTrue()
+        ->and($z['closed_by'])->toBe('Asha Owner')
+        ->and($z['expected']['cash_paise'])->toBe(269_900)
+        ->and($z['count'])->toMatchArray(['cash_paise' => 269_900, 'difference_paise' => 0])
+        ->and($z['close'])->toMatchArray(['needs_approval' => false, 'voucher' => null])
+        ->and($z['approval'])->toBeNull()
+        ->and($z['after_close'])->toBe([])
+        ->and($z['bills']['count'])->toBe(1);
+
+    // Over the day: Cash +699, Printing and stationery +100.
+    expect(rpBalance($this, 'cash'))->toBe(69_900)
+        ->and(rpBalance($this, 'stationery'))->toBe(10_000);
+});
+
+it('builds the report in the same number of queries whatever the shift holds', function () {
+    $shift = rpOpen($this, $this->owner);
+    $drop = fn () => $this->actingAs($this->owner)->postJson(route('counter.shifts.cash'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'reason' => 'safe_drop', 'amount_paise' => 1_000])->assertOk();
+    $report = fn () => $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk();
+
+    $drop();
+    $one = rpQueries($report);
+    $drop();
+    $drop();
+    $three = rpQueries($report);
+
+    expect($three)->toBe($one);
+});
+
+it('posts the owner’s drawings and cash in, counted in the drawer, numbered CP and CR', function () {
+    rpOpen($this, $this->owner);
+    $shift = rpRun($this, fn (): string => CounterShift::query()->sole()->id);
+
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_drawings', 50_000, 'For home'))->assertOk();
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_capital', 100_000, 'Change for the day'))->assertOk();
+
+    expect(rpLines($this, 'CP/26-27/00001'))->toBe([['drawings', 50_000, 0], ['cash', 0, 50_000]])
+        ->and(rpLines($this, 'CR/26-27/00001'))->toBe([['cash', 100_000, 0], ['capital', 0, 100_000]]);
+
+    // 2,000 − 500 + 1,000 = 2,500 expected.
+    $this->actingAs($this->owner)->postJson(route('counter.shifts.close'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'cash_paise' => 250_000])
+        ->assertOk()
+        ->assertJsonPath('closed.difference_paise', 0);
+});
+
+it('lets a Manager pay petty expenses but not record the owner’s cash, and a Cashier neither', function () {
+    rpChoose($this, [$this->stationery->id]);
+    $shift = rpOpen($this, $this->cashier);
+    $manager = User::factory()->create(['name' => 'Kiran Manager']);
+    rpRun($this, fn () => giveRole($manager, 'manager', $this->branch));
+    app(TenantAccess::class)->forget();
+
+    $this->actingAs($manager)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 5_000, 'Tea', $this->stationery->id))->assertOk();
+    $this->actingAs($manager)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_drawings', 5_000, 'Home'))->assertForbidden();
+    $this->actingAs($this->cashier)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 5_000, 'Tea', $this->stationery->id))->assertForbidden();
+
+    // The holder sees the move recorded on the Shifts page, and who recorded it.
+    $this->actingAs($this->cashier)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))
+        ->assertOk()
+        ->assertJsonPath('shift.open.moves.0.recorded_by', 'Kiran Manager')
+        ->assertJsonPath('shift.open.moves.0.amount_paise', 5_000)
+        ->assertJsonPath('shift.open.moves.0.correctable', false)
+        ->assertJsonPath('shift.pay.reasons', []);
+});
+
+it('refuses a petty expense with no accounts chosen, or one not chosen, and asks a second tick above ₹10,000', function () {
+    $shift = rpOpen($this, $this->owner);
+
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 5_000, 'Tea', $this->stationery->id))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.account_id', 'No petty expense accounts are chosen for this company. An Admin chooses them in Settings, under Shifts.');
+
+    rpChoose($this, [$this->stationery->id]);
+    $rent = rpRun($this, fn (): string => Account::query()->where('company_id', $this->company->id)->where('system_key', 'rent')->sole()->id);
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 5_000, 'Tea', $rent))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.account_id', 'Choose one of the petty expense accounts.');
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 5_000, '', $this->stationery->id))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('note');
+
+    // The old Income-tax Act's s.40A(3): a warning, never a refusal.
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 1_000_100, 'Shelves', $this->stationery->id))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.acknowledge', 'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.');
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 1_000_000, 'Shelves', $this->stationery->id))->assertOk();
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 1_000_100, 'Shelves', $this->stationery->id, acknowledge: true))->assertOk();
+
+    rpRun($this, function (): void {
+        $acknowledged = DB::table('audit_log')->where('action', 'shift.cash_moved')->orderBy('seq')->pluck('new_values')
+            ->map(fn (string $values): mixed => json_decode($values, true)['cash_expense_acknowledged'] ?? null)->all();
+
+        expect($acknowledged)->toBe([null, true])
+            ->and(Voucher::query()->where('kind', 'cash_payment')->count())->toBe(2);
+    });
+});
+
+it('answers the same pay-out again with the move recorded once', function () {
+    rpChoose($this, [$this->stationery->id]);
+    $shift = rpOpen($this, $this->owner);
+    $body = rpPay('petty_expense', 10_000, 'Printer paper', $this->stationery->id);
+
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), $body)->assertOk();
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), $body)->assertOk();
+
+    rpRun($this, fn () => expect(ShiftCashMove::query()->count())->toBe(1)->and(Voucher::query()->where('kind', 'cash_payment')->count())->toBe(1));
+});
+
+it('undoes a pay-out while the shift is open by reversing its voucher, and never from the vouchers page', function () {
+    rpChoose($this, [$this->stationery->id]);
+    $shift = rpOpen($this, $this->owner);
+    $id = (string) Str::uuid7();
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 10_000, 'Printer paper', $this->stationery->id, id: $id))->assertOk();
+
+    rpRun($this, function (): void {
+        $voucher = Voucher::query()->where('kind', 'cash_payment')->sole();
+
+        expect(fn () => app(PostingService::class)->reverse($this->owner, $voucher, '2026-12-23', 'Wrong'))
+            ->toThrow(InvalidArgumentException::class, 'A pay-out or pay-in from a drawer is undone at its shift while the shift is open.');
+    });
+
+    $this->actingAs($this->owner)->postJson(route('shifts.undo', ['shift' => $shift, 'move' => $id]), ['id' => (string) Str::uuid7()])
+        ->assertOk()
+        ->assertJsonPath('shift.open.moves.1.reason', 'correction')
+        ->assertJsonPath('shift.open.moves.1.direction', 'in')
+        ->assertJsonPath('shift.open.moves.0.correctable', false);
+
+    expect(rpBalance($this, 'stationery'))->toBe(0)
+        ->and(rpBalance($this, 'cash'))->toBe(0);
+    rpRun($this, fn () => expect(Voucher::query()->where('kind', 'reversal')->sole()->reverses_voucher_id)->toBe(Voucher::query()->where('kind', 'cash_payment')->sole()->id));
+
+    // Counted as nothing moved: the float.
+    $this->actingAs($this->owner)->postJson(route('counter.shifts.close'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'cash_paise' => 200_000])
+        ->assertOk()
+        ->assertJsonPath('closed.difference_paise', 0);
+});
+
+it('shows the X report to approvers while counting is blind, and to the holder too once it isn’t', function () {
+    $shift = rpOpen($this, $this->cashier);
+
+    $this->actingAs($this->cashier)->getJson(route('shifts.report', ['shift' => $shift]))->assertForbidden();
+    $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk();
+
+    rpRun($this, fn () => app(SettingsService::class)->set($this->owner, 'shifts.blind_count', null, false));
+    $this->actingAs($this->cashier)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk();
+    $this->actingAs($this->relief)->getJson(route('shifts.report', ['shift' => $shift]))->assertForbidden();
+
+    // The Z report: whoever closed it, and approvers; not another cashier.
+    $this->actingAs($this->cashier)->postJson(route('counter.shifts.close'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'cash_paise' => 200_000])->assertOk();
+    $this->actingAs($this->cashier)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk()->assertJsonPath('report.final', true);
+    $this->actingAs($this->relief)->getJson(route('shifts.report', ['shift' => $shift]))->assertForbidden();
+});
+
+it('lists a branch’s shifts for approvers, and only their own for anyone else', function () {
+    $mine = rpOpen($this, $this->cashier);
+    $this->actingAs($this->cashier)->postJson(route('counter.shifts.close'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'cash_paise' => 199_000])
+        ->assertOk()
+        ->assertJsonPath('closed.needs_approval', true);
+    $other = rpOpen($this, $this->relief);
+
+    $this->actingAs($this->owner)->get(route('shifts.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('shifts/index')
+            ->where('branch.may_approve', true)
+            ->where('branch.open.0.id', $other)
+            ->where('branch.open.0.counter', 'Web counter 1')
+            ->where('branch.awaiting.0.shift_id', $mine)
+            ->where('branch.awaiting.0.counter', 'Web counter 1')
+            ->where('branch.closed.0.shift_id', $mine)
+            ->where('branch.closed.0.status', 'waiting')
+            ->where('branch.closed.0.difference_paise', -1_000));
+
+    $this->actingAs($this->cashier)->get(route('shifts.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('branch.may_approve', false)
+            ->where('branch.open', [])
+            ->where('branch.awaiting', [])
+            ->where('branch.closed.0.shift_id', $mine));
+
+    $this->actingAs($this->relief)->get(route('shifts.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('branch.open.0.id', $other)->where('branch.closed', []));
+
+    // Approved there, as counted.
+    $this->actingAs($this->cashier)->postJson(route('shifts.approve', ['shift' => $mine]))->assertForbidden();
+    $this->actingAs($this->owner)->postJson(route('shifts.approve', ['shift' => $mine]))->assertOk();
+    $this->actingAs($this->owner)->get(route('shifts.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('branch.awaiting', [])->where('branch.closed.0.status', 'approved')->where('branch.closed.0.voucher', 'CD/26-27/00001'));
+
+    $z = $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $mine]))->json('report');
+    expect($z['approval'])->toMatchArray(['by' => 'Asha Owner', 'self_approved' => false, 'recounted' => false, 'voucher' => 'CD/26-27/00001'])
+        ->and($z['after_close'])->toBe([]);
+});
+
+it('keeps the Shifts page from those who neither open nor approve shifts', function () {
+    $stock = User::factory()->create();
+    rpRun($this, fn () => giveRole($stock, 'inventory', $this->branch));
+    app(TenantAccess::class)->forget();
+
+    $this->actingAs($stock)->get(route('shifts.index'))->assertForbidden();
+});
+
+it('takes only active expense accounts the software doesn’t post to itself, up to ten, at company level', function () {
+    $key = fn (string $systemKey): string => rpRun($this, fn (): string => Account::query()->where('company_id', $this->company->id)->where('system_key', $systemKey)->sole()->id);
+
+    foreach (['cash', 'cost_of_goods_sold', 'cash_short_over', 'round_off'] as $refused) {
+        expect(fn () => rpChoose($this, [$key($refused)]))
+            ->toThrow(InvalidArgumentException::class, 'Choose active accounts under Direct or Indirect expenses, other than those the software posts to itself.');
+    }
+
+    rpChoose($this, [$key('stationery'), $key('rent')]);
+
+    expect(rpRun($this, fn (): mixed => app(Settings::class)->get('shifts.petty_expense_accounts', $this->company)))
+        ->toBe([$key('stationery'), $key('rent')]);
+});

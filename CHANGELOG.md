@@ -4,6 +4,25 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (S5-2: shift reports, the Shifts page and pay-outs that post, ADR 0042 amendment)
+
+- **Pay out or in** from the drawer, with an amount and a note saying what it was for:
+  - the owner's drawings (Dr Owner's drawings, Cr Cash) and the owner's cash in (Dr Cash, Cr Owner's capital), with the new `shifts.owner_cash` (Admin only);
+  - a petty expense to one of the company's chosen accounts (Dr the account, Cr Cash), with the new `shifts.pay_expenses` (Manager and Admin for new businesses; an Admin adds it to an existing Manager role).
+  - Each posts at once as a `CP/26-27/…` or `CR/26-27/…` voucher, dated the day recorded (a locked day posts on the first open day, reported late, with a notice), and counts in expected cash. Undo reverses it while the shift is open. The vouchers page doesn't reverse these.
+  - Recorded from the counter's shift bar or the Shifts page. A move recorded elsewhere shows in the shift bar with who recorded it; the counter checks its shift every 30 seconds.
+- **Petty expense accounts** (Settings, Shifts, company level): up to 10 active accounts under Direct or Indirect expenses, never one the software posts to itself. None are chosen to begin with.
+- **Cash limits from the Income-tax Act** (old section numbers until the CA confirms the 2025 Act's):
+  - cash of ₹2,00,000 or more on one bill, or on an exchange balance the customer pays, is refused in the payment panel and on save, alone or in a split: "Take the rest by UPI or card." (s.269ST);
+  - a petty expense above ₹10,000 shows a warning and needs a second tick, never refused (s.40A(3)).
+- **X and Z reports**, at 80 or 58 mm by the counter's paper, or on A4: handovers; bills, credit notes, exchanges and cleared bills; totals by mode; cash moves with their notes; expected, counted and the difference; the approval ("Approved by the person who closed it" when self-approved); and what posted after the close. The X report ("Shift still open") prints from the shift bar for approvers, and for the holder once blind counting is off. The Z report prints from the closed screen.
+- **The Shifts page** (Counters and devices, Shifts), per branch: open shifts, closes waiting for approval and closed shifts in pages of 50. Approvers see every shift and approve there, as counted or with their own recount; anyone else sees their own shifts. Print the X report, reprint the Z report, pay out or in. The approval notice links to it.
+
+### Changed (S5-2)
+
+- When nothing on a bill or credit note is taxable, the receipt and the A4 and A5 copies leave out the zero CGST, SGST and IGST lines and the table of zero tax.
+- The shift bar shows the date once ("Shift of 23 Dec 2026, opened 4:29 pm"), and both date-times once a shift runs past midnight.
+
 ### Added (S5-1: shifts at the web counter, ADR 0042)
 
 - **Billing in a shift.** With `shifts.required` on (the default), a bill, return or exchange at `/counter` is saved only in an open shift that the user holds. The billing and return screens show only to the shift's holder. With it off, documents join the counter's open shift, if any.

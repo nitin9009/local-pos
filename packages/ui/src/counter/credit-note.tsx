@@ -262,7 +262,8 @@ export function CreditNoteReceipt({
                         <dd>₹{formatRupees(paise)}</dd>
                     </Fragment>
                 ))}
-                {!note.gst_reduced ? null : note.inter_state ? (
+                {!note.gst_reduced ||
+                totals.taxable_paise === 0 ? null : note.inter_state ? (
                     <>
                         <dt>{t('IGST')}</dt>
                         <dd>₹{formatRupees(totals.igst_paise)}</dd>
@@ -293,57 +294,68 @@ export function CreditNoteReceipt({
                 </dd>
             </dl>
 
-            {note.gst_reduced && note.tax_summary.length > 0 && (
-                <table className="mt-2 w-full border-t border-dashed border-border pt-1 text-right">
-                    <caption className="text-left">{t('Tax by rate')}</caption>
-                    <thead>
-                        <tr>
-                            <th scope="col" className="text-left font-normal">
-                                {t('GST')}
-                            </th>
-                            <th scope="col" className="font-normal">
-                                {t('Taxable')}
-                            </th>
-                            {note.inter_state ? (
-                                <th scope="col" className="font-normal">
-                                    {t('IGST')}
+            {note.gst_reduced &&
+                totals.taxable_paise > 0 &&
+                note.tax_summary.length > 0 && (
+                    <table className="mt-2 w-full border-t border-dashed border-border pt-1 text-right">
+                        <caption className="text-left">
+                            {t('Tax by rate')}
+                        </caption>
+                        <thead>
+                            <tr>
+                                <th
+                                    scope="col"
+                                    className="text-left font-normal"
+                                >
+                                    {t('GST')}
                                 </th>
-                            ) : (
-                                <>
-                                    <th scope="col" className="font-normal">
-                                        {t('CGST')}
-                                    </th>
-                                    <th scope="col" className="font-normal">
-                                        {levy}
-                                    </th>
-                                </>
-                            )}
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {note.tax_summary.map((row) => (
-                            <tr
-                                key={`${row.rate}|${row.cess_rate}|${row.tax_kind}`}
-                            >
-                                <td className="text-left">
-                                    {row.tax_kind === 'taxable'
-                                        ? `${row.rate}%`
-                                        : taxText(row, t)}
-                                </td>
-                                <td>{formatRupees(row.taxable_paise)}</td>
+                                <th scope="col" className="font-normal">
+                                    {t('Taxable')}
+                                </th>
                                 {note.inter_state ? (
-                                    <td>{formatRupees(row.igst_paise)}</td>
+                                    <th scope="col" className="font-normal">
+                                        {t('IGST')}
+                                    </th>
                                 ) : (
                                     <>
-                                        <td>{formatRupees(row.cgst_paise)}</td>
-                                        <td>{formatRupees(row.sgst_paise)}</td>
+                                        <th scope="col" className="font-normal">
+                                            {t('CGST')}
+                                        </th>
+                                        <th scope="col" className="font-normal">
+                                            {levy}
+                                        </th>
                                     </>
                                 )}
                             </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
+                        </thead>
+                        <tbody>
+                            {note.tax_summary.map((row) => (
+                                <tr
+                                    key={`${row.rate}|${row.cess_rate}|${row.tax_kind}`}
+                                >
+                                    <td className="text-left">
+                                        {row.tax_kind === 'taxable'
+                                            ? `${row.rate}%`
+                                            : taxText(row, t)}
+                                    </td>
+                                    <td>{formatRupees(row.taxable_paise)}</td>
+                                    {note.inter_state ? (
+                                        <td>{formatRupees(row.igst_paise)}</td>
+                                    ) : (
+                                        <>
+                                            <td>
+                                                {formatRupees(row.cgst_paise)}
+                                            </td>
+                                            <td>
+                                                {formatRupees(row.sgst_paise)}
+                                            </td>
+                                        </>
+                                    )}
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                )}
 
             {note.refunds.length > 0 && (
                 <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 border-t border-dashed border-border pt-1">
@@ -394,6 +406,8 @@ export function CreditNotePage({
     const totals = note.totals;
     const supplier = note.supplier;
     const taxed = note.gst_reduced;
+    // Nothing taxable (S5-2): no zero tax lines and no table of zero tax.
+    const showTax = taxed && totals.taxable_paise > 0;
     const compact = size === 'A5';
     const cell = compact
         ? 'border border-border px-0.5 py-0.5 align-top [overflow-wrap:anywhere]'
@@ -575,7 +589,7 @@ export function CreditNotePage({
                     compact ? 'grid-cols-1' : 'grid-cols-[1fr_auto]',
                 )}
             >
-                {taxed && note.tax_summary.length > 0 ? (
+                {showTax && note.tax_summary.length > 0 ? (
                     <table className="w-full border-collapse">
                         <caption className="text-left font-semibold">
                             {t('Tax by rate')}
@@ -671,7 +685,7 @@ export function CreditNotePage({
                             </dd>
                         </Fragment>
                     ))}
-                    {!taxed ? null : note.inter_state ? (
+                    {!showTax ? null : note.inter_state ? (
                         <>
                             <dt>{t('IGST')}</dt>
                             <dd className="text-right">

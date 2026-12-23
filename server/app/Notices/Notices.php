@@ -100,6 +100,12 @@ final class Notices
      */
     public const SHIFT_DIFFERENCE_REPORTED_LATE = 'shifts.difference_reported_late';
 
+    /**
+     * A pay-out or pay-in from a drawer (S5-2), recorded on a locked day,
+     * was posted on the first open day: told to the owner and Accountants.
+     */
+    public const SHIFT_PAY_REPORTED_LATE = 'shifts.pay_reported_late';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -122,6 +128,7 @@ final class Notices
         self::SHIFT_AWAITS_APPROVAL,
         self::SHIFT_OPEN_LONG,
         self::SHIFT_DIFFERENCE_REPORTED_LATE,
+        self::SHIFT_PAY_REPORTED_LATE,
     ];
 
     /**

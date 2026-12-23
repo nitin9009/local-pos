@@ -10,6 +10,7 @@ import { index as devicesIndex } from '@/routes/devices';
 import { index as financialYearsIndex } from '@/routes/financial-years';
 import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
+import { index as shiftsIndex } from '@/routes/shifts';
 import { index as supportAccessIndex } from '@/routes/support-access';
 import { formatCalendarDate, formatDateTime, formatMonth } from '@/lib/dates';
 import { formatRupees } from '@/lib/money';
@@ -380,17 +381,32 @@ function NoticeText({ notice }: { notice: Notice }) {
             amount: formatRupees(Math.abs(difference)),
         };
 
+        const branchId =
+            typeof notice.data.branch_id === 'string'
+                ? notice.data.branch_id
+                : null;
+
         return (
             <p className="text-sm">
                 {difference < 0
                     ? t(
-                          ':name closed the shift at :counter, :branch, with the cash short by ₹:amount. Approve the close at that counter.',
+                          ':name closed the shift at :counter, :branch, with the cash short by ₹:amount.',
                           about,
                       )
                     : t(
-                          ':name closed the shift at :counter, :branch, with the cash over by ₹:amount. Approve the close at that counter.',
+                          ':name closed the shift at :counter, :branch, with the cash over by ₹:amount.',
                           about,
-                      )}
+                      )}{' '}
+                <Link
+                    href={shiftsIndex.url(
+                        branchId === null
+                            ? undefined
+                            : { query: { branch: branchId } },
+                    )}
+                    className="font-medium underline underline-offset-4"
+                >
+                    {t('Approve it on the Shifts page.')}
+                </Link>
             </p>
         );
     }
@@ -419,6 +435,29 @@ function NoticeText({ notice }: { notice: Notice }) {
             <p className="text-sm">
                 {t(
                     'Cash difference :number at :counter of :company, closed on :date, was posted on :posted because the books were locked.',
+                    {
+                        number: String(notice.data.number ?? ''),
+                        counter: String(notice.data.counter ?? ''),
+                        company: String(notice.data.company ?? ''),
+                        date: formatCalendarDate(
+                            String(notice.data.document_date ?? ''),
+                            locale,
+                        ),
+                        posted: formatCalendarDate(
+                            String(notice.data.posting_date ?? ''),
+                            locale,
+                        ),
+                    },
+                )}
+            </p>
+        );
+    }
+
+    if (notice.kind === 'shifts.pay_reported_late') {
+        return (
+            <p className="text-sm">
+                {t(
+                    'Cash moved at :counter of :company on :date, :number, was posted on :posted because the books were locked.',
                     {
                         number: String(notice.data.number ?? ''),
                         counter: String(notice.data.counter ?? ''),

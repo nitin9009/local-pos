@@ -126,6 +126,20 @@ final class ShiftsController extends Controller
     }
 
     /**
+     * The counter's shift as the screen shows it (S5-2): asked for again
+     * now and then, so a move recorded on the Shifts page shows here.
+     */
+    public function state(Request $request, #[CurrentUser] User $user): JsonResponse
+    {
+        $input = $request->validate(['counter_id' => ['required', 'uuid']]);
+        $counter = Counter::query()->with('branch.company')->find((string) $input['counter_id']);
+
+        abort_if($counter === null || ! $this->webCounters->mayBill($user, $counter), 403);
+
+        return response()->json(['shift' => $this->state->of($user, $counter)]);
+    }
+
+    /**
      * A bill with lines cleared unsaved (ADR 0042): its UUID, line count and
      * total only.
      */
@@ -152,7 +166,7 @@ final class ShiftsController extends Controller
      *
      * @return array<string, list<string>>
      */
-    private static function countRules(string $prefix): array
+    public static function countRules(string $prefix): array
     {
         return [
             // The cash or the notes: countOf() asks for one.
@@ -173,7 +187,7 @@ final class ShiftsController extends Controller
      *
      * @throws FieldErrors
      */
-    private static function countOf(array $input): ShiftCountInput
+    public static function countOf(array $input): ShiftCountInput
     {
         $upi = isset($input['upi_paise']) ? (int) $input['upi_paise'] : null;
         $card = isset($input['card_paise']) ? (int) $input['card_paise'] : null;

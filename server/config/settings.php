@@ -185,6 +185,19 @@ return [
             'counter' => true,
         ],
 
+        // The expense accounts a drawer may pay petty expenses to (S5-2): a
+        // company's own accounts, so set per company; checked by
+        // App\Shifts\PettyExpenseAccounts. Empty until an Admin chooses.
+        'shifts.petty_expense_accounts' => [
+            'label' => 'Petty expenses the drawer may pay',
+            'group' => 'shifts',
+            'type' => 'expense_accounts',
+            'default' => [],
+            'scopes' => ['company'],
+            'permission' => 'settings.manage',
+            'rules' => ['max:10'],
+        ],
+
         'items.prices_include_tax' => [
             'label' => 'Prices of new items include tax',
             'group' => 'items',

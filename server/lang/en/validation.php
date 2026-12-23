@@ -174,6 +174,7 @@ return [
         'counted_paise' => 'cash counted',
         'counter' => 'counter',
         'float_paise' => 'float',
+        'account_id' => 'account',
         'line_count' => 'number of lines',
         'notes' => 'notes',
         'recount' => 'count',

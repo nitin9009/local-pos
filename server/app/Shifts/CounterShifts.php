@@ -9,6 +9,7 @@ use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
 use App\Authorization\PermissionHolders;
 use App\Counter\WebCounters;
+use App\Models\Branch;
 use App\Models\ClearedBill;
 use App\Models\Counter;
 use App\Models\CounterShift;
@@ -18,9 +19,11 @@ use App\Models\ShiftClose;
 use App\Models\ShiftCount;
 use App\Models\ShiftHandover;
 use App\Models\User;
+use App\Models\Voucher;
 use App\Notices\Notices;
 use App\Settings\Settings;
 use App\Support\FieldErrors;
+use App\Support\Refusals;
 use App\Tax\TaxRates;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -66,6 +69,13 @@ final readonly class CounterShifts
     /** The most a float, count or move may be: ₹10,00,00,000. */
     public const MAX_PAISE = 100_000_000_000;
 
+    /**
+     * Income-tax Act 1961 s.40A(3): a business expense paid in cash above
+     * ₹10,000 to one person in a day isn't allowed for income tax. A petty
+     * expense above it is warned about and needs a tick; never refused.
+     */
+    public const CASH_EXPENSE_WARNING_PAISE = 1_000_000;
+
     public function __construct(
         private WebCounters $webCounters,
         private ShiftFigures $figures,
@@ -74,6 +84,7 @@ final readonly class CounterShifts
         private Notices $notices,
         private AuditLogger $audit,
         private DatabaseManager $db,
+        private PettyExpenseAccounts $expenseAccounts,
     ) {}
 
     /** Whether $user may open, take over, move cash in and close shifts at $counter. */
@@ -271,6 +282,11 @@ final readonly class CounterShifts
                     throw FieldErrors::of('corrects_id', (string) __('That move is a correction or was corrected already.'));
                 }
 
+                // A move that posted is undone with its own right (undo()).
+                if ($wrong->voucher_id !== null) {
+                    throw FieldErrors::of('corrects_id', (string) __('Undo a pay-out or pay-in with Undo beside it.'));
+                }
+
                 $reason = ShiftCashReasons::CORRECTION;
                 $amountPaise = $wrong->amount_paise;
                 $direction = $wrong->direction === ShiftCashMove::IN ? ShiftCashMove::OUT : ShiftCashMove::IN;
@@ -372,6 +388,8 @@ final readonly class CounterShifts
                 $this->notices->toHoldersAt(Notices::SHIFT_AWAITS_APPROVAL, self::APPROVE, $counter->branch, [
                     'counter_id' => $counter->id,
                     'counter' => $counter->name,
+                    // The Shifts page opens at this branch (S5-2).
+                    'branch_id' => $counter->branch_id,
                     'branch' => $counter->branch->name,
                     'closed_by' => $user->name,
                     'difference_paise' => $count->difference_paise,
@@ -460,7 +478,13 @@ final readonly class CounterShifts
     {
         $counter->loadMissing('branch');
 
-        return ! PermissionHolders::at(self::APPROVE, $counter->branch)->where('user_id', '!=', $user->id)->exists();
+        return $this->onlyApproverAt($user, $counter->branch);
+    }
+
+    /** Whether nobody but $user may approve shift closes at $branch. One query. */
+    public function onlyApproverAt(User $user, Branch $branch): bool
+    {
+        return ! PermissionHolders::at(self::APPROVE, $branch)->where('user_id', '!=', $user->id)->exists();
     }
 
     /**
@@ -532,6 +556,251 @@ final readonly class CounterShifts
                 'line_count' => $lineCount,
                 'total_paise' => $totalPaise,
             ], RequestContext::fromRequest(request()));
+        });
+    }
+
+    /**
+     * Whether $user may record $reason, a move that posts, at $counter:
+     * shifts.owner_cash for the owner's drawings and capital (Admins only),
+     * shifts.pay_expenses for a petty expense.
+     */
+    public function mayPay(User $user, Counter $counter, string $reason): bool
+    {
+        $needs = ShiftCashReasons::POSTED[$reason][1] ?? null;
+
+        return $needs !== null && $counter->isWeb() && Gate::forUser($user)->allows($needs, $counter);
+    }
+
+    /**
+     * The moves that post which $user may record at $counter.
+     *
+     * @return list<string>
+     */
+    public function payReasons(User $user, Counter $counter): array
+    {
+        return array_values(array_filter(array_keys(ShiftCashReasons::POSTED), fn (string $reason): bool => $this->mayPay($user, $counter, $reason)));
+    }
+
+    /**
+     * Whether $user may see $shift and reprint its report: those who approve
+     * shift closes at its counter, and those whose shift it was (who opened
+     * it, took it over or closed it).
+     */
+    public function maySee(User $user, CounterShift $shift): bool
+    {
+        $counter = $shift->counter;
+
+        if ($this->mayApprove($user, $counter)) {
+            return true;
+        }
+
+        return $shift->opened_by === $user->id
+            || ShiftHandover::query()->where('shift_id', $shift->id)->where('to_user', $user->id)->exists()
+            || ShiftClose::query()->where('shift_id', $shift->id)->where('closed_by', $user->id)->exists();
+    }
+
+    /**
+     * Whether $user may print $shift's report now. A closed shift's (the Z
+     * report): whoever may see it. An open shift's (the X report), which
+     * shows what is expected: those who approve shift closes there; with
+     * blind counting off, the shift's holder too.
+     */
+    public function mayReport(User $user, CounterShift $shift): bool
+    {
+        $counter = $shift->counter;
+
+        if (ShiftClose::query()->where('shift_id', $shift->id)->exists()) {
+            return $this->maySee($user, $shift);
+        }
+
+        return $this->mayApprove($user, $counter)
+            || (! $this->blind($counter) && $this->mayOwn($user, $counter) && $this->holderOf($shift) === $user->id);
+    }
+
+    /**
+     * Records a move that posts on the counter's open $shift (S5-2): the
+     * owner's drawings or cash in, or a petty expense to one of the
+     * company's chosen accounts. Whoever holds the right at the counter
+     * records it, at the counter or on the Shifts page; the holder sees who.
+     * $id is the UUID the browser made: sent again, the same move comes
+     * back. A petty expense above ₹10,000 needs $acknowledged (s.40A(3)).
+     *
+     * @throws AuthorizationException|FieldErrors with translated reasons
+     */
+    public function pay(User $user, CounterShift $shift, string $id, string $reason, int $amountPaise, string $note, ?string $accountId, bool $acknowledged): ShiftCashMove
+    {
+        $counter = $shift->counter;
+        $counter->loadMissing('branch.company');
+
+        if (! array_key_exists($reason, ShiftCashReasons::POSTED)) {
+            throw FieldErrors::of('reason', (string) __('Choose why the cash moves.'));
+        }
+
+        if (! $this->mayPay($user, $counter, $reason)) {
+            throw new AuthorizationException((string) __('You can’t record this at this counter.'));
+        }
+
+        $refusals = new Refusals;
+        $note = mb_substr(trim($note), 0, 200);
+
+        if ($amountPaise < 1 || $amountPaise > self::MAX_PAISE) {
+            $refusals->add('amount_paise', (string) __('Type an amount above nil.'));
+        }
+
+        if ($note === '') {
+            $refusals->add('note', (string) __('Say what it was for.'));
+        }
+
+        if ($reason === ShiftCashReasons::PETTY_EXPENSE) {
+            $chosen = $this->expenseAccounts->chosen($counter->branch->company ?? throw new LogicException('A branch belongs to a company.'));
+
+            if ($chosen->isEmpty()) {
+                $refusals->add('account_id', (string) __('No petty expense accounts are chosen for this company. An Admin chooses them in Settings, under Shifts.'));
+            } elseif ($accountId === null || ! $chosen->contains('id', $accountId)) {
+                $refusals->add('account_id', (string) __('Choose one of the petty expense accounts.'));
+            }
+
+            if ($amountPaise > self::CASH_EXPENSE_WARNING_PAISE && ! $acknowledged) {
+                $refusals->add('acknowledge', (string) __('Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.'));
+            }
+        } else {
+            $accountId = null;
+        }
+
+        $refusals->throwIfAny();
+        [$direction] = ShiftCashReasons::POSTED[$reason];
+
+        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $id, $reason, $direction, $amountPaise, $note, $accountId, $acknowledged): ShiftCashMove {
+            $this->lock($counter);
+            $same = ShiftCashMove::query()->find($id);
+
+            if ($same !== null) {
+                return $same->created_by === $user->id ? $same : throw FieldErrors::of('id', (string) __('This was recorded by someone else. Reload the page.'));
+            }
+
+            if ($this->current($counter)?->id !== $shift->id) {
+                throw FieldErrors::of('shift_id', (string) __('This shift is closed. Reload the page.'));
+            }
+
+            $narration = (string) __(':what from the drawer at :counter: :note', [
+                'what' => ShiftCashReasons::label($reason),
+                'counter' => $counter->name,
+                'note' => $note,
+            ]);
+            $voucher = $this->posting->postShiftCashMove($shift, $id, $reason, $amountPaise, $accountId, $narration, $user);
+
+            $move = (new ShiftCashMove)->forceFill([
+                'id' => $id,
+                'shift_id' => $shift->id,
+                'direction' => $direction,
+                'reason' => $reason,
+                'amount_paise' => $amountPaise,
+                'note' => $note,
+                'corrects_id' => null,
+                'account_id' => $accountId,
+                'voucher_id' => $voucher->id,
+                'created_by' => $user->id,
+                'moved_at' => CarbonImmutable::now(),
+            ]);
+            $move->save();
+
+            $this->audit->record('shift.cash_moved', $shift, null, [
+                'move_id' => $move->id,
+                'counter' => $counter->name,
+                'direction' => $direction,
+                'reason' => $reason,
+                'amount_paise' => $amountPaise,
+                'note' => $note,
+                'account_id' => $accountId,
+                'voucher' => $voucher->number,
+                'cash_expense_acknowledged' => $reason === ShiftCashReasons::PETTY_EXPENSE && $amountPaise > self::CASH_EXPENSE_WARNING_PAISE ? $acknowledged : null,
+            ], RequestContext::fromRequest(request()));
+
+            return $move;
+        });
+    }
+
+    /**
+     * Undoes a move of the open $shift with the opposite move, naming it.
+     * A safe move: by the shift's holder. A move that posted: by whoever
+     * may record it there, with its voucher reversed. After the close, a
+     * mistake is put right by a journal. $id is the UUID the browser made.
+     *
+     * @throws AuthorizationException|FieldErrors with translated reasons
+     */
+    public function undo(User $user, CounterShift $shift, string $id, string $moveId): ShiftCashMove
+    {
+        $counter = $shift->counter;
+
+        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $id, $moveId): ShiftCashMove {
+            $this->lock($counter);
+            $same = ShiftCashMove::query()->find($id);
+
+            if ($same !== null) {
+                return $same->created_by === $user->id && $same->corrects_id === $moveId ? $same : throw FieldErrors::of('id', (string) __('This was recorded by someone else. Reload the page.'));
+            }
+
+            $wrong = ShiftCashMove::query()->where('shift_id', $shift->id)->find($moveId)
+                ?? throw FieldErrors::of('corrects_id', (string) __('Choose a move of this shift to correct.'));
+
+            if ($wrong->voucher_id !== null) {
+                if (! $this->mayPay($user, $counter, $wrong->reason)) {
+                    throw new AuthorizationException((string) __('You can’t record this at this counter.'));
+                }
+            } else {
+                $this->authoriseOwn($user, $counter);
+            }
+
+            if ($this->current($counter)?->id !== $shift->id) {
+                throw FieldErrors::of('corrects_id', (string) __('This shift is closed: put a mistake right with a journal.'));
+            }
+
+            if ($wrong->voucher_id === null && $this->holderOf($shift) !== $user->id) {
+                throw FieldErrors::of('corrects_id', (string) __('This shift is held by :name. Take it over first.', ['name' => $this->nameOf($this->holderOf($shift))]));
+            }
+
+            if ($wrong->reason === ShiftCashReasons::CORRECTION || ShiftCashMove::query()->where('corrects_id', $wrong->id)->exists()) {
+                throw FieldErrors::of('corrects_id', (string) __('That move is a correction or was corrected already.'));
+            }
+
+            $reversal = null;
+
+            if ($wrong->voucher_id !== null) {
+                /** @var Voucher $original */
+                $original = Voucher::query()->findOrFail($wrong->voucher_id);
+                $reversal = $this->posting->reverseShiftCashMove($original, (string) __('Undone at :counter: :what recorded by mistake', [
+                    'counter' => $counter->name,
+                    'what' => ShiftCashReasons::label($wrong->reason),
+                ]), $user);
+            }
+
+            $move = (new ShiftCashMove)->forceFill([
+                'id' => $id,
+                'shift_id' => $shift->id,
+                'direction' => $wrong->direction === ShiftCashMove::IN ? ShiftCashMove::OUT : ShiftCashMove::IN,
+                'reason' => ShiftCashReasons::CORRECTION,
+                'amount_paise' => $wrong->amount_paise,
+                'note' => null,
+                'corrects_id' => $wrong->id,
+                'account_id' => null,
+                'voucher_id' => $reversal?->id,
+                'created_by' => $user->id,
+                'moved_at' => CarbonImmutable::now(),
+            ]);
+            $move->save();
+
+            $this->audit->record('shift.cash_moved', $shift, null, [
+                'move_id' => $move->id,
+                'counter' => $counter->name,
+                'direction' => $move->direction,
+                'reason' => ShiftCashReasons::CORRECTION,
+                'amount_paise' => $move->amount_paise,
+                'note' => null,
+                'corrects_id' => $wrong->id,
+                'voucher' => $reversal?->number,
+            ], RequestContext::fromRequest(request()));
+
+            return $move;
         });
     }
 

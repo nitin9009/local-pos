@@ -49,6 +49,8 @@ final class Navigation
         ['Accounts', 'Vouchers', 'vouchers.index', 'notebook-pen', 'accounts.view'],
         ['Accounts', 'Import opening balances', 'imports.opening_balances.index', 'file-up', 'vouchers.post'],
         ['Accounts', 'Trial balance', 'trial-balance.index', 'scale', 'accounts.view'],
+        // shifts.approve or shifts.own somewhere; the page shows only the branches it covers (S5-2).
+        ['Counters and devices', 'Shifts', 'shifts.index', 'clock', 'viewShifts'],
         ['Counters and devices', 'Devices', 'devices.index', 'monitor', 'devices.manage'],
         ['People and access', 'Support access', 'support-access.index', 'life-buoy', 'support.view'],
     ];

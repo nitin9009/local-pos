@@ -69,6 +69,8 @@ const till: Till = {
         may_approve: false,
         open: null,
         awaiting: [],
+        today: '2026-12-10',
+        pay: { reasons: [], accounts: [], warn_above_paise: 1_000_000 },
     },
 };
 
@@ -765,6 +767,41 @@ describe('BillingScreen', () => {
             { mode: 'cash', amount_paise: 6_000, tendered_paise: null },
             { mode: 'upi', amount_paise: 4_000, tendered_paise: null },
         ]);
+    });
+
+    it('refuses cash of ₹2,00,000 or more in the panel, alone or in a split, and takes the rest by UPI', async () => {
+        // The old Income-tax Act's s.269ST; the server refuses it on save too.
+        const refusal =
+            'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.';
+        const context = setUp();
+        await scan(context.scan, '8901234567890');
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 20_000_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(screen.getByText(refusal)).toBeTruthy();
+        await saveAndPrint();
+        expect(context.save).not.toHaveBeenCalled();
+
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Split between payment modes',
+            }),
+        );
+        fireEvent.change(screen.getByLabelText('Cash (₹)'), {
+            target: { value: '2,00,000' },
+        });
+        expect(screen.getByText(refusal)).toBeTruthy();
+
+        fireEvent.change(screen.getByLabelText('Cash (₹)'), {
+            target: { value: '1,99,999' },
+        });
+        fireEvent.change(screen.getByLabelText('UPI (₹)'), {
+            target: { value: '1' },
+        });
+        expect(screen.queryByText(refusal)).toBeNull();
     });
 
     it('brings back a bill kept before a reload, and forgets it once saved', async () => {

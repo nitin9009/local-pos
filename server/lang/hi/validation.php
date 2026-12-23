@@ -169,6 +169,7 @@ return [
         'counted_paise' => 'गिना गया कैश',
         'counter' => 'काउंटर',
         'float_paise' => 'ओपनिंग कैश',
+        'account_id' => 'खाता',
         'line_count' => 'लाइनों की संख्या',
         'notes' => 'नोट',
         'recount' => 'गिनती',

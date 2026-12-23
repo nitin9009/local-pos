@@ -79,7 +79,7 @@ it('shows each level\'s settings, where they come from, and lets an Admin set an
     $response = assertMaxQueries(25, fn () => $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => 'company:'.$company->id])));
     $response->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('business-settings/index')
-        ->where('settings', fn ($settings) => collect($settings)->pluck('key')->all() === ['business.display_name', 'billing.series_format', 'billing.credit_note_series_format', 'billing.bill_of_supply_series_format', 'billing.rounding', 'billing.payment_modes', 'billing.upi_id', 'shifts.required', 'shifts.blind_count', 'shifts.close_tolerance_paise'])
+        ->where('settings', fn ($settings) => collect($settings)->pluck('key')->all() === ['business.display_name', 'billing.series_format', 'billing.credit_note_series_format', 'billing.bill_of_supply_series_format', 'billing.rounding', 'billing.payment_modes', 'billing.upi_id', 'shifts.required', 'shifts.blind_count', 'shifts.close_tolerance_paise', 'shifts.petty_expense_accounts'])
         ->where('settings.4.source', 'default')
         ->where('settings.4.can_change', true));
 

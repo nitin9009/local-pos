@@ -60,7 +60,7 @@ class Voucher extends Model
     use BelongsToTenant;
     use HasUuids;
 
-    public const KINDS = ['opening', 'journal', 'reversal', 'opening_stock', 'stock_adjustment', 'sale', 'sale_return', 'shift_difference'];
+    public const KINDS = ['opening', 'journal', 'reversal', 'opening_stock', 'stock_adjustment', 'sale', 'sale_return', 'shift_difference', 'cash_payment', 'cash_receipt'];
 
     /**
      * The document number type of each kind (DocumentNumbering). Opening
@@ -75,6 +75,8 @@ class Voucher extends Model
         'reversal' => 'reversal_voucher',
         'stock_adjustment' => 'adjustment_voucher',
         'shift_difference' => 'cash_diff_voucher',
+        'cash_payment' => 'cash_pay_voucher',
+        'cash_receipt' => 'cash_rcpt_voucher',
     ];
 
     protected $guarded = ['*'];

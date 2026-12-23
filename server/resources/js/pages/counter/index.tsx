@@ -32,13 +32,14 @@ import type {
     ClosedShift,
     ShiftAnswer,
     ShiftCountRequest,
+    ShiftReportData,
     ShiftTools,
     Till,
     TillShift,
 } from '@local-pos/ui';
 import { ArrowLeft, LogOut, MonitorSmartphone } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
-import { formatCalendarDate, formatDateTime } from '@/lib/dates';
+import { formatCalendarDate, formatDateTime, formatTime } from '@/lib/dates';
 import { useTrans } from '@/lib/i18n';
 import { jsonCall } from '@/lib/json';
 import { dashboard, logout } from '@/routes';
@@ -64,8 +65,14 @@ import {
     cash as cashRoute,
     close as closeRoute,
     open as openRoute,
+    state as stateRoute,
     takeOver as takeOverRoute,
 } from '@/routes/counter/shifts';
+import {
+    pay as payRoute,
+    report as reportRoute,
+    undo as undoRoute,
+} from '@/routes/shifts';
 
 type CounterChoice = {
     id: string;
@@ -412,6 +419,10 @@ export default function CounterPage({
         (iso: string) => formatDateTime(iso, locale),
         [locale],
     );
+    const formatClock = useCallback(
+        (iso: string) => formatTime(iso, locale),
+        [locale],
+    );
 
     // Shifts (S5-1): each answer carries the counter's shift as it is now.
     const shiftTools = useMemo((): ShiftTools => {
@@ -422,7 +433,7 @@ export default function CounterPage({
             const answer = await jsonCall<{
                 shift?: TillShift;
                 closed?: ClosedShift;
-                errors?: Record<string, string | string[]>;
+                errors?: Record<string, string | string[]> | null;
             }>(url, {
                 method: 'POST',
                 body: { counter_id: till?.id, ...body },
@@ -433,7 +444,8 @@ export default function CounterPage({
                 shift: answer.data.shift ?? null,
                 closed: answer.data.closed ?? null,
                 errors:
-                    answer.data.errors === undefined
+                    answer.data.errors === undefined ||
+                    answer.data.errors === null
                         ? null
                         : firstReasons(answer.data.errors),
             };
@@ -452,6 +464,23 @@ export default function CounterPage({
                     approveRoute.url(shiftId),
                     recount === null ? {} : { recount },
                 ),
+            // S5-2: pay-outs, undo, the X and Z reports, and the shift as it is now.
+            pay: (shiftId, request) => send(payRoute.url(shiftId), request),
+            undo: (shiftId, moveId, id) =>
+                send(undoRoute.url({ shift: shiftId, move: moveId }), { id }),
+            report: async (shiftId) =>
+                (
+                    await jsonCall<{ report: ShiftReportData }>(
+                        reportRoute.url(shiftId),
+                    )
+                ).data.report,
+            refresh: async () => {
+                const answer = await jsonCall<{ shift: TillShift }>(
+                    stateRoute.url({ query: { counter_id: till?.id ?? '' } }),
+                );
+
+                return { shift: answer.data.shift, errors: null };
+            },
         };
     }, [till?.id]);
     // Whether this tab still has an open bill or return: a shift isn't
@@ -548,6 +577,7 @@ export default function CounterPage({
                             tools={shiftTools}
                             formatDate={formatDate}
                             formatDateTime={formatWhen}
+                            formatTime={formatClock}
                             openWork={openWork}
                         >
                             {/* Kept while a return is open: the open bill and its

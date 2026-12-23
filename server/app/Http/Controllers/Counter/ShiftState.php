@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Counter;
 
+use App\Models\Account;
+use App\Models\Branch;
 use App\Models\Counter;
 use App\Models\CounterShift;
 use App\Models\ShiftCashMove;
@@ -12,7 +14,10 @@ use App\Models\ShiftCount;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Shifts\CounterShifts;
+use App\Shifts\PettyExpenseAccounts;
+use App\Shifts\ShiftCashReasons;
 use App\Shifts\ShiftTotals;
+use App\Tax\TaxRates;
 
 /**
  * What the web counter shows of a counter's shift (ADR 0042, S5-1): only
@@ -24,7 +29,10 @@ final readonly class ShiftState
     /** Closes waiting for approval shown at a counter. */
     public const AWAITING = 20;
 
-    public function __construct(private CounterShifts $shifts) {}
+    public function __construct(
+        private CounterShifts $shifts,
+        private PettyExpenseAccounts $expenseAccounts,
+    ) {}
 
     /** @return array<string, mixed> */
     public function of(User $user, Counter $counter): array
@@ -32,14 +40,18 @@ final readonly class ShiftState
         $open = $this->shifts->current($counter);
         $mayApprove = $this->shifts->mayApprove($user, $counter);
         $blind = $this->shifts->blind($counter);
+        $reasons = $this->shifts->payReasons($user, $counter);
 
         return [
             'required' => $this->shifts->required($counter),
             'blind_count' => $blind,
             'may_own' => $this->shifts->mayOwn($user, $counter),
             'may_approve' => $mayApprove,
-            'open' => $open === null ? null : $this->open($user, $open, $blind),
-            'awaiting' => $mayApprove ? $this->awaiting($user, $counter) : [],
+            // The shop's calendar day: the bar shows a shift's date once while it is today's.
+            'today' => TaxRates::today()->toDateString(),
+            'open' => $open === null ? null : $this->open($user, $open, $blind, $reasons),
+            'awaiting' => $mayApprove ? $this->awaiting($user, $counter->branch, $counter) : [],
+            'pay' => $this->pay($counter, $reasons),
         ];
     }
 
@@ -81,13 +93,23 @@ final readonly class ShiftState
         ];
     }
 
-    /** @return array<string, mixed> */
-    private function open(User $user, CounterShift $shift, bool $blind): array
+    /**
+     * The open shift. Its moves go to the holder, and to whoever may record
+     * pay-outs there: a move recorded elsewhere (the Shifts page) names who
+     * recorded it, so the holder sees why the drawer changed.
+     *
+     * @param  list<string>  $reasons  the moves that post which the user may record here
+     * @return array<string, mixed>
+     */
+    public function open(User $user, CounterShift $shift, bool $blind, array $reasons): array
     {
         $holder = $this->shifts->holderOf($shift);
-        $names = User::query()->whereIn('id', array_values(array_unique([$shift->opened_by, $holder])))->pluck('name', 'id');
         $mine = $holder === $user->id;
-        $moves = $mine ? ShiftCashMove::query()->where('shift_id', $shift->id)->orderBy('moved_at')->orderBy('id')->get() : collect();
+        $moves = $mine || $reasons !== [] ? ShiftCashMove::query()->where('shift_id', $shift->id)->orderBy('moved_at')->orderBy('id')->get() : collect();
+        $names = User::query()->whereIn('id', array_values(array_unique([$shift->opened_by, $holder, ...$moves->pluck('created_by')->all()])))->pluck('name', 'id');
+        $accounts = Account::query()->whereIn('id', $moves->pluck('account_id')->filter()->unique()->values()->all())->get()->keyBy('id');
+        $voucherIds = $moves->pluck('voucher_id')->filter()->values()->all();
+        $numbers = $voucherIds === [] ? collect() : Voucher::query()->whereIn('id', $voucherIds)->pluck('number', 'id');
         $corrected = $moves->pluck('corrects_id')->filter()->all();
 
         return [
@@ -104,11 +126,39 @@ final readonly class ShiftState
                 'reason' => $move->reason,
                 'amount_paise' => $move->amount_paise,
                 'note' => $move->note,
+                'account' => $move->account_id === null ? null : ($accounts->get($move->account_id)?->shownName() ?? ''),
+                'voucher' => $move->voucher_id === null ? null : (string) ($numbers[$move->voucher_id] ?? ''),
                 'moved_at' => $move->moved_at->toIso8601String(),
-                'correctable' => $move->corrects_id === null && ! in_array($move->id, $corrected, true),
+                // Who recorded it, when someone other than the holder did.
+                'recorded_by' => $move->created_by === $holder ? null : (string) ($names[$move->created_by] ?? ''),
+                // The safe's moves by the holder; one that posted by whoever may record it.
+                'correctable' => $move->corrects_id === null && ! in_array($move->id, $corrected, true)
+                    && ($move->voucher_id === null ? $mine : in_array($move->reason, $reasons, true)),
             ])->values()->all(),
             // Only with blind counting off, and only to the holder.
             'expected' => ! $blind && $mine ? self::expected($this->shifts->totals($shift)) : null,
+            // The X report: those who approve closes here, or the holder with blind counting off.
+            'may_report' => $this->shifts->mayReport($user, $shift),
+        ];
+    }
+
+    /**
+     * What the user may pay out of or into a drawer here, and to which
+     * petty expense accounts.
+     *
+     * @param  list<string>  $reasons
+     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int}
+     */
+    private function pay(Counter $counter, array $reasons): array
+    {
+        $accounts = in_array(ShiftCashReasons::PETTY_EXPENSE, $reasons, true)
+            ? $this->expenseAccounts->chosen($counter->branch->company ?? throw new \LogicException('A branch belongs to a company.'))
+            : collect();
+
+        return [
+            'reasons' => $reasons,
+            'accounts' => array_values($accounts->map(fn (Account $account): array => ['id' => $account->id, 'name' => $account->shownName()])->all()),
+            'warn_above_paise' => CounterShifts::CASH_EXPENSE_WARNING_PAISE,
         ];
     }
 
@@ -124,15 +174,36 @@ final readonly class ShiftState
     }
 
     /**
-     * The counter's closes waiting for approval, newest first.
+     * A branch's closes waiting for approval, for the Shifts page.
      *
      * @return list<array<string, mixed>>
      */
-    private function awaiting(User $user, Counter $counter): array
+    public function awaitingAt(User $user, Branch $branch): array
+    {
+        return $this->awaiting($user, $branch, null);
+    }
+
+    /**
+     * The petty expense accounts a branch's drawers may pay to.
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    public function payAccounts(Branch $branch): array
+    {
+        return array_values($this->expenseAccounts->chosen($branch->company ?? throw new \LogicException('A branch belongs to a company.'))->map(fn (Account $account): array => ['id' => $account->id, 'name' => $account->shownName()])->all());
+    }
+
+    /**
+     * Closes waiting for approval at the counter, or at the whole branch,
+     * newest first.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function awaiting(User $user, Branch $branch, ?Counter $counter): array
     {
         $closes = ShiftClose::query()
             ->where('needs_approval', true)
-            ->whereIn('shift_id', CounterShift::query()->where('counter_id', $counter->id)->select('id'))
+            ->whereIn('shift_id', CounterShift::query()->when($counter !== null, fn ($query) => $query->where('counter_id', $counter?->id), fn ($query) => $query->where('branch_id', $branch->id))->select('id'))
             ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('shift_approvals')
                 ->whereColumn('shift_approvals.tenant_id', 'shift_closes.tenant_id')
                 ->whereColumn('shift_approvals.shift_id', 'shift_closes.shift_id'))
@@ -147,9 +218,10 @@ final readonly class ShiftState
         $counts = ShiftCount::query()->whereIn('id', $closes->pluck('count_id')->all())->get()->keyBy('id');
         $shifts = CounterShift::query()->whereIn('id', $closes->pluck('shift_id')->all())->get()->keyBy('id');
         $names = User::query()->whereIn('id', $closes->pluck('closed_by')->unique()->values()->all())->pluck('name', 'id');
-        $only = $closes->contains('closed_by', $user->id) && $this->shifts->onlyApprover($user, $counter);
+        $only = $closes->contains('closed_by', $user->id) && $this->shifts->onlyApproverAt($user, $branch);
+        $counters = Counter::query()->whereIn('id', $shifts->pluck('counter_id')->unique()->values()->all())->pluck('name', 'id');
 
-        return array_values($closes->map(function (ShiftClose $close) use ($counts, $shifts, $names, $user, $only): array {
+        return array_values($closes->map(function (ShiftClose $close) use ($counts, $shifts, $names, $counters, $user, $only): array {
             /** @var ShiftCount $count */
             $count = $counts->get($close->count_id);
             /** @var CounterShift $shift */
@@ -158,6 +230,7 @@ final readonly class ShiftState
 
             return [
                 'shift_id' => $close->shift_id,
+                'counter' => (string) ($counters[$shift->counter_id] ?? ''),
                 'business_date' => $shift->business_date->toDateString(),
                 'opened_at' => $shift->opened_at->toIso8601String(),
                 'closed_at' => $close->closed_at->toIso8601String(),

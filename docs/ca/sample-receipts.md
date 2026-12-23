@@ -135,7 +135,7 @@ A return is a credit note against the original bill (CGST s.34(1), Rule 53(1A)),
 
 ## What we'd like you to check
 
-Questions 1, 2 and 9 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
+Questions 1, 2, 9 and 12 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
 
 1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
 2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
@@ -151,3 +151,8 @@ Questions 1, 2 and 9 are open. For questions 3 to 8, 10 and 11 we have working a
 9. **A registered buyer from another state at the counter** (open). We take the place of supply as the buyer's state and charge IGST. When such a buyer takes the goods away from the counter themselves, does section 10(1)(a) make it the shop's state instead, with CGST and SGST?
 10. **A return against a bill of supply** (provisional; please confirm). A bill of supply carries no tax, so its return has none to reduce. We issue it in the same credit note series, titled "Credit note", with the line "No GST: against bill of supply <number>.", and leave it out of GSTR-1's credit note data, as for a financial credit note. Is a credit note the right document, or should it be a separate document such as a refund voucher?
 11. **A registered buyer's ITC reversal** (provisional; please confirm). Since 1 October 2025 (Finance Act 2025, Notification 16/2025-Central Tax), the proviso to s.34(2) lets us reduce output tax on a credit note to a registered buyer only once the buyer has reversed the matching input tax credit. We still post the tax reduction in our books when the credit note is issued, and mark the note as awaiting the buyer's reversal, for the GSTR-1 and GSTR-3B data. Matching it against the buyer's action on the portal (IMS) comes later. Is posting the reduction at once right, or should it wait in a separate account until the buyer reverses the credit?
+12. **Cash limits under the Income-tax Act, 2025** (open). The counter applies two limits from the Income-tax Act, 1961, cited by their old section numbers:
+    - **s.269ST** (penalty under s.271DA, equal to the amount): no cash of ₹2,00,000 or more from one person in a day, for one transaction, or for one event. The counter refuses cash of ₹2,00,000 or more on one bill, including the cash part of a split payment, and on the balance a customer pays in an exchange. It doesn't yet add up one customer's bills on the same day.
+    - **s.40A(3)**: a business expense paid in cash above ₹10,000 to one person in a day is disallowed. A petty expense paid from the drawer above ₹10,000 shows a warning and needs a second tick; it is never refused.
+
+    Which sections of the Income-tax Act, 2025 correspond to these, and from what date do they apply? Sources we found disagree. Are the limits and the wording above still right under the new Act?

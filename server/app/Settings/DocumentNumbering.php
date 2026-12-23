@@ -66,6 +66,9 @@ final readonly class DocumentNumbering
         'adjustment_voucher' => 'SA',
         // A shift's cash short or over (ADR 0042).
         'cash_diff_voucher' => 'CD',
+        // Pay-outs and pay-ins from a shift's drawer (ADR 0042, S5-2).
+        'cash_pay_voucher' => 'CP',
+        'cash_rcpt_voucher' => 'CR',
     ];
 
     /** A device's number more than this far past the series' last is flagged (and recorded). */

@@ -17,6 +17,7 @@ use App\Models\MembershipRole;
 use App\Models\PlatformSetting;
 use App\Models\SettingValue;
 use App\Models\User;
+use App\Shifts\PettyExpenseAccounts;
 use App\SupportAccess\SupportContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Access\Gate;
@@ -35,6 +36,7 @@ final readonly class SettingsService
         private SettingsCatalogue $catalogue,
         private Settings $settings,
         private SeriesCheck $series,
+        private PettyExpenseAccounts $expenseAccounts,
         private PermissionCatalogue $permissions,
         private TenantAccess $access,
         private SupportContext $support,
@@ -62,6 +64,15 @@ final readonly class SettingsService
 
         if ($definition['type'] === 'series_format') {
             $problem = $this->series->problem(self::companyOf($scope), [$type, (string) $id, (string) $value, $key]);
+
+            if ($problem !== null) {
+                throw new InvalidArgumentException($problem);
+            }
+        }
+
+        // A company's own accounts (ADR 0042, S5-2): only expense accounts it may pay to.
+        if ($definition['type'] === 'expense_accounts' && $scope instanceof Company) {
+            $problem = $this->expenseAccounts->refusal($scope, array_values(array_filter((array) $value, is_string(...))));
 
             if ($problem !== null) {
                 throw new InvalidArgumentException($problem);
