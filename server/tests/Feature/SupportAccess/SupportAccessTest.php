@@ -21,7 +21,6 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use PragmaRX\Google2FA\Google2FA;
-use RuntimeException;
 use Tests\Support\SteppingGoogle2FA;
 
 /*
