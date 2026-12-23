@@ -40,6 +40,8 @@ export type BillListData<Row> = {
     count: number;
     total_paise: number;
     counter_bills: CounterBills | null;
+    /** Filters in the address the list refused and left out, by field. */
+    refused: Partial<Record<string, string>>;
 };
 
 export type InvoiceRow = {
@@ -59,7 +61,8 @@ export type InvoiceRow = {
     flags: ReviewFlag[];
 };
 
-export type NoteKind = 'gst_reduced' | 'after_cutoff' | 'bill_of_supply';
+export type NoteKind =
+    'gst_reduced' | 'after_cutoff' | 'no_gst' | 'bill_of_supply';
 
 export type NoteRow = {
     id: string;
@@ -87,6 +90,7 @@ export const INVOICE_KIND_LABELS: Record<DocumentKind, string> = {
 export const NOTE_KIND_LABELS: Record<NoteKind, string> = {
     gst_reduced: tk('Reduces GST'),
     after_cutoff: tk('GST can’t be reduced (after the time allowed)'),
+    no_gst: tk('No GST to reduce'),
     bill_of_supply: tk('Against a bill of supply'),
 };
 

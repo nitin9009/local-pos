@@ -142,3 +142,11 @@ Nitin approved the plan on 23 Dec 2026 and answered six decisions. This record c
   - when the CA answers question 13 (the marking on the receipt and the A4 printed at the same sale, and whether a copy serves the buyer's ITC);
   - with S7b, for "figures that differ" on the counter app's bills;
   - in Phase 3, when invoice templates become editable.
+
+## Amendment (S8 follow-ups, 23 Dec 2026)
+
+From S8's staging test:
+
+- **A refused filter shows under its field.** A list is a GET, so a refused filter can't redirect back to a form that was never posted. Before, it redirected silently. Now the list leaves the value out, lists without it, and sends the refusal as `list.refused`, which the filters form shows by its field as any form error. A branch the user may not see is still 404. A bad page cursor starts again from the first page.
+- **"As it printed" shows the original's marking.** It shows "Original for recipient" on a tax invoice or invoice-cum-bill of supply saved at a web counter since the marking shipped (§5). Those are the bills that kept the shop's details (§7), which shipped in the same release, so `BillView::printedOriginal()` goes by `shop_name`. Older bills and bills of supply show none. A device's bills show none until S7b settles what the counter app prints.
+- **"No GST to reduce."** A credit note against an invoice with nothing taxable on it (exempt, nil-rated or non-GST goods back, such as dal from an invoice-cum-bill of supply) is labelled "No GST to reduce", not "Reduces GST". This applies in the list, its kind filter (`no_gst`) and the view. `BillList::noteKind()` decides it from `gst_reduced`, `after_cutoff` and `taxable_paise = 0`, and the filter does the same in SQL. What was stored and posted doesn't change.

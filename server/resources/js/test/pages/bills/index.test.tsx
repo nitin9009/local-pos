@@ -193,6 +193,29 @@ describe('BillsPage', () => {
         );
     });
 
+    it('shows a filter the list refused under its field, listing without it', async () => {
+        render(
+            <BillsPage
+                branches={branches}
+                list={listOf(rows, {
+                    refused: { kind: 'Choose the kind from the list.' },
+                })}
+            />,
+        );
+
+        expect(document.getElementById('bills-kind-error')?.textContent).toBe(
+            'Choose the kind from the list.',
+        );
+        expect(
+            screen.getByLabelText('Document').getAttribute('aria-describedby'),
+        ).toBe('bills-kind-error');
+        // Every kind is listed: the refused value was left out.
+        expect(
+            (screen.getByLabelText('Document') as HTMLSelectElement).value,
+        ).toBe('');
+        expect(await violations()).toEqual([]);
+    });
+
     it('names the chosen customer and clears the filter', () => {
         const get = vi.spyOn(router, 'get');
         render(

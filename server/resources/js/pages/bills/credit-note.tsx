@@ -7,6 +7,8 @@ import {
 } from '@local-pos/ui';
 import type { CopyKind, CreditNote, PageSize } from '@local-pos/ui';
 import { useMemo } from 'react';
+import { NOTE_KIND_LABELS } from '@/components/bills/bill-types';
+import type { NoteKind } from '@/components/bills/bill-types';
 import CopyPrinter from '@/components/bills/copy-printer';
 import type { DocumentAround } from '@/components/bills/document-details';
 import DocumentDetails, { Row } from '@/components/bills/document-details';
@@ -22,6 +24,7 @@ type Props = {
         /** SGST, or UTGST in a union territory. */
         levy: string;
         invoice_id: string;
+        kind: NoteKind;
         /** An exchange's new bill, which this note paid part of. */
         settled_bill: { id: string; number: string } | null;
         copies: CopyKind[];
@@ -76,6 +79,9 @@ export default function CreditNoteView({ document }: Props) {
                                 </Link>
                             </Row>
                         )}
+                        <Row term={t('GST')}>
+                            {t(NOTE_KIND_LABELS[document.kind])}
+                        </Row>
                         <Row term={t('Total (₹)')}>
                             <span className="text-lg font-semibold tabular-nums">
                                 {formatRupees(note.totals.total_paise)}

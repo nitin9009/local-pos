@@ -109,11 +109,19 @@ export default function FormErrors({
             found.push(key);
             control.setAttribute('aria-invalid', 'true');
             const message = control.id === '' ? null : `${control.id}-error`;
-            if (message !== null && document.getElementById(message)) {
-                const described = control.getAttribute('aria-describedby');
+            const described = (control.getAttribute('aria-describedby') ?? '')
+                .split(' ')
+                .filter((id) => id !== '');
+            // A field that links its own message already (such as the
+            // bills filters' selects) keeps it once: read twice otherwise.
+            if (
+                message !== null &&
+                !described.includes(message) &&
+                document.getElementById(message)
+            ) {
                 control.setAttribute(
                     'aria-describedby',
-                    described ? `${described} ${message}` : message,
+                    [...described, message].join(' '),
                 );
                 control.setAttribute(MARK, message);
             } else {

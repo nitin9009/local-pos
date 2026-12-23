@@ -29,7 +29,7 @@ final readonly class BillList
     public const INVOICE_KINDS = [DocumentKind::TAX_INVOICE, DocumentKind::BILL_OF_SUPPLY, DocumentKind::INVOICE_CUM_BILL_OF_SUPPLY];
 
     /** A credit note's kind: it reduces GST, can't (after the s.34(2) cutoff), or is against a bill of supply. */
-    public const NOTE_KINDS = ['gst_reduced', 'after_cutoff', 'bill_of_supply'];
+    public const NOTE_KINDS = ['gst_reduced', 'after_cutoff', 'no_gst', 'bill_of_supply'];
 
     public const MODES = ['cash', 'upi', 'card', 'credit', 'exchange'];
 
@@ -99,7 +99,7 @@ final readonly class BillList
     {
         $base = $this->noteQuery($filters);
         $totals = (clone $base)->selectRaw('count(*) AS documents, coalesce(sum(cn.total_paise), 0) AS total')->first();
-        $found = $this->page($base, 'cn', $after, ['cn.id', 'cn.number', 'cn.document_date', 'cn.issued_at', 'cn.counter_id', 'cn.invoice_id', 'cn.buyer_name', 'cn.buyer_gstin', 'cn.total_paise', 'cn.gst_reduced', 'cn.after_cutoff', 'cn.awaits_recipient_reversal']);
+        $found = $this->page($base, 'cn', $after, ['cn.id', 'cn.number', 'cn.document_date', 'cn.issued_at', 'cn.counter_id', 'cn.invoice_id', 'cn.buyer_name', 'cn.buyer_gstin', 'cn.total_paise', 'cn.taxable_paise', 'cn.gst_reduced', 'cn.after_cutoff', 'cn.awaits_recipient_reversal']);
         $ids = array_column($found['rows'], 'id');
 
         $refunds = $ids === [] ? collect() : DB::table('sales_credit_note_refunds')->whereIn('credit_note_id', $ids)
@@ -130,7 +130,7 @@ final readonly class BillList
                 'buyer_name' => $row['buyer_name'],
                 'buyer_gstin' => $row['buyer_gstin'],
                 'total_paise' => (int) $row['total_paise'],
-                'kind' => $row['gst_reduced'] ? 'gst_reduced' : ($row['after_cutoff'] ? 'after_cutoff' : 'bill_of_supply'),
+                'kind' => self::noteKind((bool) $row['gst_reduced'], (bool) $row['after_cutoff'], (int) $row['taxable_paise']),
                 'modes' => array_values(array_unique($refunds->get($row['id'], collect())->pluck('mode')->all())),
                 'settled_bill' => $bill === null ? null : ['id' => (string) $bill->id, 'number' => (string) $bill->number],
                 'flags' => $reviewFlags,
@@ -185,13 +185,31 @@ final readonly class BillList
         return $query;
     }
 
+    /**
+     * What a credit note is, for GST: against a bill of supply; against an
+     * invoice but with nothing taxable on it, so no GST to reduce (exempt,
+     * nil-rated or non-GST goods back); reducing GST; or too late to
+     * reduce it (CreditNoteCutoff). noteQuery() filters the same way.
+     */
+    public static function noteKind(bool $gstReduced, bool $afterCutoff, int $taxablePaise): string
+    {
+        return match (true) {
+            ! $gstReduced && ! $afterCutoff => 'bill_of_supply',
+            $taxablePaise === 0 => 'no_gst',
+            $gstReduced => 'gst_reduced',
+            default => 'after_cutoff',
+        };
+    }
+
     private function noteQuery(BillFilters $filters): Builder
     {
         $query = $this->common(DB::table('sales_credit_notes as cn'), 'cn', $filters);
 
+        // As noteKind() decides, in SQL.
         match ($filters->kind) {
-            'gst_reduced' => $query->where('cn.gst_reduced', true),
-            'after_cutoff' => $query->where('cn.after_cutoff', true),
+            'gst_reduced' => $query->where('cn.gst_reduced', true)->where('cn.taxable_paise', '>', 0),
+            'after_cutoff' => $query->where('cn.after_cutoff', true)->where('cn.taxable_paise', '>', 0),
+            'no_gst' => $query->where(fn (Builder $q) => $q->where('cn.gst_reduced', true)->orWhere('cn.after_cutoff', true))->where('cn.taxable_paise', 0),
             'bill_of_supply' => $query->where('cn.gst_reduced', false)->where('cn.after_cutoff', false),
             default => null,
         };

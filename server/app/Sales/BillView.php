@@ -58,6 +58,7 @@ final readonly class BillView
             ...$this->around($user, $invoice, $company, $branch, $counter, $voucher),
             'number' => $invoice->number,
             'kind' => $bill['document_kind'],
+            'printed_original' => self::printedOriginal($invoice, $counter, $bill['document_kind']),
             'header' => $this->header($invoice, $company, $branch),
             'bill' => $saved['bill'],
             'payments' => $saved['payments'],
@@ -95,6 +96,7 @@ final readonly class BillView
         return [
             ...$this->around($user, $note, $company, $branch, $counter, $voucher),
             'number' => $note->number,
+            'kind' => BillList::noteKind($note->gst_reduced, $note->after_cutoff, $note->taxable_paise),
             'note' => $this->documents->of($note),
             'levy' => GstState::query()->whereKey($note->supplier_state_code)->value('intra_state_levy') ?? 'SGST',
             'flags' => $flags,
@@ -102,6 +104,20 @@ final readonly class BillView
             'settled_bill' => is_string($settled) ? ['id' => $settled, 'number' => (string) SalesInvoice::query()->whereKey($settled)->value('number')] : null,
             'copies' => ['copy'],
         ];
+    }
+
+    /**
+     * Whether the bill printed "Original for recipient" when it was saved
+     * (Rule 48, ADR 0043 §5): a tax invoice or invoice-cum-bill of supply
+     * saved at a web counter since the marking shipped. The shop's details
+     * on the bill shipped in the same release, so a bill that kept them was
+     * printed with the marking; one saved before keeps none.
+     */
+    public static function printedOriginal(SalesInvoice $invoice, Counter $counter, string $kind): bool
+    {
+        return $counter->kind === Counter::KIND_WEB
+            && $invoice->shop_name !== null
+            && $kind !== DocumentKind::BILL_OF_SUPPLY;
     }
 
     /** @return array<string, mixed> what both views show around the document */

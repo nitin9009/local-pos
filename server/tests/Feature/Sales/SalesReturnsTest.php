@@ -77,7 +77,7 @@ use Illuminate\Support\Str;
  * everything credited so far, less what was refunded before.
  */
 
-const SALES_RETURNS_HSN_CODES = ['6109'];
+const SALES_RETURNS_HSN_CODES = ['6109', '0713', '4901'];
 
 beforeEach(function () {
     DB::connection(HsnImport::CONNECTION)->table('hsn_codes')->insertOrIgnore([
@@ -519,6 +519,35 @@ it('credits a bill of supply in the same credit note series, with no GST, left o
             ->and($document['title'])->toBe('Credit note')
             ->and($document['notes'])->toBe(['No GST: against bill of supply WEB1/B2627/0001.'])
             ->and($document['original'])->toBe(['number' => 'WEB1/B2627/0001', 'date' => '2026-12-10', 'bill_of_supply' => true]);
+    });
+});
+
+it('marks a registered buyer’s credit note as awaiting their reversal only when it carries tax', function () {
+    DB::connection(HsnImport::CONNECTION)->table('hsn_codes')->insertOrIgnore([
+        ['code' => '0713', 'kind' => 'hsn', 'description' => 'DRIED LEGUMINOUS VEGETABLES, SHELLED', 'chapter' => '07', 'heading' => '0713', 'subheading' => null],
+        ['code' => '4901', 'kind' => 'hsn', 'description' => 'PRINTED BOOKS, BROCHURES, LEAFLETS AND SIMILAR PRINTED MATTER', 'chapter' => '49', 'heading' => '4901', 'subheading' => null],
+    ]);
+
+    $this->context->run($this->tenant, function () {
+        $buyer = cnCustomer($this->owner, 'QA Traders', cnGstin('23AAACQ1234A1Z'));
+        $pulses = cnItem($this->owner, 'Chana dal', 'kg', 'exempt', 9_000, 8_000, '0713');
+        $books = cnItem($this->owner, 'Printed book', 'pcs', 'gst_0', 5_000, 4_000, '4901');
+
+        // Exempt goods only: a bill of supply, whose note never reduces GST.
+        $exempt = cnReturn($this, cnSell($this, [[$pulses, '1']], null, $buyer), [[1, '1']]);
+        // A tax invoice at 0%: GST reduced on ₹50 taxable, with no tax on it,
+        // so no input tax credit for the buyer to reverse (s.34(2) proviso).
+        $zero = cnReturn($this, cnSell($this, [[$books, '1']], null, $buyer), [[1, '1']]);
+
+        expect($exempt->gst_reduced)->toBeFalse()
+            ->and($exempt->buyer_gstin)->toBe($buyer->gstin)
+            ->and($exempt->awaits_recipient_reversal)->toBeFalse()
+            ->and(cnFlags(cnVoucher($exempt)))->not->toContain(VoucherFlag::ITC_REVERSAL_PENDING)
+            ->and($zero->gst_reduced)->toBeTrue()
+            ->and($zero->buyer_gstin)->toBe($buyer->gstin)
+            ->and([$zero->taxable_paise, $zero->cgst_paise, $zero->sgst_paise, $zero->total_paise])->toBe([5_000, 0, 0, 5_000])
+            ->and($zero->awaits_recipient_reversal)->toBeFalse()
+            ->and(cnFlags(cnVoucher($zero)))->not->toContain(VoucherFlag::ITC_REVERSAL_PENDING);
     });
 });
 

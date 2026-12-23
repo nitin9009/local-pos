@@ -31,6 +31,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -143,7 +144,10 @@ final class BillsController extends Controller
 
     private function listPage(Request $request, User $user, bool $invoices): Response
     {
-        $input = $request->validate([
+        // A list is a GET: a refused filter can't redirect back to a form
+        // that was never posted. The list drops it and shows the refusal
+        // under its field instead, as list.refused.
+        $validator = Validator::make($request->query(), [
             'branch' => ['nullable', 'uuid'],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
@@ -155,15 +159,21 @@ final class BillsController extends Controller
             'flag' => ['nullable', Rule::in($invoices ? BillList::INVOICE_FLAGS : BillList::NOTE_FLAGS)],
             'after' => ['nullable', 'string', 'max:80'],
         ]);
+        /** @var array<string, mixed> $input */
+        $input = $validator->valid();
+        $refused = array_map(fn (array $messages): string => (string) $messages[0], $validator->errors()->messages());
         $branches = $this->access->branches($user);
         $wanted = isset($input['branch']) ? strtolower((string) $input['branch']) : null;
         $branch = $wanted !== null ? $branches->firstWhere('id', $wanted) : $branches->first();
 
-        abort_if($wanted !== null && $branch === null, 404);
+        // Not a branch the user may see, or not a branch at all. A bad page
+        // cursor starts again from the first page, unremarked.
+        abort_if(isset($refused['branch']) || ($wanted !== null && $branch === null), 404);
+        unset($refused['after']);
 
         $props = [
             'branches' => array_values($branches->map(fn (Branch $one): array => ['id' => $one->id, 'name' => $one->name])->all()),
-            'list' => $branch instanceof Branch ? $this->listOf($user, $branch, $input, $invoices) : null,
+            'list' => $branch instanceof Branch ? [...$this->listOf($user, $branch, $input, $invoices), 'refused' => $refused === [] ? (object) [] : $refused] : null,
         ];
 
         // Page names stay literal, for InertiaPagesTest.

@@ -99,106 +99,117 @@ export default function BillFilters({
                 {...route.form()}
                 className="flex flex-wrap items-end gap-4"
             >
-                {({ processing, errors }) => (
-                    <>
-                        <FormErrors errors={errors} />
-                        <input
-                            type="hidden"
-                            name="branch"
-                            value={list.branch_id}
-                        />
-                        <input
-                            type="hidden"
-                            name="customer"
-                            value={list.filters.customer ?? ''}
-                        />
-                        <DateField
-                            id={`${idPrefix}-from`}
-                            name="from"
-                            label={t('From')}
-                            defaultValue={list.filters.from}
-                            shown={(date) => t('From :date', { date })}
-                            error={errors.from}
-                        />
-                        <DateField
-                            id={`${idPrefix}-to`}
-                            name="to"
-                            label={t('To')}
-                            defaultValue={list.filters.to}
-                            shown={(date) =>
-                                t('Up to and including :date', { date })
-                            }
-                            error={errors.to}
-                        />
-                        <Choice
-                            id={`${idPrefix}-counter`}
-                            name="counter"
-                            label={t('Counter')}
-                            every={t('Every counter')}
-                            value={list.filters.counter}
-                            options={list.counters.map((one) => [
-                                one.id,
-                                one.name,
-                            ])}
-                            error={errors.counter}
-                        />
-                        <Choice
-                            id={`${idPrefix}-shift`}
-                            name="shift"
-                            label={t('Shift')}
-                            every={t('Every shift')}
-                            value={list.filters.shift}
-                            options={list.shifts.map((one) => [
-                                one.id,
-                                t(':counter · :when · :who', {
-                                    counter: counterName(one.counter_id),
-                                    when: formatDateTime(one.opened_at, locale),
-                                    who: one.opened_by,
-                                }),
-                            ])}
-                            error={errors.shift}
-                        />
-                        <Choice
-                            id={`${idPrefix}-kind`}
-                            name="kind"
-                            label={t('Document')}
-                            every={t('Every kind')}
-                            value={list.filters.kind}
-                            options={Object.entries(kinds).map(
-                                ([key, label]) => [key, t(label)],
-                            )}
-                            error={errors.kind}
-                        />
-                        <Choice
-                            id={`${idPrefix}-mode`}
-                            name="mode"
-                            label={t('Paid by')}
-                            every={t('Every way')}
-                            value={list.filters.mode}
-                            options={Object.entries(modes).map(
-                                ([key, label]) => [key, t(label)],
-                            )}
-                            error={errors.mode}
-                        />
-                        <Choice
-                            id={`${idPrefix}-flag`}
-                            name="flag"
-                            label={t('Review')}
-                            every={t('Everything')}
-                            value={list.filters.flag}
-                            options={flags.map((key) => [
-                                key,
-                                t(FLAG_LABELS[key] ?? key),
-                            ])}
-                            error={errors.flag}
-                        />
-                        <div className="pb-7">
-                            <Button type="submit" disabled={processing}>
-                                {t('Show')}
-                            </Button>
-                        </div>
-                    </>
-                )}
+                {({ processing, errors: posted }) => {
+                    // What the list refused in the address, until the form is sent.
+                    const errors: Partial<Record<string, string>> = {
+                        ...list.refused,
+                        ...posted,
+                    };
+
+                    return (
+                        <>
+                            <FormErrors errors={errors} />
+                            <input
+                                type="hidden"
+                                name="branch"
+                                value={list.branch_id}
+                            />
+                            <input
+                                type="hidden"
+                                name="customer"
+                                value={list.filters.customer ?? ''}
+                            />
+                            <DateField
+                                id={`${idPrefix}-from`}
+                                name="from"
+                                label={t('From')}
+                                defaultValue={list.filters.from}
+                                shown={(date) => t('From :date', { date })}
+                                error={errors.from}
+                            />
+                            <DateField
+                                id={`${idPrefix}-to`}
+                                name="to"
+                                label={t('To')}
+                                defaultValue={list.filters.to}
+                                shown={(date) =>
+                                    t('Up to and including :date', { date })
+                                }
+                                error={errors.to}
+                            />
+                            <Choice
+                                id={`${idPrefix}-counter`}
+                                name="counter"
+                                label={t('Counter')}
+                                every={t('Every counter')}
+                                value={list.filters.counter}
+                                options={list.counters.map((one) => [
+                                    one.id,
+                                    one.name,
+                                ])}
+                                error={errors.counter}
+                            />
+                            <Choice
+                                id={`${idPrefix}-shift`}
+                                name="shift"
+                                label={t('Shift')}
+                                every={t('Every shift')}
+                                value={list.filters.shift}
+                                options={list.shifts.map((one) => [
+                                    one.id,
+                                    t(':counter · :when · :who', {
+                                        counter: counterName(one.counter_id),
+                                        when: formatDateTime(
+                                            one.opened_at,
+                                            locale,
+                                        ),
+                                        who: one.opened_by,
+                                    }),
+                                ])}
+                                error={errors.shift}
+                            />
+                            <Choice
+                                id={`${idPrefix}-kind`}
+                                name="kind"
+                                label={t('Document')}
+                                every={t('Every kind')}
+                                value={list.filters.kind}
+                                options={Object.entries(kinds).map(
+                                    ([key, label]) => [key, t(label)],
+                                )}
+                                error={errors.kind}
+                            />
+                            <Choice
+                                id={`${idPrefix}-mode`}
+                                name="mode"
+                                label={t('Paid by')}
+                                every={t('Every way')}
+                                value={list.filters.mode}
+                                options={Object.entries(modes).map(
+                                    ([key, label]) => [key, t(label)],
+                                )}
+                                error={errors.mode}
+                            />
+                            <Choice
+                                id={`${idPrefix}-flag`}
+                                name="flag"
+                                label={t('Review')}
+                                every={t('Everything')}
+                                value={list.filters.flag}
+                                options={flags.map((key) => [
+                                    key,
+                                    t(FLAG_LABELS[key] ?? key),
+                                ])}
+                                error={errors.flag}
+                            />
+                            <div className="pb-7">
+                                <Button type="submit" disabled={processing}>
+                                    {t('Show')}
+                                </Button>
+                            </div>
+                        </>
+                    );
+                }}
             </Form>
             <CustomerFilter idPrefix={idPrefix} list={list} route={route} />
             <CounterBillsNotice bills={list.counter_bills} />

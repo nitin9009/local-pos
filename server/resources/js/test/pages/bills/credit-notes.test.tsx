@@ -50,6 +50,31 @@ const rows: NoteRow[] = [
 ];
 
 describe('CreditNotesPage', () => {
+    it('labels a note with nothing taxable on it as having no GST to reduce', () => {
+        render(
+            <CreditNotesPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                list={listOf(
+                    rows.slice(1, 2).map((row) => ({
+                        ...row,
+                        id: 'n-6',
+                        kind: 'no_gst' as const,
+                    })),
+                )}
+            />,
+        );
+
+        expect(screen.getByRole('table').textContent).toContain(
+            'No GST to reduce',
+        );
+        expect(screen.getByRole('table').textContent).not.toContain(
+            'Reduces GST',
+        );
+        expect(screen.getByLabelText('Document').textContent).toContain(
+            'No GST to reduce',
+        );
+    });
+
     it('lists the notes with their bills, with no accessibility violations', async () => {
         render(
             <CreditNotesPage

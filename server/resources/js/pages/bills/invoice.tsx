@@ -4,6 +4,7 @@ import {
     PAGE_STYLES,
     ReceiptPreview,
     UiTextProvider,
+    originalFor,
 } from '@local-pos/ui';
 import type {
     CopyKind,
@@ -27,6 +28,8 @@ import { creditNote, index, invoiceCopies } from '@/routes/bills';
 type Props = {
     document: DocumentAround & {
         kind: DocumentKind;
+        /** It printed "Original for recipient" when saved (Rule 48). */
+        printed_original: boolean;
         header: ReceiptHeader;
         bill: PreviewBill;
         payments: {
@@ -147,6 +150,11 @@ export default function InvoiceView({ document }: Props) {
                                 number={document.number}
                                 payments={payments}
                                 formatDate={formatDate}
+                                copy={
+                                    document.printed_original
+                                        ? originalFor(document.kind)
+                                        : undefined
+                                }
                             />
                         </div>
                     </section>
