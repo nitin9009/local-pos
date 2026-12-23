@@ -6,6 +6,7 @@ namespace App\Counter;
 
 use App\Masters\DefaultMasters;
 use App\Models\GstState;
+use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceLine;
 use App\Models\SalesInvoicePayment;
@@ -146,16 +147,36 @@ final class ReceiptBill
     }
 
     /**
-     * A saved invoice's payments, as its receipt prints them.
+     * A saved invoice, as the counter shows it and its receipt prints it.
      *
-     * @return list<array{mode: string, amount_paise: int, tendered_paise: int|null}>
+     * @return array<string, mixed>
+     */
+    public static function saved(SalesInvoice $invoice): array
+    {
+        return [
+            'id' => $invoice->id,
+            'number' => $invoice->number,
+            'bill' => self::ofInvoice($invoice),
+            'payments' => self::payments($invoice),
+        ];
+    }
+
+    /**
+     * A saved invoice's payments, as its receipt prints them. An exchange's
+     * row names the credit note it was set against (W2b-2).
+     *
+     * @return list<array{mode: string, amount_paise: int, tendered_paise: int|null, credit_note_number: string|null}>
      */
     public static function payments(SalesInvoice $invoice): array
     {
+        $noteIds = array_values(array_filter($invoice->payments->pluck('credit_note_id')->all(), 'is_string'));
+        $notes = $noteIds === [] ? [] : SalesCreditNote::query()->whereIn('id', $noteIds)->pluck('number', 'id')->all();
+
         return array_values($invoice->payments->sortBy('line_no')->map(fn (SalesInvoicePayment $payment): array => [
             'mode' => $payment->mode,
             'amount_paise' => $payment->amount_paise,
             'tendered_paise' => $payment->tendered_paise,
+            'credit_note_number' => $payment->credit_note_id === null ? null : (string) ($notes[$payment->credit_note_id] ?? ''),
         ])->all());
     }
 

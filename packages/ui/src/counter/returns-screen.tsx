@@ -3,24 +3,33 @@ import {
     useCallback,
     useEffect,
     useId,
+    useMemo,
     useRef,
     useState,
 } from 'react';
 import type { FormEvent, ReactNode, RefObject } from 'react';
 import { cn } from '../cn';
-import { formatRupees, rupeesToPaise, signedRupees } from '../money';
+import { formatRupees, signedRupees } from '../money';
 import { formatQuantity } from '../quantity';
 import { useUiText } from '../text';
 import { uuid7 } from '../uuid';
+import type { BillKeeper, KeptBill } from './bill';
+import { BillingScreen } from './billing-screen';
 import { CreditNotePage, CreditNoteReceipt } from './credit-note';
+import { SavedExchangeView } from './exchange';
+import type { ExchangePrint, ExchangeTools } from './exchange';
 import { PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { counterAction } from './keys';
 import { taxText } from './receipt-preview';
+import { ReturnLimit, useRefundModes } from './refund-modes';
+import type { RefundSource } from './refund-modes';
 import { quantityRefusal, returnErrors, returnLines } from './returns';
 import type { ReturnKeeper } from './returns';
 import type {
+    CounterCustomer,
     CreditNote,
+    CustomerLookup,
     RefundInput,
     ReturnBill,
     ReturnBillLookup,
@@ -28,7 +37,10 @@ import type {
     ReturnPreviewRequest,
     ReturnSaveAnswer,
     ReturnSaveRequest,
+    SaveAnswer,
+    SaveRequest,
     SavedCreditNote,
+    SavedExchange,
     Till,
     TillReturns,
 } from './types';
@@ -43,8 +55,13 @@ const primary =
 /** The browser's print dialog, or a silent print with Chrome's --kiosk-printing. */
 const browserPrint = () => window.print();
 
-/** The modes a refund may go by, in the order the panel offers them. */
-const REFUND_MODES = ['cash', 'upi', 'card', 'credit'] as const;
+/** An exchange's new bill is saved with its note, never on its own. */
+const noSaleAlone = (): Promise<SaveAnswer> =>
+    Promise.reject(new Error('An exchange saves its bill with the note.'));
+
+/** An exchange's customer is the returned bill's: never searched for. */
+const noCustomers = (): Promise<CustomerLookup> =>
+    Promise.resolve({ customers: [], error: null });
 
 /**
  * A return at the counter (W2b-1, ADR 0041), shared by the web counter and
@@ -57,6 +74,12 @@ const REFUND_MODES = ['cash', 'upi', 'card', 'credit'] as const;
  * The open return (its UUID, the bill's number and the quantities, never
  * the customer) is kept by `keeper` and comes back after a reload; its
  * UUID goes with it, so saving it again returns the same note.
+ *
+ * With `exchange` (W2b-2, ADR 0041), "Exchange for other items" takes the
+ * return into a new sale on the billing screen: the returned bill's
+ * customer comes along, F9 settles the difference, and the save makes the
+ * credit note and the new bill together, keyed by the note's UUID. Both
+ * print in one job: the note, then the new bill.
  */
 export function ReturnScreen({
     till,
@@ -68,6 +91,7 @@ export function ReturnScreen({
     print = browserPrint,
     formatDate,
     onClose,
+    exchange,
 }: {
     till: Till;
     returns: TillReturns;
@@ -79,6 +103,8 @@ export function ReturnScreen({
     formatDate: (date: string) => string;
     /** Back to billing. */
     onClose: () => void;
+    /** Offers an exchange (W2b-2); only where the user may also bill. */
+    exchange?: ExchangeTools;
 }) {
     const text = useUiText();
     const { t } = text;
@@ -108,6 +134,35 @@ export function ReturnScreen({
         count: number;
     } | null>(null);
     const [message, setMessage] = useState<string | null>(null);
+    // The exchange's new bill, as the billing screen keeps it.
+    const [newBill, setNewBill] = useState<KeptBill | null>(kept?.bill ?? null);
+    const newBillRef = useRef(newBill);
+    // Set while the exchange's new bill is open: its customer, fetched then.
+    const [exchangeFor, setExchangeFor] = useState<{
+        customer: CounterCustomer | null;
+    } | null>(null);
+    // An exchange open before a reload opens again once the note is back.
+    const resumeExchange = useRef(kept?.exchanging === true);
+    const [savedExchange, setSavedExchange] = useState<SavedExchange | null>(
+        null,
+    );
+    const [exchangePrint, setExchangePrint] = useState<ExchangePrint | null>(
+        null,
+    );
+    const billKeeper = useMemo(
+        (): BillKeeper => ({
+            load: () => newBillRef.current,
+            keep: (kept) => {
+                newBillRef.current = kept;
+                setNewBill(kept);
+            },
+            clear: () => {
+                newBillRef.current = null;
+                setNewBill(null);
+            },
+        }),
+        [],
+    );
 
     const typedRefusals = new Map(
         (bill?.lines ?? []).flatMap((line) => {
@@ -125,6 +180,14 @@ export function ReturnScreen({
     const sorted = returnErrors(errors, asked);
     const blocked = typedRefusals.size > 0;
     const refused = blocked || errors !== null;
+    const notReady =
+        bill === null
+            ? t('Find the bill first.')
+            : asked.length === 0
+              ? t('Enter how many come back of at least one line.')
+              : refused
+                ? t('Correct the return first: see what needs attention.')
+                : null;
 
     const lookUp = useCallback(
         async (number: string, restore: Record<string, string> = {}) => {
@@ -209,7 +272,7 @@ export function ReturnScreen({
 
     // The open return is kept as it changes, so a reload finds it again.
     useEffect(() => {
-        if (keeper === undefined || saved !== null) {
+        if (keeper === undefined || saved !== null || savedExchange !== null) {
             return;
         }
 
@@ -217,8 +280,23 @@ export function ReturnScreen({
             return;
         }
 
-        keeper.keep({ id: noteId, number: bill.number, quantities });
-    }, [keeper, noteId, bill, quantities, saved]);
+        keeper.keep({
+            id: noteId,
+            number: bill.number,
+            quantities,
+            exchanging: exchangeFor !== null,
+            bill: newBill,
+        });
+    }, [
+        keeper,
+        noteId,
+        bill,
+        quantities,
+        saved,
+        savedExchange,
+        exchangeFor,
+        newBill,
+    ]);
 
     // A saved note's receipt prints once it is on screen; an A4 or A5
     // copy when asked for.
@@ -228,8 +306,24 @@ export function ReturnScreen({
         }
     }, [printJob, print]);
 
+    useEffect(() => {
+        if (exchangePrint !== null) {
+            print();
+        }
+    }, [exchangePrint, print]);
+
     const printAs = (format: 'receipt' | PageSize) =>
         setPrintJob((now) => ({ format, count: (now?.count ?? 0) + 1 }));
+
+    const printExchange = (
+        documents: ExchangePrint['documents'],
+        format: ExchangePrint['format'],
+    ) =>
+        setExchangePrint((now) => ({
+            documents,
+            format,
+            count: (now?.count ?? 0) + 1,
+        }));
 
     const focusNumber = useCallback(() => {
         setRefunding(false);
@@ -237,19 +331,58 @@ export function ReturnScreen({
     }, []);
 
     const openRefund = useCallback(() => {
-        if (bill === null) {
-            setMessage(t('Find the bill first.'));
-        } else if (asked.length === 0) {
-            setMessage(t('Enter how many come back of at least one line.'));
-        } else if (refused) {
-            setMessage(
-                t('Correct the return first: see what needs attention.'),
-            );
-        } else {
-            setMessage(null);
+        setMessage(notReady);
+
+        if (notReady === null) {
             setRefunding(true);
         }
-    }, [asked.length, bill, refused, t]);
+    }, [notReady]);
+
+    // The exchange's new bill opens with the returned bill's customer.
+    const openExchange = useCallback(async () => {
+        if (exchange === undefined || bill === null) {
+            return;
+        }
+
+        setRefunding(false);
+        setRefusal(null);
+
+        try {
+            const customer = await exchange.customerOf(bill.id);
+            setMessage(null);
+            setExchangeFor({ customer });
+        } catch {
+            setMessage(
+                t(
+                    'The server could not be reached. Check the internet connection and try again.',
+                ),
+            );
+        }
+    }, [bill, exchange, t]);
+
+    const tryExchange = () => {
+        if (notReady !== null) {
+            setMessage(notReady);
+        } else if (note === null || updating) {
+            setMessage(t('Wait for the refund to update.'));
+        } else {
+            void openExchange();
+        }
+    };
+
+    // An exchange left open before a reload, once its note is worked out.
+    useEffect(() => {
+        if (!resumeExchange.current || bill === null || updating) {
+            return;
+        }
+
+        if (note !== null && errors === null) {
+            resumeExchange.current = false;
+            void openExchange();
+        } else if (errors !== null || blocked) {
+            resumeExchange.current = false;
+        }
+    }, [bill, blocked, errors, note, openExchange, updating]);
 
     // The keys on this screen: F2 or Shift+F12 to the bill's number, F9 to
     // refund, Esc to close a panel.
@@ -257,7 +390,12 @@ export function ReturnScreen({
         const onKey = (event: KeyboardEvent) => {
             const action = counterAction(event);
 
-            if (saved !== null) {
+            // The exchange's billing screen has its own keys.
+            if (
+                saved !== null ||
+                savedExchange !== null ||
+                exchangeFor !== null
+            ) {
                 return;
             }
 
@@ -287,7 +425,7 @@ export function ReturnScreen({
         window.addEventListener('keydown', onKey);
 
         return () => window.removeEventListener('keydown', onKey);
-    }, [focusNumber, openRefund, refunding, saved]);
+    }, [exchangeFor, focusNumber, openRefund, refunding, saved, savedExchange]);
 
     const find = (event: FormEvent) => {
         event.preventDefault();
@@ -312,6 +450,11 @@ export function ReturnScreen({
         setRefusal(null);
         setSaved(null);
         setPrintJob(null);
+        setExchangeFor(null);
+        setSavedExchange(null);
+        setExchangePrint(null);
+        billKeeper.clear();
+        resumeExchange.current = false;
         setNoteId(uuid7());
         window.setTimeout(() => numberRef.current?.focus(), 0);
     };
@@ -363,6 +506,122 @@ export function ReturnScreen({
             setSaving(false);
         }
     };
+
+    // Both documents in one transaction, keyed by the note's UUID. The
+    // return's own refusals take the cashier back to it; the new bill's
+    // stay on the billing screen.
+    const saveExchange = async (
+        request: SaveRequest,
+        refunds: RefundInput[],
+    ): Promise<Record<string, string> | null> => {
+        if (bill === null || exchange === undefined) {
+            return null;
+        }
+
+        const answer = await exchange.save({
+            id: noteId,
+            bill_id: request.id,
+            invoice_id: bill.id,
+            lines: asked,
+            sale: {
+                lines: request.lines,
+                bill_discount_basis_points: request.bill_discount_basis_points,
+                bill_discount_paise: request.bill_discount_paise,
+                buyer: request.buyer,
+            },
+            refunds,
+            payments: request.payments,
+        });
+
+        if (answer.exchange !== null) {
+            keeper?.clear();
+            setExchangeFor(null);
+            setSavedExchange(answer.exchange);
+            printExchange('both', 'receipt');
+
+            return null;
+        }
+
+        const returnSide: Record<string, string> = {};
+        const billSide: Record<string, string> = {};
+
+        for (const [key, reason] of Object.entries(answer.errors)) {
+            if (key.startsWith('return.')) {
+                returnSide[key.slice('return.'.length)] = reason;
+            } else if (key === 'id' || key === 'counter_id') {
+                returnSide[key] = reason;
+            } else {
+                billSide[key] = reason;
+            }
+        }
+
+        if (Object.keys(returnSide).length > 0) {
+            setErrors(returnSide);
+            setExchangeFor(null);
+            setMessage(
+                t(
+                    'The exchange wasn’t saved: see what needs attention on the return.',
+                ),
+            );
+
+            return null;
+        }
+
+        return billSide;
+    };
+
+    if (savedExchange !== null) {
+        return (
+            <SavedExchangeView
+                saved={savedExchange}
+                till={till}
+                job={exchangePrint}
+                onPrint={printExchange}
+                onNewReturn={startOver}
+                onClose={() => {
+                    startOver();
+                    onClose();
+                }}
+                formatDate={formatDate}
+            />
+        );
+    }
+
+    if (
+        exchange !== undefined &&
+        exchangeFor !== null &&
+        bill !== null &&
+        note !== null
+    ) {
+        return (
+            <BillingScreen
+                till={till}
+                lookup={exchange.lookup}
+                preview={exchange.preview}
+                save={noSaleAlone}
+                upiQr={exchange.upiQr}
+                findCustomers={noCustomers}
+                keeper={billKeeper}
+                print={print}
+                formatDate={formatDate}
+                exchange={{
+                    billNumber: bill.number,
+                    customer: exchangeFor.customer,
+                    returnPaise: note.totals.total_paise,
+                    refundSource: refundSource(bill, till, returns),
+                    returns,
+                    onBack: () => {
+                        setExchangeFor(null);
+                        window.setTimeout(
+                            () => firstQuantityRef.current?.focus(),
+                            0,
+                        );
+                    },
+                    save: saveExchange,
+                }}
+            />
+        );
+    }
 
     if (saved !== null) {
         return (
@@ -511,11 +770,6 @@ export function ReturnScreen({
                             stale={stale}
                         />
                     )}
-                    <p className="mt-2 text-sm">
-                        {t('Your return limit: ₹:limit', {
-                            limit: formatRupees(returns.max_return_paise),
-                        })}
-                    </p>
                     {unreachable && (
                         <p className="mt-2 text-sm text-destructive">
                             {t(
@@ -538,6 +792,15 @@ export function ReturnScreen({
                     >
                         {t('Refund (F9)')}
                     </button>
+                    {exchange !== undefined && (
+                        <button
+                            type="button"
+                            className={cn(button, 'mt-2 w-full')}
+                            onClick={tryExchange}
+                        >
+                            {t('Exchange for other items')}
+                        </button>
+                    )}
                 </section>
 
                 {refunding && bill !== null && (
@@ -862,10 +1125,8 @@ function NoteFigures({
 }
 
 /**
- * The refund by mode (W2b-1): all of it one way, or split. Each mode shows
- * what the bill may still refund in it; above that is refused unless the
- * user may approve beyond. Credit only goes back to the bill's customer.
- * UPI and card refunds need the cashier's tick that they were made.
+ * The refund by mode (W2b-1), through `useRefundModes`, with the user's
+ * return limit: shown here only, as "No limit" for a role without one.
  */
 function RefundPanel({
     bill,
@@ -888,130 +1149,19 @@ function RefundPanel({
 }) {
     const { t } = useUiText();
     const id = useId();
-    const modeNames: Record<string, string> = {
-        cash: t('Cash'),
-        upi: t('UPI'),
-        card: t('Card'),
-        credit: t('the customer’s account'),
-    };
-    const modeLabels: Record<string, string> = {
-        ...modeNames,
-        credit: t('To the customer’s account'),
-    };
-    const modes = REFUND_MODES.filter((mode) =>
-        mode === 'credit'
-            ? bill.customer !== null
-            : mode === 'cash' ||
-              (bill.refundable[mode] ?? 0) > 0 ||
-              till.payment_modes.includes(mode),
+    const refund = useRefundModes(
+        refundSource(bill, till, returns),
+        totalPaise,
     );
-    const capOf = (mode: string) => bill.refundable[mode] ?? 0;
-    const firstFitting =
-        modes.find(
-            (mode) => totalPaise !== null && capOf(mode) >= totalPaise,
-        ) ??
-        modes.find((mode) => capOf(mode) > 0) ??
-        'cash';
-    const [mode, setMode] = useState<string>(firstFitting);
-    const [split, setSplit] = useState(false);
-    const [amounts, setAmounts] = useState<Record<string, string>>({});
-    const [ticks, setTicks] = useState<Record<string, boolean>>({});
-    const [errors, setErrors] = useState<Record<string, string>>({});
-
-    const shares: { mode: string; paise: number | null }[] = split
-        ? modes.map((one) => ({
-              mode: one,
-              paise:
-                  (amounts[one] ?? '').trim() === ''
-                      ? 0
-                      : rupeesToPaise(amounts[one] ?? ''),
-          }))
-        : [{ mode, paise: totalPaise }];
-    const shareOf = (one: string) =>
-        shares.find((share) => share.mode === one)?.paise ?? 0;
-    const splitSum = shares.reduce((sum, share) => sum + (share.paise ?? 0), 0);
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
-        const found: Record<string, string> = {};
+        const refunds = refund.collect();
 
-        if (totalPaise === null) {
-            setErrors({ form: t('Wait for the refund to update.') });
-
-            return;
+        if (refunds !== null) {
+            onSave(refunds);
         }
-
-        for (const share of shares) {
-            if (share.paise === null) {
-                found[share.mode] = t(
-                    'Enter amounts in rupees and paise, such as 49.50.',
-                );
-            } else if (
-                share.paise > 0 &&
-                !returns.may_exceed_mode_caps &&
-                share.paise > capOf(share.mode)
-            ) {
-                found[share.mode] = t(
-                    'This bill can be refunded ₹:left at most by :mode. Refund the rest another way, or ask someone who approves returns.',
-                    {
-                        left: formatRupees(capOf(share.mode)),
-                        mode: modeNames[share.mode] ?? share.mode,
-                    },
-                );
-            }
-        }
-
-        if (
-            split &&
-            Object.keys(found).length === 0 &&
-            splitSum !== totalPaise
-        ) {
-            found.form = t(
-                'The refunds come to ₹:paid, but the credit note is ₹:total. They must match exactly.',
-                {
-                    paid: formatRupees(splitSum),
-                    total: formatRupees(totalPaise),
-                },
-            );
-        }
-
-        if (shareOf('upi') > 0 && ticks.upi !== true) {
-            found['upi-tick'] = t('Tick that the UPI refund has been sent.');
-        }
-
-        if (shareOf('card') > 0 && ticks.card !== true) {
-            found['card-tick'] = t(
-                'Tick that the refund was made on the card machine.',
-            );
-        }
-
-        setErrors(found);
-
-        if (Object.keys(found).length > 0) {
-            return;
-        }
-
-        onSave(
-            shares
-                .filter((share) => (share.paise ?? 0) > 0)
-                .map((share) => ({
-                    mode: share.mode,
-                    amount_paise: share.paise ?? 0,
-                })),
-        );
     };
-
-    const capText = (one: string) =>
-        returns.may_exceed_mode_caps
-            ? t(':mode: up to ₹:cap from this bill (you may refund more)', {
-                  mode: modeLabels[one] ?? one,
-                  cap: formatRupees(capOf(one)),
-              })
-            : t(':mode: up to ₹:cap', {
-                  mode: modeLabels[one] ?? one,
-                  cap: formatRupees(capOf(one)),
-              });
-    const formError = errors.form ?? refusal;
 
     return (
         <PanelFrame title={t('Refund the customer')}>
@@ -1023,159 +1173,12 @@ function RefundPanel({
                               total: formatRupees(totalPaise),
                           })}
                 </p>
-                <p className="text-sm">
-                    {t('Your return limit: ₹:limit', {
-                        limit: formatRupees(returns.max_return_paise),
-                    })}
-                </p>
-                {!split && (
-                    <fieldset className="flex flex-col gap-1">
-                        <legend className="text-sm">{t('Refund by')}</legend>
-                        {modes.map((one) => (
-                            <Fragment key={one}>
-                                <label className="flex items-center gap-2 text-sm">
-                                    <input
-                                        type="radio"
-                                        name={`${id}-mode`}
-                                        autoFocus={one === mode}
-                                        checked={one === mode}
-                                        aria-describedby={
-                                            errors[one] !== undefined
-                                                ? `${id}-${one}-error`
-                                                : undefined
-                                        }
-                                        onChange={() => setMode(one)}
-                                    />
-                                    {capText(one)}
-                                </label>
-                                <FieldError
-                                    id={`${id}-${one}-error`}
-                                    text={errors[one] ?? null}
-                                />
-                            </Fragment>
-                        ))}
-                    </fieldset>
-                )}
-                {modes.length > 1 && (
-                    <label className="flex items-center gap-2 text-sm">
-                        <input
-                            type="checkbox"
-                            checked={split}
-                            onChange={(event) => setSplit(event.target.checked)}
-                        />
-                        {t('Split between refund modes')}
-                    </label>
-                )}
-                {split &&
-                    modes.map((one) => (
-                        <Fragment key={one}>
-                            <label
-                                htmlFor={`${id}-amount-${one}`}
-                                className="text-sm"
-                            >
-                                {capText(one)}
-                            </label>
-                            <input
-                                id={`${id}-amount-${one}`}
-                                inputMode="decimal"
-                                autoComplete="off"
-                                className={field}
-                                value={amounts[one] ?? ''}
-                                aria-invalid={errors[one] !== undefined}
-                                aria-describedby={
-                                    errors[one] !== undefined
-                                        ? `${id}-${one}-error`
-                                        : undefined
-                                }
-                                onChange={(event) =>
-                                    setAmounts((now) => ({
-                                        ...now,
-                                        [one]: event.target.value,
-                                    }))
-                                }
-                            />
-                            <FieldError
-                                id={`${id}-${one}-error`}
-                                text={errors[one] ?? null}
-                            />
-                        </Fragment>
-                    ))}
-                {split && totalPaise !== null && splitSum !== totalPaise && (
-                    <p className="text-sm">
-                        {splitSum < totalPaise
-                            ? t('Left to refund: ₹:left', {
-                                  left: formatRupees(totalPaise - splitSum),
-                              })
-                            : t('₹:over more than the refund', {
-                                  over: formatRupees(splitSum - totalPaise),
-                              })}
-                    </p>
-                )}
-                {shareOf('credit') > 0 && bill.customer !== null && (
-                    <p className="text-sm font-medium">
-                        {t('₹:amount comes off :name’s balance.', {
-                            amount: formatRupees(shareOf('credit')),
-                            name: bill.customer.name,
-                        })}
-                    </p>
-                )}
-                {shareOf('upi') > 0 && (
-                    <>
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                checked={ticks.upi === true}
-                                aria-invalid={errors['upi-tick'] !== undefined}
-                                aria-describedby={
-                                    errors['upi-tick'] !== undefined
-                                        ? `${id}-upi-tick-error`
-                                        : undefined
-                                }
-                                onChange={(event) =>
-                                    setTicks((now) => ({
-                                        ...now,
-                                        upi: event.target.checked,
-                                    }))
-                                }
-                            />
-                            {t('I have sent ₹:amount back by UPI.', {
-                                amount: formatRupees(shareOf('upi')),
-                            })}
-                        </label>
-                        <FieldError
-                            id={`${id}-upi-tick-error`}
-                            text={errors['upi-tick'] ?? null}
-                        />
-                    </>
-                )}
-                {shareOf('card') > 0 && (
-                    <>
-                        <label className="flex items-center gap-2 text-sm">
-                            <input
-                                type="checkbox"
-                                checked={ticks.card === true}
-                                aria-invalid={errors['card-tick'] !== undefined}
-                                aria-describedby={
-                                    errors['card-tick'] !== undefined
-                                        ? `${id}-card-tick-error`
-                                        : undefined
-                                }
-                                onChange={(event) =>
-                                    setTicks((now) => ({
-                                        ...now,
-                                        card: event.target.checked,
-                                    }))
-                                }
-                            />
-                            {t('Refunded on the card machine.')}
-                        </label>
-                        <FieldError
-                            id={`${id}-card-tick-error`}
-                            text={errors['card-tick'] ?? null}
-                        />
-                    </>
-                )}
-                <FieldError id={`${id}-error`} text={formError} />
+                <ReturnLimit returns={returns} />
+                {refund.fields}
+                <FieldError
+                    id={`${id}-error`}
+                    text={refund.formError ?? refusal}
+                />
                 {saving && (
                     <p role="status" className="text-sm">
                         {t('Saving…')}
@@ -1192,6 +1195,20 @@ function RefundPanel({
             </form>
         </PanelFrame>
     );
+}
+
+/** Where a return's refund may go: the bill's modes and customer. */
+export function refundSource(
+    bill: ReturnBill,
+    till: Till,
+    returns: TillReturns,
+): RefundSource {
+    return {
+        customerName: bill.customer?.name ?? null,
+        refundable: bill.refundable,
+        paymentModes: till.payment_modes,
+        mayExceed: returns.may_exceed_mode_caps,
+    };
 }
 
 /**

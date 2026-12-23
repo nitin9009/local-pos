@@ -17,7 +17,6 @@ use App\Models\Item;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
 use App\Models\Party;
-use App\Models\SalesInvoice;
 use App\Models\User;
 use App\Parties\PartyAccess;
 use App\Parties\Phone;
@@ -25,7 +24,6 @@ use App\Sales\Buyer;
 use App\Sales\Discount;
 use App\Sales\InvoiceBuilder;
 use App\Sales\InvoiceRequest;
-use App\Sales\InvoiceRequestLine;
 use App\Sales\Payment;
 use App\Settings\Settings;
 use App\Support\Decimal;
@@ -76,6 +74,7 @@ final class WebCounterController extends Controller
     public function __construct(
         private readonly WebCounters $webCounters,
         private readonly WebCounterReturns $returns,
+        private readonly SaleInput $input,
     ) {}
 
     public function show(Request $request, #[CurrentUser] User $user, Settings $settings): Response
@@ -205,7 +204,7 @@ final class WebCounterController extends Controller
             return response()->json(['errors' => $refused->errors], 422);
         }
 
-        return response()->json(['invoice' => self::saved($invoice)]);
+        return response()->json(['invoice' => ReceiptBill::saved($invoice)]);
     }
 
     /**
@@ -346,20 +345,7 @@ final class WebCounterController extends Controller
     {
         return [
             'counter_id' => ['required', 'uuid'],
-            'lines' => ['present', 'array', 'max:'.InvoiceBuilder::MAX_LINES],
-            'lines.*.variant_id' => ['required', 'uuid'],
-            'lines.*.quantity' => ['required', 'string', 'max:20'],
-            'lines.*.pack_id' => ['nullable', 'uuid'],
-            'lines.*.discount_basis_points' => ['nullable', 'integer', 'min:0', 'max:10000'],
-            'lines.*.discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
-            'bill_discount_basis_points' => ['nullable', 'integer', 'min:0', 'max:10000'],
-            'bill_discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
-            'party_id' => ['nullable', 'uuid'],
-            'buyer' => ['nullable', 'array'],
-            'buyer.name' => ['nullable', 'string', 'max:200'],
-            'buyer.address' => ['nullable', 'string', 'max:500'],
-            'buyer.delivery_address' => ['nullable', 'string', 'max:500'],
-            'buyer.state_code' => ['nullable', 'string', 'size:2'],
+            ...SaleInput::rules(),
         ];
     }
 
@@ -371,39 +357,7 @@ final class WebCounterController extends Controller
      */
     private function invoiceRequest(string $id, User $user, Counter $counter, array $input): InvoiceRequest
     {
-        /** @var list<array<string, mixed>> $asked */
-        $asked = array_values((array) $input['lines']);
-
-        return new InvoiceRequest(
-            id: $id,
-            counter: $counter,
-            documentDate: TaxRates::today()->toDateString(),
-            lines: array_map(fn (array $line): InvoiceRequestLine => new InvoiceRequestLine(
-                variantId: strtolower((string) $line['variant_id']),
-                quantity: (string) $line['quantity'],
-                packId: isset($line['pack_id']) ? strtolower((string) $line['pack_id']) : null,
-                discount: self::discount($line['discount_basis_points'] ?? null, $line['discount_paise'] ?? null),
-            ), $asked),
-            maxDiscountBasisPoints: $this->webCounters->maxDiscount($user, $counter),
-            partyId: isset($input['party_id']) ? strtolower((string) $input['party_id']) : null,
-            billDiscount: self::discount($input['bill_discount_basis_points'] ?? null, $input['bill_discount_paise'] ?? null),
-            buyer: self::buyer($input['buyer'] ?? null),
-        );
-    }
-
-    /**
-     * A saved invoice, as the screen shows it and its receipt prints it.
-     *
-     * @return array<string, mixed>
-     */
-    private static function saved(SalesInvoice $invoice): array
-    {
-        return [
-            'id' => $invoice->id,
-            'number' => $invoice->number,
-            'bill' => ReceiptBill::ofInvoice($invoice),
-            'payments' => ReceiptBill::payments($invoice),
-        ];
+        return $this->input->request($id, $user, $counter, $input, isset($input['party_id']) ? strtolower((string) $input['party_id']) : null);
     }
 
     private static function registered(Counter $counter): bool
@@ -468,27 +422,5 @@ final class WebCounterController extends Controller
                 ])->all()),
             ];
         }, $found);
-    }
-
-    /** What was typed of the buyer, or null with nothing typed. */
-    private static function buyer(mixed $typed): ?Buyer
-    {
-        if (! is_array($typed)) {
-            return null;
-        }
-
-        $text = fn (string $key): ?string => isset($typed[$key]) && is_string($typed[$key]) ? $typed[$key] : null;
-        $buyer = new Buyer($text('name'), $text('address'), $text('delivery_address'), $text('state_code'));
-
-        return $buyer->isEmpty() ? null : $buyer;
-    }
-
-    private static function discount(mixed $basisPoints, mixed $paise): ?Discount
-    {
-        return match (true) {
-            is_numeric($basisPoints) && (int) $basisPoints > 0 => Discount::percent((int) $basisPoints),
-            is_numeric($paise) && (int) $paise > 0 => Discount::amount((int) $paise),
-            default => null,
-        };
     }
 }

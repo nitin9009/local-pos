@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (W2b-2: exchanges at the web counter, ADR 0041 amendment of 23 Dec 2026)
+
+- **"Exchange for other items"** on the return screen, for those who may both take returns and bill at the counter. The goods coming back go into a new sale on the billing screen: scan, quantities, packs and discounts as usual. The returned bill's customer comes along and can't be changed. A walk-in bill stays walk-in, with "To bill a GST-registered buyer, take a return, then a new sale.". "Back to the return" keeps the new bill's lines.
+- **One balance panel (F9):** "Return ₹…, new bill ₹…", then "Customer pays ₹…", "We refund ₹…" or "Nothing to pay or refund". The balance is paid as on a sale (cash received and change, the UPI QR and tick, card, credit within the limit), or refunded by mode as on a return (each mode's cap, the UPI and card ticks).
+- **One save:** the credit note and the new bill in one transaction, keyed by the note's UUID. A resend returns the same pair. The note's whole value is set against the new bill through Exchange adjustments, which nets to nil. An even exchange (a size swap) has no other payment or refund. The new bill follows every rule of a sale: the B2B HSN length, the mixed-bill refusal, Rule 46(f) and the place of supply. A refusal of the return takes the cashier back to it.
+- **One print job:** the credit note, a page break, then the new bill. "Print the new bill" and "Print the credit note" print either one again, and A4 and A5 copies print both. The note says "Set against bill …" and the bill's payment "Credit note …".
+- **In English and Hindi**, from the keyboard alone. The open exchange is kept in the tab, without the customer, and comes back after a reload.
+
+### Fixed (W2b-1)
+
+- **A role without a limit shows "No limit"** on the roles list, at the counter's discount and in the refund panel, instead of ₹90,00,00,00,000 or 100%. The role editor says which figure means no limit, and amounts there and on the list have Indian grouping.
+- **A credit note line shows its discount share** ("1 pc × ₹799 · Discount ₹39.95") on the receipt and the A4 and A5 copies, so the line adds up.
+- **A credit refund reads "Credited to the account of QA Traders"**, not "Refunded by To the customer's account", and the refund panel says "₹799 comes off the balance of QA Traders.".
+- **The return limit shows once**, in the refund panel.
+
 ### Added (W2b-1: returns at the web counter, ADR 0041 amendment of 23 Dec 2026)
 
 - **"Take a return (Shift+F12)"** beside the bill at `/counter`, and the key Shift+F12, for those who hold `sales.return` at the counter. The open bill stays underneath and comes back with its customer afterwards.

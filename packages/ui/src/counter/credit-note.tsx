@@ -24,6 +24,42 @@ function refundText(mode: string, t: UiText['t']): string {
     return label === undefined ? mode : t(label);
 }
 
+/**
+ * How a refund line reads (W2b-2): credit names whose account it went to,
+ * an exchange the bill it was set against, anything else its mode.
+ */
+export function refundLine(
+    note: CreditNote,
+    mode: string,
+    t: UiText['t'],
+): string {
+    const name = note.recipient?.name ?? null;
+
+    if (mode === 'credit') {
+        return name === null || name === ''
+            ? t('Credited to the customer’s account')
+            : t('Credited to the account of :name', { name });
+    }
+
+    if (mode === 'exchange') {
+        return note.exchanged_for === null
+            ? t('Set against the new bill')
+            : t('Set against bill :number', { number: note.exchanged_for });
+    }
+
+    return t('Refunded by :mode', { mode: refundText(mode, t) });
+}
+
+/** "· Discount ₹39.95" after a line's price, so the line adds up; else nothing. */
+function discountText(
+    line: CreditNote['lines'][number],
+    t: UiText['t'],
+): string {
+    return line.discount_paise > 0
+        ? ` · ${t('Discount ₹:amount', { amount: formatRupees(line.discount_paise) })}`
+        : '';
+}
+
 /** The value rows a note's totals show, with the taxable value first. */
 function noteValueRows(
     note: CreditNote,
@@ -193,6 +229,7 @@ export function CreditNoteReceipt({
                                 uqc: line.uqc,
                                 price: formatRupees(line.price_paise),
                             })}
+                            {discountText(line, t)}
                         </p>
                         <p className="flex justify-between">
                             <span>
@@ -312,11 +349,7 @@ export function CreditNoteReceipt({
                 <dl className="mt-2 grid grid-cols-[1fr_auto] gap-x-2 border-t border-dashed border-border pt-1">
                     {note.refunds.map((refund, index) => (
                         <Fragment key={index}>
-                            <dt>
-                                {t('Refunded by :mode', {
-                                    mode: refundText(refund.mode, t),
-                                })}
-                            </dt>
+                            <dt>{refundLine(note, refund.mode, t)}</dt>
                             <dd>₹{formatRupees(refund.amount_paise)}</dd>
                         </Fragment>
                     ))}
@@ -486,7 +519,24 @@ export function CreditNotePage({
                             <td className={cn(cell, 'text-center')}>
                                 {index + 1}
                             </td>
-                            <td className={cell}>{line.name}</td>
+                            <td className={cell}>
+                                {line.name}
+                                {line.discount_paise > 0 && (
+                                    <span className="block">
+                                        {t(':quantity × ₹:price', {
+                                            quantity: formatQuantity(
+                                                line.quantity,
+                                                line.unit,
+                                                line.per_unit,
+                                            ),
+                                            price: formatRupees(
+                                                line.price_paise,
+                                            ),
+                                        })}
+                                        {discountText(line, t)}
+                                    </span>
+                                )}
+                            </td>
                             <td className={cn(cell, 'text-center')}>
                                 {line.hsn ?? '—'}
                             </td>
@@ -662,11 +712,7 @@ export function CreditNotePage({
                     </dd>
                     {note.refunds.map((refund, index) => (
                         <Fragment key={index}>
-                            <dt>
-                                {t('Refunded by :mode', {
-                                    mode: refundText(refund.mode, t),
-                                })}
-                            </dt>
+                            <dt>{refundLine(note, refund.mode, t)}</dt>
                             <dd className="text-right">
                                 ₹{formatRupees(refund.amount_paise)}
                             </dd>
