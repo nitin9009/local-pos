@@ -8,9 +8,9 @@ use App\Models\ShiftCashMove;
 
 /**
  * Why cash went into or out of a shift's drawer (ADR 0042): stored keys,
- * never renamed. S5-1 has the safe's moves only, which stay in the one
- * Cash account and post nothing; S5-2 adds those that post (the owner's
- * drawings and capital, petty expenses).
+ * never renamed. The safe's moves stay in the one Cash account and post
+ * nothing (S5-1); the owner's drawings and capital and petty expenses post
+ * (S5-2), each needing its own right at the counter.
  */
 final class ShiftCashReasons
 {
@@ -20,13 +20,29 @@ final class ShiftCashReasons
     /** Change brought into the drawer from the safe. */
     public const SAFE_CHANGE = 'safe_change';
 
+    /** The owner takes cash out: Dr Owner's drawings, Cr Cash. */
+    public const OWNER_DRAWINGS = 'owner_drawings';
+
+    /** The owner puts cash in: Dr Cash, Cr Owner's capital. */
+    public const OWNER_CAPITAL = 'owner_capital';
+
+    /** A small expense paid from the drawer: Dr the chosen expense, Cr Cash. */
+    public const PETTY_EXPENSE = 'petty_expense';
+
     /** The opposite of a mistaken move, naming it. */
     public const CORRECTION = 'correction';
 
-    /** The reasons a cashier chooses, and the way each moves the cash. */
+    /** The safe's moves, by the shift's holder, and the way each moves the cash. */
     public const CHOSEN = [
         self::SAFE_DROP => ShiftCashMove::OUT,
         self::SAFE_CHANGE => ShiftCashMove::IN,
+    ];
+
+    /** Moves that post, the way each moves the cash, and the right each needs at the counter. */
+    public const POSTED = [
+        self::OWNER_DRAWINGS => [ShiftCashMove::OUT, 'shifts.owner_cash'],
+        self::OWNER_CAPITAL => [ShiftCashMove::IN, 'shifts.owner_cash'],
+        self::PETTY_EXPENSE => [ShiftCashMove::OUT, 'shifts.pay_expenses'],
     ];
 
     public static function label(string $reason): string
@@ -34,6 +50,9 @@ final class ShiftCashReasons
         return match ($reason) {
             self::SAFE_DROP => (string) __('Cash to the safe'),
             self::SAFE_CHANGE => (string) __('Change from the safe'),
+            self::OWNER_DRAWINGS => (string) __('Owner’s drawings'),
+            self::OWNER_CAPITAL => (string) __('Owner’s cash in'),
+            self::PETTY_EXPENSE => (string) __('Petty expense'),
             self::CORRECTION => (string) __('Correction'),
             default => $reason,
         };

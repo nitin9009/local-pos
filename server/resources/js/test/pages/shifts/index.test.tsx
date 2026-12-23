@@ -1,0 +1,289 @@
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    within,
+} from '@testing-library/react';
+import axe from 'axe-core';
+import type { ComponentProps } from 'react';
+import { act } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { jsonCall } from '@/lib/json';
+import ShiftsPage from '@/pages/shifts/index';
+import { router } from '@/test/inertia';
+
+vi.mock('@inertiajs/react', () => import('@/test/inertia'));
+vi.mock('@/lib/json', () => ({ jsonCall: vi.fn() }));
+
+/*
+ * The Shifts page (S5-2, ADR 0042 amendment): a branch's open shifts,
+ * closes waiting for approval and closed shifts, with their reports and
+ * pay-outs. Every action is checked again on the server.
+ */
+
+afterEach(() => {
+    cleanup();
+    vi.mocked(jsonCall).mockReset();
+    vi.restoreAllMocks();
+});
+
+type Props = ComponentProps<typeof ShiftsPage>;
+
+const expected = {
+    cash_paise: 229_900,
+    upi_paise: 0,
+    card_paise: 0,
+    credit_paise: 0,
+};
+
+const branch: NonNullable<Props['branch']> = {
+    id: 'b-1',
+    name: 'Lashkar',
+    may_approve: true,
+    today: '2026-12-23',
+    open: [
+        {
+            id: 's-2',
+            counter: 'Web counter 1',
+            pay: ['owner_drawings', 'petty_expense'],
+            business_date: '2026-12-23',
+            opened_at: '2026-12-23T16:29:00+05:30',
+            opened_by: 'Meena Cashier',
+            holder: 'Meena Cashier',
+            held_by_me: false,
+            float_paise: 200_000,
+            moves: [
+                {
+                    id: 'm-1',
+                    direction: 'out',
+                    reason: 'petty_expense',
+                    amount_paise: 10_000,
+                    note: 'Printer paper',
+                    account: 'Printing and stationery',
+                    voucher: 'CP/26-27/00001',
+                    moved_at: '2026-12-23T17:00:00+05:30',
+                    recorded_by: 'Asha Owner',
+                    correctable: true,
+                },
+            ],
+            expected: null,
+            may_report: true,
+        },
+    ],
+    awaiting: [
+        {
+            shift_id: 's-1',
+            counter: 'Web counter 1',
+            business_date: '2026-12-23',
+            opened_at: '2026-12-23T10:00:00+05:30',
+            closed_at: '2026-12-23T16:00:00+05:30',
+            closed_by: 'Ravi Cashier',
+            closed_by_me: false,
+            may_approve: true,
+            cash_paise: 228_900,
+            upi_paise: null,
+            card_paise: null,
+            expected,
+            difference_paise: -1_000,
+        },
+    ],
+    closed: [
+        {
+            shift_id: 's-1',
+            counter: 'Web counter 1',
+            business_date: '2026-12-23',
+            opened_at: '2026-12-23T10:00:00+05:30',
+            opened_by: 'Ravi Cashier',
+            closed_at: '2026-12-23T16:00:00+05:30',
+            closed_by: 'Ravi Cashier',
+            difference_paise: -1_000,
+            status: 'waiting',
+            self_approved: false,
+            voucher: null,
+        },
+    ],
+    next: 'cursor',
+    pay_accounts: [{ id: 'a-1', name: 'Printing and stationery' }],
+};
+
+async function violations(): Promise<string[]> {
+    const result = await axe.run(document.body, {
+        rules: {
+            region: { enabled: false },
+            'color-contrast': { enabled: false },
+        },
+    });
+
+    return result.violations.map((one) => `${one.id}: ${one.help}`);
+}
+
+async function settle() {
+    for (let round = 0; round < 3; round++) {
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+    }
+}
+
+describe('ShiftsPage', () => {
+    it('shows the open shifts, the closes waiting and the closed shifts, with no accessibility violations', async () => {
+        render(
+            <ShiftsPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                branch={branch}
+            />,
+        );
+
+        const open = screen.getByRole('region', { name: 'Open shifts' });
+        expect(open.textContent).toContain('Web counter 1');
+        expect(open.textContent).toContain(
+            'Held by Meena Cashier · float ₹2,000',
+        );
+        expect(open.textContent).toContain(
+            'Petty expense: Printing and stationery ₹100',
+        );
+        expect(
+            screen.getByRole('region', { name: 'Closes waiting for approval' })
+                .textContent,
+        ).toContain('Web counter 1: ');
+        const closed = screen.getByRole('table', {
+            name: 'Closed shifts, newest first',
+        });
+        expect(closed.textContent).toContain('Short by ₹10');
+        expect(closed.textContent).toContain('Waiting for approval');
+        expect(screen.getByRole('link', { name: 'Older shifts' })).toBeTruthy();
+        expect(await violations()).toEqual([]);
+    });
+
+    it('reprints a closed shift’s Z report', async () => {
+        vi.mocked(jsonCall).mockResolvedValue({
+            status: 200,
+            data: {
+                report: {
+                    final: true,
+                    company: { name: 'Gwalior Stores', gstin: null },
+                    branch: 'Lashkar',
+                    counter: 'Web counter 1',
+                    paper: 'a4',
+                    business_date: '2026-12-23',
+                    opened_at: '2026-12-23T10:00:00+05:30',
+                    opened_by: 'Ravi Cashier',
+                    closed_at: '2026-12-23T16:00:00+05:30',
+                    closed_by: 'Ravi Cashier',
+                    printed_at: '2026-12-23T18:00:00+05:30',
+                    float_paise: 200_000,
+                    handovers: [],
+                    bills: { count: 0, total_paise: 0, discount_paise: 0 },
+                    credit_notes: { count: 0, total_paise: 0 },
+                    exchanges: { count: 0, paid_paise: 0, refunded_paise: 0 },
+                    cleared: { count: 0, total_paise: 0 },
+                    modes: [
+                        { mode: 'cash', taken_paise: 0, refunded_paise: 0 },
+                    ],
+                    moves: [],
+                    move_totals: [],
+                    expected,
+                    count: {
+                        cash_paise: 228_900,
+                        upi_paise: null,
+                        card_paise: null,
+                        difference_paise: -1_000,
+                        blind: true,
+                    },
+                    close: {
+                        needs_approval: true,
+                        tolerance_paise: 0,
+                        voucher: null,
+                        counted_paise: 228_900,
+                    },
+                    approval: {
+                        by: 'Asha Owner',
+                        at: '2026-12-23T17:00:00+05:30',
+                        self_approved: true,
+                        recounted: false,
+                        voucher: 'CD/26-27/00001',
+                    },
+                    after_close: [],
+                },
+            },
+        } as never);
+        render(
+            <ShiftsPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                branch={branch}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: /^Z report of Web counter 1/ }),
+        );
+        await settle();
+
+        const report = screen.getByRole('article', { name: 'Z report' });
+        expect(report.textContent).toContain(
+            'Approved by the person who closed it',
+        );
+        expect(report.textContent).toContain(
+            'The difference is posted as CD/26-27/00001.',
+        );
+        // A4 paper: no roll button.
+        expect(screen.queryByRole('button', { name: 'Print' })).toBeNull();
+        expect(await violations()).toEqual([]);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(screen.getByRole('heading', { name: 'Shifts' })).toBeTruthy();
+    });
+
+    it('records a pay-out on a shift someone else holds, then reloads the branch', async () => {
+        vi.mocked(jsonCall).mockResolvedValue({
+            status: 200,
+            data: { shift: null, errors: null },
+        } as never);
+        const reload = vi.spyOn(router, 'reload');
+        render(
+            <ShiftsPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                branch={branch}
+            />,
+        );
+
+        const open = screen.getByRole('region', { name: 'Open shifts' });
+        fireEvent.click(
+            within(open).getByRole('button', { name: 'Pay out or in' }),
+        );
+        fireEvent.click(
+            screen.getByRole('radio', { name: 'Owner’s drawings' }),
+        );
+        fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+            target: { value: '500' },
+        });
+        fireEvent.change(screen.getByLabelText('What was it for?'), {
+            target: { value: 'For home' },
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+
+        expect(vi.mocked(jsonCall).mock.calls[0]?.[0]).toContain(
+            '/shifts/s-2/pay',
+        );
+        expect(vi.mocked(jsonCall).mock.calls[0]?.[1]).toMatchObject({
+            method: 'POST',
+            body: {
+                reason: 'owner_drawings',
+                amount_paise: 50_000,
+                note: 'For home',
+                account_id: null,
+            },
+        });
+        expect(reload).toHaveBeenCalledWith({ only: ['branch'] });
+    });
+
+    it('says so when there is no branch to show', () => {
+        render(<ShiftsPage branches={[]} branch={null} />);
+
+        expect(screen.getByText('No shifts to show')).toBeTruthy();
+    });
+});

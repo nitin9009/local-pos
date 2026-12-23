@@ -136,7 +136,7 @@ final class VouchersController extends Controller
                 ],
             ],
             // A sale is credited with a credit note, never reversed (ADR 0040), and a credit note isn't either (ADR 0041).
-            'canReverse' => ! $voucher->isReversal() && ! in_array($voucher->kind, ['sale', 'sale_return', 'shift_difference'], true) && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
+            'canReverse' => ! $voucher->isReversal() && ! in_array($voucher->kind, ['sale', 'sale_return', 'shift_difference', 'cash_payment', 'cash_receipt'], true) && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
             'reverseDefaults' => self::reverseDefaults($voucher, $company),
         ]);
     }

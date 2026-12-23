@@ -36,6 +36,7 @@ use App\Models\Party;
 use App\Models\PriceList;
 use App\Models\PriceListPrice;
 use App\Models\Role;
+use App\Models\ShiftCashMove;
 use App\Models\SupportElevation;
 use App\Models\SupportSession;
 use App\Models\TaxRate;
@@ -141,6 +142,7 @@ class AppServiceProvider extends ServiceProvider
             'import' => Import::class,
             'counter_shift' => CounterShift::class,
             'cleared_bill' => ClearedBill::class,
+            'shift_cash_move' => ShiftCashMove::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).
@@ -242,5 +244,10 @@ class AppServiceProvider extends ServiceProvider
 
             return null;
         });
+
+        // The Shifts page (ADR 0042, S5-2): approving shift closes, or working
+        // shifts, held somewhere. The page then shows each branch's shifts as
+        // the user may see them there.
+        Gate::define('viewShifts', fn (User $user): bool => Gate::forUser($user)->any(['shifts.approve', 'shifts.own']));
     }
 }

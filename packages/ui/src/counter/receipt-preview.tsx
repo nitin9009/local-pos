@@ -143,6 +143,8 @@ export function ReceiptPreview({
     const totals = bill.totals;
     const levy = header.intra_state_levy;
     const taxed = bill.document_kind !== 'bill_of_supply';
+    // Nothing taxable (S5-2): no zero tax lines and no table of zero tax.
+    const showTax = taxed && totals.taxable_paise > 0;
     const tendered = payments.reduce(
         (sum, payment) => sum + (payment.tenderedPaise ?? payment.amountPaise),
         0,
@@ -277,7 +279,7 @@ export function ReceiptPreview({
                         <dd>₹{formatRupees(paise)}</dd>
                     </Fragment>
                 ))}
-                {!taxed ? null : bill.inter_state ? (
+                {!showTax ? null : bill.inter_state ? (
                     <>
                         <dt>{t('IGST')}</dt>
                         <dd>₹{formatRupees(totals.igst_paise)}</dd>
@@ -308,7 +310,7 @@ export function ReceiptPreview({
                 </dd>
             </dl>
 
-            {taxed && (
+            {showTax && (
                 <table className="mt-2 w-full border-t border-dashed border-border pt-1 text-right">
                     <caption className="text-left">{t('Tax by rate')}</caption>
                     <thead>

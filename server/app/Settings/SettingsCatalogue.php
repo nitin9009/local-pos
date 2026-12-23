@@ -14,7 +14,7 @@ use InvalidArgumentException;
  */
 final readonly class SettingsCatalogue
 {
-    public const TYPES = ['bool', 'int', 'string', 'enum', 'list', 'paise', 'basis_points', 'series_format'];
+    public const TYPES = ['bool', 'int', 'string', 'enum', 'list', 'paise', 'basis_points', 'series_format', 'expense_accounts'];
 
     public const SCOPES = ['platform', 'tenant', 'company', 'branch', 'counter'];
 
@@ -87,6 +87,8 @@ final readonly class SettingsCatalogue
             'enum' => ['value' => ['required', 'string', 'in:'.implode(',', $options), ...$own]],
             'list' => ['value' => ['present', 'array', ...$own], 'value.*' => ['string', 'distinct', 'in:'.implode(',', $options)]],
             'series_format' => ['value' => ['required', 'string', 'max:64', ...$own]],
+            // A company's accounts, checked by the service (PettyExpenseAccounts).
+            'expense_accounts' => ['value' => ['present', 'array', ...$own], 'value.*' => ['string', 'uuid', 'distinct']],
             default => ['value' => ['prohibited']],
         };
     }
@@ -102,6 +104,7 @@ final readonly class SettingsCatalogue
             'bool' => (bool) $value,
             'int', 'paise', 'basis_points' => (int) $value,
             'list' => array_values(array_map('strval', (array) $value)),
+            'expense_accounts' => array_values(array_map(fn ($id): string => strtolower((string) $id), (array) $value)),
             default => $value === null ? '' : (string) $value,
         };
     }

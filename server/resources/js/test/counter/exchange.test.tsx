@@ -75,6 +75,8 @@ const till: Till = {
         may_approve: false,
         open: null,
         awaiting: [],
+        today: '2026-12-10',
+        pay: { reasons: [], accounts: [], warn_above_paise: 1_000_000 },
     },
 };
 

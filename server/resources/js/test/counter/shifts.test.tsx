@@ -4,6 +4,8 @@ import type {
     ClosedShift,
     OpenShift,
     ShiftAnswer,
+    ShiftMove,
+    ShiftReportData,
     ShiftTools,
     TillShift,
 } from '@local-pos/ui';
@@ -49,6 +51,7 @@ function openShift(overrides: Partial<OpenShift> = {}): OpenShift {
         float_paise: 200_000,
         moves: [],
         expected: null,
+        may_report: false,
         ...overrides,
     };
 }
@@ -61,6 +64,8 @@ function shift(overrides: Partial<TillShift> = {}): TillShift {
         may_approve: false,
         open: null,
         awaiting: [],
+        today: '2026-12-23',
+        pay: { reasons: [], accounts: [], warn_above_paise: 1_000_000 },
         ...overrides,
     };
 }
@@ -76,6 +81,10 @@ function tools(overrides: Partial<ShiftTools> = {}): ShiftTools {
         moveCash: vi.fn(() => Promise.resolve(answer(shift()))),
         close: vi.fn(() => Promise.resolve(answer(shift()))),
         approve: vi.fn(() => Promise.resolve(answer(shift()))),
+        pay: vi.fn(() => Promise.resolve(answer(shift()))),
+        undo: vi.fn(() => Promise.resolve(answer(shift()))),
+        report: vi.fn(() => Promise.reject(new Error('no report'))),
+        refresh: vi.fn(() => Promise.resolve(answer(shift()))),
         ...overrides,
     };
 }
@@ -87,6 +96,7 @@ function gate(state: TillShift, using: ShiftTools, openWork = () => false) {
             tools={using}
             formatDate={(date) => `on ${date}`}
             formatDateTime={(iso) => `at ${iso}`}
+            formatTime={(iso) => `time ${iso}`}
             openWork={openWork}
         >
             <p>Billing screen</p>
@@ -133,7 +143,7 @@ describe('opening a shift', () => {
         expect(screen.getByText('Billing screen')).toBeTruthy();
         expect(
             screen.getByText(
-                'Shift of on 2026-12-23, opened at 2026-12-23T18:00:00+05:30 · float ₹2,000',
+                'Shift of on 2026-12-23, opened time 2026-12-23T18:00:00+05:30 · float ₹2,000',
             ),
         ).toBeTruthy();
     });
@@ -213,7 +223,10 @@ describe('cash to and from the safe', () => {
             reason: 'safe_drop',
             amount_paise: 50_000,
             note: null,
+            account: null,
+            voucher: null,
             moved_at: '2026-12-23T19:00:00+05:30',
+            recorded_by: null,
             correctable: true,
         };
         const moveCash = vi.fn(() =>
@@ -423,6 +436,7 @@ describe('closing a shift', () => {
 describe('approving closes', () => {
     const waiting: AwaitingClose = {
         shift_id: '019b0000-0000-7000-8000-000000000009',
+        counter: 'Front till',
         business_date: '2026-12-23',
         opened_at: '2026-12-23T18:00:00+05:30',
         closed_at: '2026-12-23T22:00:00+05:30',
@@ -494,5 +508,319 @@ describe('approving closes', () => {
         expect(
             screen.queryByRole('button', { name: 'Approve the close' }),
         ).toBeNull();
+    });
+});
+
+describe('pay-outs and reports (S5-2)', () => {
+    const pay = {
+        reasons: ['owner_drawings', 'petty_expense'],
+        accounts: [{ id: 'a-1', name: 'Printing and stationery' }],
+        warn_above_paise: 1_000_000,
+    };
+
+    const report: ShiftReportData = {
+        final: false,
+        company: { name: 'Gwalior Stores', gstin: '23AAACG1234A1Z5' },
+        branch: 'Lashkar',
+        counter: 'Web counter 1',
+        paper: '80mm',
+        business_date: '2026-12-23',
+        opened_at: '2026-12-23T16:29:00+05:30',
+        opened_by: 'Asha Owner',
+        closed_at: null,
+        closed_by: null,
+        printed_at: '2026-12-23T18:00:00+05:30',
+        float_paise: 200_000,
+        handovers: [],
+        bills: { count: 1, total_paise: 79_900, discount_paise: 0 },
+        credit_notes: { count: 0, total_paise: 0 },
+        exchanges: { count: 0, paid_paise: 0, refunded_paise: 0 },
+        cleared: { count: 1, total_paise: 79_900 },
+        modes: [
+            { mode: 'cash', taken_paise: 79_900, refunded_paise: 0 },
+            { mode: 'upi', taken_paise: 0, refunded_paise: 0 },
+            { mode: 'card', taken_paise: 0, refunded_paise: 0 },
+            { mode: 'credit', taken_paise: 0, refunded_paise: 0 },
+        ],
+        moves: [
+            {
+                id: 'm-1',
+                reason: 'petty_expense',
+                direction: 'out',
+                amount_paise: 10_000,
+                note: 'Printer paper',
+                account: 'Printing and stationery',
+                voucher: 'CP/26-27/00001',
+                by: 'Asha Owner',
+                at: '2026-12-23T17:00:00+05:30',
+                corrects_id: null,
+            },
+        ],
+        move_totals: [
+            {
+                reason: 'petty_expense',
+                account: 'Printing and stationery',
+                in_paise: 0,
+                out_paise: 10_000,
+            },
+        ],
+        expected: {
+            cash_paise: 269_900,
+            upi_paise: 0,
+            card_paise: 0,
+            credit_paise: 0,
+        },
+        count: null,
+        close: null,
+        approval: null,
+        after_close: [],
+    };
+
+    const posted: ShiftMove = {
+        id: 'm-1',
+        direction: 'out',
+        reason: 'petty_expense',
+        amount_paise: 10_000,
+        note: 'Printer paper',
+        account: 'Printing and stationery',
+        voucher: 'CP/26-27/00001',
+        moved_at: '2026-12-23T17:00:00+05:30',
+        recorded_by: 'Kiran Manager',
+        correctable: true,
+    };
+
+    it('pays a petty expense with a note, asking a second tick above ₹10,000', async () => {
+        const payTool = vi.fn(() => Promise.resolve(answer(shift({ pay }))));
+        gate(shift({ open: openShift(), pay }), tools({ pay: payTool }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Pay out or in' }));
+        fireEvent.click(screen.getByRole('radio', { name: 'Petty expense' }));
+        expect(
+            (screen.getByLabelText('Expense account') as HTMLSelectElement)
+                .value,
+        ).toBe('a-1');
+        fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+            target: { value: '10,001' },
+        });
+        fireEvent.change(screen.getByLabelText('What was it for?'), {
+            target: { value: 'Shelves' },
+        });
+        expect(await violations()).toEqual([]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+        expect(payTool).not.toHaveBeenCalled();
+        expect(
+            screen.getAllByText(
+                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+            ),
+        ).toHaveLength(2);
+
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'I understand: record it anyway',
+            }),
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+
+        expect(payTool).toHaveBeenCalledWith(openShift().id, {
+            id: expect.any(String),
+            reason: 'petty_expense',
+            amount_paise: 1_000_100,
+            note: 'Shelves',
+            account_id: 'a-1',
+            acknowledge: true,
+        });
+        expect(
+            screen.queryByRole('button', { name: 'Record and post' }),
+        ).toBeNull();
+    });
+
+    it('asks for a reason and a note before posting anything', async () => {
+        const payTool = vi.fn(() => Promise.resolve(answer(shift({ pay }))));
+        gate(shift({ open: openShift(), pay }), tools({ pay: payTool }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Pay out or in' }));
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+
+        expect(payTool).not.toHaveBeenCalled();
+        expect(screen.getByText('Choose why the cash moves.')).toBeTruthy();
+        expect(screen.getByText('Type an amount above nil.')).toBeTruthy();
+        expect(screen.getByText('Say what it was for.')).toBeTruthy();
+        expect(document.activeElement).toBe(
+            screen.getByRole('radio', { name: 'Owner’s drawings' }),
+        );
+    });
+
+    it('shows who recorded a move made elsewhere, and undoes a posted move by reversing it', async () => {
+        const undo = vi.fn(() => Promise.resolve(answer(shift())));
+        const moveCash = vi.fn(() => Promise.resolve(answer(shift())));
+        gate(
+            shift({ open: openShift({ moves: [posted] }) }),
+            tools({ undo, moveCash }),
+        );
+
+        const list = screen.getByRole('list', {
+            name: 'Cash moves in this shift',
+        });
+        expect(list.textContent).toContain(
+            'Petty expense: Printing and stationery ₹100',
+        );
+        expect(list.textContent).toContain('recorded by Kiran Manager');
+        expect(list.textContent).toContain('CP/26-27/00001');
+
+        fireEvent.click(within(list).getByRole('button', { name: 'Undo' }));
+        expect(
+            screen.getByText(
+                'Reverse its voucher and record the opposite move?',
+            ),
+        ).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Yes, undo it' }));
+        await settle();
+
+        expect(undo).toHaveBeenCalledWith(
+            openShift().id,
+            'm-1',
+            expect.any(String),
+        );
+        expect(moveCash).not.toHaveBeenCalled();
+    });
+
+    it('prints the X report from the shift bar, and goes back to billing', async () => {
+        const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+        const reportTool = vi.fn(() => Promise.resolve(report));
+        gate(
+            shift({ open: openShift({ may_report: true }) }),
+            tools({ report: reportTool }),
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'X report' }));
+        await settle();
+
+        expect(reportTool).toHaveBeenCalledWith(openShift().id);
+        const shown = screen.getByRole('article', { name: 'X report' });
+        expect(shown.textContent).toContain('Shift still open');
+        expect(shown.textContent).toContain(
+            'Petty expense: Printing and stationery',
+        );
+        expect(shown.textContent).toContain('₹2,699');
+        expect(shown.textContent).toContain('1 cleared bill');
+        expect(await violations()).toEqual([]);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+        await settle();
+        expect(print).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(screen.queryByRole('article', { name: 'X report' })).toBeNull();
+        expect(
+            screen.getByText('Billing screen').closest('[hidden]'),
+        ).toBeNull();
+        print.mockRestore();
+    });
+
+    it('prints the Z report once the shift is closed', async () => {
+        const closed: ClosedShift = {
+            shift_id: openShift().id,
+            needs_approval: false,
+            voucher_number: null,
+            may_approve_self: false,
+            cash_paise: 269_900,
+            upi_paise: null,
+            card_paise: null,
+            expected: { ...expected, cash_paise: 269_900 },
+            difference_paise: 0,
+        };
+        const reportTool = vi.fn(() =>
+            Promise.resolve({
+                ...report,
+                final: true,
+                closed_at: '2026-12-23T22:00:00+05:30',
+                closed_by: 'Asha Owner',
+                count: {
+                    cash_paise: 269_900,
+                    upi_paise: null,
+                    card_paise: null,
+                    difference_paise: 0,
+                    blind: true,
+                },
+                close: {
+                    needs_approval: false,
+                    tolerance_paise: 0,
+                    voucher: null,
+                    counted_paise: 269_900,
+                },
+            }),
+        );
+        gate(
+            shift({ open: openShift() }),
+            tools({
+                close: vi.fn(() =>
+                    Promise.resolve({ shift: shift(), errors: null, closed }),
+                ),
+                report: reportTool,
+            }),
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Close the shift' }),
+        );
+        fireEvent.change(screen.getByLabelText('Cash counted (₹)'), {
+            target: { value: '2699' },
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save the count and close' }),
+        );
+        await settle();
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print the Z report' }),
+        );
+        await settle();
+
+        const shown = screen.getByRole('article', { name: 'Z report' });
+        expect(shown.textContent).toContain('No approval needed');
+        expect(shown.textContent).not.toContain('Shift still open');
+        expect(await violations()).toEqual([]);
+    });
+
+    it('shows the shift’s date once while it is today’s, and both date-times past midnight', () => {
+        gate(shift({ open: openShift(), today: '2026-12-24' }), tools());
+
+        expect(
+            screen.getByText(
+                'Shift of on 2026-12-23, opened at 2026-12-23T18:00:00+05:30 · float ₹2,000',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('fetches an open shift again every 30 seconds, so a move made elsewhere shows', async () => {
+        vi.useFakeTimers();
+
+        try {
+            const refresh = vi.fn(() =>
+                Promise.resolve(
+                    answer(shift({ open: openShift({ moves: [posted] }) })),
+                ),
+            );
+            gate(shift({ open: openShift() }), tools({ refresh }));
+
+            expect(refresh).not.toHaveBeenCalled();
+            await act(async () => {
+                await vi.advanceTimersByTimeAsync(30_000);
+            });
+
+            expect(refresh).toHaveBeenCalledTimes(1);
+            expect(screen.getByText(/recorded by Kiran Manager/)).toBeTruthy();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

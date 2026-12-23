@@ -472,6 +472,8 @@ function SettingInput({
     onChange: (value: Value) => void;
     disabled: boolean;
 }) {
+    const { t } = useTrans();
+
     if (setting.type === 'bool') {
         return (
             <input
@@ -504,8 +506,20 @@ function SettingInput({
         );
     }
 
-    if (setting.type === 'list') {
+    if (setting.type === 'list' || setting.type === 'expense_accounts') {
         const chosen = Array.isArray(value) ? value : [];
+
+        if (Object.keys(setting.options).length === 0) {
+            return (
+                <p id={id} className="text-sm text-muted-foreground">
+                    {setting.type === 'expense_accounts'
+                        ? t(
+                              'No expense accounts to choose from. Add one under Direct or Indirect expenses in the chart of accounts.',
+                          )
+                        : t('Nothing to choose from.')}
+                </p>
+            );
+        }
 
         return (
             <fieldset id={id} className="flex flex-wrap gap-4">

@@ -113,6 +113,8 @@ export function InvoicePage({
     const totals = bill.totals;
     const levy = header.intra_state_levy;
     const taxed = bill.document_kind !== 'bill_of_supply';
+    // Nothing taxable (S5-2): no zero tax lines and no table of zero tax.
+    const showTax = taxed && totals.taxable_paise > 0;
     const compact = size === 'A5';
     const columns = invoiceColumns(
         size,
@@ -340,7 +342,7 @@ export function InvoicePage({
                     compact ? 'grid-cols-1' : 'grid-cols-[1fr_auto]',
                 )}
             >
-                {taxed ? (
+                {showTax ? (
                     <table
                         className={cn(
                             'w-full border-collapse',
@@ -461,7 +463,7 @@ export function InvoicePage({
                             </dd>
                         </Fragment>
                     ))}
-                    {!taxed ? null : bill.inter_state ? (
+                    {!showTax ? null : bill.inter_state ? (
                         <>
                             <dt>{t('IGST')}</dt>
                             <dd className="text-right">

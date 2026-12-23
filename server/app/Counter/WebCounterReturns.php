@@ -11,6 +11,7 @@ use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoicePayment;
 use App\Models\User;
+use App\Sales\CashReceiptLimit;
 use App\Sales\CreditNoteDraft;
 use App\Sales\CreditNoteStore;
 use App\Sales\DocumentKind;
@@ -213,6 +214,8 @@ final readonly class WebCounterReturns
             InvoiceStore::checkPayments($billPayments, $bill->tax->totalPaise, $bill->party !== null);
             $this->builder->requireBuyerDetails($bill);
             $this->sales->checkCreditLimit($bill, $billPayments);
+            // s.269ST of the Income-tax Act 1961: the balance the customer pays, in cash, under ₹2,00,000.
+            CashReceiptLimit::check($billPayments);
 
             // Both documents in the user's open shift, or refused (ADR 0042 §2).
             $shift = $this->shifts->shiftFor($user, $return->counter);

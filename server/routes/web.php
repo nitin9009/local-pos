@@ -31,6 +31,7 @@ use App\Http\Controllers\Platform\SupportController;
 use App\Http\Controllers\Platform\TenantsController;
 use App\Http\Controllers\Settings\BusinessSettingsController;
 use App\Http\Controllers\Settings\SetupController;
+use App\Http\Controllers\Shifts\ShiftsPageController;
 use App\Http\Controllers\Stock\OpeningStockController;
 use App\Http\Controllers\Stock\StockAdjustmentsController;
 use App\Http\Controllers\Stock\StockController;
@@ -126,6 +127,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->name('shifts.approve');
             // A bill with lines cleared unsaved, counted on the shift.
             Route::post('cleared-bills', [ShiftsController::class, 'clearedBill'])->middleware('throttle:120,1')->name('cleared-bills.store');
+            // The counter's shift as the screen shows it, asked for again now
+            // and then: a pay-out recorded on the Shifts page shows here (S5-2).
+            Route::get('shift-state', [ShiftsController::class, 'state'])->middleware('throttle:120,1')->name('shifts.state');
+        });
+
+        // Shifts (S5-2, ADR 0042 amendment): viewShifts is shifts.approve or
+        // shifts.own held somewhere. The page shows each branch's shifts as
+        // the user may see them, and every action is checked again at the
+        // shift's counter. The web counter uses the same JSON actions.
+        Route::middleware('can:viewShifts')->prefix('shifts')->name('shifts.')->group(function () {
+            Route::get('/', [ShiftsPageController::class, 'index'])->name('index');
+            Route::get('{shift}/report', [ShiftsPageController::class, 'report'])->whereUuid('shift')->middleware('throttle:60,1')->name('report');
+            Route::post('{shift}/pay', [ShiftsPageController::class, 'pay'])->whereUuid('shift')->middleware('throttle:30,1')->name('pay');
+            Route::post('{shift}/moves/{move}/undo', [ShiftsPageController::class, 'undo'])->whereUuid(['shift', 'move'])->middleware('throttle:30,1')->name('undo');
+            Route::post('{shift}/approve', [ShiftsPageController::class, 'approve'])->whereUuid('shift')->middleware(['can:shifts.approve', 'throttle:30,1'])->name('approve');
         });
 
         // Counters and devices (ADR 0022): devices.manage somewhere for the

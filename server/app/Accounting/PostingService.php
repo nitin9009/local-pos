@@ -395,6 +395,12 @@ final readonly class PostingService
             throw new InvalidArgumentException((string) __('A shift’s cash difference isn’t reversed: it stays with the shift’s close. Post a journal to move it to another account.'));
         }
 
+        // A pay-out or pay-in is undone at its shift while it is open, so the
+        // drawer's expected cash follows (ADR 0042, S5-2); after, a journal.
+        if (in_array($original->kind, ['cash_payment', 'cash_receipt'], true)) {
+            throw new InvalidArgumentException((string) __('A pay-out or pay-in from a drawer is undone at its shift while the shift is open. After that, post a journal.'));
+        }
+
         $refusals = new Refusals;
         $day = $refusals->check('date', fn (): string => $this->validDay($date, 'date'));
         $reason = trim($reason);
@@ -407,51 +413,60 @@ final readonly class PostingService
         $day = (string) $day;
         $hash = hash('sha256', (string) json_encode(['reverses' => $original->id, 'date' => $day, 'reason' => $reason, 'first_open_day' => $postOnFirstOpenDay], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 
-        return $this->db->connection()->transaction(function () use ($actor, $company, $original, $day, $reason, $postOnFirstOpenDay, $hash): Voucher {
-            $locked = $this->shareLock($company);
-            $existing = $this->existing($locked, $original->source_type, $original->source_id, 'reverse');
+        return $this->db->connection()->transaction(fn (): Voucher => $this->writeReversal($actor, $company, $original, $day, $reason, $postOnFirstOpenDay, $hash));
+    }
 
-            if ($existing !== null) {
-                if (hash_equals($existing->content_hash, $hash)) {
-                    return $existing;
-                }
+    /**
+     * The mirror image of $original, inside the caller's transaction. The
+     * same reversal again returns the first.
+     *
+     * @throws InvalidArgumentException|FieldErrors with a translated reason
+     */
+    private function writeReversal(User $actor, Company $company, Voucher $original, string $day, string $reason, bool $postOnFirstOpenDay, string $hash): Voucher
+    {
+        $locked = $this->shareLock($company);
+        $existing = $this->existing($locked, $original->source_type, $original->source_id, 'reverse');
 
-                throw new InvalidArgumentException((string) __('This voucher was reversed already, by :number.', ['number' => $existing->number]));
+        if ($existing !== null) {
+            if (hash_equals($existing->content_hash, $hash)) {
+                return $existing;
             }
 
-            if ($day < $original->posting_date->toDateString()) {
-                throw FieldErrors::of('date', (string) __('Choose a day on or after the day the voucher was posted.'));
-            }
+            throw new InvalidArgumentException((string) __('This voucher was reversed already, by :number.', ['number' => $existing->number]));
+        }
 
-            $refusals = new Refusals;
-            $posting = $refusals->check('date', fn (): array => $this->postingDay($locked, $this->years->years($locked), $day, $postOnFirstOpenDay));
-            $refusals->throwIfAny();
-            [$postingDate, $year] = $posting ?? throw new LogicException('No posting day.');
+        if ($day < $original->posting_date->toDateString()) {
+            throw FieldErrors::of('date', (string) __('Choose a day on or after the day the voucher was posted.'));
+        }
 
-            $lines = array_values(array_map(fn (VoucherLine $line): DraftLine => (new DraftLine(
-                $line->account_id,
-                $line->debit_paise,
-                $line->credit_paise,
-                $line->party_id,
-                $line->tax_rate,
-                $line->supply_type,
-                $line->supply_to,
-                $line->place_of_supply,
-            ))->reversed(), $original->lines()->get()->all()));
+        $refusals = new Refusals;
+        $posting = $refusals->check('date', fn (): array => $this->postingDay($locked, $this->years->years($locked), $day, $postOnFirstOpenDay));
+        $refusals->throwIfAny();
+        [$postingDate, $year] = $posting ?? throw new LogicException('No posting day.');
 
-            $reversal = $this->write($locked, $year, $actor, Actor::user($actor->id), $hash, [
-                'kind' => 'reversal',
-                'document_date' => $day,
-                'posting_date' => $postingDate,
-                'narration' => $reason,
-                'source_type' => $original->source_type,
-                'source_id' => $original->source_id,
-                'action' => 'reverse',
-                'reverses_voucher_id' => $original->id,
-            ], $lines, $original, $this->reversedMoves($original));
+        $lines = array_values(array_map(fn (VoucherLine $line): DraftLine => (new DraftLine(
+            $line->account_id,
+            $line->debit_paise,
+            $line->credit_paise,
+            $line->party_id,
+            $line->tax_rate,
+            $line->supply_type,
+            $line->supply_to,
+            $line->place_of_supply,
+        ))->reversed(), $original->lines()->get()->all()));
 
-            return $reversal instanceof Voucher ? $reversal : throw $reversal;
-        });
+        $reversal = $this->write($locked, $year, $actor, Actor::user($actor->id), $hash, [
+            'kind' => 'reversal',
+            'document_date' => $day,
+            'posting_date' => $postingDate,
+            'narration' => $reason,
+            'source_type' => $original->source_type,
+            'source_id' => $original->source_id,
+            'action' => 'reverse',
+            'reverses_voucher_id' => $original->id,
+        ], $lines, $original, $this->reversedMoves($original));
+
+        return $reversal instanceof Voucher ? $reversal : throw $reversal;
     }
 
     /**
@@ -759,6 +774,122 @@ final readonly class PostingService
         });
 
         return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * Posts a pay-out or pay-in from a shift's drawer (ADR 0042 amendment,
+     * S5-2), keyed by the move's UUID: the owner's drawings (Dr Owner's
+     * drawings, Cr Cash), the owner's cash in (Dr Cash, Cr Owner's
+     * capital), or a petty expense (Dr $expenseAccountId, Cr Cash, at the
+     * amount paid: no input tax is claimed). Numbered in the company's CP
+     * (out) or CR (in) series, dated today; a locked day posts on the first
+     * open day, reported late. Called in the transaction that records the
+     * move, by its recorder; the caller decides who may.
+     *
+     * @param  'owner_drawings'|'owner_capital'|'petty_expense'  $reason
+     *
+     * @throws AuthorizationException|FieldErrors with a translated reason
+     */
+    public function postShiftCashMove(CounterShift $shift, string $moveId, string $reason, int $amountPaise, ?string $expenseAccountId, string $narration, User $user): Voucher
+    {
+        if ($this->db->connection()->transactionLevel() === 0) {
+            throw new LogicException('A pay-out is posted inside the transaction that records it.');
+        }
+
+        if ($amountPaise < 1 || $amountPaise > self::MAX_PAISE) {
+            throw new LogicException('A pay-out is posted only for an amount.');
+        }
+
+        $this->refuseSupport();
+        $company = Company::query()->findOrFail($shift->company_id);
+
+        $result = $this->db->connection()->transaction(function () use ($shift, $moveId, $reason, $amountPaise, $expenseAccountId, $narration, $user, $company): Voucher|PostingConflict {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, 'shift_cash_move', $moveId, 'post');
+
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $other = match ($reason) {
+                'owner_drawings' => Account::query()->where('company_id', $locked->id)->where('system_key', 'drawings')->first(),
+                'owner_capital' => Account::query()->where('company_id', $locked->id)->where('system_key', 'capital')->first(),
+                default => Account::query()->where('company_id', $locked->id)->find($expenseAccountId),
+            };
+
+            if (! $other instanceof Account || $other->archived_at !== null) {
+                throw FieldErrors::of('reason', $other instanceof Account
+                    ? (string) __('The account “:name” is archived. Restore it, or choose another.', ['name' => $other->shownName()])
+                    : (string) __('This account isn’t in the company’s chart of accounts.'));
+            }
+
+            $documentDate = TaxRates::today()->toDateString();
+            $refusals = new Refusals;
+            $day = $refusals->check('reason', fn (): array => $this->postingDay($locked, $this->years->years($locked), $documentDate, true));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
+
+            $cash = $this->systemAccounts($locked, ['cash'])['cash'];
+            $in = $reason === 'owner_capital';
+            $lines = $in
+                ? [new DraftLine($cash, $amountPaise, 0), new DraftLine($other->id, 0, $amountPaise)]
+                : [new DraftLine($other->id, $amountPaise, 0), new DraftLine($cash, 0, $amountPaise)];
+            $kind = $in ? 'cash_receipt' : 'cash_payment';
+            $narration = mb_substr($narration, 0, self::NARRATION_MAX);
+            $draft = new VoucherDraft($kind, 'shift_cash_move', $moveId, $documentDate, $lines, $narration, true);
+
+            $voucher = $this->write($locked, $year, $user, Actor::user($user->id), $draft->hash(), [
+                'kind' => $kind,
+                'document_date' => $documentDate,
+                'posting_date' => $postingDate,
+                'narration' => $narration,
+                'source_type' => 'shift_cash_move',
+                'source_id' => $moveId,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines);
+
+            if ($voucher instanceof Voucher && $voucher->wasRecentlyCreated && $voucher->reported_late) {
+                $this->notices->toOwnerAndAccountants(Notices::SHIFT_PAY_REPORTED_LATE, [
+                    'number' => $voucher->number,
+                    'company' => $locked->name,
+                    'counter' => (string) Counter::query()->whereKey($shift->counter_id)->value('name'),
+                    'document_date' => $documentDate,
+                    'posting_date' => $postingDate,
+                ]);
+            }
+
+            return $voucher;
+        });
+
+        return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * Undoes a pay-out or pay-in while its shift is open (S5-2): the mirror
+     * image of its voucher, dated today. The caller decides who may: the
+     * same right that recorded it, at the counter.
+     *
+     * @throws AuthorizationException|FieldErrors|InvalidArgumentException with a translated reason
+     */
+    public function reverseShiftCashMove(Voucher $original, string $reason, User $user): Voucher
+    {
+        if ($this->db->connection()->transactionLevel() === 0) {
+            throw new LogicException('A pay-out is undone inside the transaction that records its correction.');
+        }
+
+        if (! in_array($original->kind, ['cash_payment', 'cash_receipt'], true)) {
+            throw new LogicException('Only a pay-out or pay-in is undone at its shift.');
+        }
+
+        $this->refuseSupport();
+        $company = Company::query()->findOrFail($original->company_id);
+        // Never before the pay-out itself, which may have posted on a later open day.
+        $day = max(TaxRates::today()->toDateString(), $original->posting_date->toDateString());
+        $reason = mb_substr(trim($reason), 0, self::NARRATION_MAX);
+        $hash = hash('sha256', (string) json_encode(['reverses' => $original->id, 'date' => $day, 'reason' => $reason, 'first_open_day' => true], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
+
+        return $this->writeReversal($user, $company, $original, $day, $reason, true, $hash);
     }
 
     /**

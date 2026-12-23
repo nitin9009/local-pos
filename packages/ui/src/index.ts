@@ -113,9 +113,23 @@ export type {
     ShiftCountResult,
     ShiftExpected,
     ShiftMove,
+    ShiftPayOptions,
+    ShiftPayRequest,
+    ShiftReportData,
     ShiftTools,
     Till,
     TillReturns,
     TillShift,
 } from './counter/types';
-export { SHIFT_NOTES, ShiftGate } from './counter/shifts';
+export {
+    Approvals,
+    PayForm,
+    SHIFT_NOTES,
+    SHIFT_REFRESH_MS,
+    ShiftGate,
+} from './counter/shifts';
+export { moveReasonLabel, ShiftReportView } from './counter/shift-report';
+export {
+    CASH_EXPENSE_WARNING_PAISE,
+    CASH_RECEIPT_LIMIT_PAISE,
+} from './counter/cash-limits';

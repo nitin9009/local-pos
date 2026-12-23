@@ -707,3 +707,28 @@ it('saves a bill of ₹50,000 or more to a buyer without a GSTIN only with the b
     $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, $large, ['buyer' => ['state_code' => '96']]))
         ->assertUnprocessable()->assertJsonPath('errors', ['buyer.state_code' => 'Choose the buyer’s state from the list.']);
 });
+
+it('takes cash up to ₹1,99,999 on one bill and refuses ₹2,00,000, alone or in a split (old IT Act s.269ST)', function () {
+    [$under, $at, $buyer] = $this->context->run($this->tenant, fn (): array => [
+        wcItem($this->owner, 'Silver tray', 'exempt', 19_999_900, '3306', 'TRAY-1', null),
+        wcItem($this->owner, 'Silver bowl', 'exempt', 20_000_000, '3306', 'BOWL-1', null),
+        wcCustomer($this->owner, 'Patel Traders', wcGstin('23AAAPP1234C1Z')),
+    ]);
+    $bill = fn (Item $item, array $payments): array => [
+        ...wcSave($this->web, [['variant_id' => wcVariant($item), 'quantity' => '1']], $payments, 0),
+        'party_id' => $buyer->id,
+    ];
+    $cash = fn (int $paise): array => ['mode' => 'cash', 'amount_paise' => $paise, 'tendered_paise' => null];
+
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $bill($under, [$cash(19_999_900)]))->assertOk();
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $bill($at, [$cash(20_000_000)]))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.payments', 'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.');
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $bill($at, [$cash(10_000_000), $cash(10_000_000)]))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.payments', 'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.');
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $bill($at, [$cash(19_999_900), ['mode' => 'card', 'amount_paise' => 100, 'tendered_paise' => null]]))
+        ->assertOk();
+
+    expect($this->context->run($this->tenant, fn (): int => SalesInvoice::query()->count()))->toBe(2);
+});

@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Settings;
 use App\Business\CompanyService;
 use App\EInvoicing\EInvoicing;
 use App\Http\Controllers\Controller;
+use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Counter;
@@ -16,6 +17,7 @@ use App\Settings\SeriesCheck;
 use App\Settings\Settings;
 use App\Settings\SettingsCatalogue;
 use App\Settings\SettingsService;
+use App\Shifts\PettyExpenseAccounts;
 use App\Support\FieldErrors;
 use App\Support\Refusals;
 use Closure;
@@ -53,6 +55,7 @@ final class BusinessSettingsController extends Controller
         private readonly SeriesCheck $series,
         private readonly CompanyService $companies,
         private readonly EInvoicing $einvoicing,
+        private readonly PettyExpenseAccounts $expenseAccounts,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -79,7 +82,9 @@ final class BusinessSettingsController extends Controller
                 'label' => (string) __($definition['label']),
                 'group' => (string) __($groups[$definition['group']] ?? $definition['group']),
                 'type' => $definition['type'],
-                'options' => array_map(fn (string $label): string => (string) __($label), $definition['options'] ?? []),
+                'options' => $definition['type'] === 'expense_accounts'
+                    ? ($scope instanceof Company ? $this->expenseAccounts->eligible($scope)->mapWithKeys(fn (Account $account): array => [$account->id => $account->shownName()])->all() : [])
+                    : array_map(fn (string $label): string => (string) __($label), $definition['options'] ?? []),
                 'value' => $effective['value'],
                 'source' => $effective['source'],
                 'set_here' => $effective['source'] === $type && $effective['source_id'] === ($scope?->getKey()),

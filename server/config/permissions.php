@@ -63,6 +63,8 @@ return [
         'sales.approve' => 'Approve discounts, returns and voids beyond a cashier\'s limits',
         'shifts.own' => 'Open and close your own shift',
         'shifts.approve' => 'Approve shift closes',
+        'shifts.pay_expenses' => 'Pay petty expenses out of the drawer',
+        'shifts.owner_cash' => 'Record the owner taking cash out or putting it in',
 
         // Buying and stock
         'purchases.manage' => 'Record purchases and purchase returns',
@@ -121,9 +123,10 @@ return [
     /*
     | Permissions only the Admin role may hold, whatever an Admin would like
     | to give: locking and unlocking the books (ADR 0031), and recording a
-    | replaced counter PC's last numbers (ADR 0037).
+    | replaced counter PC's last numbers (ADR 0037), and the owner's own cash in
+    | and out of a drawer (ADR 0042, S5-2).
     */
-    'admin_only' => ['financial_years.lock', 'devices.handover'],
+    'admin_only' => ['financial_years.lock', 'devices.handover', 'shifts.owner_cash'],
 
     /*
     | Role limits (brief §3). Every role stores every limit. When a member has
@@ -165,7 +168,7 @@ return [
             'permissions' => [
                 'users.view', 'roles.view', 'companies.view', 'settings.view',
                 'items.view', 'parties.view', 'parties.manage', 'price_lists.view', 'taxes.view', 'units.view',
-                'sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve',
+                'sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve', 'shifts.pay_expenses',
                 'purchases.manage', 'stock.view', 'stock.adjust',
                 'reports.sales', 'reports.stock',
             ],

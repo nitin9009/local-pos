@@ -391,12 +391,18 @@ export type ReturnSaveAnswer =
 export type ShiftMove = {
     id: string;
     direction: 'in' | 'out';
-    /** safe_drop, safe_change or correction */
+    /** safe_drop, safe_change, owner_drawings, owner_capital, petty_expense or correction */
     reason: string;
     amount_paise: number;
     note: string | null;
+    /** A petty expense's account. */
+    account: string | null;
+    /** The voucher it posted as (a pay-out or pay-in, or an undo of one). */
+    voucher: string | null;
     moved_at: string;
-    /** Not a correction, and not corrected yet. */
+    /** Who recorded it, when not the holder (on the Shifts page, say). */
+    recorded_by: string | null;
+    /** Not a correction, not corrected yet, and the user may undo it. */
     correctable: boolean;
 };
 
@@ -422,6 +428,8 @@ export type OpenShift = {
     moves: ShiftMove[];
     /** Only with blind counting off, to the holder. */
     expected: ShiftExpected | null;
+    /** Whether the user may print the X report. */
+    may_report: boolean;
 };
 
 /** A count, with what was expected when it was saved. */
@@ -437,6 +445,7 @@ export type ShiftCountResult = {
 /** A close waiting for approval at the counter. */
 export type AwaitingClose = ShiftCountResult & {
     shift_id: string;
+    counter: string;
     business_date: string;
     opened_at: string;
     closed_at: string;
@@ -455,6 +464,29 @@ export type TillShift = {
     may_approve: boolean;
     open: OpenShift | null;
     awaiting: AwaitingClose[];
+    /** The shop's calendar day. */
+    today: string;
+    /** What the user may pay out of or into the drawer here (S5-2). */
+    pay: ShiftPayOptions;
+};
+
+/** Pay-outs and pay-ins that post (S5-2): the reasons the user may record, and where petty expenses go. */
+export type ShiftPayOptions = {
+    /** owner_drawings, owner_capital, petty_expense */
+    reasons: string[];
+    accounts: { id: string; name: string }[];
+    /** A petty expense above this needs a second tick (old IT Act s.40A(3)). */
+    warn_above_paise: number;
+};
+
+/** A pay-out or pay-in asked for. */
+export type ShiftPayRequest = {
+    id: string;
+    reason: string;
+    amount_paise: number;
+    note: string;
+    account_id: string | null;
+    acknowledge: boolean;
 };
 
 /** A close just saved. */
@@ -500,4 +532,87 @@ export type ShiftTools = {
         shiftId: string,
         recount: ShiftCountRequest | null,
     ) => Promise<ShiftAnswer>;
+    /** A pay-out or pay-in that posts, on the open shift. */
+    pay: (shiftId: string, request: ShiftPayRequest) => Promise<ShiftAnswer>;
+    /** Undoes a move: `id` names the opposite move. */
+    undo: (shiftId: string, moveId: string, id: string) => Promise<ShiftAnswer>;
+    /** The X report of an open shift, or the Z report of a closed one. */
+    report: (shiftId: string) => Promise<ShiftReportData>;
+    /** The counter's shift as it is now. */
+    refresh: () => Promise<ShiftAnswer>;
+};
+
+/** A shift's X report (open) or Z report (closed), from ShiftReport. */
+export type ShiftReportData = {
+    final: boolean;
+    company: { name: string; gstin: string | null };
+    branch: string;
+    counter: string;
+    /** 58mm or 80mm; a4 or a5 prints the page. */
+    paper: string;
+    business_date: string;
+    opened_at: string;
+    opened_by: string;
+    closed_at: string | null;
+    closed_by: string | null;
+    printed_at: string;
+    float_paise: number;
+    handovers: {
+        from: string;
+        to: string;
+        at: string;
+        counted_paise: number | null;
+        expected_paise: number | null;
+    }[];
+    bills: { count: number; total_paise: number; discount_paise: number };
+    credit_notes: { count: number; total_paise: number };
+    exchanges: { count: number; paid_paise: number; refunded_paise: number };
+    cleared: { count: number; total_paise: number };
+    modes: { mode: string; taken_paise: number; refunded_paise: number }[];
+    moves: {
+        id: string;
+        reason: string;
+        direction: 'in' | 'out';
+        amount_paise: number;
+        note: string | null;
+        account: string | null;
+        voucher: string | null;
+        by: string;
+        at: string;
+        corrects_id: string | null;
+    }[];
+    /** Moves neither undone nor undoing, by reason and account. */
+    move_totals: {
+        reason: string;
+        account: string | null;
+        in_paise: number;
+        out_paise: number;
+    }[];
+    expected: ShiftExpected;
+    count: {
+        cash_paise: number;
+        upi_paise: number | null;
+        card_paise: number | null;
+        difference_paise: number;
+        blind: boolean;
+    } | null;
+    close: {
+        needs_approval: boolean;
+        tolerance_paise: number;
+        voucher: string | null;
+        counted_paise: number | null;
+    } | null;
+    approval: {
+        by: string;
+        at: string;
+        self_approved: boolean;
+        recounted: boolean;
+        voucher: string | null;
+    } | null;
+    after_close: {
+        number: string;
+        kind: string;
+        posting_date: string;
+        amount_paise: number;
+    }[];
 };

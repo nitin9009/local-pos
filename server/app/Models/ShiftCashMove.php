@@ -13,9 +13,11 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 /**
  * Cash into or out of a shift's drawer (ADR 0042), with a reason from
- * App\Shifts\ShiftCashReasons. A note on the shift: the money stays in
- * the one Cash account, so nothing is posted. A mistake is corrected by
- * an opposite move naming it.
+ * App\Shifts\ShiftCashReasons. The safe's moves are notes on the shift:
+ * the money stays in the one Cash account, so nothing is posted. The
+ * owner's drawings and capital and petty expenses (S5-2) post, naming
+ * their voucher (and a petty expense its account). A mistake is corrected
+ * by an opposite move naming it, with the reversal if the move posted.
  *
  * @property string $id
  * @property string $tenant_id
@@ -25,6 +27,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property int $amount_paise
  * @property string|null $note
  * @property string|null $corrects_id
+ * @property string|null $account_id a petty expense's account
+ * @property string|null $voucher_id what posted it, if anything
  * @property string $created_by
  * @property CarbonImmutable $moved_at
  * @property CarbonImmutable|null $created_at

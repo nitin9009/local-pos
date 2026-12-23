@@ -434,3 +434,20 @@ it('prints each note line’s gross and discount share, so the line adds up', fu
         ->assertJsonPath('note.lines.0.discount_paise', 3_995)
         ->assertJsonPath('note.exchanged_for', null);
 });
+
+it('refuses cash of ₹2,00,000 or more on the balance the customer pays, and takes it split with UPI', function () {
+    // The old Income-tax Act's s.269ST: no cash of ₹2 lakh or more from one person for one transaction.
+    $tray = $this->context->run($this->tenant, fn (): Item => wxItem($this->owner, 'Silver tray', 'pcs', 'exempt', 20_000_000, 15_000_000, null));
+    $bill = wxSell($this, [[$this->dal, '1']], [new Payment('cash', 14_000)], $this->traders);
+    $this->actingAs($this->cashier);
+
+    // ₹2,00,140 less the note's ₹140: ₹2,00,000 to pay.
+    $this->postJson(route('counter.returns.exchange'), wxBody($this, $bill, [[$tray, '1'], [$this->dal, '1']], payments: [['mode' => 'cash', 'amount_paise' => 20_000_000, 'tendered_paise' => null]]))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.payments', 'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.');
+
+    $this->postJson(route('counter.returns.exchange'), wxBody($this, $bill, [[$tray, '1'], [$this->dal, '1']], payments: [
+        ['mode' => 'cash', 'amount_paise' => 19_999_900, 'tendered_paise' => null],
+        ['mode' => 'upi', 'amount_paise' => 100, 'tendered_paise' => null],
+    ]))->assertOk();
+});
