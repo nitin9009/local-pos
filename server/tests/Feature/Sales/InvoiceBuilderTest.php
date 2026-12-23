@@ -288,7 +288,7 @@ it('asks for HSN codes by turnover: 4 digits to a registered buyer, 6 on every l
         // No declaration: none to a consumer, 4 digits to a registered buyer.
         expect(ibBuild($this->counter, $noHsn)->tax->totalPaise)->toBe(10_000)
             ->and(ibRefusals(fn () => ibBuild($this->counter, $noHsn, party: $registered)))->toBe([
-                'lines.0.variant_id' => 'A bill to a GST-registered buyer needs each item\'s HSN code, at least 4 digits. Set it on the item.',
+                'lines.0.variant_id' => 'A bill to a GST-registered buyer needs each item’s HSN code, at least 4 digits. Set it on the item.',
             ])
             ->and(ibBuild($this->counter, $soap, party: $registered)->tax->totalPaise)->toBe(10_000);
 
@@ -354,7 +354,7 @@ it('asks a bill of ₹50,000 or more to a buyer without a GSTIN for Rule 46(f)\'
             ->and($asked($withBuyer('500', null, ibCustomer($this->owner, 'Mumbai Traders', ibGstin('27AAACM1234A1Z')))))->toBe([]);
 
         // A typed state must be a GST state.
-        expect(ibRefusals(fn () => $withBuyer('1', new Buyer(null, null, null, '00'))))->toBe(['buyer.state_code' => 'Choose the buyer\'s state from the list.']);
+        expect(ibRefusals(fn () => $withBuyer('1', new Buyer(null, null, null, '00'))))->toBe(['buyer.state_code' => 'Choose the buyer’s state from the list.']);
     });
 });
 
