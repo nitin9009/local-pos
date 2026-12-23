@@ -140,5 +140,39 @@ export type Till = {
     /** False when the company has no GSTIN: the counter doesn't bill. */
     registered: boolean;
     receipt: ReceiptHeader;
+    /** The UPI ID put in the payment QR; empty: UPI without a QR. */
+    upi_id: string;
     today: string;
 };
+
+/** One payment towards a bill: a split payment is several. */
+export type PaymentInput = {
+    /** cash, upi, card or credit */
+    mode: string;
+    amount_paise: number;
+    /** Cash only: what was handed over, when not exact. */
+    tendered_paise: number | null;
+};
+
+/** A bill to save (W2a): `id` is its UUID, made when the bill started. */
+export type SaveRequest = Omit<PreviewRequest, 'seq'> & {
+    id: string;
+    payments: PaymentInput[];
+};
+
+/** A saved invoice, as its receipt prints it. */
+export type SavedInvoice = {
+    id: string;
+    number: string;
+    bill: PreviewBill;
+    payments: PaymentInput[];
+};
+
+/**
+ * The save's answer: the invoice, or the reasons it was refused by field
+ * ("lines.2.quantity", "payments", …). A save that never reached the
+ * server throws instead.
+ */
+export type SaveAnswer =
+    | { invoice: SavedInvoice; errors: null }
+    | { invoice: null; errors: Record<string, string> };

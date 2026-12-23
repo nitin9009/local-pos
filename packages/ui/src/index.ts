@@ -32,11 +32,14 @@ export {
     lineUnit,
     parseDiscount,
     percentText,
+    isKeptBill,
     previewRequest,
+    saveRequest,
     sortErrors,
 } from './counter/bill';
-export type { BillLine } from './counter/bill';
+export type { BillKeeper, BillLine, KeptBill } from './counter/bill';
 export { COUNTER_KEYS, counterAction, splitQuantity } from './counter/keys';
+export { uuid7 } from './uuid';
 export type { CounterAction, CounterKey } from './counter/keys';
 export type {
     BillDiscount,
@@ -47,7 +50,11 @@ export type {
     PreviewBill,
     PreviewLine,
     PreviewRequest,
+    PaymentInput,
     PreviewTaxRow,
     ReceiptHeader,
+    SaveAnswer,
+    SaveRequest,
+    SavedInvoice,
     Till,
 } from './counter/types';

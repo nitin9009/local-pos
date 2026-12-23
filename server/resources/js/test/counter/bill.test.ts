@@ -2,10 +2,13 @@ import {
     addToBill,
     counterAction,
     discountText,
+    isKeptBill,
     parseDiscount,
     percentText,
+    saveRequest,
     sortErrors,
     splitQuantity,
+    uuid7,
 } from '@local-pos/ui';
 import type { BillLine, CounterMatch } from '@local-pos/ui';
 import { describe, expect, it } from 'vitest';
@@ -107,5 +110,68 @@ describe('the bill', () => {
             'Too much.',
         ]);
         expect(sorted.bill).toEqual(['Too much on the bill.']);
+    });
+});
+
+describe('keeping and saving a bill (W2a)', () => {
+    const line: BillLine = {
+        key: 1,
+        match: rice,
+        quantity: '2.5',
+        packId: null,
+        discount: { basisPoints: 500 },
+    };
+
+    it('makes UUIDv7s that sort by time', () => {
+        const early = uuid7(Date.UTC(2026, 11, 10));
+        const late = uuid7(Date.UTC(2026, 11, 11));
+
+        expect(early).toMatch(
+            /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+        );
+        expect(early.slice(0, 13) < late.slice(0, 13)).toBe(true);
+        expect(uuid7()).not.toBe(uuid7());
+    });
+
+    it('takes back only a bill it kept, with a UUID and its lines', () => {
+        const id = uuid7();
+
+        expect(isKeptBill({ id, lines: [line], billDiscount: null })).toBe(
+            true,
+        );
+        expect(
+            isKeptBill({ id: 'not-a-uuid', lines: [], billDiscount: null }),
+        ).toBe(false);
+        expect(
+            isKeptBill({ id, lines: [{ key: 1 }], billDiscount: null }),
+        ).toBe(false);
+        expect(isKeptBill(null)).toBe(false);
+        expect(isKeptBill('{}')).toBe(false);
+    });
+
+    it('asks to save the lines, discounts and payments under the bill’s UUID', () => {
+        const id = uuid7();
+
+        expect(
+            saveRequest(id, [line], { paise: 1_000 }, [
+                { mode: 'cash', amount_paise: 50_000, tendered_paise: null },
+            ]),
+        ).toEqual({
+            id,
+            lines: [
+                {
+                    variant_id: 'v-1',
+                    quantity: '2.5',
+                    pack_id: null,
+                    discount_basis_points: 500,
+                    discount_paise: null,
+                },
+            ],
+            bill_discount_basis_points: null,
+            bill_discount_paise: 1_000,
+            payments: [
+                { mode: 'cash', amount_paise: 50_000, tendered_paise: null },
+            ],
+        });
     });
 });

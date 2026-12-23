@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Counter;
 
+use App\Counter\ReceiptBill;
 use App\Counter\WebCounters;
+use App\Counter\WebCounterSales;
 use App\Http\Controllers\Controller;
 use App\Items\ItemList;
 use App\Masters\DefaultMasters;
@@ -13,18 +15,22 @@ use App\Models\GstState;
 use App\Models\Item;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
+use App\Models\SalesInvoice;
 use App\Models\User;
 use App\Sales\Discount;
-use App\Sales\DocumentKind;
-use App\Sales\DraftLine;
 use App\Sales\InvoiceBuilder;
-use App\Sales\InvoiceDraft;
 use App\Sales\InvoiceRequest;
 use App\Sales\InvoiceRequestLine;
+use App\Sales\Payment;
 use App\Settings\Settings;
 use App\Support\Decimal;
 use App\Support\FieldErrors;
+use App\Support\Rupees;
 use App\Tax\TaxRates;
+use BaconQrCode\Renderer\Image\SvgImageBackEnd;
+use BaconQrCode\Renderer\ImageRenderer;
+use BaconQrCode\Renderer\RendererStyle\RendererStyle;
+use BaconQrCode\Writer;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -41,9 +47,14 @@ use Inertia\Response;
  *    the user may bill at, with what its receipt prints (Rule 46).
  *  - items(): finds what to sell, by barcode or SKU exactly, else by name.
  *  - preview(): the bill as InvoiceBuilder works it out, with the user's
- *    discount limit there, dated today in India. Nothing is saved: W2 adds
- *    saving, numbering and printing after S3. Each answer echoes the
- *    request's sequence, so the screen ignores one that arrives late.
+ *    discount limit there, dated today in India. Nothing is saved. Each
+ *    answer echoes the request's sequence, so the screen ignores one that
+ *    arrives late.
+ *  - save(): saves, numbers and posts the bill (W2a, WebCounterSales),
+ *    refusing whatever the preview refuses; answers with what its receipt
+ *    prints.
+ *  - upiQr(): the QR for a UPI payment of an amount, to the counter's UPI
+ *    ID (ADR 0035 §12).
  *
  * Behind `can:sales.bill` (held somewhere); each action checks the counter.
  */
@@ -119,16 +130,8 @@ final class WebCounterController extends Controller
     public function preview(Request $request, #[CurrentUser] User $user, InvoiceBuilder $builder): JsonResponse
     {
         $input = $request->validate([
-            'counter_id' => ['required', 'uuid'],
+            ...self::billRules(),
             'seq' => ['required', 'integer', 'min:0'],
-            'lines' => ['present', 'array', 'max:'.InvoiceBuilder::MAX_LINES],
-            'lines.*.variant_id' => ['required', 'uuid'],
-            'lines.*.quantity' => ['required', 'string', 'max:20'],
-            'lines.*.pack_id' => ['nullable', 'uuid'],
-            'lines.*.discount_basis_points' => ['nullable', 'integer', 'min:0', 'max:10000'],
-            'lines.*.discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
-            'bill_discount_basis_points' => ['nullable', 'integer', 'min:0', 'max:10000'],
-            'bill_discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
         ]);
         $counter = $this->counterFor($user, (string) $input['counter_id']);
         $seq = (int) $input['seq'];
@@ -139,35 +142,91 @@ final class WebCounterController extends Controller
             return response()->json(['seq' => $seq, 'errors' => ['counter_id' => self::unregisteredReason()]], 422);
         }
 
-        /** @var list<array<string, mixed>> $asked */
-        $asked = array_values($input['lines']);
-
-        if ($asked === []) {
+        if ($input['lines'] === []) {
             return response()->json(['seq' => $seq, 'bill' => null]);
         }
 
-        $request = new InvoiceRequest(
-            // Never saved: W2's save brings the browser's own UUID.
-            id: (string) Str::uuid7(),
-            counter: $counter,
-            documentDate: TaxRates::today()->toDateString(),
-            lines: array_map(fn (array $line): InvoiceRequestLine => new InvoiceRequestLine(
-                variantId: strtolower((string) $line['variant_id']),
-                quantity: (string) $line['quantity'],
-                packId: isset($line['pack_id']) ? strtolower((string) $line['pack_id']) : null,
-                discount: self::discount($line['discount_basis_points'] ?? null, $line['discount_paise'] ?? null),
-            ), $asked),
-            maxDiscountBasisPoints: $this->webCounters->maxDiscount($user, $counter),
-            billDiscount: self::discount($input['bill_discount_basis_points'] ?? null, $input['bill_discount_paise'] ?? null),
-        );
-
         try {
-            $draft = $builder->build($request);
+            // Never saved, so any UUID will do.
+            $draft = $builder->build($this->invoiceRequest((string) Str::uuid7(), $user, $counter, $input));
         } catch (FieldErrors $refused) {
             return response()->json(['seq' => $seq, 'errors' => $refused->errors], 422);
         }
 
-        return response()->json(['seq' => $seq, 'bill' => self::bill($draft)]);
+        return response()->json(['seq' => $seq, 'bill' => ReceiptBill::ofDraft($draft)]);
+    }
+
+    /**
+     * Saves, numbers and posts the bill (W2a). `id` is the UUID the browser
+     * made when the bill started: sent again, the first invoice comes back.
+     * Credit needs the customer, which W2a-2's picker brings.
+     */
+    public function save(Request $request, #[CurrentUser] User $user, WebCounterSales $sales): JsonResponse
+    {
+        $input = $request->validate([
+            ...self::billRules(),
+            'id' => ['required', 'uuid'],
+            'lines' => ['required', 'array', 'min:1', 'max:'.InvoiceBuilder::MAX_LINES],
+            'payments' => ['required', 'array', 'min:1', 'max:20'],
+            'payments.*.mode' => ['required', 'string', 'in:cash,upi,card,credit'],
+            'payments.*.amount_paise' => ['required', 'integer', 'min:1', 'max:100000000000'],
+            'payments.*.tendered_paise' => ['nullable', 'integer', 'min:1', 'max:100000000000'],
+        ]);
+        $counter = $this->counterFor($user, (string) $input['counter_id']);
+
+        if (! self::registered($counter)) {
+            return response()->json(['errors' => ['counter_id' => self::unregisteredReason()]], 422);
+        }
+
+        /** @var list<array{mode: string, amount_paise: int, tendered_paise?: int|null}> $paid */
+        $paid = array_values($input['payments']);
+        $payments = array_map(fn (array $payment): Payment => new Payment(
+            (string) $payment['mode'],
+            (int) $payment['amount_paise'],
+            isset($payment['tendered_paise']) ? (int) $payment['tendered_paise'] : null,
+        ), $paid);
+
+        try {
+            $invoice = $sales->save($user, $this->invoiceRequest(strtolower((string) $input['id']), $user, $counter, $input), $payments);
+        } catch (FieldErrors $refused) {
+            return response()->json(['errors' => $refused->errors], 422);
+        }
+
+        return response()->json(['invoice' => self::saved($invoice)]);
+    }
+
+    /**
+     * The QR a customer scans to pay the amount by UPI: a standard UPI link
+     * (pa, pn, am, cu) to the counter's UPI ID, as an SVG image. Null with no
+     * UPI ID set: UPI is then taken without a QR.
+     */
+    public function upiQr(Request $request, #[CurrentUser] User $user, Settings $settings): JsonResponse
+    {
+        $input = $request->validate([
+            'counter' => ['required', 'uuid'],
+            'amount_paise' => ['required', 'integer', 'min:1', 'max:100000000000'],
+        ]);
+        $counter = $this->counterFor($user, (string) $input['counter']);
+        $upiId = trim((string) $settings->get('billing.upi_id', $counter));
+
+        if ($upiId === '') {
+            return response()->json(['qr' => null]);
+        }
+
+        $company = $counter->branch->company ?? throw new \LogicException('A branch belongs to a company.');
+        $shownName = trim((string) $settings->get('business.display_name', $company));
+        // The UPI ID's characters are checked when it is set, so it goes in
+        // as it is; apps differ on reading an escaped "@".
+        $link = 'upi://pay?pa='.$upiId
+            .'&pn='.rawurlencode($shownName !== '' ? $shownName : $company->name)
+            .'&am='.Rupees::fromPaise((int) $input['amount_paise'])
+            .'&cu=INR';
+        $svg = (new Writer(new ImageRenderer(new RendererStyle(240, 2), new SvgImageBackEnd)))->writeString($link);
+
+        return response()->json([
+            'qr' => 'data:image/svg+xml;base64,'.base64_encode($svg),
+            'upi_id' => $upiId,
+        ]);
     }
 
     /**
@@ -204,7 +263,71 @@ final class WebCounterController extends Controller
                 'state_name' => $state->name ?? $company->state_code,
                 'intra_state_levy' => $state->intra_state_levy ?? 'SGST',
             ],
+            // Empty: UPI is taken without a QR.
+            'upi_id' => trim((string) $settings->get('billing.upi_id', $counter)),
             'today' => TaxRates::today()->toDateString(),
+        ];
+    }
+
+    /**
+     * What the preview and the save both take: the counter, the lines and
+     * the discounts.
+     *
+     * @return array<string, list<mixed>>
+     */
+    private static function billRules(): array
+    {
+        return [
+            'counter_id' => ['required', 'uuid'],
+            'lines' => ['present', 'array', 'max:'.InvoiceBuilder::MAX_LINES],
+            'lines.*.variant_id' => ['required', 'uuid'],
+            'lines.*.quantity' => ['required', 'string', 'max:20'],
+            'lines.*.pack_id' => ['nullable', 'uuid'],
+            'lines.*.discount_basis_points' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'lines.*.discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
+            'bill_discount_basis_points' => ['nullable', 'integer', 'min:0', 'max:10000'],
+            'bill_discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
+        ];
+    }
+
+    /**
+     * The bill as asked for, dated today in India, with the user's discount
+     * limit at the counter.
+     *
+     * @param  array<string, mixed>  $input  validated by billRules()
+     */
+    private function invoiceRequest(string $id, User $user, Counter $counter, array $input): InvoiceRequest
+    {
+        /** @var list<array<string, mixed>> $asked */
+        $asked = array_values((array) $input['lines']);
+
+        return new InvoiceRequest(
+            id: $id,
+            counter: $counter,
+            documentDate: TaxRates::today()->toDateString(),
+            lines: array_map(fn (array $line): InvoiceRequestLine => new InvoiceRequestLine(
+                variantId: strtolower((string) $line['variant_id']),
+                quantity: (string) $line['quantity'],
+                packId: isset($line['pack_id']) ? strtolower((string) $line['pack_id']) : null,
+                discount: self::discount($line['discount_basis_points'] ?? null, $line['discount_paise'] ?? null),
+            ), $asked),
+            maxDiscountBasisPoints: $this->webCounters->maxDiscount($user, $counter),
+            billDiscount: self::discount($input['bill_discount_basis_points'] ?? null, $input['bill_discount_paise'] ?? null),
+        );
+    }
+
+    /**
+     * A saved invoice, as the screen shows it and its receipt prints it.
+     *
+     * @return array<string, mixed>
+     */
+    private static function saved(SalesInvoice $invoice): array
+    {
+        return [
+            'id' => $invoice->id,
+            'number' => $invoice->number,
+            'bill' => ReceiptBill::ofInvoice($invoice),
+            'payments' => ReceiptBill::payments($invoice),
         ];
     }
 
@@ -279,73 +402,5 @@ final class WebCounterController extends Controller
             is_numeric($paise) && (int) $paise > 0 => Discount::amount((int) $paise),
             default => null,
         };
-    }
-
-    /**
-     * The bill as the screen and the receipt preview show it.
-     *
-     * @return array<string, mixed>
-     */
-    private static function bill(InvoiceDraft $draft): array
-    {
-        $tax = $draft->tax;
-        $summary = [];
-
-        $state = GstState::query()->find($draft->placeOfSupply);
-        // Each line's tax kind names the document (Rules 46, 46A, 49).
-        $kindOf = fn (DraftLine $line): string => $line->tax->taxKind;
-
-        // Tax by rate, with exempt, nil-rated and non-GST lines apart from
-        // a taxable 0%.
-        foreach ($draft->lines as $line) {
-            $key = $line->tax->rate.'|'.$line->tax->cessRate.'|'.$kindOf($line);
-            $summary[$key] ??= ['rate' => $line->tax->rate, 'cess_rate' => $line->tax->cessRate, 'tax_kind' => $kindOf($line), 'taxable_paise' => 0, 'cgst_paise' => 0, 'sgst_paise' => 0, 'igst_paise' => 0, 'cess_paise' => 0];
-            $summary[$key]['taxable_paise'] += $line->tax->taxablePaise;
-            $summary[$key]['cgst_paise'] += $line->tax->cgstPaise;
-            $summary[$key]['sgst_paise'] += $line->tax->sgstPaise;
-            $summary[$key]['igst_paise'] += $line->tax->igstPaise;
-            $summary[$key]['cess_paise'] += $line->tax->cessPaise;
-        }
-
-        return [
-            'date' => $draft->documentDate,
-            'document_kind' => DocumentKind::of(array_map($kindOf, $draft->lines)),
-            'place_of_supply' => ['code' => $draft->placeOfSupply, 'name' => $state->name ?? $draft->placeOfSupply],
-            'inter_state' => $draft->interState,
-            'prices_include_tax' => $draft->pricesIncludeTax,
-            'lines' => array_map(fn (DraftLine $line): array => [
-                'variant_id' => $line->variant->id,
-                'name' => $line->name(),
-                'hsn' => $line->item->hsn_code,
-                'uqc' => $line->unit->uqc_code,
-                'unit' => DefaultMasters::shownSymbol($line->unit->system_key, $line->unit->symbol),
-                'per_unit' => DefaultMasters::shownPerSymbol($line->unit->system_key, $line->unit->symbol),
-                'quantity' => Decimal::trim($line->quantity),
-                'tax_kind' => $kindOf($line),
-                'price_paise' => $line->price->pricePaise,
-                'gross_paise' => $line->tax->grossPaise,
-                'discount_paise' => $line->tax->lineDiscountPaise + $line->tax->billDiscountPaise,
-                'taxable_paise' => $line->tax->taxablePaise,
-                'rate' => Decimal::trim($line->tax->rate),
-                'cess_rate' => Decimal::trim($line->tax->cessRate),
-                'tax_paise' => $line->tax->cgstPaise + $line->tax->sgstPaise + $line->tax->igstPaise + $line->tax->cessPaise,
-                'total_paise' => $line->tax->totalPaise,
-            ], $draft->lines),
-            'tax_summary' => array_values(array_map(fn (array $row): array => [...$row, 'rate' => Decimal::trim($row['rate']), 'cess_rate' => Decimal::trim($row['cess_rate'])], $summary)),
-            'totals' => [
-                'gross_paise' => $tax->grossPaise,
-                'discount_paise' => $tax->discountPaise,
-                'taxable_paise' => $tax->taxablePaise,
-                'exempt_paise' => $tax->exemptPaise,
-                'nil_rated_paise' => $tax->nilRatedPaise,
-                'non_gst_paise' => $tax->nonGstPaise,
-                'cgst_paise' => $tax->cgstPaise,
-                'sgst_paise' => $tax->sgstPaise,
-                'igst_paise' => $tax->igstPaise,
-                'cess_paise' => $tax->cessPaise,
-                'round_off_paise' => $tax->roundOffPaise,
-                'total_paise' => $tax->totalPaise,
-            ],
-        ];
     }
 }

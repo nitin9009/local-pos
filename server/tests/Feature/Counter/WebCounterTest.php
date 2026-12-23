@@ -12,9 +12,11 @@ use App\Models\ItemVariant;
 use App\Models\Membership;
 use App\Models\MembershipRole;
 use App\Models\Role;
+use App\Models\SalesInvoice;
 use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
+use App\Models\Voucher;
 use App\Settings\Gstin;
 use App\Settings\SettingsService;
 use App\Tax\HsnImport;
@@ -22,6 +24,7 @@ use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /*
@@ -390,4 +393,131 @@ it('sends anyone else to the dashboard when the remembered page would refuse the
         ->post(route('login'), ['email' => $stock->email, 'password' => 'password'])
         ->assertRedirect(route('tax-rates.index'));
     $this->get(route('tax-rates.index'))->assertOk();
+});
+
+/*
+ * Saving at the web counter (W2a): saved, numbered by the server in the
+ * series of its document and posted in one transaction; a retry with the
+ * bill's UUID returns the first invoice; whatever the preview refuses, the
+ * save refuses, and a refused save keeps no number.
+ */
+
+/**
+ * @param  list<array<string, mixed>>  $lines
+ * @param  list<array<string, mixed>>|null  $payments  cash for the total by default
+ * @return array<string, mixed>
+ */
+function wcSave(Counter $counter, array $lines, ?array $payments, int $total, ?string $id = null): array
+{
+    return [
+        'id' => $id ?? (string) Str::uuid7(),
+        ...wcPreview($counter, $lines),
+        'payments' => $payments ?? [['mode' => 'cash', 'amount_paise' => $total, 'tendered_paise' => null]],
+    ];
+}
+
+it('saves, numbers and posts a bill, and answers a retry with the same invoice', function () {
+    $lines = [['variant_id' => wcVariant($this->shampoo), 'quantity' => '2']];
+    $body = wcSave($this->web, $lines, [['mode' => 'cash', 'amount_paise' => 20_000, 'tendered_paise' => 50_000]], 20_000);
+
+    $first = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $body)->assertOk()->json('invoice');
+
+    expect($first['id'])->toBe($body['id'])
+        ->and($first['number'])->toBe('W1/2627/00001')
+        ->and($first['bill']['document_kind'])->toBe('tax_invoice')
+        ->and($first['bill']['totals']['total_paise'])->toBe(20_000)
+        // ₹200 including 18%: CGST and SGST each 200 × 9 ÷ 118, half up.
+        ->and($first['bill']['totals']['cgst_paise'])->toBe(1_525)
+        ->and($first['bill']['lines'][0]['name'])->toBe('Herbal shampoo')
+        ->and($first['payments'])->toBe([['mode' => 'cash', 'amount_paise' => 20_000, 'tendered_paise' => 50_000]]);
+
+    $this->context->run($this->tenant, function () use ($body) {
+        $invoice = SalesInvoice::query()->findOrFail($body['id']);
+        expect($invoice->created_by)->toBe($this->cashier->id)
+            ->and($invoice->counter_id)->toBe($this->web->id)
+            ->and(Voucher::query()->where('source_id', $invoice->id)->where('kind', 'sale')->count())->toBe(1);
+    });
+
+    // A double-click, or a save whose answer was lost: the same invoice.
+    $again = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $body)->assertOk()->json('invoice');
+    expect($again)->toBe($first);
+
+    $next = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, $lines, null, 20_000))->assertOk();
+    expect($next->json('invoice.number'))->toBe('W1/2627/00002');
+    $this->context->run($this->tenant, fn () => expect(SalesInvoice::query()->count())->toBe(2));
+});
+
+it('numbers a bill of supply in its own series, and an invoice-cum-bill of supply in the invoice series', function () {
+    $powder = ['variant_id' => wcVariant($this->powder), 'quantity' => '1'];
+    $shampoo = ['variant_id' => wcVariant($this->shampoo), 'quantity' => '1'];
+
+    $supply = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [$powder], null, 2_000))->assertOk();
+    $mixed = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [$shampoo, $powder], null, 12_000))->assertOk();
+
+    expect($supply->json('invoice.number'))->toBe('W1/B2627/0001')
+        ->and($supply->json('invoice.bill.document_kind'))->toBe('bill_of_supply')
+        ->and($mixed->json('invoice.number'))->toBe('W1/2627/00001')
+        ->and($mixed->json('invoice.bill.document_kind'))->toBe('invoice_cum_bill_of_supply');
+});
+
+it('refuses what the preview refuses, and payments that don\'t add up, keeping no number', function () {
+    $shampoo = wcVariant($this->shampoo);
+
+    // The Cashier's limit is 5%; 10% on the line is beyond it.
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [['variant_id' => $shampoo, 'quantity' => '1', 'discount_basis_points' => 1_000]], null, 9_000))
+        ->assertUnprocessable()->assertJsonStructure(['errors' => ['lines.0.discount']]);
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [['variant_id' => $shampoo, 'quantity' => '1']], [['mode' => 'cash', 'amount_paise' => 9_000, 'tendered_paise' => null]], 9_000))
+        ->assertUnprocessable()->assertJsonPath('errors.payments', 'The payments come to ₹90, but the bill is ₹100. They must match exactly.');
+    // Credit needs the bill's customer.
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [['variant_id' => $shampoo, 'quantity' => '1']], [['mode' => 'credit', 'amount_paise' => 10_000, 'tendered_paise' => null]], 10_000))
+        ->assertUnprocessable()->assertJsonPath('errors.payments', 'Choose the customer to sell on credit.');
+
+    $this->context->run($this->tenant, fn () => expect(SalesInvoice::query()->count())->toBe(0));
+
+    // No number was used up by the refusals.
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [['variant_id' => $shampoo, 'quantity' => '1']], null, 10_000))
+        ->assertOk()->assertJsonPath('invoice.number', 'W1/2627/00001');
+});
+
+it('refuses a bill\'s UUID saved by someone else or at another counter', function () {
+    $owner = $this->owner;
+    $lines = [['variant_id' => wcVariant($this->shampoo), 'quantity' => '1']];
+    $body = wcSave($this->web, $lines, null, 10_000);
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $body)->assertOk();
+
+    $this->actingAs($owner)->postJson(route('counter.invoices.store'), $body)
+        ->assertUnprocessable()->assertJsonPath('errors.id', 'This bill was saved by someone else or at another counter. Start a new bill.');
+    $this->actingAs($owner)->postJson(route('counter.invoices.store'), [...wcSave($this->otherWeb, $lines, null, 10_000), 'id' => $body['id']])
+        ->assertUnprocessable()->assertJsonPath('errors.id', 'This bill was saved by someone else or at another counter. Start a new bill.');
+});
+
+it('saves only at a counter the user may bill at, and not for a business without a GSTIN', function () {
+    $lines = [['variant_id' => wcVariant($this->shampoo), 'quantity' => '1']];
+
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->otherWeb, $lines, null, 10_000))->assertForbidden();
+    $this->actingAs($this->owner)->postJson(route('counter.invoices.store'), wcSave($this->device, $lines, null, 10_000))->assertForbidden();
+
+    $this->context->run($this->tenant, fn () => DB::table('companies')->where('id', $this->company->id)->update(['gstin' => null]));
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, $lines, null, 10_000))
+        ->assertUnprocessable()->assertJsonStructure(['errors' => ['counter_id']]);
+});
+
+it('makes the UPI QR for the amount from the counter\'s UPI ID, or none without one', function () {
+    $this->actingAs($this->cashier)->getJson(route('counter.upi-qr', ['counter' => $this->web->id, 'amount_paise' => 12_345]))
+        ->assertOk()->assertExactJson(['qr' => null]);
+    $this->actingAs($this->cashier)->get(route('counter.show', ['counter' => $this->web->id]))
+        ->assertInertia(fn (Assert $page) => $page->where('till.upi_id', ''));
+
+    $this->context->run($this->tenant, fn () => app(SettingsService::class)->set($this->owner, 'billing.upi_id', $this->branch, 'asha@okbank'));
+    $answer = $this->actingAs($this->cashier)->getJson(route('counter.upi-qr', ['counter' => $this->web->id, 'amount_paise' => 12_345]))->assertOk();
+
+    expect($answer->json('upi_id'))->toBe('asha@okbank')
+        ->and($answer->json('qr'))->toStartWith('data:image/svg+xml;base64,')
+        ->and(base64_decode(substr((string) $answer->json('qr'), strlen('data:image/svg+xml;base64,'))))->toContain('<svg');
+    $this->actingAs($this->cashier)->get(route('counter.show', ['counter' => $this->web->id]))
+        ->assertInertia(fn (Assert $page) => $page->where('till.upi_id', 'asha@okbank'));
+
+    // A UPI ID is checked when it is set.
+    $this->context->run($this->tenant, fn () => expect(fn () => app(SettingsService::class)->set($this->owner, 'billing.upi_id', $this->branch, 'not an id'))->toThrow(InvalidArgumentException::class));
+    $this->actingAs($this->cashier)->getJson(route('counter.upi-qr', ['counter' => $this->otherWeb->id, 'amount_paise' => 100]))->assertForbidden();
 });

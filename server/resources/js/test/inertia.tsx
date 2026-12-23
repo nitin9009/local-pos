@@ -2,7 +2,8 @@
  * A stand-in for @inertiajs/react in front-end tests (vi.mock): pages
  * render on their own, without a server or a layout.
  *
- *  - usePage() returns `page`: English with no translations, and no flash.
+ *  - usePage() returns `page`: English with no translations, no signed-in
+ *    user and no flash.
  *    Tests may change it before rendering.
  *  - <Form> renders a plain <form> and gives its children, and
  *    useFormContext(), `formState.errors` as the form's errors.
@@ -19,7 +20,7 @@ export const page: {
     flash: Record<string, unknown>;
     url: string;
 } = {
-    props: { translations: {}, locale: 'en', errors: {} },
+    props: { translations: {}, locale: 'en', errors: {}, auth: { user: null } },
     flash: {},
     url: '/',
 };

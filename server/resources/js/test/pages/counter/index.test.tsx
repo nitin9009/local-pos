@@ -14,7 +14,12 @@ vi.mock('@inertiajs/react', () => import('@/test/inertia'));
 
 afterEach(() => {
     cleanup();
-    page.props = { translations: {}, locale: 'en', errors: {} };
+    page.props = {
+        translations: {},
+        locale: 'en',
+        errors: {},
+        auth: { user: null },
+    };
 });
 
 const till: ComponentProps<typeof CounterPage>['till'] = {
@@ -36,6 +41,7 @@ const till: ComponentProps<typeof CounterPage>['till'] = {
         intra_state_levy: 'SGST',
         signatory: '',
     },
+    upi_id: '',
     today: '2026-12-10',
 };
 

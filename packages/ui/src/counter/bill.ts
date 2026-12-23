@@ -1,6 +1,12 @@
 import { formatRupees, rupeesToPaise } from '../money';
 import { fromThousandths, signedThousandths } from '../quantity';
-import type { BillDiscount, CounterMatch, PreviewRequest } from './types';
+import type {
+    BillDiscount,
+    CounterMatch,
+    PaymentInput,
+    PreviewRequest,
+    SaveRequest,
+} from './types';
 
 /** A line as the cashier made it; its figures come from the preview. */
 export type BillLine = {
@@ -48,6 +54,73 @@ export function addToBill(
     return {
         lines: [...lines, { key, match, quantity, packId, discount: null }],
         selected: lines.length,
+    };
+}
+
+/**
+ * An open bill, kept where the screen can find it again (W2a): a session
+ * that expires mid-bill reloads the page, and the bill is back once the
+ * cashier signs in. Its `id` goes with it, so a save whose answer was lost
+ * returns the same invoice. Items and quantities only: never a customer's
+ * details.
+ */
+export type KeptBill = {
+    id: string;
+    lines: BillLine[];
+    billDiscount: BillDiscount | null;
+};
+
+/** Where an open bill is kept: the web counter uses the tab's session storage. */
+export type BillKeeper = {
+    load: () => KeptBill | null;
+    keep: (bill: KeptBill) => void;
+    clear: () => void;
+};
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Whether what was read back is a bill this screen kept; anything else is dropped. */
+export function isKeptBill(value: unknown): value is KeptBill {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+
+    const bill = value as Record<string, unknown>;
+
+    return (
+        typeof bill.id === 'string' &&
+        UUID.test(bill.id) &&
+        Array.isArray(bill.lines) &&
+        bill.lines.every((line: unknown) => {
+            const one = line as Record<string, unknown> | null;
+            const match = one?.match as Record<string, unknown> | undefined;
+
+            return (
+                typeof one?.key === 'number' &&
+                typeof one.quantity === 'string' &&
+                typeof match?.variant_id === 'string' &&
+                typeof match.name === 'string' &&
+                Array.isArray(match.packs)
+            );
+        })
+    );
+}
+
+/** The bill to save, with its UUID and payments. */
+export function saveRequest(
+    id: string,
+    lines: BillLine[],
+    billDiscount: BillDiscount | null,
+    payments: PaymentInput[],
+): SaveRequest {
+    const asked = previewRequest(lines, billDiscount, 0);
+
+    return {
+        id,
+        lines: asked.lines,
+        bill_discount_basis_points: asked.bill_discount_basis_points,
+        bill_discount_paise: asked.bill_discount_paise,
+        payments,
     };
 }
 

@@ -132,6 +132,19 @@ return [
             'counter' => true,
         ],
 
+        // The shop's UPI ID, put in the QR the counter shows with the bill's
+        // amount (ADR 0035 §12). Empty: UPI is taken without a QR.
+        'billing.upi_id' => [
+            'label' => 'UPI ID for the payment QR code',
+            'group' => 'billing',
+            'type' => 'string',
+            'default' => '',
+            'scopes' => ['company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => ['max:100', 'regex:/^$|^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,63}$/'],
+            'counter' => true,
+        ],
+
         'items.prices_include_tax' => [
             'label' => 'Prices of new items include tax',
             'group' => 'items',
