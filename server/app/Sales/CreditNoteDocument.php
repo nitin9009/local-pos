@@ -14,7 +14,6 @@ use App\Models\SalesCreditNoteRefund;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoicePayment;
 use App\Models\Unit;
-use App\Settings\Settings;
 use App\Support\Decimal;
 
 /**
@@ -31,7 +30,7 @@ use App\Support\Decimal;
  */
 final readonly class CreditNoteDocument
 {
-    public function __construct(private Settings $settings) {}
+    public function __construct(private ShopDetails $shop) {}
 
     /** @return array<string, mixed> */
     public function of(SalesCreditNote $note): array
@@ -60,7 +59,8 @@ final readonly class CreditNoteDocument
         $lines = $note->lines->sortBy('line_no')->values();
         $units = Unit::query()->whereIn('id', $lines->pluck('unit_id')->unique()->values()->all())->get()->keyBy('id');
         $states = GstState::query()->whereIn('code', array_values(array_unique(array_filter([$note->supplier_state_code, $note->place_of_supply, $note->buyer_state_code]))))->pluck('name', 'code');
-        $shown = trim((string) $this->settings->get('business.display_name', $company));
+        // As issued once saved (ADR 0043); a preview's are today's.
+        $shop = $note->exists ? $this->shop->of($note, $company, $branch) : [...$this->shop->current($company, $branch), 'as_of_today' => false];
         // A note that reduces no GST and isn't after the cutoff is against a bill of supply.
         $againstBillOfSupply = ! $note->gst_reduced && ! $note->after_cutoff;
         $summary = [];
@@ -91,9 +91,10 @@ final readonly class CreditNoteDocument
             'number' => $note->number,
             'date' => $note->document_date->toDateString(),
             'supplier' => [
-                'name' => $shown !== '' ? $shown : $company->name,
-                'legal_name' => $company->legal_name ?? $company->name,
-                'address' => trim((string) $this->settings->get('business.address', $branch)),
+                'name' => $shop['name'],
+                'legal_name' => $shop['legal_name'],
+                'address' => $shop['address'],
+                'as_of_today' => $shop['as_of_today'],
                 'gstin' => $note->supplier_gstin,
                 'state' => ['code' => $note->supplier_state_code, 'name' => (string) ($states[$note->supplier_state_code] ?? $note->supplier_state_code)],
             ],
@@ -152,7 +153,7 @@ final readonly class CreditNoteDocument
                 'amount_paise' => $refund->amount_paise,
             ])->all()),
             'exchanged_for' => is_string($exchangedFor) ? $exchangedFor : null,
-            'signatory' => trim((string) $this->settings->get('business.signatory_name', $branch)),
+            'signatory' => $shop['signatory'],
         ];
     }
 }

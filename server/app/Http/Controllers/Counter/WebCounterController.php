@@ -25,6 +25,7 @@ use App\Sales\Discount;
 use App\Sales\InvoiceBuilder;
 use App\Sales\InvoiceRequest;
 use App\Sales\Payment;
+use App\Sales\ShopDetails;
 use App\Settings\Settings;
 use App\Support\Decimal;
 use App\Support\FieldErrors;
@@ -294,7 +295,7 @@ final class WebCounterController extends Controller
         $branch = $counter->branch;
         $company = $branch->company ?? throw new \LogicException('A branch belongs to a company.');
         $state = GstState::query()->find($company->state_code);
-        $shownName = trim((string) $settings->get('business.display_name', $company));
+        $shop = app(ShopDetails::class)->current($company, $branch);
         /** @var list<string> $modes */
         $modes = array_values(array_map('strval', (array) $settings->get('billing.payment_modes', $counter)));
         $limits = $this->returns->limits($user, $counter);
@@ -309,11 +310,11 @@ final class WebCounterController extends Controller
             'paper' => (string) $settings->get('printing.paper', $counter),
             'registered' => self::registered($counter),
             'receipt' => [
-                'name' => $shownName !== '' ? $shownName : $company->name,
-                'legal_name' => $company->legal_name ?? $company->name,
+                'name' => $shop['name'],
+                'legal_name' => $shop['legal_name'],
                 'gstin' => $company->gstin,
-                'address' => trim((string) $settings->get('business.address', $branch)),
-                'signatory' => trim((string) $settings->get('business.signatory_name', $branch)),
+                'address' => $shop['address'],
+                'signatory' => $shop['signatory'],
                 'state_code' => $company->state_code,
                 'state_name' => $state->name ?? $company->state_code,
                 'intra_state_levy' => $state->intra_state_levy ?? 'SGST',

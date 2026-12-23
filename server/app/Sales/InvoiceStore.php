@@ -38,6 +38,8 @@ final class InvoiceStore
     /** A bill split more ways than this is refused. */
     public const MAX_PAYMENTS = 20;
 
+    public function __construct(private readonly ShopDetails $shop) {}
+
     /**
      * @param  list<Payment>  $payments
      *
@@ -101,6 +103,8 @@ final class InvoiceStore
             'device_id' => $device?->id,
             // The counter's shift it was saved in (ADR 0042), if any.
             'shift_id' => $shiftId,
+            // The shop's details as printed (ADR 0043): a copy shows them as issued.
+            ...$this->shop->columns($draft->company, $draft->branch),
             'created_at' => $now,
             'updated_at' => $now,
         ]);

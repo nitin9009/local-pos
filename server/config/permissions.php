@@ -61,6 +61,8 @@ return [
         'sales.return' => 'Accept returns within the role\'s return limit',
         'sales.void' => 'Void a bill within the role\'s edit window',
         'sales.approve' => 'Approve discounts, returns and voids beyond a cashier\'s limits',
+        'sales.view' => 'See bills and credit notes',
+        'sales.reprint' => 'Print copies of bills and credit notes',
         'shifts.own' => 'Open and close your own shift',
         'shifts.approve' => 'Approve shift closes',
         'shifts.pay_expenses' => 'Pay petty expenses out of the drawer',
@@ -168,7 +170,7 @@ return [
             'permissions' => [
                 'users.view', 'roles.view', 'companies.view', 'settings.view',
                 'items.view', 'parties.view', 'parties.manage', 'price_lists.view', 'taxes.view', 'units.view',
-                'sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve', 'shifts.pay_expenses',
+                'sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'sales.view', 'sales.reprint', 'shifts.own', 'shifts.approve', 'shifts.pay_expenses',
                 'purchases.manage', 'stock.view', 'stock.adjust',
                 'reports.sales', 'reports.stock',
             ],
@@ -185,7 +187,7 @@ return [
             'scope_type' => 'company',
             'permissions' => [
                 'companies.view', 'settings.view', 'items.view', 'parties.view', 'parties.manage', 'price_lists.view', 'taxes.view', 'taxes.manage', 'units.view',
-                'stock.view', 'accounts.view', 'accounts.manage', 'vouchers.post', 'vouchers.reverse',
+                'sales.view', 'sales.reprint', 'stock.view', 'accounts.view', 'accounts.manage', 'vouchers.post', 'vouchers.reverse',
                 'reports.sales', 'reports.stock', 'reports.accounts', 'reports.gst',
             ],
             'limits' => [

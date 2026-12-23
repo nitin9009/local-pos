@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import { cn } from '../cn';
 import { useUiText } from '../text';
 import { CreditNotePage, CreditNoteReceipt } from './credit-note';
+import { originalFor } from './copy-mark';
 import { InvoicePage, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { ReceiptPreview } from './receipt-preview';
@@ -205,6 +206,7 @@ export function SavedExchangeView({
                         number={invoice.number}
                         payments={payments}
                         formatDate={formatDate}
+                        copy={originalFor(invoice.bill.document_kind)}
                     />
                 </div>
             </div>
@@ -228,6 +230,7 @@ export function SavedExchangeView({
                         size={format}
                         formatDate={formatDate}
                         className="hidden print:block"
+                        copy={originalFor(invoice.bill.document_kind)}
                     />
                 </>
             )}

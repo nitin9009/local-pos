@@ -25,6 +25,9 @@ final class Navigation
     private const TENANT = [
         ['Business', 'Dashboard', 'dashboard', 'layout-grid', null],
         ['Business', 'Settings', 'business-settings.index', 'settings', 'settings.view'],
+        // sales.view somewhere; each list shows only the branches it covers (S8).
+        ['Sales', 'Bills', 'bills.index', 'receipt', 'sales.view'],
+        ['Sales', 'Credit notes', 'bills.credit-notes', 'receipt-text', 'sales.view'],
         ['People and access', 'People', 'people.index', 'users', 'users.view'],
         ['People and access', 'Roles', 'roles.index', 'shield', 'roles.view'],
         ['People and access', 'Invitations', 'people.invitations.index', 'mail', 'users.manage'],

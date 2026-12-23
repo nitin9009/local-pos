@@ -10,6 +10,7 @@ import { index as devicesIndex } from '@/routes/devices';
 import { index as financialYearsIndex } from '@/routes/financial-years';
 import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
+import { creditNote, invoice } from '@/routes/bills';
 import { index as shiftsIndex } from '@/routes/shifts';
 import { index as supportAccessIndex } from '@/routes/support-access';
 import { formatCalendarDate, formatDateTime, formatMonth } from '@/lib/dates';
@@ -27,7 +28,14 @@ type Notice = {
  * The member's own notices in this business (ADR 0023 amendment). Each is
  * written in the reader's language from its kind and data.
  */
-export default function NoticesIndex({ notices }: { notices: Notice[] }) {
+export default function NoticesIndex({
+    notices,
+    may_view_bills: mayViewBills,
+}: {
+    notices: Notice[];
+    /** Whether a notice naming a bill links to it (sales.view, S8). */
+    may_view_bills: boolean;
+}) {
     const { t } = useTrans();
     const unread = notices.some((notice) => !notice.read);
 
@@ -73,7 +81,11 @@ export default function NoticesIndex({ notices }: { notices: Notice[] }) {
                 ) : (
                     <ul className="grid gap-3">
                         {notices.map((notice) => (
-                            <NoticeItem key={notice.id} notice={notice} />
+                            <NoticeItem
+                                key={notice.id}
+                                notice={notice}
+                                mayViewBills={mayViewBills}
+                            />
                         ))}
                     </ul>
                 )}
@@ -82,8 +94,17 @@ export default function NoticesIndex({ notices }: { notices: Notice[] }) {
     );
 }
 
-function NoticeItem({ notice }: { notice: Notice }) {
+function NoticeItem({
+    notice,
+    mayViewBills,
+}: {
+    notice: Notice;
+    mayViewBills: boolean;
+}) {
     const { t, locale } = useTrans();
+    // Notices from S8 on name the document by ID too; older ones don't.
+    const invoiceId = notice.data.invoice_id;
+    const noteId = notice.data.credit_note_id;
 
     return (
         <li className="grid gap-2 rounded-xl border p-4">
@@ -97,6 +118,22 @@ function NoticeItem({ notice }: { notice: Notice }) {
                 </time>
             </div>
             <NoticeText notice={notice} />
+            {mayViewBills && typeof invoiceId === 'string' && (
+                <Link
+                    href={invoice.url(invoiceId)}
+                    className="text-sm underline underline-offset-4"
+                >
+                    {t('Open the bill')}
+                </Link>
+            )}
+            {mayViewBills && typeof noteId === 'string' && (
+                <Link
+                    href={creditNote.url(noteId)}
+                    className="text-sm underline underline-offset-4"
+                >
+                    {t('Open the credit note')}
+                </Link>
+            )}
             {!notice.read && (
                 <Form
                     noValidate

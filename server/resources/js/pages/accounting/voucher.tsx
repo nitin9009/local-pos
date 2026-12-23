@@ -14,6 +14,10 @@ import {
     account as accountLedger,
     party as partyLedger,
 } from '@/routes/ledgers';
+import {
+    creditNote as creditNoteRoute,
+    invoice as billRoute,
+} from '@/routes/bills';
 import { index, reverse, show } from '@/routes/vouchers';
 import type { VoucherKind } from './vouchers';
 import { kindLabel } from './vouchers';
@@ -33,6 +37,12 @@ type Voucher = {
     posted_at: string;
     reverses: { id: string; number: string } | null;
     reversal: { id: string; number: string } | null;
+    /** The bill or credit note it posts, if the viewer may see it there (S8). */
+    document: {
+        kind: 'invoice' | 'credit_note';
+        id: string;
+        number: string;
+    } | null;
     lines: {
         line_no: number;
         account_id: string;
@@ -145,6 +155,29 @@ export default function VoucherPage({
                             </dt>
                             <dd className="whitespace-pre-line">
                                 {voucher.narration}
+                            </dd>
+                        </>
+                    )}
+                    {voucher.document !== null && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {voucher.document.kind === 'invoice'
+                                    ? t('Bill')
+                                    : t('Credit note')}
+                            </dt>
+                            <dd>
+                                <Link
+                                    href={
+                                        voucher.document.kind === 'invoice'
+                                            ? billRoute.url(voucher.document.id)
+                                            : creditNoteRoute.url(
+                                                  voucher.document.id,
+                                              )
+                                    }
+                                    className="underline underline-offset-4"
+                                >
+                                    {voucher.document.number}
+                                </Link>
                             </dd>
                         </>
                     )}

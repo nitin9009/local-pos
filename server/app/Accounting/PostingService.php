@@ -563,6 +563,8 @@ final readonly class PostingService
                 // Those who approve sales beyond a cashier's limits at the
                 // branch hear of it; the customer goes by ID, never by name.
                 $this->notices->toHoldersAt(Notices::SALES_OVER_CREDIT_LIMIT, 'sales.approve', $branch, [
+                    // Links to the bill's view for those who may see bills (S8).
+                    'invoice_id' => $stored->id,
                     'number' => $stored->number,
                     'company' => $locked->name,
                     'party_id' => $stored->party_id,
@@ -572,6 +574,7 @@ final readonly class PostingService
 
             if ($voucher->reported_late) {
                 $this->notices->toOwnerAndAccountants(Notices::SALES_REPORTED_LATE, [
+                    'invoice_id' => $stored->id,
                     'number' => $stored->number,
                     'company' => $locked->name,
                     'document_date' => $documentDate,
@@ -681,6 +684,7 @@ final readonly class PostingService
 
             if ($voucher->reported_late) {
                 $this->notices->toOwnerAndAccountants(Notices::SALES_RETURN_REPORTED_LATE, [
+                    'credit_note_id' => $stored->id,
                     'number' => $stored->number,
                     'company' => $locked->name,
                     'document_date' => $documentDate,

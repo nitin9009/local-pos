@@ -29,6 +29,7 @@ use App\Http\Controllers\People\PeopleController;
 use App\Http\Controllers\Platform\PlatformSettingsController;
 use App\Http\Controllers\Platform\SupportController;
 use App\Http\Controllers\Platform\TenantsController;
+use App\Http\Controllers\Sales\BillsController;
 use App\Http\Controllers\Settings\BusinessSettingsController;
 use App\Http\Controllers\Settings\SetupController;
 use App\Http\Controllers\Shifts\ShiftsPageController;
@@ -142,6 +143,21 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('{shift}/pay', [ShiftsPageController::class, 'pay'])->whereUuid('shift')->middleware('throttle:30,1')->name('pay');
             Route::post('{shift}/moves/{move}/undo', [ShiftsPageController::class, 'undo'])->whereUuid(['shift', 'move'])->middleware('throttle:30,1')->name('undo');
             Route::post('{shift}/approve', [ShiftsPageController::class, 'approve'])->whereUuid('shift')->middleware(['can:shifts.approve', 'throttle:30,1'])->name('approve');
+        });
+
+        // Bills and credit notes (S8, ADR 0043): sales.view somewhere for the
+        // lists, each branch, counter and document checked again in the
+        // controller; a copy needs sales.reprint at the document's branch or
+        // counter. The customer lookup is a POST, so a phone number stays
+        // out of URLs and access logs.
+        Route::middleware('can:sales.view')->prefix('bills')->name('bills.')->group(function () {
+            Route::get('/', [BillsController::class, 'invoices'])->name('index');
+            Route::get('credit-notes', [BillsController::class, 'creditNotes'])->name('credit-notes');
+            Route::get('invoices/{invoice}', [BillsController::class, 'invoice'])->whereUuid('invoice')->name('invoice');
+            Route::get('credit-notes/{note}', [BillsController::class, 'creditNote'])->whereUuid('note')->name('credit-note');
+            Route::post('customers', [BillsController::class, 'customers'])->middleware('throttle:60,1')->name('customers');
+            Route::post('invoices/{invoice}/copies', [BillsController::class, 'invoiceCopy'])->whereUuid('invoice')->middleware(['can:sales.reprint', 'throttle:60,1'])->name('invoice-copies');
+            Route::post('credit-notes/{note}/copies', [BillsController::class, 'creditNoteCopy'])->whereUuid('note')->middleware(['can:sales.reprint', 'throttle:60,1'])->name('credit-note-copies');
         });
 
         // Counters and devices (ADR 0022): devices.manage somewhere for the

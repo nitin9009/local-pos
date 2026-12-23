@@ -518,6 +518,9 @@ describe('an exchange at the counter', () => {
             within(note).getByText('Set against bill WEB1/B2627/0002'),
         ).toBeTruthy();
         expect(within(note).getByText('Refunded by Cash')).toBeTruthy();
+        // A credit note and a bill of supply carry no Rule 48 marking.
+        expect(note.textContent).not.toContain('Original for recipient');
+        expect(bill.textContent).not.toContain('Original for recipient');
         expect(
             within(bill).getByText('Credit note WEB1/R2627/0004', {
                 exact: false,

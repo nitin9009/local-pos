@@ -135,7 +135,7 @@ A return is a credit note against the original bill (CGST s.34(1), Rule 53(1A)),
 
 ## What we'd like you to check
 
-Questions 1, 2, 9 and 12 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
+Questions 1, 2, 9, 12 and 13 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
 
 1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
 2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
@@ -156,3 +156,6 @@ Questions 1, 2, 9 and 12 are open. For questions 3 to 8, 10 and 11 we have worki
     - **s.40A(3)**: a business expense paid in cash above ₹10,000 to one person in a day is disallowed. A petty expense paid from the drawer above ₹10,000 shows a warning and needs a second tick; it is never refused.
 
     Which sections of the Income-tax Act, 2025 correspond to these, and from what date do they apply? Sources we found disagree. Are the limits and the wording above still right under the new Act?
+13. **Marking the original and copies (Rule 48)** (open). A tax invoice or an invoice-cum-bill of supply printed when it is saved at the counter is marked "Original for recipient", on the thermal receipt and on the A4 or A5 copy printed at the same sale. A copy printed later from the back office is marked "Duplicate for transporter" (A4 or A5 only), "Triplicate for supplier" or "Copy", with "Reprint · printed" and the time. A bill of supply and a credit note are marked "Copy" when printed again, and carry no marking when first printed.
+    - May the thermal receipt and the A4 copy printed at the same sale both say "Original for recipient"?
+    - Is a "Copy" acceptable for a buyer's input tax credit when the original is lost?

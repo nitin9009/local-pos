@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Notices\Notices;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -47,6 +48,8 @@ final class NoticesController extends Controller
                 'read' => $notice->read_at !== null,
                 'created_at' => $notice->created_at->toIso8601String(),
             ], $latest),
+            // A notice naming a bill links to it for those who may see bills (S8).
+            'may_view_bills' => Gate::forUser($user)->allows('sales.view'),
         ]);
     }
 

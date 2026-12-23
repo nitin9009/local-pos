@@ -16,6 +16,7 @@ use App\Models\ShiftCount;
 use App\Models\ShiftHandover;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Sales\BillAccess;
 use App\Shifts\CounterShifts;
 use App\Shifts\ShiftCashReasons;
 use App\Shifts\ShiftReport;
@@ -189,6 +190,8 @@ final class ShiftsPageController extends Controller
             'id' => $branch->id,
             'name' => $branch->name,
             'may_approve' => $approver,
+            // Each shift links to its bills for those who may see them here (S8).
+            'may_view_bills' => app(BillAccess::class)->branches($user)->contains('id', $branch->id),
             'today' => TaxRates::today()->toDateString(),
             'open' => array_values($open->map(function (CounterShift $shift) use ($user, $counters): array {
                 /** @var Counter|null $counter */

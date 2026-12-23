@@ -13,9 +13,13 @@ use App\Http\Controllers\Controller;
 use App\Items\ItemAccess;
 use App\Masters\DefaultMasters;
 use App\Models\Account;
+use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Counter;
 use App\Models\GstState;
 use App\Models\Party;
+use App\Models\SalesCreditNote;
+use App\Models\SalesInvoice;
 use App\Models\StockAdjustment;
 use App\Models\StockMove;
 use App\Models\User;
@@ -23,6 +27,7 @@ use App\Models\Voucher;
 use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
 use App\Parties\PartyList;
+use App\Sales\BillAccess;
 use App\Support\Decimal;
 use App\Support\FieldErrors;
 use App\Support\Refusals;
@@ -70,7 +75,7 @@ final class VouchersController extends Controller
         ]);
     }
 
-    public function show(string $voucher, #[CurrentUser] User $user, ItemAccess $items): Response
+    public function show(string $voucher, #[CurrentUser] User $user, ItemAccess $items, BillAccess $bills): Response
     {
         // Found once the tenant is set, not by route binding (row-level security).
         $voucher = Voucher::query()->findOrFail($voucher);
@@ -129,6 +134,8 @@ final class VouchersController extends Controller
                     'per_unit' => DefaultMasters::shownPerSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
                     'value_paise' => $seeCost ? $move->value_paise : null,
                 ])->values()->all(),
+                // The bill or credit note it posts, for those who may see it there (S8).
+                'document' => self::document($voucher, $user, $bills),
                 'adjustment' => $adjustment === null ? null : [
                     'reason' => $adjustment->reasonLabel(),
                     'note' => $adjustment->note,
@@ -436,5 +443,34 @@ final class VouchersController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => $done]);
 
         return to_route('vouchers.show', $voucher);
+    }
+
+    /**
+     * The bill or credit note a sale or return voucher posts, when $user
+     * may see it at its branch or counter (ADR 0043). Three queries, on a
+     * sale or return only.
+     *
+     * @return array{kind: 'invoice'|'credit_note', id: string, number: string}|null
+     */
+    private static function document(Voucher $voucher, User $user, BillAccess $bills): ?array
+    {
+        $found = match ($voucher->source_type) {
+            'sales_invoice' => SalesInvoice::query()->find($voucher->source_id, ['id', 'number', 'branch_id', 'counter_id']),
+            'sales_credit_note' => SalesCreditNote::query()->find($voucher->source_id, ['id', 'number', 'branch_id', 'counter_id']),
+            default => null,
+        };
+
+        if ($found === null) {
+            return null;
+        }
+
+        $branch = Branch::query()->find($found->branch_id);
+        $counter = Counter::query()->find($found->counter_id);
+
+        if ($branch === null || $counter === null || ! $bills->allows($user, BillAccess::VIEW, $branch, $counter)) {
+            return null;
+        }
+
+        return ['kind' => $found instanceof SalesInvoice ? 'invoice' : 'credit_note', 'id' => $found->id, 'number' => $found->number];
     }
 }

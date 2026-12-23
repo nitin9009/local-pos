@@ -36,6 +36,8 @@ use App\Models\Party;
 use App\Models\PriceList;
 use App\Models\PriceListPrice;
 use App\Models\Role;
+use App\Models\SalesCreditNote;
+use App\Models\SalesInvoice;
 use App\Models\ShiftCashMove;
 use App\Models\SupportElevation;
 use App\Models\SupportSession;
@@ -143,6 +145,8 @@ class AppServiceProvider extends ServiceProvider
             'counter_shift' => CounterShift::class,
             'cleared_bill' => ClearedBill::class,
             'shift_cash_move' => ShiftCashMove::class,
+            'sales_invoice' => SalesInvoice::class,
+            'sales_credit_note' => SalesCreditNote::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

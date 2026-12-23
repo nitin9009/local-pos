@@ -4,11 +4,33 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (S8: bills and credit notes in the back office, ADR 0043)
+
+- **Bills** and **Credit notes** (Sales, in the menu), per branch, newest first, 50 a page:
+  - filters: days (today by default), counter, shift, document kind, payment or refund mode, a customer, and "flagged for review";
+  - the count and total of everything the filters find, and the notice of counter bills waiting to post;
+  - badges: "Exchange" on an exchange's new bill, "Partly returned" or "Returned", and the review flags: reported late, over the credit limit, sold at ₹0 cost (only for those who may see costs, with the day the cost was corrected), and on a credit note "Waiting for the buyer's ITC reversal";
+  - each credit note names the bill it was against and, for an exchange, the new bill it settled.
+- **The customer filter** finds a customer by phone or GSTIN in a POST, so the number stays out of the address bar and the server's logs. The list's address carries only the customer's ID.
+- **A bill's page and a credit note's page:** the document as it printed, the counter and who saved it, the shift (with its bills), the voucher (linked for those who read the books), the review flags, the credit notes against a bill, and an exchange's notes and new bill.
+- **Print a copy** at A4, A5, 80 mm or 58 mm:
+  - a tax invoice or invoice-cum-bill of supply as "Duplicate for transporter" (A4 or A5 only), "Triplicate for supplier" or "Copy";
+  - a bill of supply or a credit note as "Copy";
+  - every copy with the band "Reprint · printed <time>". The copy is recorded in the audit log before the print dialog opens, and the page shows how many were printed and when the last was.
+- **New permissions:** `sales.view` ("See bills and credit notes") and `sales.reprint` ("Print copies of bills and credit notes"), checked at the branch or counter. Admin, Manager and Accountant hold them in a new business; an Admin adds them to an existing Manager or Accountant role. Support access views bills but never prints a copy.
+- **Links to bills** from each closed shift on the Shifts page, from a sale's or return's voucher, and from new notices of a bill over the credit limit or a bill or credit note reported late.
+
+### Changed (S8)
+
+- A tax invoice or invoice-cum-bill of supply printed when saved at `/counter` is marked "Original for recipient" (CGST Rule 48), on the receipt and on the A4 or A5 copy. This is provisional until the CA answers question 13.
+- Each new bill and credit note saves the shop's display name, legal name, address and signatory as they were when it was saved. Copies of documents saved before this show today's details, marked "Shop details as they are today".
+
 ### Fixed (from S5-2's staging test, ADR 0042 §18)
 
 - A bill, or an exchange balance the customer pays, of ₹2,00,000 or more opens the payment panel with no mode chosen, not Cash. Choosing Cash, or a cash amount in a split that reaches the limit, shows the refusal at once, before Save.
 - The X and Z reports total cash moves by reason only where a reason has more than one move, under "Total by reason". A single pay-out no longer looks listed twice.
 - Petty expenses can't go to Depreciation or Discount given, which are never paid in cash, nor to any account the software posts to itself.
+
 ### Added (S5-2: shift reports, the Shifts page and pay-outs that post, ADR 0042 amendment)
 
 - **Pay out or in** from the drawer, with an amount and a note saying what it was for:

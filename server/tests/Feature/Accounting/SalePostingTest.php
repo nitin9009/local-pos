@@ -366,6 +366,7 @@ it('posts a credit sale to its customer, and flags one that takes them over thei
                 'number' => $invoice->number,
                 'company' => 'Asha Stores',
                 'party_id' => $meena->id,
+                'invoice_id' => $invoice->id,
                 'over_paise' => 5_000,
             ]);
 
@@ -531,6 +532,7 @@ it('posts a bill dated in a locked period on the first open day, reported late, 
         $notices = Notice::query()->where('kind', Notices::SALES_REPORTED_LATE)->get();
         expect($notices)->toHaveCount(2)
             ->and($notices[0]->data)->toEqual([
+                'invoice_id' => $invoice->id,
                 'number' => 'C1/26-27/00002',
                 'company' => 'Asha Stores',
                 'document_date' => '2026-12-03',

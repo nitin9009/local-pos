@@ -88,6 +88,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
         posted_at: '2026-12-01T10:30:00+05:30',
         reverses: null,
         reversal: null,
+        document: null,
         lines: [
             {
                 line_no: 1,
