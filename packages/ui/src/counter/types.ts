@@ -213,7 +213,8 @@ export type SavedInvoice = {
     id: string;
     number: string;
     bill: PreviewBill;
-    payments: PaymentInput[];
+    /** An exchange's payment names the credit note it was set against (W2b-2). */
+    payments: (PaymentInput & { credit_note_number?: string | null })[];
 };
 
 /**
@@ -276,6 +277,9 @@ export type CreditNoteLine = {
     per_unit: string;
     uqc: string;
     price_paise: number;
+    /** Before discounts, and its share of them (W2b-2): the line adds up. */
+    gross_paise: number;
+    discount_paise: number;
     tax_kind: string;
     rate: string;
     taxable_paise: number;
@@ -322,6 +326,8 @@ export type CreditNote = {
         total_paise: number;
     };
     refunds: { mode: string; amount_paise: number }[];
+    /** The bill an exchange's note was set against, else null. */
+    exchanged_for: string | null;
     signatory: string;
 };
 
@@ -352,6 +358,28 @@ export type ReturnSaveRequest = {
     lines: ReturnLineInput[];
     refunds: RefundInput[];
 };
+
+/**
+ * An exchange to save (W2b-2): the return, the new bill under `sale`, and
+ * the balance refunded or paid, or neither when even. `id` is the note's
+ * UUID, the exchange's one key; `bill_id` the new bill's, made with it.
+ */
+export type ExchangeSaveRequest = {
+    id: string;
+    bill_id: string;
+    invoice_id: string;
+    lines: ReturnLineInput[];
+    sale: Omit<SaveRequest, 'id' | 'payments' | 'party_id'>;
+    refunds: RefundInput[];
+    payments: PaymentInput[];
+};
+
+/** A saved exchange: the credit note, then the new bill. */
+export type SavedExchange = { note: SavedCreditNote; invoice: SavedInvoice };
+
+export type ExchangeSaveAnswer =
+    | { exchange: SavedExchange; errors: null }
+    | { exchange: null; errors: Record<string, string> };
 
 export type ReturnSaveAnswer =
     | { note: SavedCreditNote; errors: null }

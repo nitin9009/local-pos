@@ -4,17 +4,23 @@ import {
     signedThousandths,
 } from '../quantity';
 import type { UiText } from '../text';
+import { isKeptBill } from './bill';
+import type { KeptBill } from './bill';
 import type { ReturnBill, ReturnBillLine, ReturnLineInput } from './types';
 
 /**
  * An open return, kept in the tab while the session lasts (W2b-1): the
  * note's UUID, the bill's number and the quantities typed. Never the
- * customer: the bill is looked up again by its number.
+ * customer: the bill is looked up again by its number. An exchange
+ * (W2b-2) keeps the new bill too (its UUID, lines and discount), and
+ * whether it was open.
  */
 export type KeptReturn = {
     id: string;
     number: string;
     quantities: Record<string, string>;
+    exchanging?: boolean;
+    bill?: KeptBill | null;
 };
 
 /** Where an open return is kept: the web counter uses the tab's session storage. */
@@ -48,7 +54,10 @@ export function isKeptReturn(value: unknown): value is KeptReturn {
                 UUID.test(key) &&
                 typeof quantity === 'string' &&
                 quantity.length <= 20,
-        )
+        ) &&
+        (kept.exchanging === undefined ||
+            typeof kept.exchanging === 'boolean') &&
+        (kept.bill === undefined || kept.bill === null || isKeptBill(kept.bill))
     );
 }
 

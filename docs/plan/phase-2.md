@@ -66,7 +66,7 @@ From S3 on (Nitin, 22 Dec 2026):
 | S6 | Done: #110 (ADR 0038) |
 | S7 | In two parts (ADR 0039). S7a done (#111): signed batches, the per-device sequence, bills stored and numbered on receipt, the quarantine, PIN events, counter-created customers and the Devices page; then `accepted_through` on every push and pull, and the trial balance's notice of counter bills not yet posted. S7b, after S3 and S4: posting through them, which replaces S7a's waiting step |
 | W1 | Done: #113 (ADR 0035 §8), with the fixes from the staging tests in a second PR (ADR 0035 §9) |
-| W2b | In two parts. W2b-1 in review (ADR 0041 amendment of 23 Dec 2026): find the bill by number, choose what comes back, a preview that writes nothing, refund by mode with each cap and the return limit shown, ticks for UPI and card refunds, the credit note printed at 80 and 58 mm and in A4 and A5. W2b-2 next: exchanges |
+| W2b | In two parts. W2b-1 done (#132, ADR 0041 amendment of 23 Dec 2026): find the bill by number, choose what comes back, a preview that writes nothing, refund by mode with each cap and the return limit shown, ticks for UPI and card refunds, the credit note printed at 80 and 58 mm and in A4 and A5. W2b-2 in review (ADR 0041 amendment): exchanges with one balance panel, one save and one print job, and the W2b-1 fixes |
 | S5, S8 | After W2b, in that order |
 | C0 | Waiting for the hardware |
 | A1–A9 | Not started |

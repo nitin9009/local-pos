@@ -1,4 +1,4 @@
-import { EmptyState } from '@local-pos/ui';
+import { EmptyState, isNoLimit } from '@local-pos/ui';
 import { Form, Head, Link } from '@inertiajs/react';
 import { Lock, ShieldCheck, Users } from 'lucide-react';
 import FormErrors from '@/components/form-errors';
@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
-import { basisPointsToPercent, paiseToRupees } from '@/lib/limits';
+import { basisPointsToPercent } from '@/lib/limits';
+import { formatRupees } from '@/lib/money';
 import {
     archive,
     create as createRole,
@@ -63,14 +64,24 @@ export default function RolesIndex({
         const discount = basisPointsToPercent(
             Number(limits.max_discount_basis_points ?? 0),
         );
-        const returns = paiseToRupees(Number(limits.max_return_paise ?? 0));
+        // Shown with Indian grouping (₹2,000), as amounts are everywhere.
+        const returns = formatRupees(Number(limits.max_return_paise ?? 0));
+
+        const minutes = Number(limits.bill_edit_window_minutes ?? 0);
 
         return [
-            t('Discount up to :percent%', { percent: discount }),
-            t('Edit bills for :minutes minutes', {
-                minutes: Number(limits.bill_edit_window_minutes ?? 0),
-            }),
-            t('Returns up to ₹:amount', { amount: returns }),
+            isNoLimit(
+                'max_discount_basis_points',
+                Number(limits.max_discount_basis_points ?? 0),
+            )
+                ? t('Discount: No limit')
+                : t('Discount up to :percent%', { percent: discount }),
+            isNoLimit('bill_edit_window_minutes', minutes)
+                ? t('Edit bills: No limit')
+                : t('Edit bills for :minutes minutes', { minutes }),
+            isNoLimit('max_return_paise', Number(limits.max_return_paise ?? 0))
+                ? t('Returns: No limit')
+                : t('Returns up to ₹:amount', { amount: returns }),
             limits.see_cost_and_margin
                 ? t('Sees cost and margin')
                 : t('Doesn’t see cost or margin'),

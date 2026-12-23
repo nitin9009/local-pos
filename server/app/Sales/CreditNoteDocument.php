@@ -12,6 +12,7 @@ use App\Models\SalesCreditNote;
 use App\Models\SalesCreditNoteLine;
 use App\Models\SalesCreditNoteRefund;
 use App\Models\SalesInvoice;
+use App\Models\SalesInvoicePayment;
 use App\Models\Unit;
 use App\Settings\Settings;
 use App\Support\Decimal;
@@ -24,6 +25,9 @@ use App\Support\Decimal;
  * taxable value, rate and tax credited per rate; and the signatory. A
  * financial credit note says "GST can't be reduced"; one against a bill of
  * supply says so with the bill's number. W2b prints it.
+ *
+ * Each line shows its gross and its share of the discounts (W2b-2), so it
+ * adds up on paper; an exchange names the bill it was set against.
  */
 final readonly class CreditNoteDocument
 {
@@ -71,6 +75,10 @@ final readonly class CreditNoteDocument
         }
 
         $notes = [];
+        // An exchange's note is set against one new bill (ADR 0041 §9).
+        $exchangedFor = $note->exists && $note->refunds->contains('mode', SalesInvoicePayment::EXCHANGE)
+            ? SalesInvoice::query()->whereIn('id', SalesInvoicePayment::query()->where('credit_note_id', $note->id)->select('invoice_id'))->value('number')
+            : null;
 
         if ($note->after_cutoff) {
             $notes[] = (string) __('GST can’t be reduced: this credit note is after the time allowed by section 34(2) of the CGST Act.');
@@ -117,6 +125,8 @@ final readonly class CreditNoteDocument
                     'per_unit' => $unit === null ? $line->uqc_code : DefaultMasters::shownPerSymbol($unit->system_key, $unit->symbol),
                     'uqc' => $line->uqc_code,
                     'price_paise' => $line->unit_price_paise,
+                    'gross_paise' => $line->gross_paise,
+                    'discount_paise' => $line->line_discount_paise + $line->bill_discount_paise,
                     'tax_kind' => $line->tax_kind,
                     'rate' => Decimal::trim($line->tax_rate),
                     'taxable_paise' => $line->taxable_paise,
@@ -141,6 +151,7 @@ final readonly class CreditNoteDocument
                 'mode' => $refund->mode,
                 'amount_paise' => $refund->amount_paise,
             ])->all()),
+            'exchanged_for' => is_string($exchangedFor) ? $exchangedFor : null,
             'signatory' => trim((string) $this->settings->get('business.signatory_name', $branch)),
         ];
     }

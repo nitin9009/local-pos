@@ -103,6 +103,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::get('bill', [WebCounterReturnsController::class, 'bill'])->middleware('throttle:60,1')->name('bill');
                 Route::post('preview', [WebCounterReturnsController::class, 'preview'])->middleware('throttle:240,1')->name('preview');
                 Route::post('/', [WebCounterReturnsController::class, 'save'])->middleware('throttle:60,1')->name('store');
+                // W2b-2: an exchange makes a sale too, so the counter group's
+                // can:sales.bill holds here as well, and each action checks both
+                // at the counter.
+                Route::get('customer', [WebCounterReturnsController::class, 'customer'])->middleware('throttle:60,1')->name('customer');
+                Route::post('exchange', [WebCounterReturnsController::class, 'exchange'])->middleware('throttle:60,1')->name('exchange');
             });
         });
 

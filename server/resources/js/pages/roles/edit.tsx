@@ -1,3 +1,4 @@
+import { isNoLimit } from '@local-pos/ui';
 import { Head, Link, useForm } from '@inertiajs/react';
 import type { FormEvent } from 'react';
 import FormErrors from '@/components/form-errors';
@@ -7,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { tk, useTrans } from '@/lib/i18n';
+import { formatRupees } from '@/lib/money';
 import {
     basisPointsToPercent,
     paiseToRupees,
@@ -318,9 +320,16 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             id="discount-help"
                             className="text-xs text-muted-foreground"
                         >
-                            {t('Up to :value', {
-                                value: `${basisPointsToPercent(ceiling.max_discount_basis_points)}%`,
-                            })}
+                            {isNoLimit(
+                                'max_discount_basis_points',
+                                ceiling.max_discount_basis_points,
+                            )
+                                ? t('Up to :value. :value means no limit.', {
+                                      value: '100%',
+                                  })
+                                : t('Up to :value', {
+                                      value: `${basisPointsToPercent(ceiling.max_discount_basis_points)}%`,
+                                  })}
                         </p>
                         <InputError
                             id="discount-error"
@@ -356,9 +365,16 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             id="minutes-help"
                             className="text-xs text-muted-foreground"
                         >
-                            {t('Up to :value', {
-                                value: ceiling.bill_edit_window_minutes,
-                            })}
+                            {isNoLimit(
+                                'bill_edit_window_minutes',
+                                ceiling.bill_edit_window_minutes,
+                            )
+                                ? t('Up to :value. :value means no limit.', {
+                                      value: ceiling.bill_edit_window_minutes,
+                                  })
+                                : t('Up to :value', {
+                                      value: ceiling.bill_edit_window_minutes,
+                                  })}
                         </p>
                         <InputError
                             id="minutes-error"
@@ -392,9 +408,16 @@ export default function RoleEdit({ role, groups, limits, ceiling }: Props) {
                             id="returns-help"
                             className="text-xs text-muted-foreground"
                         >
-                            {t('Up to :value', {
-                                value: `₹${paiseToRupees(ceiling.max_return_paise)}`,
-                            })}
+                            {isNoLimit(
+                                'max_return_paise',
+                                ceiling.max_return_paise,
+                            )
+                                ? t('Up to :value. :value means no limit.', {
+                                      value: `₹${formatRupees(ceiling.max_return_paise)}`,
+                                  })
+                                : t('Up to :value', {
+                                      value: `₹${formatRupees(ceiling.max_return_paise)}`,
+                                  })}
                         </p>
                         <InputError
                             id="returns-error"

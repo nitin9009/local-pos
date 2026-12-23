@@ -2,6 +2,8 @@
 // Design tokens: ./tokens.css (imported by each app's stylesheet).
 export { cn } from './cn';
 export { EmptyState } from './empty-state';
+export { isNoLimit, NO_LIMIT } from './limits';
+export type { LimitKey } from './limits';
 export {
     balanceText,
     formatRupees,
@@ -20,6 +22,11 @@ export {
 export { englishText, tk, UiTextProvider, useUiText } from './text';
 export type { TextReplacements, UiText } from './text';
 export { BillingScreen, KeyHelp } from './counter/billing-screen';
+export type { ExchangeMode } from './counter/billing-screen';
+export { SavedExchangeView } from './counter/exchange';
+export type { ExchangePrint, ExchangeTools } from './counter/exchange';
+export { ReturnLimit, useRefundModes } from './counter/refund-modes';
+export type { RefundSource } from './counter/refund-modes';
 export {
     A5_COLUMNS,
     halfRate,
@@ -52,8 +59,9 @@ export {
     CreditNotePage,
     CreditNoteReceipt,
     REFUND_LABELS,
+    refundLine,
 } from './counter/credit-note';
-export { ReturnScreen } from './counter/returns-screen';
+export { refundSource, ReturnScreen } from './counter/returns-screen';
 export {
     isKeptReturn,
     quantityRefusal,
@@ -74,6 +82,8 @@ export type {
     CreditNote,
     CreditNoteLine,
     DocumentKind,
+    ExchangeSaveAnswer,
+    ExchangeSaveRequest,
     PreviewAnswer,
     PreviewBill,
     PreviewLine,
@@ -91,6 +101,7 @@ export type {
     ReturnSaveAnswer,
     ReturnSaveRequest,
     SavedCreditNote,
+    SavedExchange,
     SaveAnswer,
     SaveRequest,
     SavedInvoice,

@@ -431,7 +431,7 @@ it('saves, numbers and posts a bill, and answers a retry with the same invoice',
         // ₹200 including 18%: CGST and SGST each 200 × 9 ÷ 118, half up.
         ->and($first['bill']['totals']['cgst_paise'])->toBe(1_525)
         ->and($first['bill']['lines'][0]['name'])->toBe('Herbal shampoo')
-        ->and($first['payments'])->toBe([['mode' => 'cash', 'amount_paise' => 20_000, 'tendered_paise' => 50_000]]);
+        ->and($first['payments'])->toBe([['mode' => 'cash', 'amount_paise' => 20_000, 'tendered_paise' => 50_000, 'credit_note_number' => null]]);
 
     $this->context->run($this->tenant, function () use ($body) {
         $invoice = SalesInvoice::query()->findOrFail($body['id']);

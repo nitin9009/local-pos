@@ -143,6 +143,8 @@ function shirtNote(number: string | null = null): CreditNote {
                 per_unit: 'pc',
                 uqc: 'PCS',
                 price_paise: 79_900,
+                gross_paise: 79_900,
+                discount_paise: 3_995,
                 tax_kind: 'taxable',
                 rate: '5',
                 taxable_paise: 72_291,
@@ -176,6 +178,7 @@ function shirtNote(number: string | null = null): CreditNote {
         },
         refunds:
             number === null ? [] : [{ mode: 'cash', amount_paise: 75_900 }],
+        exchanged_for: null,
         signatory: 'For QA Stores',
     };
 }
@@ -354,7 +357,12 @@ describe('ReturnScreen', () => {
         expect(screen.getByText('SGST on 5%')).toBeTruthy();
         expect(screen.getByText('Taxable value')).toBeTruthy();
         expect(screen.getByText('Round off')).toBeTruthy();
-        expect(screen.getByText('Your return limit: ₹5,000')).toBeTruthy();
+        // The limit shows once, in the refund panel (fix 5 of W2b-2).
+        expect(screen.queryByText('Your return limit: ₹5,000')).toBeNull();
+        fireEvent.keyDown(window, { key: 'F9' });
+        expect(screen.getAllByText('Your return limit: ₹5,000')).toHaveLength(
+            1,
+        );
     });
 
     it('refuses more than is left under the line, without asking the server', async () => {
@@ -555,7 +563,7 @@ describe('ReturnScreen', () => {
             ).checked,
         ).toBe(true);
         expect(
-            screen.getByText('₹759 comes off QA Traders’s balance.'),
+            screen.getByText('₹759 comes off the balance of QA Traders.'),
         ).toBeTruthy();
         expect(await violations()).toEqual([]);
     });
@@ -656,6 +664,8 @@ describe('ReturnScreen', () => {
             id: NOTE_ID,
             number: 'WEB1/2627/00005',
             quantities: { [SHIRT]: '1' },
+            exchanging: false,
+            bill: null,
         });
     });
 

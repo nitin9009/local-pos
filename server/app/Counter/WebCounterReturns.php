@@ -139,7 +139,13 @@ final readonly class WebCounterReturns
      * An exchange (ADR 0041 §7): the credit note and the new bill, saved and
      * posted together. The smaller of the two totals is set against the
      * other; the rest is refunded by $refunds (the note is the larger) or
-     * paid by $payments (the bill is), never both.
+     * paid by $payments (the bill is), never both. An even exchange has
+     * neither: the two documents settle each other.
+     *
+     * The note's UUID is the exchange's one key (W2b-2): sent again, the
+     * pair comes back, the bill found through its exchange payment. The new
+     * bill names the returned bill's customer, or none for a walk-in. The
+     * return's own refusals come under "return.", apart from the new bill's.
      *
      * @param  list<Refund>  $refunds
      * @param  list<Payment>  $payments
@@ -156,20 +162,34 @@ final readonly class WebCounterReturns
         }
 
         $note = $this->saved($user, $return);
-        $invoice = SalesInvoice::query()->with(['lines', 'payments'])->find($sale->id);
 
-        if ($note !== null && $invoice !== null && $invoice->created_by === $user->id) {
-            return [$note, $invoice];
+        if ($note !== null) {
+            $invoice = SalesInvoice::query()->with(['lines', 'payments'])
+                ->whereIn('id', SalesInvoicePayment::query()->where('credit_note_id', $note->id)->select('invoice_id'))
+                ->first();
+
+            return $invoice !== null && $invoice->created_by === $user->id
+                ? [$note, $invoice]
+                : throw FieldErrors::of('id', (string) __('Part of this exchange was saved already, by someone else or on its own. Start a new exchange.'));
         }
 
-        if ($note !== null || $invoice !== null) {
+        if (SalesInvoice::query()->whereKey($sale->id)->exists()) {
             throw FieldErrors::of('id', (string) __('Part of this exchange was saved already, by someone else or on its own. Start a new exchange.'));
         }
 
         $limits = $this->limits($user, $return->counter);
 
         return $this->db->connection()->transaction(function () use ($user, $return, $sale, $refunds, $payments, $limits): array {
-            $credit = $this->returns->build($return, $limits);
+            try {
+                $credit = $this->returns->build($return, $limits);
+            } catch (FieldErrors $refused) {
+                throw new FieldErrors(array_combine(array_map(fn (string $field): string => 'return.'.$field, array_keys($refused->errors)), array_values($refused->errors)));
+            }
+
+            if ($sale->partyId !== $credit->invoice->party_id) {
+                throw FieldErrors::of('party_id', (string) __('An exchange bills the customer of the bill returned. To bill anyone else, take a return, then a new sale.'));
+            }
+
             $bill = $this->builder->build($sale);
             $set = min($credit->tax->totalPaise, $bill->tax->totalPaise);
 

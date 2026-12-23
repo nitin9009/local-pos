@@ -9,8 +9,12 @@ import {
 } from '@local-pos/ui';
 import type {
     BillKeeper,
+    CounterCustomer,
     CounterLookup,
     CustomerLookup,
+    ExchangeSaveAnswer,
+    ExchangeSaveRequest,
+    ExchangeTools,
     PreviewAnswer,
     PreviewRequest,
     ReturnBill,
@@ -43,6 +47,8 @@ import {
 import { store as saveRoute } from '@/routes/counter/invoices';
 import {
     bill as returnBillRoute,
+    customer as returnCustomerRoute,
+    exchange as returnExchangeRoute,
     preview as returnPreviewRoute,
     store as returnSaveRoute,
 } from '@/routes/counter/returns';
@@ -306,6 +312,59 @@ export default function CounterPage({
         [till?.id],
     );
 
+    // An exchange (W2b-2): the returned bill's customer, and the save of
+    // the credit note and the new bill together.
+    const customerOf = useCallback(
+        async (invoiceId: string): Promise<CounterCustomer | null> => {
+            const answer = await jsonCall<{ customer: CounterCustomer | null }>(
+                returnCustomerRoute.url({
+                    query: { counter: till?.id ?? '', invoice: invoiceId },
+                }),
+            );
+
+            return answer.data.customer;
+        },
+        [till?.id],
+    );
+    const saveExchange = useCallback(
+        async (request: ExchangeSaveRequest): Promise<ExchangeSaveAnswer> => {
+            const answer = await jsonCall<{
+                note?: SavedCreditNote;
+                invoice?: SavedInvoice;
+                errors?: Record<string, string | string[]>;
+            }>(returnExchangeRoute.url(), {
+                method: 'POST',
+                body: { counter_id: till?.id, ...request },
+                accept: [422],
+            });
+
+            return answer.data.note !== undefined &&
+                answer.data.invoice !== undefined
+                ? {
+                      exchange: {
+                          note: answer.data.note,
+                          invoice: answer.data.invoice,
+                      },
+                      errors: null,
+                  }
+                : {
+                      exchange: null,
+                      errors: firstReasons(answer.data.errors ?? {}),
+                  };
+        },
+        [till?.id],
+    );
+    const exchangeTools = useMemo(
+        (): ExchangeTools => ({
+            lookup,
+            preview,
+            upiQr,
+            customerOf,
+            save: saveExchange,
+        }),
+        [customerOf, lookup, preview, saveExchange, upiQr],
+    );
+
     const findCustomers = useCallback(
         async (search: string): Promise<CustomerLookup> => {
             const answer = await jsonCall<{
@@ -440,6 +499,7 @@ export default function CounterPage({
                                 keeper={returnKeeper}
                                 formatDate={formatDate}
                                 onClose={() => setReturning(false)}
+                                exchange={exchangeTools}
                             />
                         )}
                     </main>
