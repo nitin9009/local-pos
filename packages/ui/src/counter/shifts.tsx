@@ -1,0 +1,1358 @@
+import { useId, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import { cn } from '../cn';
+import { formatRupees, rupeesToPaise } from '../money';
+import { useUiText } from '../text';
+import { uuid7 } from '../uuid';
+import type {
+    AwaitingClose,
+    ClosedShift,
+    OpenShift,
+    ShiftAnswer,
+    ShiftCountRequest,
+    ShiftCountResult,
+    ShiftMove,
+    ShiftTools,
+    TillShift,
+} from './types';
+
+const field =
+    'h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const button =
+    'inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+const primary =
+    'inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+
+/** Notes counted one by one; coins as one amount (ADR 0042). */
+export const SHIFT_NOTES = [500, 200, 100, 50, 20, 10] as const;
+
+/** Fields the server names that aren't the form's own: shown as a message. */
+const GENERAL = ['counter_id', 'id', 'shift_id', 'recount_id'];
+
+type Errors = Record<string, string>;
+
+function FieldError({ id, text }: { id: string; text: string | undefined }) {
+    return text === undefined ? null : (
+        <p id={id} className="text-sm text-destructive">
+            {text}
+        </p>
+    );
+}
+
+/** The first general reason among the errors, if any. */
+function generalReason(errors: Errors | null): string | null {
+    if (errors === null) {
+        return null;
+    }
+
+    for (const key of GENERAL) {
+        if (errors[key] !== undefined) {
+            return errors[key];
+        }
+    }
+
+    return null;
+}
+
+/** A rupee amount typed: '' is null; anything not rupees is undefined. */
+function typedPaise(text: string): number | null | undefined {
+    if (text.trim() === '') {
+        return null;
+    }
+
+    return rupeesToPaise(text) ?? undefined;
+}
+
+/**
+ * The shift at a web counter (ADR 0042, S5-1), around the billing and
+ * return screens (`children`). With shifts required, they show only in an
+ * open shift the user holds: otherwise the user opens one, or takes over
+ * the one open. The holder moves cash to and from the safe and closes the
+ * shift with a count, blind by default. Those who approve shift closes see
+ * the counter's closes waiting for them.
+ */
+export function ShiftGate({
+    shift: initial,
+    tools,
+    formatDate,
+    formatDateTime,
+    openWork,
+    children,
+}: {
+    shift: TillShift;
+    tools: ShiftTools;
+    formatDate: (date: string) => string;
+    formatDateTime: (iso: string) => string;
+    /** Whether this tab has an open bill, return or exchange. */
+    openWork: () => boolean;
+    children: ReactNode;
+}) {
+    const { t } = useUiText();
+    const [shift, setShift] = useState(initial);
+    const [closing, setClosing] = useState(false);
+    const [closed, setClosed] = useState<ClosedShift | null>(null);
+    const [message, setMessage] = useState<string | null>(null);
+
+    const apply = (answer: ShiftAnswer): Errors | null => {
+        if (answer.shift !== null) {
+            setShift(answer.shift);
+        }
+
+        setMessage(generalReason(answer.errors));
+
+        return answer.errors;
+    };
+
+    if (closed !== null) {
+        return (
+            <ClosedView
+                closed={closed}
+                tools={tools}
+                onApproved={(answer) => {
+                    apply(answer);
+
+                    if (answer.errors === null) {
+                        setClosed({ ...closed, needs_approval: false });
+                        setMessage(t('The close was approved.'));
+                    }
+                }}
+                message={message}
+                onDone={() => {
+                    setClosed(null);
+                    setMessage(null);
+                }}
+            />
+        );
+    }
+
+    if (closing && shift.open !== null) {
+        return (
+            <CloseShiftPanel
+                open={shift.open}
+                tools={tools}
+                onBack={() => setClosing(false)}
+                onClosed={(answer) => {
+                    apply(answer);
+
+                    if (answer.closed !== null) {
+                        setClosing(false);
+                        setClosed(answer.closed);
+                    }
+
+                    return answer.errors;
+                }}
+            />
+        );
+    }
+
+    const open = shift.open;
+    const mine = open?.held_by_me ?? false;
+    const bills = !shift.required || mine;
+
+    return (
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <p role="status" className="text-sm empty:hidden">
+                {message}
+            </p>
+            {open !== null && mine && (
+                <ShiftBar
+                    open={open}
+                    tools={tools}
+                    formatDate={formatDate}
+                    formatDateTime={formatDateTime}
+                    apply={apply}
+                    onClose={() => {
+                        if (openWork()) {
+                            setMessage(
+                                t('Finish or clear the open bill first.'),
+                            );
+
+                            return;
+                        }
+
+                        setMessage(null);
+                        setClosing(true);
+                    }}
+                />
+            )}
+            {open !== null && !mine && (
+                <TakeOver
+                    open={open}
+                    mayOwn={shift.may_own}
+                    required={shift.required}
+                    tools={tools}
+                    formatDateTime={formatDateTime}
+                    apply={apply}
+                />
+            )}
+            {open === null &&
+                (shift.may_own ? (
+                    <OpenShiftForm
+                        required={shift.required}
+                        tools={tools}
+                        apply={apply}
+                    />
+                ) : (
+                    shift.required && (
+                        <p className="rounded-md border border-border p-4 text-sm">
+                            {t(
+                                'No shift is open at this counter. Ask someone who may open shifts to open one.',
+                            )}
+                        </p>
+                    )
+                ))}
+            {shift.awaiting.length > 0 && (
+                <Approvals
+                    awaiting={shift.awaiting}
+                    tools={tools}
+                    formatDate={formatDate}
+                    formatDateTime={formatDateTime}
+                    apply={apply}
+                />
+            )}
+            {bills && children}
+        </div>
+    );
+}
+
+function OpenShiftForm({
+    required,
+    tools,
+    apply,
+}: {
+    required: boolean;
+    tools: ShiftTools;
+    apply: (answer: ShiftAnswer) => Errors | null;
+}) {
+    const { t } = useUiText();
+    const ids = useId();
+    // Made once: a retry opens the same shift.
+    const [id] = useState(() => uuid7());
+    const [floatText, setFloatText] = useState('');
+    const [error, setError] = useState<string | undefined>(undefined);
+    const [busy, setBusy] = useState(false);
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        const paise = typedPaise(floatText);
+
+        if (paise === undefined || paise === null) {
+            setError(t('Type the float as an amount, 0 or more.'));
+
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            const errors = apply(await tools.open(id, paise));
+            setError(errors?.float_paise);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <form
+            onSubmit={(event) => void submit(event)}
+            className="flex flex-col gap-2 rounded-md border border-border p-4"
+            aria-labelledby={`${ids}-title`}
+        >
+            <h2 id={`${ids}-title`} className="text-base font-medium">
+                {required
+                    ? t('Open a shift to start billing')
+                    : t('Open a shift')}
+            </h2>
+            <label htmlFor={`${ids}-float`} className="text-sm font-medium">
+                {t('Float in the drawer (₹)')}
+            </label>
+            <div className="flex max-w-md gap-2">
+                <input
+                    id={`${ids}-float`}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    autoFocus={required}
+                    className={field}
+                    value={floatText}
+                    aria-invalid={error !== undefined}
+                    aria-describedby={cn(
+                        `${ids}-float-hint`,
+                        error !== undefined && `${ids}-float-error`,
+                    )}
+                    onChange={(event) => setFloatText(event.target.value)}
+                />
+                <button type="submit" className={primary} disabled={busy}>
+                    {t('Open the shift')}
+                </button>
+            </div>
+            <p
+                id={`${ids}-float-hint`}
+                className="text-xs text-muted-foreground"
+            >
+                {t('The cash you start with, counted. Type 0 for none.')}
+            </p>
+            <FieldError id={`${ids}-float-error`} text={error} />
+        </form>
+    );
+}
+
+function TakeOver({
+    open,
+    mayOwn,
+    required,
+    tools,
+    formatDateTime,
+    apply,
+}: {
+    open: OpenShift;
+    mayOwn: boolean;
+    required: boolean;
+    tools: ShiftTools;
+    formatDateTime: (iso: string) => string;
+    apply: (answer: ShiftAnswer) => Errors | null;
+}) {
+    const { t } = useUiText();
+    const ids = useId();
+    const [countText, setCountText] = useState('');
+    const [error, setError] = useState<string | undefined>(undefined);
+    const [busy, setBusy] = useState(false);
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        const paise = typedPaise(countText);
+
+        if (paise === undefined) {
+            setError(
+                t('Type the cash counted as an amount, or leave it empty.'),
+            );
+
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            const errors = apply(await tools.takeOver(paise));
+            setError(errors?.counted_paise);
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const about = t(
+        'A shift opened by :opener on :opened is open here, held by :holder.',
+        {
+            opener: open.opened_by,
+            opened: formatDateTime(open.opened_at),
+            holder: open.holder,
+        },
+    );
+
+    if (!mayOwn) {
+        return (
+            <p className="rounded-md border border-border p-4 text-sm">
+                {about}{' '}
+                {required
+                    ? t(
+                          'You can’t take over shifts here, so you can’t bill here until it is closed.',
+                      )
+                    : t('You can’t take over shifts here.')}
+            </p>
+        );
+    }
+
+    return (
+        <form
+            onSubmit={(event) => void submit(event)}
+            className="flex flex-col gap-2 rounded-md border border-border p-4"
+            aria-labelledby={`${ids}-title`}
+        >
+            <h2 id={`${ids}-title`} className="text-base font-medium">
+                {t('Take over the shift')}
+            </h2>
+            <p className="text-sm">{about}</p>
+            <label htmlFor={`${ids}-count`} className="text-sm font-medium">
+                {t('Cash counted in the drawer (₹, optional)')}
+            </label>
+            <div className="flex max-w-md gap-2">
+                <input
+                    id={`${ids}-count`}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    autoFocus={required}
+                    className={field}
+                    value={countText}
+                    aria-invalid={error !== undefined}
+                    aria-describedby={cn(
+                        `${ids}-count-hint`,
+                        error !== undefined && `${ids}-count-error`,
+                    )}
+                    onChange={(event) => setCountText(event.target.value)}
+                />
+                <button type="submit" className={primary} disabled={busy}>
+                    {t('Take over')}
+                </button>
+            </div>
+            <p
+                id={`${ids}-count-hint`}
+                className="text-xs text-muted-foreground"
+            >
+                {t(
+                    'Recorded with the shift, never posted. The shift stays open; bills from now on are yours.',
+                )}
+            </p>
+            <FieldError id={`${ids}-count-error`} text={error} />
+        </form>
+    );
+}
+
+function ShiftBar({
+    open,
+    tools,
+    formatDate,
+    formatDateTime,
+    apply,
+    onClose,
+}: {
+    open: OpenShift;
+    tools: ShiftTools;
+    formatDate: (date: string) => string;
+    formatDateTime: (iso: string) => string;
+    apply: (answer: ShiftAnswer) => Errors | null;
+    onClose: () => void;
+}) {
+    const { t } = useUiText();
+    const [moving, setMoving] = useState<'safe_drop' | 'safe_change' | null>(
+        null,
+    );
+
+    return (
+        <section
+            aria-label={t('Shift')}
+            className="flex flex-col gap-2 rounded-md border border-border p-3 print:hidden"
+        >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <p className="text-sm">
+                    {t('Shift of :date, opened :opened · float ₹:float', {
+                        date: formatDate(open.business_date),
+                        opened: formatDateTime(open.opened_at),
+                        float: formatRupees(open.float_paise),
+                    })}
+                </p>
+                {open.expected !== null && (
+                    <p className="text-sm">
+                        {t('Expected in the drawer: ₹:amount', {
+                            amount: formatRupees(open.expected.cash_paise),
+                        })}
+                    </p>
+                )}
+                <div className="ml-auto flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        className={button}
+                        aria-expanded={moving === 'safe_drop'}
+                        onClick={() =>
+                            setMoving(
+                                moving === 'safe_drop' ? null : 'safe_drop',
+                            )
+                        }
+                    >
+                        {t('Cash to the safe')}
+                    </button>
+                    <button
+                        type="button"
+                        className={button}
+                        aria-expanded={moving === 'safe_change'}
+                        onClick={() =>
+                            setMoving(
+                                moving === 'safe_change' ? null : 'safe_change',
+                            )
+                        }
+                    >
+                        {t('Change from the safe')}
+                    </button>
+                    <button type="button" className={primary} onClick={onClose}>
+                        {t('Close the shift')}
+                    </button>
+                </div>
+            </div>
+            {moving !== null && (
+                <CashMoveForm
+                    key={moving}
+                    reason={moving}
+                    tools={tools}
+                    apply={apply}
+                    onDone={() => setMoving(null)}
+                />
+            )}
+            {open.moves.length > 0 && (
+                <MoveList
+                    moves={open.moves}
+                    tools={tools}
+                    formatDateTime={formatDateTime}
+                    apply={apply}
+                />
+            )}
+        </section>
+    );
+}
+
+function CashMoveForm({
+    reason,
+    tools,
+    apply,
+    onDone,
+}: {
+    reason: 'safe_drop' | 'safe_change';
+    tools: ShiftTools;
+    apply: (answer: ShiftAnswer) => Errors | null;
+    onDone: () => void;
+}) {
+    const { t } = useUiText();
+    const ids = useId();
+    const [id] = useState(() => uuid7());
+    const [amountText, setAmountText] = useState('');
+    const [note, setNote] = useState('');
+    const [errors, setErrors] = useState<Errors>({});
+    const [busy, setBusy] = useState(false);
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        const paise = typedPaise(amountText);
+
+        if (paise === undefined || paise === null || paise < 1) {
+            setErrors({ amount_paise: t('Type an amount above nil.') });
+
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            const refused = apply(
+                await tools.moveCash({
+                    id,
+                    reason,
+                    amount_paise: paise,
+                    note: note.trim() === '' ? null : note.trim(),
+                }),
+            );
+
+            if (refused === null) {
+                onDone();
+            } else {
+                setErrors(refused);
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <form
+            onSubmit={(event) => void submit(event)}
+            className="flex flex-wrap items-end gap-2"
+            aria-label={
+                reason === 'safe_drop'
+                    ? t('Cash to the safe')
+                    : t('Change from the safe')
+            }
+        >
+            <div className="flex flex-col gap-1">
+                <label
+                    htmlFor={`${ids}-amount`}
+                    className="text-sm font-medium"
+                >
+                    {t('Amount (₹)')}
+                </label>
+                <input
+                    id={`${ids}-amount`}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    autoFocus
+                    className={cn(field, 'w-40')}
+                    value={amountText}
+                    aria-invalid={errors.amount_paise !== undefined}
+                    aria-describedby={
+                        errors.amount_paise !== undefined
+                            ? `${ids}-amount-error`
+                            : undefined
+                    }
+                    onChange={(event) => setAmountText(event.target.value)}
+                />
+                <FieldError
+                    id={`${ids}-amount-error`}
+                    text={errors.amount_paise}
+                />
+            </div>
+            <div className="flex min-w-48 flex-1 flex-col gap-1">
+                <label htmlFor={`${ids}-note`} className="text-sm font-medium">
+                    {t('Note (optional)')}
+                </label>
+                <input
+                    id={`${ids}-note`}
+                    autoComplete="off"
+                    maxLength={200}
+                    className={field}
+                    value={note}
+                    aria-invalid={errors.note !== undefined}
+                    aria-describedby={
+                        errors.note !== undefined
+                            ? `${ids}-note-error`
+                            : undefined
+                    }
+                    onChange={(event) => setNote(event.target.value)}
+                />
+                <FieldError id={`${ids}-note-error`} text={errors.note} />
+            </div>
+            <button type="submit" className={primary} disabled={busy}>
+                {t('Record')}
+            </button>
+            <button type="button" className={button} onClick={onDone}>
+                {t('Cancel')}
+            </button>
+        </form>
+    );
+}
+
+function moveLabel(move: ShiftMove, t: (text: string) => string): string {
+    if (move.reason === 'safe_drop') {
+        return t('Cash to the safe');
+    }
+
+    if (move.reason === 'safe_change') {
+        return t('Change from the safe');
+    }
+
+    return move.direction === 'in'
+        ? t('Correction, back into the drawer')
+        : t('Correction, out of the drawer');
+}
+
+function MoveList({
+    moves,
+    tools,
+    formatDateTime,
+    apply,
+}: {
+    moves: ShiftMove[];
+    tools: ShiftTools;
+    formatDateTime: (iso: string) => string;
+    apply: (answer: ShiftAnswer) => Errors | null;
+}) {
+    const { t } = useUiText();
+    const [confirming, setConfirming] = useState<string | null>(null);
+    // One UUID per correction asked for: a retry records it once.
+    const correctionIds = useRef(new Map<string, string>());
+    const [busy, setBusy] = useState(false);
+
+    const correct = async (move: ShiftMove) => {
+        const id = correctionIds.current.get(move.id) ?? uuid7();
+        correctionIds.current.set(move.id, id);
+        setBusy(true);
+
+        try {
+            if (
+                apply(await tools.moveCash({ id, corrects_id: move.id })) ===
+                null
+            ) {
+                setConfirming(null);
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <ul
+            aria-label={t('Cash moves in this shift')}
+            className="flex flex-col gap-1"
+        >
+            {moves.map((move) => (
+                <li
+                    key={move.id}
+                    className="flex flex-wrap items-center gap-2 text-sm"
+                >
+                    <span>
+                        {t(':what ₹:amount, :when', {
+                            what: moveLabel(move, t),
+                            amount: formatRupees(move.amount_paise),
+                            when: formatDateTime(move.moved_at),
+                        })}
+                        {move.note !== null && ` · ${move.note}`}
+                    </span>
+                    {move.correctable &&
+                        (confirming === move.id ? (
+                            <span className="flex flex-wrap items-center gap-2">
+                                <span>
+                                    {t('Record the opposite move to undo it?')}
+                                </span>
+                                <button
+                                    type="button"
+                                    className={button}
+                                    disabled={busy}
+                                    onClick={() => void correct(move)}
+                                >
+                                    {t('Yes, undo it')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className={button}
+                                    onClick={() => setConfirming(null)}
+                                >
+                                    {t('No')}
+                                </button>
+                            </span>
+                        ) : (
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={() => setConfirming(move.id)}
+                            >
+                                {t('Undo')}
+                            </button>
+                        ))}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+/**
+ * A count: one amount, or notes by count and coins; and, if typed, what
+ * the UPI app and the card machine say. `collect()` gives the request, or
+ * null with the reasons shown under their fields.
+ */
+function useCountFields(label: string): {
+    fields: ReactNode;
+    collect: (id: string) => ShiftCountRequest | null;
+    show: (errors: Errors) => void;
+} {
+    const { t } = useUiText();
+    const ids = useId();
+    const [byNotes, setByNotes] = useState(false);
+    const [cashText, setCashText] = useState('');
+    const [notes, setNotes] = useState<Record<string, string>>({});
+    const [coinsText, setCoinsText] = useState('');
+    const [upiText, setUpiText] = useState('');
+    const [cardText, setCardText] = useState('');
+    const [errors, setErrors] = useState<Errors>({});
+
+    const counted = (): number | null => {
+        let total = 0;
+
+        for (const note of SHIFT_NOTES) {
+            const text = (notes[String(note)] ?? '').trim();
+
+            if (text === '') {
+                continue;
+            }
+
+            if (!/^\d{1,6}$/.test(text)) {
+                return null;
+            }
+
+            total += Number(text) * note * 100;
+        }
+
+        const coins = typedPaise(coinsText);
+
+        return coins === undefined ? null : total + (coins ?? 0);
+    };
+    const total = byNotes ? counted() : null;
+
+    const collect = (id: string): ShiftCountRequest | null => {
+        const found: Errors = {};
+        const request: ShiftCountRequest = { id };
+
+        if (byNotes) {
+            const byNote: Record<string, number> = {};
+
+            for (const note of SHIFT_NOTES) {
+                const text = (notes[String(note)] ?? '').trim();
+
+                if (text !== '' && !/^\d{1,6}$/.test(text)) {
+                    found[`notes.${note}`] = t(
+                        'Type how many notes, 0 or more.',
+                    );
+                }
+
+                byNote[String(note)] = text === '' ? 0 : Number(text);
+            }
+
+            const coins = typedPaise(coinsText);
+
+            if (coins === undefined) {
+                found.coins_paise = t(
+                    'Type the coins as an amount, 0 or more.',
+                );
+            }
+
+            request.notes = byNote;
+            request.coins_paise = coins ?? 0;
+        } else {
+            const cash = typedPaise(cashText);
+
+            if (cash === undefined || cash === null) {
+                found.cash_paise = t(
+                    'Type the cash counted as an amount, 0 or more.',
+                );
+            } else {
+                request.cash_paise = cash;
+            }
+        }
+
+        const upi = typedPaise(upiText);
+        const card = typedPaise(cardText);
+
+        if (upi === undefined) {
+            found.upi_paise = t(
+                'Type the machine’s total as an amount, 0 or more, or leave it empty.',
+            );
+        }
+
+        if (card === undefined) {
+            found.card_paise = t(
+                'Type the machine’s total as an amount, 0 or more, or leave it empty.',
+            );
+        }
+
+        request.upi_paise = upi ?? null;
+        request.card_paise = card ?? null;
+        setErrors(found);
+
+        if (Object.keys(found).length > 0) {
+            focusFirst(ids, Object.keys(found));
+
+            return null;
+        }
+
+        return request;
+    };
+
+    const show = (refused: Errors) => {
+        setErrors(refused);
+        focusFirst(ids, Object.keys(refused));
+    };
+
+    const amountField = (
+        key: string,
+        labelText: string,
+        value: string,
+        onChange: (value: string) => void,
+        hint?: string,
+    ) => (
+        <div className="flex flex-col gap-1">
+            <label htmlFor={`${ids}-${key}`} className="text-sm font-medium">
+                {labelText}
+            </label>
+            <input
+                id={`${ids}-${key}`}
+                inputMode="decimal"
+                autoComplete="off"
+                className={cn(field, 'w-48')}
+                value={value}
+                aria-invalid={errors[key] !== undefined}
+                aria-describedby={cn(
+                    hint !== undefined && `${ids}-${key}-hint`,
+                    errors[key] !== undefined && `${ids}-${key}-error`,
+                )}
+                onChange={(event) => onChange(event.target.value)}
+            />
+            {hint !== undefined && (
+                <p
+                    id={`${ids}-${key}-hint`}
+                    className="text-xs text-muted-foreground"
+                >
+                    {hint}
+                </p>
+            )}
+            <FieldError id={`${ids}-${key}-error`} text={errors[key]} />
+        </div>
+    );
+
+    const fields = (
+        <fieldset className="flex flex-col gap-3">
+            <legend className="text-sm font-medium">{label}</legend>
+            <label className="flex items-center gap-2 text-sm">
+                <input
+                    type="checkbox"
+                    checked={byNotes}
+                    onChange={(event) => setByNotes(event.target.checked)}
+                />
+                {t('Count by notes and coins')}
+            </label>
+            {byNotes ? (
+                <div className="flex flex-wrap gap-3">
+                    {SHIFT_NOTES.map((note) => {
+                        const key = `notes.${note}`;
+
+                        return (
+                            <div key={note} className="flex flex-col gap-1">
+                                <label
+                                    htmlFor={`${ids}-${key}`}
+                                    className="text-sm font-medium"
+                                >
+                                    {t('₹:note notes', { note })}
+                                </label>
+                                <input
+                                    id={`${ids}-${key}`}
+                                    inputMode="numeric"
+                                    autoComplete="off"
+                                    className={cn(field, 'w-24')}
+                                    value={notes[String(note)] ?? ''}
+                                    aria-invalid={errors[key] !== undefined}
+                                    aria-describedby={
+                                        errors[key] !== undefined
+                                            ? `${ids}-${key}-error`
+                                            : undefined
+                                    }
+                                    onChange={(event) =>
+                                        setNotes({
+                                            ...notes,
+                                            [String(note)]: event.target.value,
+                                        })
+                                    }
+                                />
+                                <FieldError
+                                    id={`${ids}-${key}-error`}
+                                    text={errors[key]}
+                                />
+                            </div>
+                        );
+                    })}
+                    {amountField(
+                        'coins_paise',
+                        t('Coins (₹)'),
+                        coinsText,
+                        setCoinsText,
+                    )}
+                    <p className="basis-full text-sm" aria-live="polite">
+                        {total === null
+                            ? t('Check the counts above.')
+                            : t('Cash counted: ₹:amount', {
+                                  amount: formatRupees(total),
+                              })}
+                    </p>
+                </div>
+            ) : (
+                amountField(
+                    'cash_paise',
+                    t('Cash counted (₹)'),
+                    cashText,
+                    setCashText,
+                )
+            )}
+            <div className="flex flex-wrap gap-3">
+                {amountField(
+                    'upi_paise',
+                    t('UPI app’s total (₹, optional)'),
+                    upiText,
+                    setUpiText,
+                    t('What the UPI app shows for this shift.'),
+                )}
+                {amountField(
+                    'card_paise',
+                    t('Card machine’s total (₹, optional)'),
+                    cardText,
+                    setCardText,
+                    t('What the card machine’s report shows.'),
+                )}
+            </div>
+        </fieldset>
+    );
+
+    return { fields, collect, show };
+}
+
+function focusFirst(ids: string, keys: string[]) {
+    for (const key of keys) {
+        const element = document.getElementById(`${ids}-${key}`);
+
+        if (element !== null) {
+            element.focus();
+
+            return;
+        }
+    }
+}
+
+function CloseShiftPanel({
+    open,
+    tools,
+    onBack,
+    onClosed,
+}: {
+    open: OpenShift;
+    tools: ShiftTools;
+    onBack: () => void;
+    onClosed: (
+        answer: ShiftAnswer & { closed: ClosedShift | null },
+    ) => Errors | null;
+}) {
+    const { t } = useUiText();
+    const ids = useId();
+    const [id] = useState(() => uuid7());
+    const count = useCountFields(t('What is in the drawer'));
+    const [busy, setBusy] = useState(false);
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+        const request = count.collect(id);
+
+        if (request === null) {
+            return;
+        }
+
+        setBusy(true);
+
+        try {
+            const refused = onClosed(await tools.close(request));
+
+            if (refused !== null) {
+                count.show(refused);
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <form
+            onSubmit={(event) => void submit(event)}
+            className="mx-auto flex w-full max-w-3xl flex-col gap-4"
+            aria-labelledby={`${ids}-title`}
+        >
+            <h2 id={`${ids}-title`} className="text-lg font-semibold">
+                {t('Close the shift')}
+            </h2>
+            {open.expected === null ? (
+                <p className="text-sm">
+                    {t(
+                        'Count the cash in the drawer, then save. What was expected shows once your count is saved.',
+                    )}
+                </p>
+            ) : (
+                <p className="text-sm">
+                    {t('Expected in the drawer: ₹:amount', {
+                        amount: formatRupees(open.expected.cash_paise),
+                    })}
+                </p>
+            )}
+            {count.fields}
+            <div className="flex flex-wrap gap-2">
+                <button type="submit" className={primary} disabled={busy}>
+                    {t('Save the count and close')}
+                </button>
+                <button type="button" className={button} onClick={onBack}>
+                    {t('Back to billing')}
+                </button>
+            </div>
+        </form>
+    );
+}
+
+/** "Cash short by ₹10", "Cash over by ₹10" or "The cash matches." */
+function differenceText(
+    paise: number,
+    t: (text: string, replace?: Record<string, string | number>) => string,
+): string {
+    if (paise === 0) {
+        return t('The cash matches what was expected.');
+    }
+
+    return paise < 0
+        ? t('Cash short by ₹:amount', { amount: formatRupees(-paise) })
+        : t('Cash over by ₹:amount', { amount: formatRupees(paise) });
+}
+
+/** Counted against expected, by mode. */
+function CountTable({ count }: { count: ShiftCountResult }) {
+    const { t } = useUiText();
+    const counted = (paise: number | null) =>
+        paise === null ? t('Not typed') : `₹${formatRupees(paise)}`;
+
+    return (
+        <table className="w-full max-w-xl text-sm">
+            <thead>
+                <tr className="border-b border-border text-left">
+                    <th scope="col" className="py-1">
+                        {t('Mode')}
+                    </th>
+                    <th scope="col" className="py-1 text-right">
+                        {t('Counted')}
+                    </th>
+                    <th scope="col" className="py-1 text-right">
+                        {t('Expected')}
+                    </th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <th scope="row" className="py-1 text-left font-normal">
+                        {t('Cash')}
+                    </th>
+                    <td className="py-1 text-right">
+                        {counted(count.cash_paise)}
+                    </td>
+                    <td className="py-1 text-right">
+                        ₹{formatRupees(count.expected.cash_paise)}
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row" className="py-1 text-left font-normal">
+                        {t('UPI')}
+                    </th>
+                    <td className="py-1 text-right">
+                        {counted(count.upi_paise)}
+                    </td>
+                    <td className="py-1 text-right">
+                        ₹{formatRupees(count.expected.upi_paise)}
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row" className="py-1 text-left font-normal">
+                        {t('Card')}
+                    </th>
+                    <td className="py-1 text-right">
+                        {counted(count.card_paise)}
+                    </td>
+                    <td className="py-1 text-right">
+                        ₹{formatRupees(count.expected.card_paise)}
+                    </td>
+                </tr>
+                <tr>
+                    <th scope="row" className="py-1 text-left font-normal">
+                        {t('Credit (pay later)')}
+                    </th>
+                    <td className="py-1 text-right">{t('Not counted')}</td>
+                    <td className="py-1 text-right">
+                        ₹{formatRupees(count.expected.credit_paise)}
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    );
+}
+
+function ClosedView({
+    closed,
+    tools,
+    message,
+    onApproved,
+    onDone,
+}: {
+    closed: ClosedShift;
+    tools: ShiftTools;
+    message: string | null;
+    onApproved: (answer: ShiftAnswer) => void;
+    onDone: () => void;
+}) {
+    const { t } = useUiText();
+    const [busy, setBusy] = useState(false);
+
+    return (
+        <section
+            aria-label={t('Shift closed')}
+            className="mx-auto flex w-full max-w-3xl flex-col gap-3"
+        >
+            <h2 className="text-lg font-semibold">{t('Shift closed')}</h2>
+            <p role="status" className="text-base font-medium">
+                {differenceText(closed.difference_paise, t)}
+            </p>
+            <CountTable count={closed} />
+            {closed.needs_approval ? (
+                <p className="text-sm">
+                    {t(
+                        'The difference is more than this counter allows, so the close waits for someone who approves shift closes. Nothing is posted until then.',
+                    )}
+                </p>
+            ) : (
+                closed.voucher_number !== null && (
+                    <p className="text-sm">
+                        {t('The difference is posted as :number.', {
+                            number: closed.voucher_number,
+                        })}
+                    </p>
+                )
+            )}
+            {closed.needs_approval && closed.may_approve_self && (
+                <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+                    <p className="text-sm">
+                        {t(
+                            'Nobody else approves shift closes at this branch, so you may approve your own. It is recorded as approved by the person who closed it.',
+                        )}
+                    </p>
+                    <button
+                        type="button"
+                        className={cn(primary, 'self-start')}
+                        disabled={busy}
+                        onClick={() => {
+                            setBusy(true);
+                            void tools
+                                .approve(closed.shift_id, null)
+                                .then(onApproved)
+                                .finally(() => setBusy(false));
+                        }}
+                    >
+                        {t('Approve it yourself')}
+                    </button>
+                </div>
+            )}
+            <p className="text-sm empty:hidden">{message}</p>
+            <button
+                type="button"
+                className={cn(button, 'self-start')}
+                onClick={onDone}
+                autoFocus
+            >
+                {t('Done')}
+            </button>
+        </section>
+    );
+}
+
+function Approvals({
+    awaiting,
+    tools,
+    formatDate,
+    formatDateTime,
+    apply,
+}: {
+    awaiting: AwaitingClose[];
+    tools: ShiftTools;
+    formatDate: (date: string) => string;
+    formatDateTime: (iso: string) => string;
+    apply: (answer: ShiftAnswer) => Errors | null;
+}) {
+    const { t } = useUiText();
+
+    return (
+        <section
+            aria-label={t('Closes waiting for approval')}
+            className="flex flex-col gap-3 rounded-md border border-border p-3 print:hidden"
+        >
+            <h2 className="text-base font-medium">
+                {t('Closes waiting for approval')}
+            </h2>
+            {awaiting.map((close) => (
+                <ApprovalItem
+                    key={close.shift_id}
+                    close={close}
+                    tools={tools}
+                    formatDate={formatDate}
+                    formatDateTime={formatDateTime}
+                    apply={apply}
+                />
+            ))}
+        </section>
+    );
+}
+
+function ApprovalItem({
+    close,
+    tools,
+    formatDate,
+    formatDateTime,
+    apply,
+}: {
+    close: AwaitingClose;
+    tools: ShiftTools;
+    formatDate: (date: string) => string;
+    formatDateTime: (iso: string) => string;
+    apply: (answer: ShiftAnswer) => Errors | null;
+}) {
+    const { t } = useUiText();
+    const [recounting, setRecounting] = useState(false);
+    const [id] = useState(() => uuid7());
+    const recount = useCountFields(t('Counted again'));
+    const [busy, setBusy] = useState(false);
+
+    const approve = async (event: FormEvent) => {
+        event.preventDefault();
+        let request: ShiftCountRequest | null = null;
+
+        if (recounting) {
+            request = recount.collect(id);
+
+            if (request === null) {
+                return;
+            }
+        }
+
+        setBusy(true);
+
+        try {
+            const refused = apply(await tools.approve(close.shift_id, request));
+
+            if (refused !== null && recounting) {
+                recount.show(
+                    Object.fromEntries(
+                        Object.entries(refused).map(([key, reason]) => [
+                            key.replace(/^recount\./, ''),
+                            reason,
+                        ]),
+                    ),
+                );
+            }
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <form
+            onSubmit={(event) => void approve(event)}
+            className="flex flex-col gap-2 border-t border-border pt-3 first-of-type:border-t-0 first-of-type:pt-0"
+            aria-label={t('Shift of :date, closed by :name', {
+                date: formatDate(close.business_date),
+                name: close.closed_by,
+            })}
+        >
+            <p className="text-sm">
+                {t('Shift of :date, closed :closed by :name.', {
+                    date: formatDate(close.business_date),
+                    closed: formatDateTime(close.closed_at),
+                    name: close.closed_by,
+                })}{' '}
+                <strong>{differenceText(close.difference_paise, t)}</strong>
+            </p>
+            <CountTable count={close} />
+            {close.may_approve ? (
+                <>
+                    <label className="flex items-center gap-2 text-sm">
+                        <input
+                            type="checkbox"
+                            checked={recounting}
+                            onChange={(event) =>
+                                setRecounting(event.target.checked)
+                            }
+                        />
+                        {t('I counted the cash again')}
+                    </label>
+                    {recounting && recount.fields}
+                    {close.closed_by_me && (
+                        <p className="text-sm">
+                            {t(
+                                'Nobody else approves shift closes at this branch, so you may approve your own. It is recorded as approved by the person who closed it.',
+                            )}
+                        </p>
+                    )}
+                    <button
+                        type="submit"
+                        className={cn(primary, 'self-start')}
+                        disabled={busy}
+                    >
+                        {t('Approve the close')}
+                    </button>
+                </>
+            ) : (
+                <p className="text-sm">
+                    {t(
+                        'Someone else who approves shift closes at this branch must approve your own close.',
+                    )}
+                </p>
+            )}
+        </form>
+    );
+}

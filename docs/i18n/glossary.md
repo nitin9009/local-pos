@@ -4,7 +4,7 @@ How the interface says things in Hindi (ADR 0019). The people using it are shop 
 
 Rules:
 - Use the **Use** column in `lang/hi.json` and `lang/hi/*.php`. Don't use the **Avoid** column.
-- Keep product and standard names in Latin script: GST, GSTIN, HSN/SAC, QR, TOTP, 2FA, PIN, Ctrl.
+- Keep product and standard names in Latin script: GST, GSTIN, HSN/SAC, UPI, QR, TOTP, 2FA, PIN, Ctrl.
 - Keep `:placeholders` exactly as in English (`TranslationsTest` checks this).
 - Use the polite imperative for buttons and actions: करें, देखें, बदलें, जोड़ें.
 - A native speaker reviews `hi.json` before customers see it. Change the glossary first, then the strings.
@@ -124,3 +124,9 @@ Rules:
 | column, line (of a file) | कॉलम, लाइन | स्तंभ, पंक्ति |
 | record (one item or party in a file) | रिकॉर्ड | अभिलेख |
 | skip (a record already there) | छोड़ना | परित्याग करना |
+| shift (at a counter) | शिफ़्ट | पाली |
+| float (cash at the start) | ओपनिंग कैश | प्रारंभिक नकद |
+| drawer (cash drawer) | गल्ला | दराज़, नकद पेटिका |
+| safe | तिजोरी | सुरक्षित कोष |
+| take over (a shift) | सँभालना | अधिग्रहण करना |
+| change (small notes and coins) | छुट्टे | रेज़गारी |

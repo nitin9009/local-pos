@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (S5-1: shifts at the web counter, ADR 0042)
+
+- **Billing in a shift.** With `shifts.required` on (the default), a bill, return or exchange at `/counter` is saved only in an open shift that the user holds. The billing and return screens show only to the shift's holder. With it off, documents join the counter's open shift, if any.
+- **Open a shift** with the float counted ("Float in the drawer (₹)"). There is one open shift per counter, checked by the service and again by the database.
+- **Take a shift over.** Signing out never closes a shift. The next user at that counter who holds `shifts.own` is asked to take it over, with an optional count. A user without `shifts.own` can't bill there while someone else holds it.
+- **Cash to the safe and change from the safe**, with a note. Each is recorded on the shift and never posted, because the drawer and the safe are one Cash account. Undo records the opposite move, after asking.
+- **Close with a count:** cash as one amount, or by ₹500, 200, 100, 50, 20 and 10 notes with coins as one total, plus the UPI app's and card machine's totals if typed.
+  - Blind by default (`shifts.blind_count`): what was expected shows only after the count is saved, by mode, with the difference ("Cash short by ₹10").
+  - Closing is refused while the tab has an open bill, return or exchange ("Finish or clear the open bill first.").
+- **Expected totals come only from posted documents:** float, plus cash taken, less cash refunded, plus or minus safe moves. UPI and card are what was taken less what was refunded. Credit is shown, never counted.
+- **The difference posts** to the new account Cash short or over, against Cash, as a `CD/26-27/…` voucher dated the day the shift closed. That voucher is never reversed. An even count posts nothing.
+- **Approval.** A difference beyond `shifts.close_tolerance_paise` (₹0 by default) waits for someone with `shifts.approve`, who gets a notice and approves at that counter. The approver may count the cash again first.
+  - The person who closed it may approve only when nobody else at the branch can, and it is recorded as self-approved.
+- **Cleared bills.** "Clear the bill" on a bill with lines records the shift, counter, user, time, line count and total, never the lines or customer.
+- **A shift open over 24 hours** raises one notice to those who approve shift closes at the branch (`shifts:notify-long-open`, hourly).
+- **Audited** as `shift.opened`, `shift.handed_over`, `shift.cash_moved`, `shift.closed`, `shift.approved` and `bill.cleared`. Available in English and Hindi, from the keyboard alone.
+
 ### Added (W2b-2: exchanges at the web counter, ADR 0041 amendment of 23 Dec 2026)
 
 - **"Exchange for other items"** on the return screen, for those who may both take returns and bill at the counter. The goods coming back go into a new sale on the billing screen: scan, quantities, packs and discounts as usual. The returned bill's customer comes along and can't be changed. A walk-in bill stays walk-in, with "To bill a GST-registered buyer, take a return, then a new sale.". "Back to the return" keeps the new bill's lines.

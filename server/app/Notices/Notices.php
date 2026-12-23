@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notices;
 
+use App\Authorization\PermissionHolders;
 use App\Models\Branch;
 use App\Models\Membership;
 use App\Models\Notice;
@@ -80,6 +81,25 @@ final class Notices
      */
     public const SALES_OVER_CREDIT_LIMIT = 'sales.over_credit_limit';
 
+    /**
+     * A shift closed with cash short or over beyond the tolerance (ADR
+     * 0042): told to those who approve shift closes at its branch, with the
+     * counter, who closed it and the difference.
+     */
+    public const SHIFT_AWAITS_APPROVAL = 'shifts.awaiting_approval';
+
+    /**
+     * A shift has been open more than a day (ADR 0042): told once to those
+     * who approve shift closes at its branch.
+     */
+    public const SHIFT_OPEN_LONG = 'shifts.open_long';
+
+    /**
+     * A shift's cash difference, dated in a locked period, was posted on the
+     * first open day: told to the owner and the Accountants.
+     */
+    public const SHIFT_DIFFERENCE_REPORTED_LATE = 'shifts.difference_reported_late';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -99,6 +119,9 @@ final class Notices
         self::SALES_REPORTED_LATE,
         self::SALES_RETURN_REPORTED_LATE,
         self::SALES_OVER_CREDIT_LIMIT,
+        self::SHIFT_AWAITS_APPROVAL,
+        self::SHIFT_OPEN_LONG,
+        self::SHIFT_DIFFERENCE_REPORTED_LATE,
     ];
 
     /**
@@ -184,19 +207,7 @@ final class Notices
     {
         $this->assertKind($kind);
 
-        $members = Membership::query()
-            ->where('status', Membership::STATUS_ACTIVE)
-            ->whereHas('user', fn (Builder $query) => $query->whereNull('deactivated_at'))
-            ->whereHas('assignments', fn (Builder $query) => $query
-                ->whereNull('counter_id')
-                ->where(fn (Builder $scope) => $scope
-                    ->where(fn (Builder $tenant) => $tenant->whereNull('company_id')->whereNull('branch_id'))
-                    ->orWhere('branch_id', $branch->id)
-                    ->orWhere(fn (Builder $company) => $company->whereNull('branch_id')->where('company_id', $branch->company_id)))
-                ->whereHas('role', fn (Builder $role) => $role
-                    ->whereNull('archived_at')
-                    ->whereHas('permissions', fn (Builder $held) => $held->where('permission_key', $permission))))
-            ->pluck('id');
+        $members = PermissionHolders::at($permission, $branch)->pluck('id');
 
         foreach ($members as $membershipId) {
             $this->create((string) $membershipId, $kind, $data);

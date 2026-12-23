@@ -5,6 +5,7 @@ import {
     isKeptBill,
     isKeptReturn,
     ReturnScreen,
+    ShiftGate,
     UiTextProvider,
 } from '@local-pos/ui';
 import type {
@@ -28,11 +29,16 @@ import type {
     SaveRequest,
     SavedCreditNote,
     SavedInvoice,
+    ClosedShift,
+    ShiftAnswer,
+    ShiftCountRequest,
+    ShiftTools,
     Till,
+    TillShift,
 } from '@local-pos/ui';
 import { ArrowLeft, LogOut, MonitorSmartphone } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
-import { formatCalendarDate } from '@/lib/dates';
+import { formatCalendarDate, formatDateTime } from '@/lib/dates';
 import { useTrans } from '@/lib/i18n';
 import { jsonCall } from '@/lib/json';
 import { dashboard, logout } from '@/routes';
@@ -44,6 +50,7 @@ import {
     show,
     upiQr as upiQrRoute,
 } from '@/routes/counter';
+import { store as clearedBillRoute } from '@/routes/counter/cleared-bills';
 import { store as saveRoute } from '@/routes/counter/invoices';
 import {
     bill as returnBillRoute,
@@ -52,6 +59,13 @@ import {
     preview as returnPreviewRoute,
     store as returnSaveRoute,
 } from '@/routes/counter/returns';
+import {
+    approve as approveRoute,
+    cash as cashRoute,
+    close as closeRoute,
+    open as openRoute,
+    takeOver as takeOverRoute,
+} from '@/routes/counter/shifts';
 
 type CounterChoice = {
     id: string;
@@ -394,6 +408,70 @@ export default function CounterPage({
         (date: string) => formatCalendarDate(date, locale),
         [locale],
     );
+    const formatWhen = useCallback(
+        (iso: string) => formatDateTime(iso, locale),
+        [locale],
+    );
+
+    // Shifts (S5-1): each answer carries the counter's shift as it is now.
+    const shiftTools = useMemo((): ShiftTools => {
+        const send = async (
+            url: string,
+            body: Record<string, unknown>,
+        ): Promise<ShiftAnswer & { closed: ClosedShift | null }> => {
+            const answer = await jsonCall<{
+                shift?: TillShift;
+                closed?: ClosedShift;
+                errors?: Record<string, string | string[]>;
+            }>(url, {
+                method: 'POST',
+                body: { counter_id: till?.id, ...body },
+                accept: [422],
+            });
+
+            return {
+                shift: answer.data.shift ?? null,
+                closed: answer.data.closed ?? null,
+                errors:
+                    answer.data.errors === undefined
+                        ? null
+                        : firstReasons(answer.data.errors),
+            };
+        };
+
+        return {
+            open: (id, floatPaise) =>
+                send(openRoute.url(), { id, float_paise: floatPaise }),
+            takeOver: (countedPaise) =>
+                send(takeOverRoute.url(), { counted_paise: countedPaise }),
+            moveCash: (request) => send(cashRoute.url(), request),
+            close: (request: ShiftCountRequest) =>
+                send(closeRoute.url(), request),
+            approve: (shiftId, recount) =>
+                send(
+                    approveRoute.url(shiftId),
+                    recount === null ? {} : { recount },
+                ),
+        };
+    }, [till?.id]);
+    // Whether this tab still has an open bill or return: a shift isn't
+    // closed under it.
+    const openWork = useCallback(
+        () =>
+            (keeper?.load()?.lines.length ?? 0) > 0 ||
+            (returnKeeper?.load() ?? null) !== null,
+        [keeper, returnKeeper],
+    );
+    const reportCleared = useCallback(
+        (cleared: { id: string; line_count: number; total_paise: number }) => {
+            // Counted on the shift's report; a lost answer loses only the count.
+            void jsonCall(clearedBillRoute.url(), {
+                method: 'POST',
+                body: { counter_id: till?.id, ...cleared },
+            }).catch(() => undefined);
+        },
+        [till?.id],
+    );
 
     return (
         <UiTextProvider text={text}>
@@ -464,44 +542,54 @@ export default function CounterPage({
                     </main>
                 ) : till !== null ? (
                     <main className="flex min-h-0 flex-1 flex-col">
-                        {/* Kept while a return is open: the open bill and its
-                            customer are still there afterwards. */}
-                        <div
-                            className="flex min-h-0 flex-1 flex-col"
-                            hidden={returning}
+                        <ShiftGate
+                            key={till.id}
+                            shift={till.shift}
+                            tools={shiftTools}
+                            formatDate={formatDate}
+                            formatDateTime={formatWhen}
+                            openWork={openWork}
                         >
-                            <BillingScreen
-                                key={till.id}
-                                till={till}
-                                lookup={lookup}
-                                preview={preview}
-                                save={save}
-                                upiQr={upiQr}
-                                findCustomers={findCustomers}
-                                keeper={keeper}
-                                formatDate={formatDate}
-                                active={!returning}
-                                onTakeReturn={
-                                    till.returns === null
-                                        ? undefined
-                                        : () => setReturning(true)
-                                }
-                            />
-                        </div>
-                        {returning && till.returns !== null && (
-                            <ReturnScreen
-                                key={`return-${till.id}`}
-                                till={till}
-                                returns={till.returns}
-                                findBill={findBill}
-                                preview={previewReturn}
-                                save={saveReturn}
-                                keeper={returnKeeper}
-                                formatDate={formatDate}
-                                onClose={() => setReturning(false)}
-                                exchange={exchangeTools}
-                            />
-                        )}
+                            {/* Kept while a return is open: the open bill and its
+                            customer are still there afterwards. */}
+                            <div
+                                className="flex min-h-0 flex-1 flex-col"
+                                hidden={returning}
+                            >
+                                <BillingScreen
+                                    key={till.id}
+                                    till={till}
+                                    lookup={lookup}
+                                    preview={preview}
+                                    save={save}
+                                    upiQr={upiQr}
+                                    findCustomers={findCustomers}
+                                    keeper={keeper}
+                                    formatDate={formatDate}
+                                    active={!returning}
+                                    onCleared={reportCleared}
+                                    onTakeReturn={
+                                        till.returns === null
+                                            ? undefined
+                                            : () => setReturning(true)
+                                    }
+                                />
+                            </div>
+                            {returning && till.returns !== null && (
+                                <ReturnScreen
+                                    key={`return-${till.id}`}
+                                    till={till}
+                                    returns={till.returns}
+                                    findBill={findBill}
+                                    preview={previewReturn}
+                                    save={saveReturn}
+                                    keeper={returnKeeper}
+                                    formatDate={formatDate}
+                                    onClose={() => setReturning(false)}
+                                    exchange={exchangeTools}
+                                />
+                            )}
+                        </ShiftGate>
                     </main>
                 ) : counters.length === 0 ? (
                     <main>

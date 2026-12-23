@@ -46,6 +46,14 @@ const till: ComponentProps<typeof CounterPage>['till'] = {
     states: [{ code: '27', name: 'Maharashtra' }],
     today: '2026-12-10',
     returns: null,
+    shift: {
+        required: false,
+        blind_count: true,
+        may_own: false,
+        may_approve: false,
+        open: null,
+        awaiting: [],
+    },
 };
 
 const choices = [

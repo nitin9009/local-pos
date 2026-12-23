@@ -43,7 +43,7 @@ final class InvoiceStore
      *
      * @throws FieldErrors with a translated reason, under "payments"
      */
-    public function insert(InvoiceDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $payments): SalesInvoice
+    public function insert(InvoiceDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $payments, ?string $shiftId = null): SalesInvoice
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('An invoice is saved inside the transaction that numbers and posts it.');
@@ -99,6 +99,8 @@ final class InvoiceStore
             'line_count' => count($draft->lines),
             'created_by' => $user?->id,
             'device_id' => $device?->id,
+            // The counter's shift it was saved in (ADR 0042), if any.
+            'shift_id' => $shiftId,
             'created_at' => $now,
             'updated_at' => $now,
         ]);

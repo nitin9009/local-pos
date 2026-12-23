@@ -62,6 +62,14 @@ const till: Till = {
     ],
     today: '2026-12-10',
     returns: null,
+    shift: {
+        required: false,
+        blind_count: true,
+        may_own: false,
+        may_approve: false,
+        open: null,
+        awaiting: [],
+    },
 };
 
 /** A registered customer, as the picker finds them. */

@@ -75,6 +75,7 @@ final class WebCounterController extends Controller
         private readonly WebCounters $webCounters,
         private readonly WebCounterReturns $returns,
         private readonly SaleInput $input,
+        private readonly ShiftState $shiftState,
     ) {}
 
     public function show(Request $request, #[CurrentUser] User $user, Settings $settings): Response
@@ -328,6 +329,8 @@ final class WebCounterController extends Controller
             // Returns (W2b-1): whether this user may take them here, their
             // return limit, and whether they may refund more in a mode than
             // the bill took in it.
+            // The counter's shift (S5-1, ADR 0042), as this user may see it.
+            'shift' => $this->shiftState->of($user, $counter),
             'returns' => $this->returns->mayReturn($user, $counter) ? [
                 'max_return_paise' => $limits->maxReturnPaise,
                 'may_exceed_mode_caps' => $limits->mayExceedModeCaps,

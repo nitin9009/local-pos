@@ -12,9 +12,11 @@ use App\Models\AccountGroup;
 use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\CashierPin;
+use App\Models\ClearedBill;
 use App\Models\Company;
 use App\Models\Counter;
 use App\Models\CounterSession;
+use App\Models\CounterShift;
 use App\Models\CustomerGroup;
 use App\Models\Device;
 use App\Models\DeviceToken;
@@ -137,6 +139,8 @@ class AppServiceProvider extends ServiceProvider
             'account' => Account::class,
             'voucher' => Voucher::class,
             'import' => Import::class,
+            'counter_shift' => CounterShift::class,
+            'cleared_bill' => ClearedBill::class,
         ]);
 
         // Device tokens: UUIDv7 keys and the device's tenant (ADR 0022).

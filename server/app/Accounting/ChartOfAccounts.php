@@ -86,6 +86,8 @@ final class ChartOfAccounts
         // An exchange (ADR 0041): the credit note's part set against the new
         // bill, and the part of the bill it pays. Nets to nil per exchange.
         'exchange_clearing' => ['Exchange adjustments', 'current_liabilities'],
+        // A shift's cash counted short or over what was expected (ADR 0042).
+        'cash_short_over' => ['Cash short or over', 'indirect_expenses'],
         'output_cgst' => ['Output CGST', 'duties_taxes'],
         'output_sgst' => ['Output SGST', 'duties_taxes'],
         'output_igst' => ['Output IGST', 'duties_taxes'],

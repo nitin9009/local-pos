@@ -31,7 +31,7 @@ final class CreditNoteStore
     /**
      * @param  list<Refund>  $refunds  already checked (SalesReturns::checkRefunds)
      */
-    public function insert(CreditNoteDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $refunds): SalesCreditNote
+    public function insert(CreditNoteDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $refunds, ?string $shiftId = null): SalesCreditNote
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('A credit note is saved inside the transaction that numbers and posts it.');
@@ -45,7 +45,8 @@ final class CreditNoteStore
         $invoice = $draft->invoice;
         $tenant = $draft->company->tenant_id;
 
-        SalesCreditNote::query()->insert([...self::noteRow($draft, $number, $user, $device, $issuedAt), 'created_at' => $now, 'updated_at' => $now]);
+        // The counter's shift it was saved in (ADR 0042), if any.
+        SalesCreditNote::query()->insert([...self::noteRow($draft, $number, $user, $device, $issuedAt), 'shift_id' => $shiftId, 'created_at' => $now, 'updated_at' => $now]);
         SalesCreditNoteLine::query()->insert(array_map(fn (array $row): array => [...$row, 'id' => (string) Str::uuid7(), 'created_at' => $now, 'updated_at' => $now], self::lineRows($draft)));
 
         if ($refunds !== []) {

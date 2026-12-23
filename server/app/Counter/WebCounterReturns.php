@@ -24,6 +24,7 @@ use App\Sales\ReturnLimits;
 use App\Sales\ReturnRequest;
 use App\Sales\SalesReturns;
 use App\Settings\DocumentNumbering;
+use App\Shifts\CounterShifts;
 use App\Support\FieldErrors;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -62,6 +63,7 @@ final readonly class WebCounterReturns
         private WebCounterSales $sales,
         private DocumentNumbering $numbering,
         private PostingService $posting,
+        private CounterShifts $shifts,
         private TenantAccess $access,
         private DatabaseManager $db,
     ) {}
@@ -124,8 +126,10 @@ final readonly class WebCounterReturns
             return $this->db->connection()->transaction(function () use ($user, $request, $refunds, $limits): SalesCreditNote {
                 $draft = $this->returns->build($request, $limits);
                 $this->returns->checkRefunds($draft, $refunds, $limits);
+                // In the user's open shift, or refused (ADR 0042 §2).
+                $shift = $this->shifts->shiftFor($user, $request->counter);
                 $number = $this->number($request, 'credit_note', $draft->documentDate);
-                $note = $this->store->insert($draft, $number, $user, null, CarbonImmutable::now(), $refunds);
+                $note = $this->store->insert($draft, $number, $user, null, CarbonImmutable::now(), $refunds, $shift);
                 $this->posting->postReturn($note, $user, null);
 
                 return $note;
@@ -210,13 +214,15 @@ final readonly class WebCounterReturns
             $this->builder->requireBuyerDetails($bill);
             $this->sales->checkCreditLimit($bill, $billPayments);
 
+            // Both documents in the user's open shift, or refused (ADR 0042 §2).
+            $shift = $this->shifts->shiftFor($user, $return->counter);
             $now = CarbonImmutable::now();
-            $note = $this->store->insert($credit, $this->number($return, 'credit_note', $credit->documentDate), $user, null, $now, $noteRefunds);
+            $note = $this->store->insert($credit, $this->number($return, 'credit_note', $credit->documentDate), $user, null, $now, $noteRefunds, $shift);
             $this->posting->postReturn($note, $user, null);
 
             $kind = DocumentKind::of(array_map(fn (DraftLine $line): string => $line->tax->taxKind, $bill->lines));
             $number = $this->number($return, $kind === DocumentKind::BILL_OF_SUPPLY ? 'bill_of_supply' : 'sales_invoice', $bill->documentDate);
-            $invoice = $this->invoices->insert($bill, $number, $user, null, $now, $billPayments);
+            $invoice = $this->invoices->insert($bill, $number, $user, null, $now, $billPayments, $shift);
             $this->posting->postSale($invoice, $user, null);
 
             return [$note, $invoice];

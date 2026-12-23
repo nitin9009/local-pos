@@ -103,6 +103,13 @@ final class TableGuards
         'sales_credit_notes',
         'sales_credit_note_lines',
         'sales_credit_note_refunds',
+        'counter_shifts',
+        'shift_handovers',
+        'shift_cash_moves',
+        'shift_counts',
+        'shift_closes',
+        'shift_approvals',
+        'cleared_bills',
     ];
 
     /**
@@ -141,6 +148,13 @@ final class TableGuards
         'sync_held_decisions',
         'device_bills',
         'counter_customer_links',
+        'counter_shifts',
+        'shift_handovers',
+        'shift_cash_moves',
+        'shift_counts',
+        'shift_closes',
+        'shift_approvals',
+        'cleared_bills',
     ];
 
     /** Tables with guard_delete (a table may be in both lists). */

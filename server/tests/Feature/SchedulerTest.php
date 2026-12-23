@@ -110,3 +110,13 @@ it('prunes imports every hour', function () {
         ->and($prune->expression)->toBe('20 * * * *')
         ->and($prune->withoutOverlapping)->toBeTrue();
 });
+
+it('tells approvers about shifts open over a day, every hour', function () {
+    /** @var Event|null $notify */
+    $notify = collect(app(Schedule::class)->events())
+        ->first(fn (Event $event): bool => str_contains((string) $event->command, 'shifts:notify-long-open'));
+
+    expect($notify)->not->toBeNull()
+        ->and($notify->expression)->toBe('10 * * * *')
+        ->and($notify->withoutOverlapping)->toBeTrue();
+});

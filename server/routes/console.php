@@ -136,6 +136,21 @@ Schedule::command('financial-years:open')
 
 /*
 |--------------------------------------------------------------------------
+| Shifts (ADR 0042)
+|--------------------------------------------------------------------------
+|
+| Every hour, tell those who approve shift closes at a branch, once per
+| shift, about a shift open there for more than a day.
+|
+*/
+
+Schedule::command('shifts:notify-long-open')
+    ->hourlyAt(10)
+    ->withoutOverlapping(30)
+    ->runInBackground();
+
+/*
+|--------------------------------------------------------------------------
 | The books (ADR 0031)
 |--------------------------------------------------------------------------
 |

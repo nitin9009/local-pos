@@ -76,6 +76,14 @@ class PrivilegeGuard
         'sales_credit_notes' => ['SELECT', 'INSERT'],
         'sales_credit_note_lines' => ['SELECT', 'INSERT'],
         'sales_credit_note_refunds' => ['SELECT', 'INSERT'],
+        // Shifts (ADR 0042): opened, handed over, counted, closed and approved, never changed.
+        'counter_shifts' => ['SELECT', 'INSERT'],
+        'shift_handovers' => ['SELECT', 'INSERT'],
+        'shift_cash_moves' => ['SELECT', 'INSERT'],
+        'shift_counts' => ['SELECT', 'INSERT'],
+        'shift_closes' => ['SELECT', 'INSERT'],
+        'shift_approvals' => ['SELECT', 'INSERT'],
+        'cleared_bills' => ['SELECT', 'INSERT'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the
@@ -185,6 +193,8 @@ class PrivilegeGuard
         'sales_credit_note_lines_returned' => ['function' => 'check_credit_note_returned', 'tables' => ['sales_credit_note_lines']],
         'sales_credit_note_refunds_exchange' => ['function' => 'check_exchange_settled', 'tables' => ['sales_credit_note_refunds']],
         'sales_invoice_payments_exchange' => ['function' => 'check_exchange_settled', 'tables' => ['sales_invoice_payments']],
+        // Shifts (ADR 0042): one open at a counter, at commit.
+        'counter_shifts_one_open' => ['function' => 'check_one_open_shift', 'tables' => ['counter_shifts']],
         // What a counter pulls (ADR 0038): every insert and update gets the next sync_seq and its transaction's ID.
         'sync_stamp' => ['function' => 'stamp_sync_version', 'tables' => SyncTables::TABLES],
     ];
