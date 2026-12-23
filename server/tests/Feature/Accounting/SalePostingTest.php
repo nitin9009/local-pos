@@ -39,6 +39,7 @@ use App\Stock\StockAdjustments;
 use App\Stock\StockLedger;
 use App\Support\FieldErrors;
 use App\SupportAccess\SupportContext;
+use App\Tax\HsnImport;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -90,6 +91,21 @@ beforeEach(function () {
     foreach ($set as $key => $value) {
         $this->{$key} = $value;
     }
+});
+
+const SALE_POSTING_HSN_CODES = ['3401'];
+
+afterEach(function () {
+    // The HSN library is a platform table only the owner role writes: a code
+    // one test commits is removed once the test's own transaction is gone
+    // (as InvoiceBuilderTest).
+    $runtime = DB::connection();
+
+    while ($runtime->transactionLevel() > 0) {
+        $runtime->rollBack();
+    }
+
+    DB::connection(HsnImport::CONNECTION)->table('hsn_codes')->whereIn('code', SALE_POSTING_HSN_CODES)->delete();
 });
 
 function spoGstin(string $first14): string
@@ -339,6 +355,9 @@ it('marks a registered buyer’s sale B2B with its place of supply, and taxes it
     $this->context->run($this->tenant, function () {
         $buyer = spoCustomer($this->owner, 'Bengaluru Traders', spoGstin('29AABCB1234L1Z'));
         // A registered buyer's bill needs each line's HSN code (W2a-2).
+        DB::connection(HsnImport::CONNECTION)->table('hsn_codes')->insertOrIgnore(
+            ['code' => '3401', 'kind' => 'hsn', 'description' => 'SOAP', 'chapter' => '34', 'heading' => '3401', 'subheading' => null],
+        );
         DB::table('items')->where('id', $this->soap->id)->update(['hsn_code' => '3401']);
 
         // ₹100 at 18% to Karnataka: 10000 × 18% ÷ 118% = 1525.42 → 1525 IGST.

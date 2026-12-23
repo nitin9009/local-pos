@@ -49,7 +49,7 @@ use Illuminate\Support\Str;
  * for a price that includes tax, half up.
  */
 
-const INVOICE_HSN_CODES = ['3401', '1006', '7318'];
+const INVOICE_HSN_CODES = ['3401', '340111', '34011190', '1006', '7318'];
 
 beforeEach(function () {
     // The HSN library is a platform table only the owner role writes; these
@@ -57,6 +57,8 @@ beforeEach(function () {
     $library = DB::connection(HsnImport::CONNECTION)->table('hsn_codes');
     $library->insertOrIgnore([
         ['code' => '3401', 'kind' => 'hsn', 'description' => 'SOAP', 'chapter' => '34', 'heading' => '3401', 'subheading' => null],
+        ['code' => '340111', 'kind' => 'hsn', 'description' => 'SOAP FOR TOILET USE', 'chapter' => '34', 'heading' => '3401', 'subheading' => '340111'],
+        ['code' => '34011190', 'kind' => 'hsn', 'description' => 'OTHER TOILET SOAP', 'chapter' => '34', 'heading' => '3401', 'subheading' => '340111'],
         ['code' => '1006', 'kind' => 'hsn', 'description' => 'RICE', 'chapter' => '10', 'heading' => '1006', 'subheading' => null],
         ['code' => '7318', 'kind' => 'hsn', 'description' => 'SCREWS, BOLTS, NUTS', 'chapter' => '73', 'heading' => '7318', 'subheading' => null],
     ]);
