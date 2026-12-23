@@ -107,6 +107,7 @@ Nitin approved these on 22 Dec 2026. W1 was built ahead of S3, so it shows the b
 | F9 | Payment, then the receipt |
 | Esc | Close a panel, back to the scan box |
 | Shift+F2 / Shift+F9 | Hold / recall a bill: reserved now, built in A4 |
+| Shift+F12 | Take a return, also from the button "Take a return (Shift+F12)", for those with `sales.return` (W2b-1, ADR 0041 amendment of 23 Dec 2026). On the return screen, F2 or Shift+F12 goes to the bill's number and F9 to the refund |
 
 Ctrl, Alt and Meta combinations never act, so the browser's own keys pass through.
 

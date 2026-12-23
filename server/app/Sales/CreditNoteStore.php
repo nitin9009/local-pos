@@ -10,6 +10,7 @@ use App\Models\SalesCreditNoteLine;
 use App\Models\SalesCreditNoteRefund;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -41,13 +42,53 @@ final class CreditNoteStore
         }
 
         $now = CarbonImmutable::now();
-        $tax = $draft->tax;
         $invoice = $draft->invoice;
         $tenant = $draft->company->tenant_id;
 
-        SalesCreditNote::query()->insert([
+        SalesCreditNote::query()->insert([...self::noteRow($draft, $number, $user, $device, $issuedAt), 'created_at' => $now, 'updated_at' => $now]);
+        SalesCreditNoteLine::query()->insert(array_map(fn (array $row): array => [...$row, 'id' => (string) Str::uuid7(), 'created_at' => $now, 'updated_at' => $now], self::lineRows($draft)));
+
+        if ($refunds !== []) {
+            SalesCreditNoteRefund::query()->insert(array_map(fn (Refund $refund, int $index): array => [
+                'id' => (string) Str::uuid7(),
+                'tenant_id' => $tenant,
+                'credit_note_id' => $draft->id,
+                'line_no' => $index + 1,
+                'mode' => $refund->mode,
+                'amount_paise' => $refund->amountPaise,
+                'party_id' => $refund->mode === 'credit' ? $invoice->party_id : null,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ], $refunds, array_keys($refunds)));
+        }
+
+        // The database's own checks, now rather than at commit.
+        $checks = 'public.sales_credit_notes_refunded, public.sales_credit_note_refunds_refunded, public.sales_credit_note_lines_returned';
+        DB::statement("SET CONSTRAINTS {$checks} IMMEDIATE");
+        DB::statement("SET CONSTRAINTS {$checks} DEFERRED");
+
+        return SalesCreditNote::query()->with(['lines', 'refunds'])->findOrFail($draft->id);
+    }
+
+    /**
+     * The note as the preview shows it (W2b): the same rows a save would
+     * insert, in memory only, without a number. Never saved.
+     */
+    public static function unsaved(CreditNoteDraft $draft): SalesCreditNote
+    {
+        $note = (new SalesCreditNote)->forceFill(self::noteRow($draft, null, null, null, CarbonImmutable::now()));
+        $note->setRelation('lines', new Collection(array_map(fn (array $row): SalesCreditNoteLine => (new SalesCreditNoteLine)->forceFill($row), self::lineRows($draft))));
+        $note->setRelation('refunds', new Collection);
+
+        return $note;
+    }
+
+    /** @return array<string, mixed> the note's row, without its timestamps */
+    private static function noteRow(CreditNoteDraft $draft, ?string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt): array
+    {
+        return [
             'id' => $draft->id,
-            'tenant_id' => $tenant,
+            'tenant_id' => $draft->company->tenant_id,
             'company_id' => $draft->company->id,
             'branch_id' => $draft->branch->id,
             'counter_id' => $draft->counter->id,
@@ -55,43 +96,44 @@ final class CreditNoteStore
             'number' => $number,
             'document_date' => $draft->documentDate,
             'issued_at' => $issuedAt,
-            'invoice_id' => $invoice->id,
-            'party_id' => $invoice->party_id,
-            'buyer_name' => $invoice->buyer_name,
-            'buyer_gstin' => $invoice->buyer_gstin,
-            'buyer_address' => $invoice->buyer_address,
-            'buyer_state_code' => $invoice->buyer_state_code,
-            'supplier_gstin' => $invoice->supplier_gstin,
-            'supplier_state_code' => $invoice->supplier_state_code,
-            'place_of_supply' => $invoice->place_of_supply,
-            'inter_state' => $invoice->inter_state,
-            'rounding' => $invoice->rounding,
+            'invoice_id' => $draft->invoice->id,
+            'party_id' => $draft->invoice->party_id,
+            'buyer_name' => $draft->invoice->buyer_name,
+            'buyer_gstin' => $draft->invoice->buyer_gstin,
+            'buyer_address' => $draft->invoice->buyer_address,
+            'buyer_state_code' => $draft->invoice->buyer_state_code,
+            'supplier_gstin' => $draft->invoice->supplier_gstin,
+            'supplier_state_code' => $draft->invoice->supplier_state_code,
+            'place_of_supply' => $draft->invoice->place_of_supply,
+            'inter_state' => $draft->invoice->inter_state,
+            'rounding' => $draft->invoice->rounding,
             'gst_reduced' => $draft->gstReduced,
             'after_cutoff' => $draft->afterCutoff,
             'awaits_recipient_reversal' => $draft->awaitsRecipientReversal,
-            'gross_paise' => $tax->grossPaise,
-            'discount_paise' => $tax->discountPaise,
-            'taxable_paise' => $tax->taxablePaise,
-            'exempt_paise' => $tax->exemptPaise,
-            'nil_rated_paise' => $tax->nilRatedPaise,
-            'non_gst_paise' => $tax->nonGstPaise,
-            'cgst_paise' => $tax->cgstPaise,
-            'sgst_paise' => $tax->sgstPaise,
-            'igst_paise' => $tax->igstPaise,
-            'cess_paise' => $tax->cessPaise,
-            'round_off_paise' => $tax->roundOffPaise,
-            'total_paise' => $tax->totalPaise,
+            'gross_paise' => $draft->tax->grossPaise,
+            'discount_paise' => $draft->tax->discountPaise,
+            'taxable_paise' => $draft->tax->taxablePaise,
+            'exempt_paise' => $draft->tax->exemptPaise,
+            'nil_rated_paise' => $draft->tax->nilRatedPaise,
+            'non_gst_paise' => $draft->tax->nonGstPaise,
+            'cgst_paise' => $draft->tax->cgstPaise,
+            'sgst_paise' => $draft->tax->sgstPaise,
+            'igst_paise' => $draft->tax->igstPaise,
+            'cess_paise' => $draft->tax->cessPaise,
+            'round_off_paise' => $draft->tax->roundOffPaise,
+            'total_paise' => $draft->tax->totalPaise,
             'cost_paise' => $draft->costPaise(),
             'line_count' => count($draft->lines),
             'created_by' => $user?->id,
             'device_id' => $device?->id,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+        ];
+    }
 
-        SalesCreditNoteLine::query()->insert(array_map(fn (CreditNoteDraftLine $line, int $index): array => [
-            'id' => (string) Str::uuid7(),
-            'tenant_id' => $tenant,
+    /** @return list<array<string, mixed>> each line's row, without its ID and timestamps */
+    private static function lineRows(CreditNoteDraft $draft): array
+    {
+        return array_map(fn (CreditNoteDraftLine $line, int $index): array => [
+            'tenant_id' => $draft->company->tenant_id,
             'credit_note_id' => $draft->id,
             'line_no' => $index + 1,
             'invoice_line_id' => $line->invoiceLine->id,
@@ -118,29 +160,6 @@ final class CreditNoteStore
             'cess_paise' => $line->tax->cessPaise,
             'total_paise' => $line->tax->totalPaise,
             'cost_paise' => $line->costPaise,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ], $draft->lines, array_keys($draft->lines)));
-
-        if ($refunds !== []) {
-            SalesCreditNoteRefund::query()->insert(array_map(fn (Refund $refund, int $index): array => [
-                'id' => (string) Str::uuid7(),
-                'tenant_id' => $tenant,
-                'credit_note_id' => $draft->id,
-                'line_no' => $index + 1,
-                'mode' => $refund->mode,
-                'amount_paise' => $refund->amountPaise,
-                'party_id' => $refund->mode === 'credit' ? $invoice->party_id : null,
-                'created_at' => $now,
-                'updated_at' => $now,
-            ], $refunds, array_keys($refunds)));
-        }
-
-        // The database's own checks, now rather than at commit.
-        $checks = 'public.sales_credit_notes_refunded, public.sales_credit_note_refunds_refunded, public.sales_credit_note_lines_returned';
-        DB::statement("SET CONSTRAINTS {$checks} IMMEDIATE");
-        DB::statement("SET CONSTRAINTS {$checks} DEFERRED");
-
-        return SalesCreditNote::query()->with(['lines', 'refunds'])->findOrFail($draft->id);
+        ], $draft->lines, array_keys($draft->lines));
     }
 }

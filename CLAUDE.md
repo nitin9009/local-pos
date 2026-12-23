@@ -200,6 +200,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Whether a note reduces GST comes only from `CreditNoteCutoff` (30 November after the year, or the annual return's date) and the document kind; a bill of supply's return never does. Never post output tax on a note without `gst_reduced`.
   - Refunds add up to the note exactly, credit only to the bill's party, each mode capped unless `sales.approve`; the return limit is the role's `max_return_paise`. Stock comes back at the sale's own cost.
   - Lock a return with `pg_advisory_xact_lock(SalesReturns::RETURNS_LOCK_CLASS, hashtext(invoice_id))`, never a row lock. An exchange goes through Exchange adjustments (`exchange_clearing`), which journals never touch.
+  - At `/counter` (W2b-1): find the bill only through `App\Counter\ReturnBills` (`=` on the number, within the counter's company, the customer by name only). The preview (`SalesReturns::preview()`) writes nothing: no lock, insert, update or `nextval`. UPI and card refunds need the cashier's tick, and the save refuses whatever the preview and the refund panel refuse.
 - Imports (ADR 0033):
   - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.
   - Imports only create, never update: a record already there is skipped, with the columns that differ.

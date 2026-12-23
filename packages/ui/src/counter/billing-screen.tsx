@@ -30,6 +30,7 @@ import type { BillKeeper, BillLine } from './bill';
 import { InvoicePage, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
+import type { CounterAction } from './keys';
 import { ReceiptPreview, taxText, valueRows } from './receipt-preview';
 import type {
     BillDiscount,
@@ -108,6 +109,8 @@ export function BillingScreen({
     keeper,
     print = browserPrint,
     formatDate,
+    onTakeReturn,
+    active = true,
 }: {
     till: Till;
     lookup: (text: string) => Promise<CounterLookup>;
@@ -120,6 +123,10 @@ export function BillingScreen({
     keeper?: BillKeeper;
     print?: () => void;
     formatDate: (date: string) => string;
+    /** Opens the return screen (W2b-1); without it, no return is offered. */
+    onTakeReturn?: () => void;
+    /** False while the return screen is open: this screen keeps its bill but takes no keys. */
+    active?: boolean;
 }) {
     const { t, tc } = useUiText();
     const ids = useId();
@@ -181,6 +188,9 @@ export function BillingScreen({
     // A customer chosen where Credit isn't a payment mode (Settings).
     const creditOff =
         customer !== null && !till.payment_modes.includes('credit');
+
+    // Returns are offered where this user may take them (W2b-1).
+    const takesReturns = till.returns !== null && onTakeReturn !== undefined;
 
     const modeLabels: Record<string, string> = {
         cash: t('Cash'),
@@ -468,6 +478,19 @@ export function BillingScreen({
         const onKey = (event: KeyboardEvent) => {
             const action = counterAction(event);
 
+            if (!active) {
+                return;
+            }
+
+            if (action === 'takeReturn') {
+                if (takesReturns) {
+                    event.preventDefault();
+                    onTakeReturn?.();
+                }
+
+                return;
+            }
+
             if (
                 action === null ||
                 action === 'removeLine' ||
@@ -528,7 +551,23 @@ export function BillingScreen({
         window.addEventListener('keydown', onKey);
 
         return () => window.removeEventListener('keydown', onKey);
-    }, [focusScan, lines.length, openForLine, refused, t]);
+    }, [
+        active,
+        focusScan,
+        lines.length,
+        onTakeReturn,
+        openForLine,
+        refused,
+        t,
+        takesReturns,
+    ]);
+
+    // Back from the return screen: the scan box again.
+    useEffect(() => {
+        if (active) {
+            scanRef.current?.focus();
+        }
+    }, [active]);
 
     const moveSelection = (by: number) => {
         if (lines.length === 0) {
@@ -765,6 +804,16 @@ export function BillingScreen({
             </div>
 
             <aside className="flex min-h-0 flex-col gap-3 print:hidden">
+                {takesReturns && (
+                    <button
+                        type="button"
+                        className={button}
+                        aria-keyshortcuts="Shift+F12"
+                        onClick={onTakeReturn}
+                    >
+                        {t('Take a return (Shift+F12)')}
+                    </button>
+                )}
                 <section
                     aria-labelledby={`${ids}-customer`}
                     className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
@@ -1118,7 +1167,10 @@ export function BillingScreen({
                 />
             )}
 
-            <KeyHelp className="lg:col-span-2 print:hidden" />
+            <KeyHelp
+                className="lg:col-span-2 print:hidden"
+                hidden={takesReturns ? [] : ['takeReturn']}
+            />
         </div>
     );
 }
@@ -2162,7 +2214,14 @@ function PaymentPanel({
 }
 
 /** The key map on screen, so nobody has to remember it. */
-export function KeyHelp({ className }: { className?: string }) {
+export function KeyHelp({
+    className,
+    hidden = [],
+}: {
+    className?: string;
+    /** Keys this user has no use for here, such as a return without returns. */
+    hidden?: CounterAction[];
+}) {
     const { t } = useUiText();
 
     return (
@@ -2171,17 +2230,18 @@ export function KeyHelp({ className }: { className?: string }) {
             className={cn('border-t border-border pt-2', className)}
         >
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                {COUNTER_KEYS.filter((key) => key.reserved !== true).map(
-                    (key) => (
-                        <li key={key.action}>
-                            <kbd className="rounded border border-border px-1 font-mono">
-                                {key.shown}
-                            </kbd>{' '}
-                            {t(key.label)}
-                            {key.where !== undefined && ` (${t(key.where)})`}
-                        </li>
-                    ),
-                )}
+                {COUNTER_KEYS.filter(
+                    (key) =>
+                        key.reserved !== true && !hidden.includes(key.action),
+                ).map((key) => (
+                    <li key={key.action}>
+                        <kbd className="rounded border border-border px-1 font-mono">
+                            {key.shown}
+                        </kbd>{' '}
+                        {t(key.label)}
+                        {key.where !== undefined && ` (${t(key.where)})`}
+                    </li>
+                ))}
                 <li>
                     <kbd className="rounded border border-border px-1 font-mono">
                         Tab

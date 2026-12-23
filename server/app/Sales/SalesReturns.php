@@ -45,6 +45,11 @@ use LogicException;
  *  - The note stays within the return limit, and each mode's refund within
  *    what the bill took in it less earlier refunds, unless the person may
  *    approve beyond (refunds()).
+ *
+ * preview() works the same note out for the counter's screen without the
+ * lock and without writing anything: no transaction, no advisory lock, no
+ * insert, update or sequence. Its answer may be overtaken by another
+ * return of the bill; the save checks again under the lock.
  */
 final readonly class SalesReturns
 {
@@ -57,15 +62,68 @@ final readonly class SalesReturns
     public function __construct(private DatabaseManager $db) {}
 
     /**
+     * The note to save, with the invoice held to the commit.
+     *
      * @throws FieldErrors with translated reasons, by field
      */
     public function build(ReturnRequest $request, ReturnLimits $limits): CreditNoteDraft
     {
-        $connection = $this->db->connection();
-
-        if ($connection->transactionLevel() === 0) {
+        if ($this->db->connection()->transactionLevel() === 0) {
             throw new LogicException('A credit note is built inside the transaction that numbers, saves and posts it.');
         }
+
+        return $this->draft($request, $limits, true);
+    }
+
+    /**
+     * The note as it would be saved now, read only: nothing is locked or
+     * written (W2b's preview).
+     *
+     * @throws FieldErrors with translated reasons, by field
+     */
+    public function preview(ReturnRequest $request, ReturnLimits $limits): CreditNoteDraft
+    {
+        return $this->draft($request, $limits, false);
+    }
+
+    /**
+     * What has come back of each line of $invoice so far, in thousandths
+     * of the line's unit, and what is left to refund in each mode it was
+     * paid in: one query each for its notes, their lines and their refunds.
+     *
+     * @return array{returned: array<string, int>, refundable: array<string, int>}
+     */
+    public function history(SalesInvoice $invoice): array
+    {
+        $earlier = SalesCreditNote::query()->where('invoice_id', $invoice->id)->pluck('id')->all();
+        $returned = [];
+
+        if ($earlier !== []) {
+            foreach (SalesCreditNoteLine::query()->whereIn('credit_note_id', $earlier)->get(['invoice_line_id', 'quantity']) as $line) {
+                $returned[$line->invoice_line_id] = ($returned[$line->invoice_line_id] ?? 0) + Quantity::toMilli($line->quantity);
+            }
+        }
+
+        return ['returned' => $returned, 'refundable' => $this->refundable($invoice, array_values(array_map('strval', $earlier)))];
+    }
+
+    /** Whether $invoice is in the books: a device's bill waits for S7b until it is posted. */
+    public function isPosted(SalesInvoice $invoice): bool
+    {
+        return Voucher::query()
+            ->where('company_id', $invoice->company_id)
+            ->where('source_type', 'sales_invoice')
+            ->where('source_id', $invoice->id)
+            ->where('action', 'post')
+            ->exists();
+    }
+
+    /**
+     * @throws FieldErrors
+     */
+    private function draft(ReturnRequest $request, ReturnLimits $limits, bool $lock): CreditNoteDraft
+    {
+        $connection = $this->db->connection();
 
         if (! Str::isUuid($request->id)) {
             throw new InvalidArgumentException('A credit note is identified by a UUID.');
@@ -81,7 +139,10 @@ final readonly class SalesReturns
         }
 
         // Held to the commit: another return of this bill waits here.
-        $connection->select('SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(?))', [self::RETURNS_LOCK_CLASS, $request->invoiceId]);
+        if ($lock) {
+            $connection->select('SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(?))', [self::RETURNS_LOCK_CLASS, $request->invoiceId]);
+        }
+
         $invoice = SalesInvoice::query()->with(['lines', 'payments'])->find($request->invoiceId)
             ?? throw FieldErrors::of('invoice_id', (string) __('Find the bill the goods were sold on.'));
 
@@ -268,14 +329,7 @@ final readonly class SalesReturns
             throw FieldErrors::of('invoice_id', (string) __('This bill was issued by another company (GSTIN), so it can’t be returned here. Take the return at one of that company’s counters.'));
         }
 
-        $posted = Voucher::query()
-            ->where('company_id', $invoice->company_id)
-            ->where('source_type', 'sales_invoice')
-            ->where('source_id', $invoice->id)
-            ->where('action', 'post')
-            ->exists();
-
-        if (! $posted) {
+        if (! $this->isPosted($invoice)) {
             $refusals->add('invoice_id', (string) __('This bill isn’t in the books yet, so it can’t be returned. Try again once it is posted.'));
         }
 

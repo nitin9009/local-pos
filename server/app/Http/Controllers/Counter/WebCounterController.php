@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Counter;
 
 use App\Counter\ReceiptBill;
+use App\Counter\WebCounterReturns;
 use App\Counter\WebCounters;
 use App\Counter\WebCounterSales;
 use App\Http\Controllers\Controller;
@@ -72,7 +73,10 @@ final class WebCounterController extends Controller
     /** Customers the picker shows for one phone number. */
     public const CUSTOMERS = 10;
 
-    public function __construct(private readonly WebCounters $webCounters) {}
+    public function __construct(
+        private readonly WebCounters $webCounters,
+        private readonly WebCounterReturns $returns,
+    ) {}
 
     public function show(Request $request, #[CurrentUser] User $user, Settings $settings): Response
     {
@@ -293,6 +297,7 @@ final class WebCounterController extends Controller
         $shownName = trim((string) $settings->get('business.display_name', $company));
         /** @var list<string> $modes */
         $modes = array_values(array_map('strval', (array) $settings->get('billing.payment_modes', $counter)));
+        $limits = $this->returns->limits($user, $counter);
 
         return [
             'id' => $counter->id,
@@ -321,6 +326,13 @@ final class WebCounterController extends Controller
             'states' => GstState::query()->forCompanies()->orderBy('code')->get(['code', 'name'])
                 ->map(fn (GstState $one): array => ['code' => $one->code, 'name' => $one->name])->values()->all(),
             'today' => TaxRates::today()->toDateString(),
+            // Returns (W2b-1): whether this user may take them here, their
+            // return limit, and whether they may refund more in a mode than
+            // the bill took in it.
+            'returns' => $this->returns->mayReturn($user, $counter) ? [
+                'max_return_paise' => $limits->maxReturnPaise,
+                'may_exceed_mode_caps' => $limits->mayExceedModeCaps,
+            ] : null,
         ];
     }
 

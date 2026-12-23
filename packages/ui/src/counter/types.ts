@@ -189,6 +189,8 @@ export type Till = {
     /** The states a buyer may be from. */
     states: { code: string; name: string }[];
     today: string;
+    /** Null: this user takes no returns here. */
+    returns: TillReturns | null;
 };
 
 /** One payment towards a bill: a split payment is several. */
@@ -222,3 +224,135 @@ export type SavedInvoice = {
 export type SaveAnswer =
     | { invoice: SavedInvoice; errors: null }
     | { invoice: null; errors: Record<string, string> };
+
+/** What a user may do with returns at a counter (W2b-1); null: none. */
+export type TillReturns = {
+    max_return_paise: number;
+    /** May refund more in a mode than the bill took in it (sales.approve). */
+    may_exceed_mode_caps: boolean;
+};
+
+/** A line of the bill a return is against, with what is left of it. */
+export type ReturnBillLine = {
+    id: string;
+    name: string;
+    unit: string;
+    per_unit: string;
+    decimals: number;
+    tax_kind: string;
+    rate: string;
+    total_paise: number;
+    /** In the line's unit, as "1", "2.5". */
+    sold: string;
+    returned: string;
+    left: string;
+};
+
+/** The bill a return is against, as the lookup found it. */
+export type ReturnBill = {
+    id: string;
+    number: string;
+    date: string;
+    document_kind: DocumentKind;
+    total_paise: number;
+    /** By name only; null for a walk-in bill (no refund to an account). */
+    customer: { name: string } | null;
+    lines: ReturnBillLine[];
+    /** What each mode the bill was paid in may still refund. */
+    refundable: Record<string, number>;
+};
+
+/** The lookup's answer: the bill, or why it can't be returned. */
+export type ReturnBillLookup = {
+    bill: ReturnBill | null;
+    error: string | null;
+};
+
+export type CreditNoteLine = {
+    name: string;
+    hsn: string | null;
+    quantity: string;
+    unit: string;
+    per_unit: string;
+    uqc: string;
+    price_paise: number;
+    tax_kind: string;
+    rate: string;
+    taxable_paise: number;
+    tax_paise: number;
+    total_paise: number;
+};
+
+/** A credit note as it prints (CGST Rule 53(1A)); number null in a preview. */
+export type CreditNote = {
+    number: string | null;
+    date: string;
+    supplier: {
+        name: string;
+        legal_name: string;
+        address: string;
+        gstin: string | null;
+        state: { code: string; name: string };
+    };
+    /** Null for a walk-in bill. */
+    recipient: {
+        name: string | null;
+        address: string | null;
+        gstin: string | null;
+        state: { code: string; name: string } | null;
+    } | null;
+    original: { number: string; date: string; bill_of_supply: boolean };
+    place_of_supply: { code: string; name: string };
+    inter_state: boolean;
+    gst_reduced: boolean;
+    /** "GST can't be reduced: …" or "No GST: against bill of supply …". */
+    notes: string[];
+    lines: CreditNoteLine[];
+    tax_summary: PreviewTaxRow[];
+    totals: {
+        taxable_paise: number;
+        exempt_paise: number;
+        nil_rated_paise: number;
+        non_gst_paise: number;
+        cgst_paise: number;
+        sgst_paise: number;
+        igst_paise: number;
+        cess_paise: number;
+        round_off_paise: number;
+        total_paise: number;
+    };
+    refunds: { mode: string; amount_paise: number }[];
+    signatory: string;
+};
+
+export type SavedCreditNote = CreditNote & { id: string; number: string };
+
+export type ReturnLineInput = { invoice_line_id: string; quantity: string };
+
+export type ReturnPreviewRequest = {
+    /** Echoed back, so an answer that arrives late is ignored. */
+    seq: number;
+    invoice_id: string;
+    lines: ReturnLineInput[];
+};
+
+export type ReturnPreviewAnswer = {
+    seq: number;
+    note: CreditNote | null;
+    errors: Record<string, string> | null;
+};
+
+/** One refund: a split refund is several. */
+export type RefundInput = { mode: string; amount_paise: number };
+
+/** A return to save: `id` is its UUID, made when the return started. */
+export type ReturnSaveRequest = {
+    id: string;
+    invoice_id: string;
+    lines: ReturnLineInput[];
+    refunds: RefundInput[];
+};
+
+export type ReturnSaveAnswer =
+    | { note: SavedCreditNote; errors: null }
+    | { note: null; errors: Record<string, string> };

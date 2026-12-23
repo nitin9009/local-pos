@@ -11,6 +11,7 @@ use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoicePayment;
 use App\Models\User;
+use App\Sales\CreditNoteDraft;
 use App\Sales\CreditNoteStore;
 use App\Sales\DocumentKind;
 use App\Sales\DraftLine;
@@ -46,7 +47,8 @@ use InvalidArgumentException;
  *    transaction, the balance paid or refunded once: the smaller of the
  *    two is set against the other through Exchange adjustments.
  *
- * W2b's screen calls it; no route reaches it yet.
+ * The web counter's return screen (W2b) calls preview() as quantities
+ * change, read only, and return() to save.
  */
 final readonly class WebCounterReturns
 {
@@ -87,6 +89,19 @@ final readonly class WebCounterReturns
         $limit = $this->access->limits($user, $counter)['max_return_paise'] ?? 0;
 
         return new ReturnLimits(is_int($limit) ? $limit : 0, Gate::forUser($user)->allows('sales.approve', $counter));
+    }
+
+    /**
+     * The note as it would be saved now, worked out read only: no lock, no
+     * transaction, nothing written. The save checks everything again.
+     *
+     * @throws AuthorizationException|FieldErrors with translated reasons
+     */
+    public function preview(User $user, ReturnRequest $request): CreditNoteDraft
+    {
+        $this->authorise($user, $request);
+
+        return $this->returns->preview($request, $this->limits($user, $request->counter));
     }
 
     /**

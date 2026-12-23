@@ -33,7 +33,24 @@ final readonly class CreditNoteDocument
     public function of(SalesCreditNote $note): array
     {
         $note->loadMissing(['lines', 'refunds']);
-        $invoice = SalesInvoice::query()->findOrFail($note->invoice_id, ['id', 'number', 'document_date']);
+
+        return $this->render($note, SalesInvoice::query()->findOrFail($note->invoice_id, ['id', 'number', 'document_date']));
+    }
+
+    /**
+     * The note a draft would save, for the counter's preview: the same
+     * particulars, with no number and no refunds yet.
+     *
+     * @return array<string, mixed>
+     */
+    public function ofDraft(CreditNoteDraft $draft): array
+    {
+        return $this->render(CreditNoteStore::unsaved($draft), $draft->invoice);
+    }
+
+    /** @return array<string, mixed> */
+    private function render(SalesCreditNote $note, SalesInvoice $invoice): array
+    {
         $company = Company::query()->findOrFail($note->company_id);
         $branch = Branch::query()->findOrFail($note->branch_id);
         $lines = $note->lines->sortBy('line_no')->values();
@@ -97,6 +114,9 @@ final readonly class CreditNoteDocument
                     'hsn' => $line->hsn_code,
                     'quantity' => Decimal::trim($line->quantity),
                     'unit' => $unit === null ? $line->uqc_code : DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
+                    'per_unit' => $unit === null ? $line->uqc_code : DefaultMasters::shownPerSymbol($unit->system_key, $unit->symbol),
+                    'uqc' => $line->uqc_code,
+                    'price_paise' => $line->unit_price_paise,
                     'tax_kind' => $line->tax_kind,
                     'rate' => Decimal::trim($line->tax_rate),
                     'taxable_paise' => $line->taxable_paise,
