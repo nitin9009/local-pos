@@ -1436,6 +1436,7 @@
     "Nil": "शून्य",
     "Nil-rated": "निल-रेटेड",
     "No": "नहीं",
+    "No GST to reduce": "कम करने को कोई GST नहीं",
     "No GST: against bill of supply :number.": "GST नहीं: बिल ऑफ़ सप्लाई :number के बदले।",
     "No PIN yet": "अभी कोई पिन नहीं",
     "No UPI ID is set for this counter, so there is no QR code. An Admin adds it in Settings.": "इस काउंटर के लिए कोई UPI ID सेट नहीं है, इसलिए QR कोड नहीं है। Admin इसे सेटिंग्स में जोड़ते हैं।",

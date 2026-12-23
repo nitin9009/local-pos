@@ -38,6 +38,7 @@ function note(more: Partial<Document> = {}): Document {
         note: shirtNote,
         levy: 'SGST',
         invoice_id: 'i-1',
+        kind: 'gst_reduced',
         settled_bill: null,
         copies: ['copy'],
         ...more,
@@ -62,6 +63,15 @@ describe('CreditNoteView', () => {
         expect(document.body.textContent).toContain('Marked: Copy');
         expect(screen.queryAllByRole('radio')).toHaveLength(0);
         expect(await violations()).toEqual([]);
+    });
+
+    it('says what the note does for GST', () => {
+        render(<CreditNoteView document={note({ kind: 'no_gst' })} />);
+        expect(document.body.textContent).toContain('No GST to reduce');
+        cleanup();
+
+        render(<CreditNoteView document={note()} />);
+        expect(document.body.textContent).toContain('Reduces GST');
     });
 
     it('links an exchange’s new bill', () => {

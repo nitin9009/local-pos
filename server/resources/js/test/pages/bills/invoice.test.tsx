@@ -31,6 +31,8 @@ function bill(more: Partial<Document> = {}): Document {
     return {
         ...around(),
         kind: 'tax_invoice',
+        // Saved before the marking shipped.
+        printed_original: false,
         header,
         bill: shirtBill,
         payments: [
@@ -79,7 +81,7 @@ describe('InvoiceView', () => {
         // The voucher opens for those who may read the books.
         const printed = screen.getByRole('region', { name: 'As it printed' });
         expect(printed.textContent).toContain('Cotton shirt');
-        // On screen it carries no copy marking: only a print does.
+        // Saved before the marking shipped, it printed none.
         expect(printed.textContent).not.toContain('Original for recipient');
         expect(document.body.textContent).toContain('No copies printed yet.');
         expect(await violations()).toEqual([]);
@@ -229,6 +231,14 @@ describe('InvoiceView', () => {
         ).toContain('Credit note WEB1/R2627/0005');
         expect(document.body.textContent).toContain('Part paid by');
         expect(document.body.textContent).toContain('Exchange');
+    });
+
+    it('shows the original marking as it printed, for a bill saved since the marking', () => {
+        render(<InvoiceView document={bill({ printed_original: true })} />);
+
+        const printed = screen.getByRole('region', { name: 'As it printed' });
+        expect(printed.textContent).toContain('Original for recipient');
+        expect(printed.textContent).not.toContain('Reprint');
     });
 
     it('says an older bill’s shop details are today’s', () => {

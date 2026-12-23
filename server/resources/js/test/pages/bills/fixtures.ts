@@ -58,6 +58,7 @@ export function listOf<Row>(
         first: true,
         count: rows.length,
         total_paise: 0,
+        refused: {},
         counter_bills: null,
         ...more,
     };

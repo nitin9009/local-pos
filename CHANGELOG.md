@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from S8's staging test, ADR 0043 amendment)
+
+- A filter the bills or credit notes list can't use (such as `?kind=gst_reduced` on Bills) no longer redirects back silently. The list leaves it out and shows why under its field.
+- "As it printed" on a bill's page shows "Original for recipient", as the printed bill did, for tax invoices and invoice-cum-bills of supply saved at `/counter` since the marking shipped. Older bills show none.
+- A credit note with nothing taxable on it, such as exempt goods back from an invoice-cum-bill of supply, is labelled "No GST to reduce", not "Reduces GST". This applies in the list, its Document filter and on its page, which now shows what the note does for GST.
+- A field that links its own error message no longer has it read out twice by screen readers once the form shows its errors.
+
 ### Added (S8: bills and credit notes in the back office, ADR 0043)
 
 - **Bills** and **Credit notes** (Sales, in the menu), per branch, newest first, 50 a page:

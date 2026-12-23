@@ -214,8 +214,10 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
 - Bills in the back office (ADR 0043, S8):
   - Read bills and credit notes only through `App\Sales\BillList` (keyset on document date and ID, 50 a page, fixed queries) and `BillView`; check `sales.view` and `sales.reprint` at the document's branch or counter through `BillAccess`. Support views but never reprints (`sales.reprint` is excluded).
   - A document's kind is never stored: work it out from its lines' tax kinds, in SQL as `DocumentKind` does (`tests/Fixtures/document-kind.json`).
+  - A credit note's GST kind comes only from `BillList::noteKind()` ("No GST to reduce" when nothing on it is taxable), and its filter matches it in SQL.
+  - A list never redirects on a refused filter: it leaves the value out and shows the refusal under its field (`list.refused`).
   - The customer filter's lookup is a POST (`=` on phone or GSTIN); a list's URL carries only the party's ID.
-  - Rule 48 marking only through `CopyMark` (`packages/ui`): "Original for recipient" only when `/counter` saves a tax invoice or invoice-cum-bill of supply; a reprint is a duplicate for the transporter (A4 or A5 only), triplicate for the supplier or a copy, never the original, with the "Reprint · printed" band at the server's time. Record a copy through `BillCopies::record()` (audited) before the print dialog opens.
+  - Rule 48 marking only through `CopyMark` (`packages/ui`): "Original for recipient" only when `/counter` saves a tax invoice or invoice-cum-bill of supply (and on the bill page's "As it printed", by `BillView::printedOriginal()`); a reprint is a duplicate for the transporter (A4 or A5 only), triplicate for the supplier or a copy, never the original, with the "Reprint · printed" band at the server's time. Record a copy through `BillCopies::record()` (audited) before the print dialog opens.
   - A new document saves the shop's details through `ShopDetails::columns()`; show them through `ShopDetails::of()`, which marks an older document's as today's.
 - Imports (ADR 0033):
   - Change imports only through `App\Imports\Imports`: check, then confirm (the uploader only, within 24 hours), then `RunImport` saves 100 records a chunk. A new kind is an `ImportKind`, and it saves each record through that record's own service, never by inserting rows.

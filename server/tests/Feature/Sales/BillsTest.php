@@ -30,6 +30,8 @@ use App\Models\Voucher;
 use App\Notices\Notices;
 use App\Parties\PartyService;
 use App\Sales\BillList;
+use App\Sales\BillView;
+use App\Sales\DocumentKind;
 use App\Sales\InvoiceBuilder;
 use App\Sales\InvoiceRequest;
 use App\Sales\InvoiceRequestLine;
@@ -350,9 +352,19 @@ it('filters by counter, kind, payment, customer and review flag', function () {
             ->where('list.customer', ['id' => $this->traders->id, 'name' => 'QA Traders', 'gstin' => $this->traders->gstin])
             ->where('list.rows.0.flags', [['flag' => 'over_credit_limit', 'corrected_on' => null]]));
 
-    // Filters a bill's role can't use are refused, not ignored.
-    $this->actingAs($this->owner)->get(route('bills.index', ['kind' => 'gst_reduced']))->assertSessionHasErrors('kind');
-    $this->actingAs($this->owner)->get(route('bills.index', ['flag' => 'itc_reversal_pending']))->assertSessionHasErrors('flag');
+    // A filter the bills list doesn't know is left out and shown under its
+    // field, never ignored silently; the others still apply.
+    $this->actingAs($this->owner)->get(route('bills.index', ['kind' => 'gst_reduced', 'flag' => 'itc_reversal_pending', 'mode' => 'upi', 'after' => str_repeat('x', 81)]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('list.refused', ['kind' => 'Choose the kind from the list.', 'flag' => 'Choose the review from the list.'])
+            ->where('list.filters.kind', null)
+            ->where('list.filters.flag', null)
+            ->where('list.filters.mode', 'upi')
+            ->where('list.count', 1)
+            ->where('list.rows.0.id', $upi->id));
+    $this->get(route('bills.index'))->assertInertia(fn (Assert $page) => $page->where('list.refused', []));
+    $this->get(route('bills.index', ['branch' => 'not-a-branch']))->assertNotFound();
 });
 
 it('works a bill’s kind out of its lines as tests/Fixtures/document-kind.json does, in SQL', function () {
@@ -508,6 +520,8 @@ it('shows a bill with its shop details as issued, its voucher, shift, returns an
             ->component('bills/invoice')
             ->where('document.number', 'WEB1/2627/00001')
             ->where('document.kind', 'tax_invoice')
+            // Saved at /counter since the marking shipped: it printed the original.
+            ->where('document.printed_original', true)
             ->where('document.header.address', '12 MG Road, Lashkar, Gwalior')
             ->where('document.header.as_of_today', false)
             ->where('document.issued_by', $this->owner->name)
@@ -533,6 +547,50 @@ it('shows a bill with its shop details as issued, its voucher, shift, returns an
     });
     expect($shown['address'])->toBe('1 New Road, Gwalior')
         ->and($shown['as_of_today'])->toBeTrue();
+
+    // Nor was it printed with the marking; a bill of supply never is.
+    $supply = bvSell($this, [[$this->dal, '1']]);
+    $this->context->run($this->tenant, function () use ($bill, $supply): void {
+        $older = SalesInvoice::query()->findOrFail($bill->id);
+        expect(BillView::printedOriginal($older, $this->web, DocumentKind::TAX_INVOICE))->toBeTrue();
+        $older->shop_name = null;
+        expect(BillView::printedOriginal($older, $this->web, DocumentKind::TAX_INVOICE))->toBeFalse()
+            ->and(BillView::printedOriginal($supply, $this->web, DocumentKind::BILL_OF_SUPPLY))->toBeFalse();
+    });
+    $this->actingAs($this->manager)->get(route('bills.invoice', $supply->id))
+        ->assertInertia(fn (Assert $page) => $page->where('document.kind', 'bill_of_supply')->where('document.printed_original', false));
+});
+
+it('labels a credit note with nothing taxable on it as having no GST to reduce', function () {
+    // Exempt dal back from an invoice-cum-bill of supply: a note that may
+    // reduce GST, with none on it (R2627/0006 on staging).
+    $mixed = bvSell($this, [[$this->dal, '1'], [$this->shirt, '1']]);
+    $taxed = bvSell($this, [[$this->shirt, '1']]);
+    $dal = bvReturn($this, $mixed, 'cash', 14_000);
+    $shirt = bvReturn($this, $taxed, 'cash', 79_900);
+
+    expect($dal->gst_reduced)->toBeTrue()
+        ->and($dal->taxable_paise)->toBe(0)
+        ->and(BillList::noteKind(true, false, 0))->toBe('no_gst')
+        ->and(BillList::noteKind(false, true, 0))->toBe('no_gst')
+        ->and(BillList::noteKind(false, false, 0))->toBe('bill_of_supply')
+        ->and(BillList::noteKind(true, false, 1))->toBe('gst_reduced')
+        ->and(BillList::noteKind(false, true, 1))->toBe('after_cutoff');
+
+    $this->actingAs($this->accountant)->get(route('bills.credit-notes'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('list.rows.0.id', $shirt->id)
+            ->where('list.rows.0.kind', 'gst_reduced')
+            ->where('list.rows.1.id', $dal->id)
+            ->where('list.rows.1.kind', 'no_gst'));
+    $this->get(route('bills.credit-notes', ['kind' => 'no_gst']))
+        ->assertInertia(fn (Assert $page) => $page->where('list.count', 1)->where('list.rows.0.id', $dal->id));
+    $this->get(route('bills.credit-notes', ['kind' => 'gst_reduced']))
+        ->assertInertia(fn (Assert $page) => $page->where('list.count', 1)->where('list.rows.0.id', $shirt->id));
+    $this->get(route('bills.credit-note', $dal->id))
+        ->assertInertia(fn (Assert $page) => $page->where('document.kind', 'no_gst'));
+    $this->get(route('bills.credit-note', $shirt->id))
+        ->assertInertia(fn (Assert $page) => $page->where('document.kind', 'gst_reduced'));
 });
 
 it('records each copy in the audit log before it prints, and refuses what Rule 48 doesn’t allow', function () {
