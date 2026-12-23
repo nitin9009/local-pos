@@ -4,6 +4,29 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (S7b-1: posting the counter app's bills, ADR 0044)
+
+- **Counter app bills are posted as printed.** A bill a counter pushes is stored, numbered, then posted with its printed figures: lines, tax, round-off, total and payments. The device is the actor, and the cashier is the one who billed. Bills that waited since S7a post with `sync:post-waiting`.
+- **Figures that differ.** The server works each bill out again at its own tax rate for the bill's date. Beyond the company's new setting, "Flag a counter app's bill when its figures differ from the server's by more than (₹)" (₹0 by default, at most ₹100, per line's tax and the total), the bill still posts as printed. It is flagged "Figures differ from the server's", and the bill's page shows both sets of figures. A stale tax rate is the usual cause: question 14 to the CA asks how the shop corrects it.
+- **Bills held for review.** A bill that can't post is held with an Admin notice, never refused. The causes are:
+  - figures that don't add up;
+  - an item the server doesn't have;
+  - no financial year for its date;
+  - a customer the server can't match for a B2B or credit bill;
+  - the old format from before the lines were sent.
+
+  The Devices page lists the held bills, and an Admin accepts or rejects each one there. Accepting posts the bill as printed, with any gap to Round-off, flagged; a gap over ₹1 needs a reason. Rejecting needs a reason, and the number counts as cancelled. Both are audited.
+- **Cash of ₹2,00,000 or more** on a counter app bill posts, flagged for review (s.269ST). The web counter still refuses it.
+- **Who billed.** Bills and credit notes record their cashier, at the web counter too from now on. The bills and credit notes lists show the cashier under the counter. A counter app bill's page reads "<cashier> on <device>".
+- **The Devices page** shows each counter's bills posted (with how many have figures that differ), waiting and held, and links to that counter's bills.
+- **A test device for staging** (`sync:test-device`, runbook `sync-test-device.md`) enrols through the real device API and pushes signed scenario files. It runs only outside production, with `SYNC_TEST_DEVICE=true`. Its key never leaves the server's storage: the release package excludes it, CI checks that it does, and the runbook excludes it from backups. `forget` deletes it.
+
+### Fixed (S7b-1)
+
+- A counter's bill of supply is no longer refused by the database when it arrives: the received bills' document type check now includes it (ADR 0044 §7).
+- On Bills and Credit notes, the summary of a refused filter sits above the filters, full width, instead of pushing From and To aside.
+- An invoice line keeps the tax slab only when it is taxable, and its "prices include tax" follows the bill's.
+
 ### Fixed (from S8's staging test, ADR 0043 amendment)
 
 - A filter the bills or credit notes list can't use (such as `?kind=gst_reduced` on Bills) no longer redirects back silently. The list leaves it out and shows why under its field.

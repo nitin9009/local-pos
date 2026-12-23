@@ -773,9 +773,7 @@ function HeldBillItem({ bill }: { bill: HeldBill }) {
                 <h3 className="text-base font-semibold">
                     {heldKind({ kind: bill.kind, number: bill.number }, t)}
                 </h3>
-                <Badge variant="secondary">
-                    {holdReason(bill.reason, t)}
-                </Badge>
+                <Badge variant="secondary">{holdReason(bill.reason, t)}</Badge>
             </div>
             <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-muted-foreground">{t('Sent by')}</dt>

@@ -337,7 +337,10 @@ function NoticeText({ notice }: { notice: Notice }) {
             <p className="text-sm">
                 {t(
                     'Bill :number from :device at :counter is recorded but couldn’t be posted: :reason. It waits for an Admin to accept or reject it.',
-                    { ...numbers, reason: billHoldReason(notice.data.reason, t) },
+                    {
+                        ...numbers,
+                        reason: billHoldReason(notice.data.reason, t),
+                    },
                 )}{' '}
                 <Link
                     href={devicesIndex()}

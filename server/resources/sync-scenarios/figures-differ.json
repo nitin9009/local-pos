@@ -1,0 +1,23 @@
+{
+    "description": "A bill printed at a stale rate (12% for the shirt, whose rate is 5%): posted as printed and flagged figures_differ. A bill whose total is ₹1 more than its lines: held, for an Admin to accept (the ₹1 goes to Round-off) or reject.",
+    "entries": [
+        {
+            "kind": "bill",
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1",
+                    "print_rate": "12"
+                }
+            ],
+            "payments": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "bill",
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "total_adjust_paise": 100,
+            "payments": [{ "mode": "cash" }]
+        }
+    ]
+}

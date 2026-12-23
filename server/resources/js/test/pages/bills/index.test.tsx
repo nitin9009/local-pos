@@ -129,7 +129,9 @@ describe('BillsPage', () => {
 
         const review = screen.getByLabelText('Review');
         expect(review.textContent).toContain('Over the credit limit');
-        expect(review.textContent).toContain('Figures differ from the server’s');
+        expect(review.textContent).toContain(
+            'Figures differ from the server’s',
+        );
         expect(review.textContent).toContain('Cash of ₹2,00,000 or more');
         expect(review.textContent).not.toContain('Sold at ₹0 cost');
     });

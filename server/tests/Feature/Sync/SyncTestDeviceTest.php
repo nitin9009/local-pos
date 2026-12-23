@@ -1,0 +1,156 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Business\CompanyService;
+use App\Console\Commands\SyncTestDeviceCommand;
+use App\Devices\CounterService;
+use App\Devices\DeviceEnrolments;
+use App\Items\ItemService;
+use App\Models\Device;
+use App\Models\DeviceBillHold;
+use App\Models\SalesInvoice;
+use App\Models\TaxRate;
+use App\Models\Unit;
+use App\Models\User;
+use App\Models\VoucherFlag;
+use App\Settings\Gstin;
+use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\File;
+
+/*
+ * The staging test device (ADR 0044): refused in production and without
+ * SYNC_TEST_DEVICE; signs up through the real device API, pushes a
+ * scenario file signed with its own key, replays its last batch, and
+ * forgets its key.
+ *
+ * Today is 10 Dec 2026. The scenario figures-differ sells the QA shirt (L,
+ * ₹799, 5%) printed at 12%, and a kilo of toor dal (₹140, exempt) whose
+ * total is ₹1 more than its line.
+ */
+
+beforeEach(function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-10 12:00', 'Asia/Kolkata'));
+    config(['sync.test_device' => true]);
+
+    $this->tenant = tenantWithRoles('Test device shop');
+    $this->owner = User::factory()->withTwoFactor()->create();
+    $this->folders = [];
+
+    app(TenantContext::class)->run($this->tenant, function () {
+        giveRole($this->owner, 'admin', owner: true);
+        $companies = app(CompanyService::class);
+        $first14 = '23ZZZCQ9999Z1Z';
+        $company = $companies->create($this->owner, ['name' => 'Gwalior POS', 'gstin' => $first14.Gstin::checkCharacter($first14), 'state_code' => '23']);
+        $branch = $companies->createBranch($this->owner, $company, 'Gwalior', 'GWL');
+        $this->counter = app(CounterService::class)->create($this->owner, $branch, 'Counter PC 1', 'PC1')->load('branch');
+
+        $item = fn (string $name, string $unit, string $rate, array $options, int $price, int $cost) => app(ItemService::class)->create($this->owner, [
+            'name' => $name,
+            'kind' => 'goods',
+            'category_id' => null,
+            'brand_id' => null,
+            'hsn_code' => null,
+            'tax_rate_id' => TaxRate::query()->where('system_key', $rate)->sole()->id,
+            'base_unit_id' => Unit::query()->where('system_key', $unit)->sole()->id,
+            'prices_include_tax' => true,
+        ], ['sku' => null, 'options' => $options, 'mrp_paise' => null, 'sale_price_paise' => $price, 'cost_paise' => $cost]);
+
+        $item('QA Import Cotton shirt', 'pcs', 'gst_5', ['Size' => 'L'], 79_900, 38_000);
+        $item('QA Import Toor dal', 'kg', 'exempt', [], 14_000, 11_000);
+        $this->code = app(DeviceEnrolments::class)->createCode($this->owner, $this->counter)['code'];
+    });
+});
+
+afterEach(function () {
+    foreach (glob(storage_path(SyncTestDeviceCommand::FOLDER.'/*')) ?: [] as $folder) {
+        if (in_array(basename($folder), $this->folders, true)) {
+            File::deleteDirectory($folder);
+        }
+    }
+});
+
+function stdEnrolled(object $test): Device
+{
+    $test->artisan('sync:test-device', ['action' => 'enrol', 'target' => $test->code])->assertSuccessful();
+
+    return app(TenantContext::class)->run($test->tenant, function () use ($test): Device {
+        $device = Device::query()->where('counter_id', $test->counter->id)->sole();
+        $test->folders[] = $device->id;
+        // As an Admin approves it on the Devices page.
+        $device->forceFill(['status' => Device::STATUS_ACTIVE, 'approved_at' => now(), 'approved_by' => $test->owner->id])->save();
+
+        return $device;
+    });
+}
+
+it('works only outside production, with SYNC_TEST_DEVICE', function () {
+    config(['sync.test_device' => false]);
+    $this->artisan('sync:test-device', ['action' => 'enrol', 'target' => $this->code])
+        ->expectsOutput('The test device works only outside production, with SYNC_TEST_DEVICE=true in .env.')
+        ->assertFailed();
+
+    config(['sync.test_device' => true]);
+    $this->app['env'] = 'production';
+    $this->artisan('sync:test-device', ['action' => 'enrol', 'target' => $this->code])->assertFailed();
+    $this->app['env'] = 'testing';
+
+    expect(app(TenantContext::class)->run($this->tenant, fn () => Device::query()->count()))->toBe(0);
+});
+
+it('signs up through the device API, keeping its key to itself', function () {
+    $device = stdEnrolled($this);
+    $folder = SyncTestDeviceCommand::folder($device->id);
+
+    expect($device->name)->toBe('Staging test device')
+        ->and($device->key_protection)->toBe('software')
+        ->and(file_get_contents("{$folder}/key.pem"))->toStartWith('-----BEGIN')
+        ->and(json_decode((string) file_get_contents("{$folder}/state.json"), true))->toMatchArray(['tenant_id' => $this->tenant->id, 'device_id' => $device->id, 'seq' => 0]);
+
+    if (DIRECTORY_SEPARATOR === '/') {
+        expect(fileperms("{$folder}/key.pem") & 0777)->toBe(0600);
+    }
+});
+
+it('pushes a scenario signed with its key, replays it, and forgets its key', function () {
+    $device = stdEnrolled($this);
+
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'figures-differ'])
+        ->expectsOutput('Pushing 2 entries.')
+        ->expectsOutput('The server answered 200.')
+        ->assertSuccessful();
+
+    app(TenantContext::class)->run($this->tenant, function () {
+        $shirt = SalesInvoice::query()->where('number', 'PC1/2627/00001')->sole();
+
+        // ₹799 at 12%: 79900 × 6% ÷ 112% = 4280.36 → ₹42.80 each, as printed.
+        // The flag is the tax off on the line: CGST and SGST, ₹23.78 each.
+        expect([$shirt->cgst_paise, $shirt->sgst_paise, $shirt->total_paise])->toBe([4_280, 4_280, 79_900])
+            ->and(VoucherFlag::query()->where('flag', VoucherFlag::FIGURES_DIFFER)->sole()->amount_paise)->toBe(2 * (4_280 - 1_902))
+            // The dal's bill of supply: ₹141 for a ₹140 line.
+            ->and(DeviceBillHold::query()->sole()->reason)->toBe(DeviceBillHold::FIGURES_INCONSISTENT);
+    });
+
+    // The same batch again: nothing new is stored or posted.
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, '--replay' => true])->assertSuccessful();
+    expect(app(TenantContext::class)->run($this->tenant, fn () => [SalesInvoice::query()->count(), DeviceBillHold::query()->count()]))->toBe([1, 1]);
+
+    $this->artisan('sync:test-device', ['action' => 'forget', 'target' => $device->id])
+        ->expectsOutput('The test device’s key and state are deleted. Revoke the device on the Devices page too.')
+        ->assertSuccessful();
+    expect(is_dir(SyncTestDeviceCommand::folder($device->id)))->toBeFalse();
+
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'figures-differ'])
+        ->expectsOutput('This server holds no key for that device: enrol a test device first.')
+        ->assertFailed();
+});
+
+it('asks for what a scenario needs filled in', function () {
+    $device = stdEnrolled($this);
+
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'plain-bills'])
+        ->expectsOutput('This scenario needs --var qa_traders_gstin=<value>.')
+        ->assertFailed();
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => '../secrets'])->assertFailed();
+});

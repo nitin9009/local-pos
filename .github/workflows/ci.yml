@@ -293,6 +293,9 @@ jobs:
       - name: ShellCheck
         run: shellcheck deploy/*.sh deploy/tests/*.sh scripts/*.sh scripts/tests/*.sh
 
+      - name: The release never packages the test device's key (ADR 0044)
+        run: bash deploy/tests/package-test.sh deploy/package.sh
+
       - name: Exercise remote.sh (deploy, rollback, prune, guards)
         run: bash deploy/tests/remote-test.sh deploy/remote.sh
 

@@ -1,0 +1,57 @@
+{
+    "description": "Plain bills, posted as printed: cash, UPI, card, credit to QA Traders, and a new GST-registered customer from Maharashtra (inter-state, IGST). Needs --var qa_traders_gstin=<its GSTIN>.",
+    "entries": [
+        {
+            "kind": "bill",
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "payments": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "bill",
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "2" }],
+            "payments": [{ "mode": "upi" }]
+        },
+        {
+            "kind": "bill",
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                },
+                { "item": "QA Import Toor dal", "quantity": "1" }
+            ],
+            "payments": [{ "mode": "card" }]
+        },
+        {
+            "kind": "bill",
+            "customer": { "gstin": "{{qa_traders_gstin}}" },
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "5" }],
+            "payments": [{ "mode": "credit" }]
+        },
+        {
+            "kind": "customer",
+            "ref": "device-buyer",
+            "name": "QA Device Buyer",
+            "gstin": "27AAPFQ0001A1ZW"
+        },
+        {
+            "kind": "bill",
+            "customer": { "ref": "device-buyer" },
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "payments": [{ "mode": "upi" }]
+        }
+    ]
+}

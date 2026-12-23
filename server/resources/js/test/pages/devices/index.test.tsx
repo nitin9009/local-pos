@@ -159,7 +159,9 @@ describe('devices/index', () => {
         renderPage({ heldBills: [{ ...heldBill, reason: 'old_format' }] });
 
         expect(screen.getByText('Sent in an old format')).toBeTruthy();
-        expect(screen.queryByRole('button', { name: /Accept and post/ })).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: /Accept and post/ }),
+        ).toBeNull();
         expect(
             screen.getByRole('button', { name: 'Reject bill T1/2627/0009' }),
         ).toBeTruthy();
@@ -171,7 +173,9 @@ describe('devices/index', () => {
         expect(
             screen.getByText('Waiting for an Admin to accept or reject it.'),
         ).toBeTruthy();
-        expect(screen.queryByRole('button', { name: /Reject bill/ })).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: /Reject bill/ }),
+        ).toBeNull();
     });
     it('shows a web counter as one, with its link and no sign-up code', async () => {
         renderPage();
