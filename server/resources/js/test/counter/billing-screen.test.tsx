@@ -1,8 +1,10 @@
 import { BillingScreen } from '@local-pos/ui';
 import type {
     BillKeeper,
+    CounterCustomer,
     CounterLookup,
     CounterMatch,
+    CustomerLookup,
     KeptBill,
     PreviewAnswer,
     PreviewBill,
@@ -53,7 +55,21 @@ const till: Till = {
         signatory: '',
     },
     upi_id: '',
+    buyer_details_from_paise: 5_000_000,
+    states: [
+        { code: '24', name: 'Gujarat' },
+        { code: '27', name: 'Maharashtra' },
+    ],
     today: '2026-12-10',
+};
+
+/** A registered customer, as the picker finds them. */
+const trader: CounterCustomer = {
+    id: '01940000-0000-7000-8000-0000000000c1',
+    name: 'Patel Traders',
+    gstin: '27AAAPP1234C1Z5',
+    phone: '98xxxxxx21',
+    state: { code: '27', name: 'Maharashtra' },
 };
 
 const shampoo: CounterMatch = {
@@ -78,9 +94,11 @@ function billFor(
     request: PreviewRequest,
     totalPaise: number,
     more: Partial<PreviewBill['totals']> = {},
+    buyer: PreviewBill['buyer'] = null,
 ): PreviewBill {
     return {
         date: '2026-12-10',
+        buyer,
         document_kind: 'tax_invoice',
         place_of_supply: { code: '27', name: 'Maharashtra' },
         inter_state: false,
@@ -197,6 +215,7 @@ function setUp(
         till?: Till;
         save?: (request: SaveRequest) => Promise<SaveAnswer>;
         keeper?: BillKeeper;
+        customers?: CustomerLookup;
     } = {},
 ) {
     const lookup = vi.fn(async (): Promise<CounterLookup> => lookupAnswer);
@@ -210,6 +229,10 @@ function setUp(
             'data:image/svg+xml;base64,PHN2Zy8+',
     );
     const print = vi.fn();
+    const findCustomers = vi.fn(
+        async (): Promise<CustomerLookup> =>
+            options.customers ?? { customers: [trader], error: null },
+    );
 
     render(
         <BillingScreen
@@ -218,6 +241,7 @@ function setUp(
             preview={held.preview}
             save={save}
             upiQr={upiQr}
+            findCustomers={findCustomers}
             keeper={options.keeper}
             print={print}
             formatDate={(date) => `on ${date}`}
@@ -228,6 +252,7 @@ function setUp(
         lookup,
         save,
         upiQr,
+        findCustomers,
         print,
         ...held,
         scan: screen.getByRole('combobox'),
@@ -782,6 +807,215 @@ describe('BillingScreen', () => {
         expect(screen.getByText('GST').nextElementSibling?.textContent).toBe(
             '₹38.04',
         );
+    });
+
+    it('chooses the last line when Tab comes into the list with none chosen, so Delete acts at once', async () => {
+        const { keeper } = memoryKeeper({
+            id: '01940000-0000-7000-8000-000000000002',
+            lines: [
+                {
+                    key: 1,
+                    match: shampoo,
+                    quantity: '1',
+                    packId: null,
+                    discount: null,
+                },
+                {
+                    key: 2,
+                    match: paste,
+                    quantity: '1',
+                    packId: null,
+                    discount: null,
+                },
+            ],
+            billDiscount: null,
+        });
+        setUp(undefined, { keeper });
+        const list = screen.getByRole('listbox', { name: 'Lines of the bill' });
+
+        act(() => list.focus());
+        expect(list.getAttribute('aria-activedescendant')).toMatch(/-line-2$/);
+        fireEvent.keyDown(list, { key: 'Delete' });
+        expect(
+            screen.getByText('Remove Mint toothpaste from the bill?'),
+        ).toBeTruthy();
+    });
+
+    it('chooses a customer by phone or GSTIN, bills them on credit, and offers an A4 copy of a registered buyer’s bill', async () => {
+        const context = setUp(undefined, {
+            till: { ...till, payment_modes: ['cash', 'upi', 'credit'] },
+            save: async (request) => ({
+                invoice: {
+                    id: request.id,
+                    number: 'W1/2627/0002',
+                    bill: billFor(
+                        { seq: 0, ...request },
+                        10_000,
+                        {},
+                        {
+                            name: 'Patel Traders',
+                            gstin: '27AAAPP1234C1Z5',
+                            address: '5 Ring Road, Pune',
+                            delivery_address: null,
+                            state: { code: '27', name: 'Maharashtra' },
+                        },
+                    ),
+                    payments: request.payments,
+                },
+                errors: null,
+            }),
+        });
+
+        // Credit needs a customer.
+        await readyToPay(context);
+        expect(
+            screen.queryByRole('radio', { name: 'Credit (pay later)' }),
+        ).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98123 45621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        expect(context.findCustomers).toHaveBeenCalledWith('98123 45621');
+        expect(screen.getByText('1 customer found.')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+        expect(screen.getByText('GSTIN: 27AAAPP1234C1Z5')).toBeTruthy();
+
+        // The bill is worked out again for the customer.
+        const again = context.calls.at(-1);
+        expect(again?.request.party_id).toBe(trader.id);
+        await again?.answer({
+            bill: billFor(again.request, 10_000),
+            errors: null,
+        });
+
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+        fireEvent.click(
+            screen.getByRole('radio', { name: 'Credit (pay later)' }),
+        );
+        await saveAndPrint();
+
+        const asked = context.save.mock.calls[0]?.[0];
+        expect(asked?.party_id).toBe(trader.id);
+        expect(asked?.buyer).toBeNull();
+        expect(asked?.payments).toEqual([
+            { mode: 'credit', amount_paise: 10_000, tendered_paise: null },
+        ]);
+
+        const receipt = screen.getByRole('article', { name: 'Receipt' });
+        expect(receipt.textContent).toContain('Buyer: Patel Traders');
+        expect(receipt.textContent).toContain('GSTIN: 27AAAPP1234C1Z5');
+        expect(
+            screen.getByText(
+                'A bill to a GST-registered buyer: print an A4 copy for them to sign.',
+            ),
+        ).toBeTruthy();
+        const a4 = screen.getByRole('button', { name: 'Print an A4 copy' });
+        expect(document.activeElement).toBe(a4);
+        fireEvent.click(a4);
+        expect(context.print).toHaveBeenCalledTimes(2);
+
+        const copy = screen.getByRole('article', { name: 'A4 copy' });
+        for (const particular of [
+            'Tax invoice',
+            'W1/2627/0002',
+            'Asha Stores Private Limited',
+            'GSTIN: 27AAACA1234A1Z5',
+            'Buyer: Patel Traders',
+            'GSTIN: 27AAAPP1234C1Z5',
+            '5 Ring Road, Pune',
+            'Place of supply',
+            'Reverse charge',
+            '3305',
+            '9%: ',
+            'Paid by Credit (pay later)',
+            'Authorised signatory',
+        ]) {
+            expect(copy.textContent).toContain(particular);
+        }
+
+        // The customer isn't kept for the next bill.
+        fireEvent.click(screen.getByRole('button', { name: 'New bill' }));
+        expect(screen.getByText('Walk-in customer')).toBeTruthy();
+    });
+
+    it('says when the picker finds nobody', async () => {
+        setUp(undefined, { customers: { customers: [], error: null } });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '9812345621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        expect(
+            screen.getByText(
+                'No customer has this phone number or GSTIN. Customers are added in the back office.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('asks for the buyer’s details on a bill of ₹50,000 or more, and shows what the save refuses by its field', async () => {
+        const context = setUp(undefined, {
+            save: async () => ({
+                invoice: null,
+                errors: {
+                    'buyer.delivery_address':
+                        'A bill of ₹50,000 or more needs the delivery address.',
+                },
+            }),
+        });
+        await scan(context.scan, '8901234567890');
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 6_000_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(
+            screen.getByRole('group', { name: 'Buyer’s details' }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Place of supply: Maharashtra (27), where the goods are handed over.',
+            ),
+        ).toBeTruthy();
+        fireEvent.change(screen.getByLabelText('Buyer’s name'), {
+            target: { value: 'R. Kumar' },
+        });
+        fireEvent.change(screen.getByLabelText('Buyer’s address'), {
+            target: { value: '7 Station Road, Pune' },
+        });
+        fireEvent.change(screen.getByLabelText('Buyer’s state'), {
+            target: { value: '24' },
+        });
+        await saveAndPrint();
+
+        expect(context.save.mock.calls[0]?.[0].buyer).toEqual({
+            name: 'R. Kumar',
+            address: '7 Station Road, Pune',
+            delivery_address: '',
+            state_code: '24',
+        });
+        expect(
+            screen
+                .getByLabelText('Delivery address')
+                .getAttribute('aria-invalid'),
+        ).toBe('true');
+        expect(
+            screen.getByText(
+                'A bill of ₹50,000 or more needs the delivery address.',
+            ),
+        ).toBeTruthy();
+        expect(context.print).not.toHaveBeenCalled();
     });
 
     it('has no accessibility violations with a line and the payment open', async () => {

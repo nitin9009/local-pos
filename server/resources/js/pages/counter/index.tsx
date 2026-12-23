@@ -8,6 +8,7 @@ import {
 import type {
     BillKeeper,
     CounterLookup,
+    CustomerLookup,
     PreviewAnswer,
     PreviewRequest,
     SaveAnswer,
@@ -23,6 +24,7 @@ import { jsonCall } from '@/lib/json';
 import { dashboard, logout } from '@/routes';
 
 import {
+    customers as customersRoute,
     items as itemsRoute,
     preview as previewRoute,
     show,
@@ -185,6 +187,31 @@ export default function CounterPage({
         },
         [till?.id],
     );
+    const findCustomers = useCallback(
+        async (search: string): Promise<CustomerLookup> => {
+            const answer = await jsonCall<{
+                customers?: CustomerLookup['customers'];
+                errors?: Record<string, string | string[]>;
+            }>(
+                customersRoute.url({
+                    query: { counter: till?.id ?? '', q: search },
+                }),
+                { accept: [422] },
+            );
+            const reason = answer.data.errors?.q;
+
+            return {
+                customers: answer.data.customers ?? [],
+                error:
+                    reason === undefined
+                        ? null
+                        : Array.isArray(reason)
+                          ? (reason[0] ?? '')
+                          : reason,
+            };
+        },
+        [till?.id],
+    );
     const formatDate = useCallback(
         (date: string) => formatCalendarDate(date, locale),
         [locale],
@@ -266,6 +293,7 @@ export default function CounterPage({
                             preview={preview}
                             save={save}
                             upiQr={upiQr}
+                            findCustomers={findCustomers}
                             keeper={keeper}
                             formatDate={formatDate}
                         />

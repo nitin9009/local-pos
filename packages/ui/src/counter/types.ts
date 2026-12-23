@@ -45,6 +45,43 @@ export type PreviewRequest = {
     }[];
     bill_discount_basis_points: number | null;
     bill_discount_paise: number | null;
+    /** The customer chosen (W2a-2): their prices and place of supply. */
+    party_id: string | null;
+    /** What was typed of the buyer (Rule 46(f)); never kept in the tab. */
+    buyer: BuyerInput | null;
+};
+
+/** The buyer's details as typed on a bill (CGST Rule 46(f)). */
+export type BuyerInput = {
+    name: string;
+    address: string;
+    delivery_address: string;
+    state_code: string;
+};
+
+/** A customer the picker found, by phone or GSTIN. */
+export type CounterCustomer = {
+    id: string;
+    name: string;
+    gstin: string | null;
+    /** Masked (98xxxxxx21) for those who may not manage customers. */
+    phone: string | null;
+    state: { code: string; name: string };
+};
+
+/** The picker's answer: the customers found, or why it can't search. */
+export type CustomerLookup = {
+    customers: CounterCustomer[];
+    error: string | null;
+};
+
+/** The buyer a bill names, as the receipt and the A4 or A5 copy print it. */
+export type BillBuyer = {
+    name: string | null;
+    gstin: string | null;
+    address: string | null;
+    delivery_address: string | null;
+    state: { code: string; name: string } | null;
 };
 
 export type PreviewLine = {
@@ -84,6 +121,8 @@ export type DocumentKind =
 
 export type PreviewBill = {
     date: string;
+    /** Null with no customer chosen and nothing typed of the buyer. */
+    buyer: BillBuyer | null;
     document_kind: DocumentKind;
     place_of_supply: { code: string; name: string };
     inter_state: boolean;
@@ -142,6 +181,10 @@ export type Till = {
     receipt: ReceiptHeader;
     /** The UPI ID put in the payment QR; empty: UPI without a QR. */
     upi_id: string;
+    /** Rule 46(f): from this total, a buyer without a GSTIN is named. */
+    buyer_details_from_paise: number;
+    /** The states a buyer may be from. */
+    states: { code: string; name: string }[];
     today: string;
 };
 

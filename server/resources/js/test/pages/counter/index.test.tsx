@@ -42,6 +42,8 @@ const till: ComponentProps<typeof CounterPage>['till'] = {
         signatory: '',
     },
     upi_id: '',
+    buyer_details_from_paise: 5_000_000,
+    states: [{ code: '27', name: 'Maharashtra' }],
     today: '2026-12-10',
 };
 

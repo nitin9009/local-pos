@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (W2a-2: customers, B2B rules and A4 and A5 copies at the web counter, ADR 0035 §14)
+
+- **"Choose a customer"** finds an active customer by a 10-digit phone number or a GSTIN (`GET /counter/customers`), with the phone masked for roles without `parties.manage`. The chosen customer is never kept in the tab's session storage, and creating customers stays in the back office.
+- **Credit** is offered with a customer, and the save refuses a credit payment over their credit limit, saying what is left. Credit days come later.
+- **B2B rules:** a registered buyer's bill needs each line's HSN code (at least 4 digits), and a bill mixing taxable and exempt items is refused ("For a GST-registered buyer, bill exempt items separately."). Above ₹5 crore of declared turnover, every line needs 6 digits (`App\Sales\HsnRule`, from the latest declaration for an earlier year).
+- **Rule 46(f):** a bill of ₹50,000 or more to a buyer without a GSTIN asks for the buyer's name, address, delivery address and state in the payment panel, and the save refuses without them. They are saved on the invoice only (new `delivery_address` and `buyer_state_code` columns, expand-only), and the place of supply stays the shop's state.
+- **The receipt prints the buyer**, and a saved bill offers "Print an A4 copy" and "Print an A5 copy": browser-printed pages with every Rule 46 particular and the tax by rate. For a registered buyer the A4 copy comes first, to sign. The deploy runbook's §5c says how to print them: `--kiosk-printing` would send them to the receipt printer.
+- **The business profile** shows "Declare your turnover so the right HSN length applies." to a registered business with no turnover declaration, with a link to E-invoicing for those who may see it.
+
+### Fixed (after W2a-1's staging test)
+
+- **Tab into a restored bill's list chooses its last line**, so Delete, F4 and F8 work without an arrow key first.
+- **A sale voucher's Sales lines show their split** ("Sales · Exempt", "Sales · 5% · B2C · Madhya Pradesh (23)") instead of two lines both labelled "Sales".
+- **Sale vouchers have a narration** naming the counter and the payments ("Web counter 1 · Cash ₹439, UPI ₹500"), in English or Hindi.
+
 ### Added (W2a-1: saving and printing at the web counter, ADR 0035 §13)
 
 - **F9 takes the payment and saves the bill.** The server builds it, numbers it in its document's series (a bill of supply in its own, a tax invoice and an invoice-cum-bill of supply in the invoice series), saves and posts it in one transaction (`App\Counter\WebCounterSales`, `POST /counter/invoices`). A refusal saves nothing and uses no number; whatever the preview refuses, the save refuses.

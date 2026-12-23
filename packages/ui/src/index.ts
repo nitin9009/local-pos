@@ -20,7 +20,10 @@ export {
 export { englishText, tk, UiTextProvider, useUiText } from './text';
 export type { TextReplacements, UiText } from './text';
 export { BillingScreen, KeyHelp } from './counter/billing-screen';
+export { halfRate, InvoicePage, PAGE_STYLES } from './counter/invoice-page';
+export type { PageSize } from './counter/invoice-page';
 export {
+    BuyerBlock,
     DOCUMENT_TITLES,
     ReceiptPreview,
     taxText,
@@ -42,8 +45,12 @@ export { COUNTER_KEYS, counterAction, splitQuantity } from './counter/keys';
 export { uuid7 } from './uuid';
 export type { CounterAction, CounterKey } from './counter/keys';
 export type {
+    BillBuyer,
     BillDiscount,
+    BuyerInput,
+    CounterCustomer,
     CounterLookup,
+    CustomerLookup,
     CounterMatch,
     DocumentKind,
     PreviewAnswer,

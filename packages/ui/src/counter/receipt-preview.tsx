@@ -5,6 +5,7 @@ import { formatQuantity } from '../quantity';
 import { tk, useUiText } from '../text';
 import type { UiText } from '../text';
 import type {
+    BillBuyer,
     DocumentKind,
     PreviewBill,
     PreviewLine,
@@ -58,6 +59,47 @@ export function valueRows(
         : shown;
 }
 
+/**
+ * The buyer, as a bill prints it (W2a-2): a registered buyer's name, GSTIN
+ * and address; for Rule 46(f), the delivery address and the state.
+ */
+export function BuyerBlock({
+    buyer,
+    className,
+}: {
+    buyer: BillBuyer;
+    className?: string;
+}) {
+    const { t } = useUiText();
+
+    return (
+        <section aria-label={t('Buyer')} className={className}>
+            <p className="font-semibold">
+                {t('Buyer: :name', { name: buyer.name ?? '—' })}
+            </p>
+            {buyer.gstin !== null && (
+                <p>{t('GSTIN: :gstin', { gstin: buyer.gstin })}</p>
+            )}
+            {buyer.address !== null && <p>{buyer.address}</p>}
+            {buyer.delivery_address !== null && (
+                <p>
+                    {t('Delivery address: :address', {
+                        address: buyer.delivery_address,
+                    })}
+                </p>
+            )}
+            {buyer.state !== null && (
+                <p>
+                    {t('State: :name (:code)', {
+                        name: buyer.state.name,
+                        code: buyer.state.code,
+                    })}
+                </p>
+            )}
+        </section>
+    );
+}
+
 export type ReceiptPayment = {
     modeLabel: string;
     amountPaise: number;
@@ -73,7 +115,8 @@ export type ReceiptPayment = {
  * each line's description, HSN code, quantity and unit, value, discount
  * and taxable value; the rate and amount of each tax; the place of supply
  * with its state; whether tax is on reverse charge; and the supplier's
- * signatory. A bill of supply leaves out what concerns tax. Before it is
+ * signatory, and the buyer where the bill names one (a registered buyer, or
+ * Rule 46(f)'s details). A bill of supply leaves out what concerns tax. Before it is
  * saved (`number` null) it is a preview, marked so; once saved, it carries
  * its number and is what prints.
  */
@@ -165,6 +208,13 @@ export function ReceiptPreview({
                     </>
                 )}
             </dl>
+
+            {bill.buyer !== null && (
+                <BuyerBlock
+                    buyer={bill.buyer}
+                    className="mt-2 border-t border-dashed border-border pt-1"
+                />
+            )}
 
             <ol className="mt-2 space-y-1.5 border-t border-dashed border-border pt-1">
                 {bill.lines.map((line, index) => (

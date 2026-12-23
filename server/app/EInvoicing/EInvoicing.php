@@ -178,6 +178,39 @@ final readonly class EInvoicing
         );
     }
 
+    /**
+     * The aggregate turnover HSN codes go by on a document of $date
+     * (App\Sales\HsnRule): the declaration in force for the latest year
+     * declared before the document's financial year, or null with none (or
+     * no GSTIN). One query.
+     */
+    public function turnoverBefore(Company $company, CarbonInterface|string $date): ?int
+    {
+        $pan = self::panOf($company);
+
+        if ($pan === null) {
+            return null;
+        }
+
+        $turnover = TurnoverDeclaration::query()
+            ->where('pan', $pan)
+            ->where('financial_year', '<', self::financialYearOf($date))
+            ->orderByDesc('financial_year')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->value('turnover_paise');
+
+        return $turnover === null ? null : (int) $turnover;
+    }
+
+    /** Whether the company's PAN has any turnover declared. One query. */
+    public function hasDeclaration(Company $company): bool
+    {
+        $pan = self::panOf($company);
+
+        return $pan !== null && TurnoverDeclaration::query()->where('pan', $pan)->exists();
+    }
+
     public function applies(Company $company, CarbonInterface|string $date): bool
     {
         $pan = self::panOf($company);

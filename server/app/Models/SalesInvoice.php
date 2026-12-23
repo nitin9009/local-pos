@@ -30,6 +30,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string|null $buyer_name
  * @property string|null $buyer_gstin
  * @property string|null $buyer_address
+ * @property string|null $delivery_address typed on the bill (Rule 46(f))
+ * @property string|null $buyer_state_code
  * @property string|null $supplier_gstin
  * @property string $supplier_state_code
  * @property string $place_of_supply

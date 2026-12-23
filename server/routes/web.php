@@ -93,6 +93,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('preview', [WebCounterController::class, 'preview'])->middleware('throttle:240,1')->name('preview');
             Route::post('invoices', [WebCounterController::class, 'save'])->middleware('throttle:60,1')->name('invoices.store');
             Route::get('upi-qr', [WebCounterController::class, 'upiQr'])->middleware('throttle:120,1')->name('upi-qr');
+            Route::get('customers', [WebCounterController::class, 'customers'])->middleware('throttle:60,1')->name('customers');
         });
 
         // Counters and devices (ADR 0022): devices.manage somewhere for the

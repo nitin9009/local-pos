@@ -27,11 +27,16 @@ import {
     sortErrors,
 } from './bill';
 import type { BillKeeper, BillLine } from './bill';
+import { InvoicePage, PAGE_STYLES } from './invoice-page';
+import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
 import { ReceiptPreview, taxText, valueRows } from './receipt-preview';
 import type {
     BillDiscount,
+    BuyerInput,
+    CounterCustomer,
     CounterLookup,
+    CustomerLookup,
     CounterMatch,
     PreviewAnswer,
     PreviewBill,
@@ -51,6 +56,7 @@ type Panel =
     | 'billDiscount'
     | 'remove'
     | 'payment'
+    | 'customer'
     | 'receipt';
 
 const field =
@@ -80,6 +86,13 @@ const browserPrint = () => window.print();
  * A saved bill's receipt prints at once. The open bill is kept by `keeper`
  * and comes back after a reload; its UUID goes with it, so saving it again
  * returns the same invoice.
+ *
+ * W2a-2: a customer is chosen by phone or GSTIN (`findCustomers`): their
+ * prices, their place of supply and credit come with them, and a bill to a
+ * registered buyer prints their GSTIN and offers an A4 copy to sign. A
+ * bill of ₹50,000 or more to a buyer without a GSTIN asks for the buyer's
+ * details (Rule 46(f)) before it is saved. Neither the customer nor those
+ * details are kept with the open bill.
  */
 export function BillingScreen({
     till,
@@ -87,6 +100,7 @@ export function BillingScreen({
     preview,
     save,
     upiQr,
+    findCustomers,
     keeper,
     print = browserPrint,
     formatDate,
@@ -97,6 +111,8 @@ export function BillingScreen({
     save: (request: SaveRequest) => Promise<SaveAnswer>;
     /** The QR for a UPI payment of the amount; null with no UPI ID set. */
     upiQr: (amountPaise: number) => Promise<string | null>;
+    /** Customers by phone or GSTIN, exactly. */
+    findCustomers: (text: string) => Promise<CustomerLookup>;
     keeper?: BillKeeper;
     print?: () => void;
     formatDate: (date: string) => string;
@@ -120,7 +136,16 @@ export function BillingScreen({
     );
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState<SavedInvoice | null>(null);
+    // What prints, and a count so asking again prints again.
+    const [printJob, setPrintJob] = useState<{
+        format: 'receipt' | PageSize;
+        count: number;
+    } | null>(null);
     const [paymentRefusal, setPaymentRefusal] = useState<string | null>(null);
+    // The buyer's details the save refused, by field (Rule 46(f)).
+    const [buyerErrors, setBuyerErrors] = useState<Record<string, string>>({});
+    // Never kept with the open bill: chosen again after a reload.
+    const [customer, setCustomer] = useState<CounterCustomer | null>(null);
     const [scanText, setScanText] = useState('');
     const [matches, setMatches] = useState<CounterMatch[] | null>(null);
     const [activeMatch, setActiveMatch] = useState(0);
@@ -140,8 +165,10 @@ export function BillingScreen({
     const [unreachable, setUnreachable] = useState(false);
     // A line or the bill is refused: nothing updates until it is fixed.
     const refused = errors !== null;
-    // Credit needs the bill's customer, which W2a-2's picker brings.
-    const payModes = till.payment_modes.filter((one) => one !== 'credit');
+    // Credit needs the bill's customer.
+    const payModes = till.payment_modes.filter(
+        (one) => one !== 'credit' || customer !== null,
+    );
     const modes = payModes.length > 0 ? payModes : ['cash'];
 
     const modeLabels: Record<string, string> = {
@@ -175,7 +202,9 @@ export function BillingScreen({
 
         setUpdating(true);
         const keys = lines.map((line) => line.key);
-        preview(previewRequest(lines, billDiscount, mine)).then(
+        preview(
+            previewRequest(lines, billDiscount, mine, customer?.id ?? null),
+        ).then(
             (answer) => {
                 if (answer.seq !== seq.current) {
                     return;
@@ -211,7 +240,7 @@ export function BillingScreen({
                 setUnreachable(true);
             },
         );
-    }, [lines, billDiscount, preview]);
+    }, [lines, billDiscount, customer, preview]);
 
     // The open bill is kept as it changes, so a reload finds it again.
     useEffect(() => {
@@ -226,28 +255,45 @@ export function BillingScreen({
         }
     }, [keeper, billId, lines, billDiscount]);
 
-    // A saved bill's receipt prints once it is on screen.
+    // A saved bill's receipt prints once it is on screen; an A4 or A5
+    // copy when asked for. The page's size goes with what prints.
     useEffect(() => {
-        if (saved !== null) {
+        if (printJob !== null) {
             print();
         }
-    }, [saved, print]);
+    }, [printJob, print]);
 
-    const saveBill = async (payments: PaymentInput[]) => {
+    const printAs = (format: 'receipt' | PageSize) =>
+        setPrintJob((now) => ({ format, count: (now?.count ?? 0) + 1 }));
+
+    const saveBill = async (
+        payments: PaymentInput[],
+        buyer: BuyerInput | null,
+    ) => {
         setSaving(true);
         setPaymentRefusal(null);
+        setBuyerErrors({});
 
         try {
             const answer = await save(
-                saveRequest(billId, lines, billDiscount, payments),
+                saveRequest(
+                    billId,
+                    lines,
+                    billDiscount,
+                    payments,
+                    customer?.id ?? null,
+                    buyer,
+                ),
             );
 
             if (answer.invoice !== null) {
                 keeper?.clear();
                 setSaved(answer.invoice);
+                printAs('receipt');
                 setLines([]);
                 setSelected(-1);
                 setBillDiscount(null);
+                setCustomer(null);
                 setBillId(uuid7());
                 setMessage(null);
                 setPanel('receipt');
@@ -255,7 +301,17 @@ export function BillingScreen({
                 return;
             }
 
-            const { payments: paymentReason, ...rest } = answer.errors;
+            const { payments: paymentReason, ...others } = answer.errors;
+            const typed = Object.fromEntries(
+                Object.entries(others).filter(([key]) =>
+                    key.startsWith('buyer.'),
+                ),
+            );
+            const rest = Object.fromEntries(
+                Object.entries(others).filter(
+                    ([key]) => !key.startsWith('buyer.'),
+                ),
+            );
 
             if (Object.keys(rest).length > 0) {
                 // What the bill itself needs shows where the preview's does.
@@ -265,6 +321,8 @@ export function BillingScreen({
                     t('The bill wasn’t saved: see what needs attention.'),
                 );
             } else {
+                // The payment and the buyer's details stay in the panel.
+                setBuyerErrors(typed);
                 setPaymentRefusal(paymentReason ?? null);
             }
         } catch {
@@ -582,6 +640,13 @@ export function BillingScreen({
                             : undefined
                     }
                     onKeyDown={onListKey}
+                    // Coming in by Tab with no line chosen (as after a reload)
+                    // chooses the last, so Delete, F4 and F8 act at once.
+                    onFocus={() => {
+                        if (selected < 0 && lines.length > 0) {
+                            setSelected(lines.length - 1);
+                        }
+                    }}
                     className="min-h-40 flex-1 overflow-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                     {lines.map((line, index) => {
@@ -651,6 +716,58 @@ export function BillingScreen({
             </div>
 
             <aside className="flex min-h-0 flex-col gap-3 print:hidden">
+                <section
+                    aria-labelledby={`${ids}-customer`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
+                >
+                    <div className="text-sm">
+                        <h2 id={`${ids}-customer`} className="font-medium">
+                            {t('Customer')}
+                        </h2>
+                        {customer === null ? (
+                            <p className="text-muted-foreground">
+                                {t('Walk-in customer')}
+                            </p>
+                        ) : (
+                            <>
+                                <p>{customer.name}</p>
+                                <p className="text-muted-foreground">
+                                    {customer.gstin !== null
+                                        ? t('GSTIN: :gstin', {
+                                              gstin: customer.gstin,
+                                          })
+                                        : t('Not registered for GST')}
+                                </p>
+                            </>
+                        )}
+                    </div>
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            className={button}
+                            onClick={() => {
+                                setMatches(null);
+                                setPanel('customer');
+                            }}
+                        >
+                            {customer === null
+                                ? t('Choose a customer')
+                                : t('Change')}
+                        </button>
+                        {customer !== null && (
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={() => {
+                                    setCustomer(null);
+                                    focusScan();
+                                }}
+                            >
+                                {t('Remove')}
+                            </button>
+                        )}
+                    </div>
+                </section>
                 <section
                     aria-labelledby={`${ids}-totals`}
                     className="rounded-md border border-border p-3"
@@ -833,11 +950,33 @@ export function BillingScreen({
                         </div>
                     </PanelFrame>
                 )}
+                {panel === 'customer' && (
+                    <CustomerPanel
+                        findCustomers={findCustomers}
+                        onChoose={(chosen) => {
+                            setCustomer(chosen);
+                            focusScan();
+                        }}
+                        onCancel={focusScan}
+                    />
+                )}
                 {panel === 'payment' && (
                     <PaymentPanel
                         totalPaise={
                             updating ? null : (bill?.totals.total_paise ?? null)
                         }
+                        buyerNeeded={
+                            !updating &&
+                            bill !== null &&
+                            bill.totals.total_paise >=
+                                till.buyer_details_from_paise &&
+                            (customer === null || customer.gstin === null)
+                        }
+                        customer={customer}
+                        states={till.states}
+                        placeOfSupply={bill?.place_of_supply ?? null}
+                        homeState={till.receipt.state_code}
+                        buyerErrors={buyerErrors}
                         refused={refused}
                         modes={modes}
                         modeLabels={modeLabels}
@@ -845,9 +984,12 @@ export function BillingScreen({
                         upiQr={upiQr}
                         saving={saving}
                         refusal={paymentRefusal}
-                        onSave={(payments) => void saveBill(payments)}
+                        onSave={(payments, buyer) =>
+                            void saveBill(payments, buyer)
+                        }
                         onCancel={() => {
                             setPaymentRefusal(null);
+                            setBuyerErrors({});
                             focusScan();
                         }}
                     />
@@ -855,60 +997,140 @@ export function BillingScreen({
             </aside>
 
             {panel === 'receipt' && saved !== null && (
-                <section
-                    aria-labelledby={`${ids}-receipt`}
-                    className="rounded-md border border-border p-3 lg:col-span-2 print:border-0 print:p-0"
-                >
-                    {/* Receipts print on the roll with no page margin; the
-                        driver's paper is the roll's width (runbook). */}
-                    <style>{'@page { margin: 0; }'}</style>
-                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
-                        <h2
-                            id={`${ids}-receipt`}
-                            className="text-sm font-medium"
-                            role="status"
-                        >
-                            {t('Saved: :number', { number: saved.number })}
-                        </h2>
-                        <div className="flex gap-2">
-                            <button
-                                type="button"
-                                className={button}
-                                onClick={print}
-                            >
-                                {t('Print again')}
-                            </button>
-                            <button
-                                type="button"
-                                autoFocus
-                                className={primary}
-                                onClick={() => {
-                                    setSaved(null);
-                                    focusScan();
-                                }}
-                            >
-                                {t('New bill')}
-                            </button>
-                        </div>
-                    </div>
-                    <ReceiptPreview
-                        header={till.receipt}
-                        bill={saved.bill}
-                        counterName={till.name}
-                        paper={till.paper}
-                        number={saved.number}
-                        payments={saved.payments.map((payment) => ({
-                            modeLabel: modeLabels[payment.mode] ?? payment.mode,
-                            amountPaise: payment.amount_paise,
-                            tenderedPaise: payment.tendered_paise,
-                        }))}
-                        formatDate={formatDate}
-                    />
-                </section>
+                <SavedBill
+                    saved={saved}
+                    till={till}
+                    modeLabels={modeLabels}
+                    format={printJob?.format ?? 'receipt'}
+                    onPrint={printAs}
+                    onNewBill={() => {
+                        setSaved(null);
+                        setPrintJob(null);
+                        focusScan();
+                    }}
+                    formatDate={formatDate}
+                />
             )}
 
             <KeyHelp className="lg:col-span-2 print:hidden" />
         </div>
+    );
+}
+
+/**
+ * A saved bill: its receipt on screen and on the roll, and an A4 or A5
+ * copy when asked for (ADR 0035 §12). Only what prints is shown to the
+ * printer, with its own page size. A bill to a registered buyer offers an
+ * A4 copy to sign (ADR 0035 §11).
+ */
+function SavedBill({
+    saved,
+    till,
+    modeLabels,
+    format,
+    onPrint,
+    onNewBill,
+    formatDate,
+}: {
+    saved: SavedInvoice;
+    till: Till;
+    modeLabels: Record<string, string>;
+    format: 'receipt' | PageSize;
+    onPrint: (format: 'receipt' | PageSize) => void;
+    onNewBill: () => void;
+    formatDate: (date: string) => string;
+}) {
+    const { t } = useUiText();
+    const id = useId();
+    const registered = (saved.bill.buyer?.gstin ?? null) !== null;
+    const payments = saved.payments.map((payment) => ({
+        modeLabel: modeLabels[payment.mode] ?? payment.mode,
+        amountPaise: payment.amount_paise,
+        tenderedPaise: payment.tendered_paise,
+    }));
+
+    return (
+        <section
+            aria-labelledby={id}
+            className="rounded-md border border-border p-3 lg:col-span-2 print:border-0 print:p-0"
+        >
+            {/* Receipts print on the roll with no page margin; the driver's
+                paper is the roll's width (runbook). A copy has its page. */}
+            <style>
+                {format === 'receipt'
+                    ? '@page { margin: 0; }'
+                    : PAGE_STYLES[format]}
+            </style>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
+                <div>
+                    <h2 id={id} className="text-sm font-medium" role="status">
+                        {t('Saved: :number', { number: saved.number })}
+                    </h2>
+                    {registered && (
+                        <p className="text-sm">
+                            {t(
+                                'A bill to a GST-registered buyer: print an A4 copy for them to sign.',
+                            )}
+                        </p>
+                    )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                    <button
+                        type="button"
+                        className={button}
+                        onClick={() => onPrint('receipt')}
+                    >
+                        {t('Print again')}
+                    </button>
+                    <button
+                        type="button"
+                        autoFocus={registered}
+                        className={registered ? primary : button}
+                        onClick={() => onPrint('A4')}
+                    >
+                        {t('Print an A4 copy')}
+                    </button>
+                    <button
+                        type="button"
+                        className={button}
+                        onClick={() => onPrint('A5')}
+                    >
+                        {t('Print an A5 copy')}
+                    </button>
+                    <button
+                        type="button"
+                        autoFocus={!registered}
+                        className={registered ? button : primary}
+                        onClick={onNewBill}
+                    >
+                        {t('New bill')}
+                    </button>
+                </div>
+            </div>
+            <div className={cn(format !== 'receipt' && 'print:hidden')}>
+                <ReceiptPreview
+                    header={till.receipt}
+                    bill={saved.bill}
+                    counterName={till.name}
+                    paper={till.paper}
+                    number={saved.number}
+                    payments={payments}
+                    formatDate={formatDate}
+                />
+            </div>
+            {format !== 'receipt' && (
+                <InvoicePage
+                    header={till.receipt}
+                    bill={saved.bill}
+                    number={saved.number}
+                    counterName={till.name}
+                    payments={payments}
+                    size={format}
+                    formatDate={formatDate}
+                    className="hidden print:block"
+                />
+            )}
+        </section>
     );
 }
 
@@ -1154,8 +1376,290 @@ function DiscountPanel({
     );
 }
 
+/**
+ * The customer picker (W2a-2): a phone number or a GSTIN finds active
+ * customers exactly. Customers are added in the back office.
+ */
+function CustomerPanel({
+    findCustomers,
+    onChoose,
+    onCancel,
+}: {
+    findCustomers: (text: string) => Promise<CustomerLookup>;
+    onChoose: (customer: CounterCustomer) => void;
+    onCancel: () => void;
+}) {
+    const { t, tc } = useUiText();
+    const id = useId();
+    const [text, setText] = useState('');
+    const [found, setFound] = useState<CounterCustomer[] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [searching, setSearching] = useState(false);
+
+    const search = async (event: FormEvent) => {
+        event.preventDefault();
+
+        if (text.trim() === '') {
+            setError(
+                t('Type a 10-digit phone number or a 15-character GSTIN.'),
+            );
+
+            return;
+        }
+
+        setSearching(true);
+        setError(null);
+
+        try {
+            const answer = await findCustomers(text.trim());
+            setError(answer.error);
+            setFound(answer.error === null ? answer.customers : null);
+        } catch {
+            setError(
+                t(
+                    'The server could not be reached. Check the internet connection and try again.',
+                ),
+            );
+        } finally {
+            setSearching(false);
+        }
+    };
+
+    return (
+        <PanelFrame title={t('Choose a customer')}>
+            <form className="flex flex-col gap-2" onSubmit={search}>
+                <label htmlFor={id} className="text-sm">
+                    {t('Phone number or GSTIN')}
+                </label>
+                <input
+                    id={id}
+                    autoFocus
+                    autoComplete="off"
+                    className={field}
+                    value={text}
+                    aria-invalid={error !== null}
+                    aria-describedby={
+                        error !== null ? `${id}-error` : undefined
+                    }
+                    onChange={(event) => setText(event.target.value)}
+                />
+                <FieldError id={`${id}-error`} text={error} />
+                {searching && (
+                    <p role="status" className="text-sm">
+                        {t('Searching…')}
+                    </p>
+                )}
+                <PanelButtons
+                    label={t('Find')}
+                    disabled={searching}
+                    onCancel={onCancel}
+                />
+            </form>
+            {found !== null && (
+                <div className="mt-2 flex flex-col gap-1">
+                    <p role="status" className="text-sm">
+                        {found.length === 0
+                            ? t(
+                                  'No customer has this phone number or GSTIN. Customers are added in the back office.',
+                              )
+                            : tc(
+                                  ':count customer found.|:count customers found.',
+                                  found.length,
+                              )}
+                    </p>
+                    {found.map((one) => (
+                        <button
+                            key={one.id}
+                            type="button"
+                            className={cn(
+                                button,
+                                'h-auto flex-col items-start py-2',
+                            )}
+                            onClick={() => onChoose(one)}
+                        >
+                            <span>{one.name}</span>
+                            <span className="text-xs text-muted-foreground">
+                                {[
+                                    one.gstin !== null
+                                        ? t('GSTIN: :gstin', {
+                                              gstin: one.gstin,
+                                          })
+                                        : null,
+                                    one.phone,
+                                    one.state.name,
+                                ]
+                                    .filter((part) => part !== null)
+                                    .join(' · ')}
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            )}
+        </PanelFrame>
+    );
+}
+
+/**
+ * Rule 46(f)'s buyer details (ADR 0035 §13): typed on a bill of ₹50,000 or
+ * more to a buyer without a GSTIN, and kept on the invoice only. With a
+ * customer chosen, the name is theirs, and an address typed here replaces
+ * theirs on this bill.
+ */
+function BuyerFields({
+    customer,
+    states,
+    placeOfSupply,
+    buyer,
+    errors,
+    onChange,
+}: {
+    customer: CounterCustomer | null;
+    states: { code: string; name: string }[];
+    placeOfSupply: { code: string; name: string } | null;
+    buyer: BuyerInput;
+    errors: Record<string, string>;
+    onChange: (buyer: BuyerInput) => void;
+}) {
+    const { t } = useUiText();
+    const id = useId();
+    const described = (key: string) =>
+        errors[`buyer.${key}`] !== undefined ? `${id}-${key}-error` : undefined;
+
+    return (
+        <fieldset className="flex flex-col gap-1 rounded-md border border-border p-2">
+            <legend className="px-1 text-sm font-medium">
+                {t('Buyer’s details')}
+            </legend>
+            <p className="text-xs text-muted-foreground">
+                {t(
+                    'A bill of ₹50,000 or more to a buyer without a GSTIN names the buyer (CGST Rule 46(f)). These go on this bill only.',
+                )}
+            </p>
+            {customer === null ? (
+                <>
+                    <label htmlFor={`${id}-name`} className="text-sm">
+                        {t('Buyer’s name')}
+                    </label>
+                    <input
+                        id={`${id}-name`}
+                        name="buyer.name"
+                        autoComplete="off"
+                        className={field}
+                        value={buyer.name}
+                        aria-invalid={described('name') !== undefined}
+                        aria-describedby={described('name')}
+                        onChange={(event) =>
+                            onChange({ ...buyer, name: event.target.value })
+                        }
+                    />
+                    <FieldError
+                        id={`${id}-name-error`}
+                        text={errors['buyer.name'] ?? null}
+                    />
+                </>
+            ) : (
+                <p className="text-sm">
+                    {t('Buyer: :name', { name: customer.name })}
+                </p>
+            )}
+            <label htmlFor={`${id}-address`} className="text-sm">
+                {customer === null
+                    ? t('Buyer’s address')
+                    : t('Buyer’s address, if not the one in Customers')}
+            </label>
+            <textarea
+                id={`${id}-address`}
+                name="buyer.address"
+                rows={2}
+                className={cn(field, 'h-auto py-2')}
+                value={buyer.address}
+                aria-invalid={described('address') !== undefined}
+                aria-describedby={described('address')}
+                onChange={(event) =>
+                    onChange({ ...buyer, address: event.target.value })
+                }
+            />
+            <FieldError
+                id={`${id}-address-error`}
+                text={errors['buyer.address'] ?? null}
+            />
+            <label htmlFor={`${id}-delivery`} className="text-sm">
+                {t('Delivery address')}
+            </label>
+            <textarea
+                id={`${id}-delivery`}
+                name="buyer.delivery_address"
+                rows={2}
+                className={cn(field, 'h-auto py-2')}
+                value={buyer.delivery_address}
+                aria-invalid={described('delivery_address') !== undefined}
+                aria-describedby={described('delivery_address')}
+                onChange={(event) =>
+                    onChange({
+                        ...buyer,
+                        delivery_address: event.target.value,
+                    })
+                }
+            />
+            <FieldError
+                id={`${id}-delivery_address-error`}
+                text={errors['buyer.delivery_address'] ?? null}
+            />
+            <label htmlFor={`${id}-state`} className="text-sm">
+                {t('Buyer’s state')}
+            </label>
+            <select
+                id={`${id}-state`}
+                name="buyer.state_code"
+                className={field}
+                value={buyer.state_code}
+                aria-invalid={described('state_code') !== undefined}
+                aria-describedby={described('state_code')}
+                onChange={(event) =>
+                    onChange({ ...buyer, state_code: event.target.value })
+                }
+            >
+                {states.map((state) => (
+                    <option key={state.code} value={state.code}>
+                        {t(':name (:code)', {
+                            name: state.name,
+                            code: state.code,
+                        })}
+                    </option>
+                ))}
+            </select>
+            <FieldError
+                id={`${id}-state_code-error`}
+                text={errors['buyer.state_code'] ?? null}
+            />
+            {placeOfSupply !== null && (
+                <p className="text-xs text-muted-foreground">
+                    {customer === null
+                        ? t(
+                              'Place of supply: :name (:code), where the goods are handed over.',
+                              {
+                                  name: placeOfSupply.name,
+                                  code: placeOfSupply.code,
+                              },
+                          )
+                        : t('Place of supply: :name (:code).', {
+                              name: placeOfSupply.name,
+                              code: placeOfSupply.code,
+                          })}
+                </p>
+            )}
+        </fieldset>
+    );
+}
+
 function PaymentPanel({
     totalPaise,
+    buyerNeeded,
+    customer,
+    states,
+    placeOfSupply,
+    homeState,
+    buyerErrors,
     refused,
     modes,
     modeLabels,
@@ -1167,6 +1671,14 @@ function PaymentPanel({
     onCancel,
 }: {
     totalPaise: number | null;
+    /** Rule 46(f): the buyer's details are asked for before saving. */
+    buyerNeeded: boolean;
+    customer: CounterCustomer | null;
+    states: { code: string; name: string }[];
+    placeOfSupply: { code: string; name: string } | null;
+    /** The shop's state: the buyer's state until another is chosen. */
+    homeState: string;
+    buyerErrors: Record<string, string>;
     refused: boolean;
     modes: string[];
     modeLabels: Record<string, string>;
@@ -1175,12 +1687,18 @@ function PaymentPanel({
     saving: boolean;
     /** Why the save was refused or failed, for the cashier. */
     refusal: string | null;
-    onSave: (payments: PaymentInput[]) => void;
+    onSave: (payments: PaymentInput[], buyer: BuyerInput | null) => void;
     onCancel: () => void;
 }) {
     const { t } = useUiText();
     const id = useId();
     const [mode, setMode] = useState(modes[0] ?? 'cash');
+    const [buyer, setBuyer] = useState<BuyerInput>({
+        name: '',
+        address: '',
+        delivery_address: '',
+        state_code: homeState,
+    });
     const [split, setSplit] = useState(false);
     const [amounts, setAmounts] = useState<Record<string, string>>({});
     const [received, setReceived] = useState('');
@@ -1295,6 +1813,7 @@ function PaymentPanel({
                     amount_paise: share.paise ?? 0,
                     tendered_paise: cash ? receivedPaise : null,
                 })),
+            buyerNeeded ? buyer : null,
         );
     };
 
@@ -1465,6 +1984,16 @@ function PaymentPanel({
                             )}
                         </p>
                     </div>
+                )}
+                {buyerNeeded && (
+                    <BuyerFields
+                        customer={customer}
+                        states={states}
+                        placeOfSupply={placeOfSupply}
+                        buyer={buyer}
+                        errors={buyerErrors}
+                        onChange={setBuyer}
+                    />
                 )}
                 <FieldError id={`${id}-error`} text={shown} />
                 {saving && (

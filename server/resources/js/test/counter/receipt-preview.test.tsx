@@ -72,6 +72,7 @@ function bill(kind: DocumentKind, lines: PreviewLine[]): PreviewBill {
 
     return {
         date: '2026-12-10',
+        buyer: null,
         document_kind: kind,
         place_of_supply: { code: '27', name: 'Maharashtra' },
         inter_state: false,

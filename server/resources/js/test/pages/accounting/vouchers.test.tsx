@@ -95,6 +95,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
                 account: 'Bank charges',
                 party_id: null,
                 party: null,
+                split: null,
                 debit_paise: 125050,
                 credit_paise: 0,
             },
@@ -104,6 +105,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
                 account: 'Customers',
                 party_id: 'p-1',
                 party: 'Ravi Kumar',
+                split: null,
                 debit_paise: 0,
                 credit_paise: 125050,
             },
@@ -190,6 +192,56 @@ describe('One voucher', () => {
         ).toBeTruthy();
         expect(
             screen.getByRole('button', { name: 'Reverse JV/26-27/00002' }),
+        ).toBeTruthy();
+    });
+
+    it('Names a sale’s lines by their split, as GSTR-1 reads them', () => {
+        render(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    kind: 'sale',
+                    narration: 'Web counter 1 · Cash ₹439, UPI ₹500',
+                    lines: [
+                        {
+                            line_no: 1,
+                            account_id: 'a-3',
+                            account: 'Sales',
+                            party_id: null,
+                            party: null,
+                            split: 'Exempt · B2C · Madhya Pradesh (23)',
+                            debit_paise: 0,
+                            credit_paise: 14_000,
+                        },
+                        {
+                            line_no: 2,
+                            account_id: 'a-3',
+                            account: 'Sales',
+                            party_id: null,
+                            party: null,
+                            split: '5% · B2C · Madhya Pradesh (23)',
+                            debit_paise: 0,
+                            credit_paise: 76_096,
+                        },
+                    ],
+                }}
+                canReverse={false}
+            />,
+        );
+
+        expect(
+            screen.getByText('Exempt · B2C · Madhya Pradesh (23)', {
+                exact: false,
+            }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('5% · B2C · Madhya Pradesh (23)', {
+                exact: false,
+            }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('Web counter 1 · Cash ₹439, UPI ₹500'),
         ).toBeTruthy();
     });
 

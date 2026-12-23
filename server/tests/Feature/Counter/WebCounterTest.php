@@ -11,12 +11,14 @@ use App\Models\Item;
 use App\Models\ItemVariant;
 use App\Models\Membership;
 use App\Models\MembershipRole;
+use App\Models\Party;
 use App\Models\Role;
 use App\Models\SalesInvoice;
 use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Parties\PartyService;
 use App\Settings\Gstin;
 use App\Settings\SettingsService;
 use App\Tax\HsnImport;
@@ -520,4 +522,165 @@ it('makes the UPI QR for the amount from the counter\'s UPI ID, or none without 
     // A UPI ID is checked when it is set.
     $this->context->run($this->tenant, fn () => expect(fn () => app(SettingsService::class)->set($this->owner, 'billing.upi_id', $this->branch, 'not an id'))->toThrow(InvalidArgumentException::class));
     $this->actingAs($this->cashier)->getJson(route('counter.upi-qr', ['counter' => $this->otherWeb->id, 'amount_paise' => 100]))->assertForbidden();
+});
+
+/*
+ * W2a-2: the customer picker, credit within the limit, a registered
+ * buyer's bill, Rule 46(f)'s buyer details, the voucher's narration and
+ * its lines named by their split.
+ */
+
+function wcCustomer(User $owner, string $name, ?string $gstin = null, ?string $phone = null, ?int $creditLimit = null, bool $supplierOnly = false): Party
+{
+    return app(PartyService::class)->create($owner, [
+        'name' => $name,
+        'is_customer' => ! $supplierOnly,
+        'is_supplier' => $supplierOnly,
+        'registration_type' => $gstin !== null ? 'regular' : ($supplierOnly ? 'unregistered' : 'consumer'),
+        'gstin' => $gstin,
+        'phone' => $phone,
+        'credit_limit_paise' => $creditLimit,
+    ]);
+}
+
+it('finds customers by phone or GSTIN exactly, with the phone masked for a Cashier', function () {
+    $gstin = wcGstin('27AAAPP1234C1Z');
+    $this->context->run($this->tenant, function () use ($gstin) {
+        wcCustomer($this->owner, 'Patel Traders', $gstin, '9812345621');
+        wcCustomer($this->owner, 'Meena Joshi', phone: '9812345621');
+        wcCustomer($this->owner, 'Only a supplier', phone: '9812345621', supplierOnly: true);
+    });
+    $url = fn (string $q, ?Counter $counter = null): string => route('counter.customers', ['counter' => ($counter ?? $this->web)->id, 'q' => $q]);
+
+    $byPhone = $this->actingAs($this->cashier)->getJson($url('98123 45621'))->assertOk();
+    expect(collect($byPhone->json('customers'))->pluck('name')->sort()->values()->all())->toBe(['Meena Joshi', 'Patel Traders'])
+        ->and(collect($byPhone->json('customers'))->pluck('phone')->unique()->values()->all())->toBe(['98xxxxxx21']);
+
+    $this->actingAs($this->cashier)->getJson($url(strtolower($gstin)))->assertOk()
+        ->assertJsonCount(1, 'customers')
+        ->assertJsonPath('customers.0.name', 'Patel Traders')
+        ->assertJsonPath('customers.0.gstin', $gstin)
+        ->assertJsonPath('customers.0.state', ['code' => '27', 'name' => 'Maharashtra']);
+
+    // Those who manage customers see the whole number.
+    $this->actingAs($this->owner)->getJson($url('9812345621'))->assertOk()->assertJsonPath('customers.0.phone', '98123 45621');
+
+    // Not by name, and only at a counter the user bills at.
+    $this->actingAs($this->cashier)->getJson($url('Patel'))->assertUnprocessable()
+        ->assertJsonPath('errors.q', 'Type a 10-digit phone number or a 15-character GSTIN.');
+    $this->actingAs($this->cashier)->getJson($url('9812345621', $this->otherWeb))->assertForbidden();
+});
+
+it('bills a registered customer on credit within their limit, posts it with a narration, and names its lines by their split', function () {
+    $gstin = wcGstin('27AAAPP1234C1Z');
+    $trader = $this->context->run($this->tenant, fn () => wcCustomer($this->owner, 'Patel Traders', $gstin, creditLimit: 15_000));
+    $shampoo = wcVariant($this->shampoo);
+    $credit = fn (int $paise): array => [['mode' => 'credit', 'amount_paise' => $paise, 'tendered_paise' => null]];
+    $store = fn (array $lines, int $paise): array => [...wcSave($this->web, $lines, $credit($paise), $paise), 'party_id' => $trader->id];
+
+    // A registered buyer's bill never mixes exempt items with taxable ones.
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [
+        ['variant_id' => $shampoo, 'quantity' => '1'],
+        ['variant_id' => wcVariant($this->powder), 'quantity' => '1'],
+    ], ['party_id' => $trader->id]))->assertUnprocessable()->assertJsonPath('errors.lines', 'For a GST-registered buyer, bill exempt items separately.');
+
+    // ₹200 on credit against a limit of ₹150.
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $store([['variant_id' => $shampoo, 'quantity' => '2']], 20_000))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.payments', 'This bill takes Patel Traders over their credit limit of ₹150: ₹150 is left. Take the rest by another mode.');
+
+    $saved = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $store([['variant_id' => $shampoo, 'quantity' => '1']], 10_000))
+        ->assertOk()->json('invoice');
+
+    expect($saved['number'])->toBe('W1/2627/00001')
+        ->and($saved['bill']['buyer'])->toBe([
+            'name' => 'Patel Traders',
+            'gstin' => $gstin,
+            'address' => null,
+            'delivery_address' => null,
+            'state' => ['code' => '27', 'name' => 'Maharashtra'],
+        ])
+        ->and($saved['payments'])->toBe($credit(10_000));
+
+    // ₹100 owed now: ₹50 is left.
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $store([['variant_id' => wcVariant($this->paste), 'quantity' => '2']], 10_000))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.payments', 'This bill takes Patel Traders over their credit limit of ₹150: ₹50 is left. Take the rest by another mode.');
+
+    $voucherId = $this->context->run($this->tenant, function () use ($saved, $trader): string {
+        $invoice = SalesInvoice::query()->findOrFail($saved['id']);
+        $voucher = Voucher::query()->where('source_id', $invoice->id)->sole();
+
+        expect($invoice->party_id)->toBe($trader->id)
+            ->and($invoice->buyer_state_code)->toBe('27')
+            ->and($invoice->delivery_address)->toBeNull()
+            ->and($voucher->narration)->toBe('Web 1 · Credit ₹100');
+
+        return $voucher->id;
+    });
+
+    // ₹100 including 18% to a registered buyer in the state: CGST and SGST
+    // each 10000 × 9 ÷ 118 = 762.71 → 763; no cost known, so no cost lines.
+    $this->actingAs($this->owner)->get(route('vouchers.show', $voucherId))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('voucher.narration', 'Web 1 · Credit ₹100')
+            ->where('voucher.lines.0.split', null)
+            ->where('voucher.lines.1.split', '18% · B2B · Maharashtra (27)')
+            ->where('voucher.lines.1.credit_paise', 8_474)
+            ->where('voucher.lines.2.split', '18%'));
+});
+
+it('asks for HSN codes on a registered buyer\'s bill', function () {
+    $trader = $this->context->run($this->tenant, function () {
+        DB::table('items')->where('id', $this->paste->id)->update(['hsn_code' => null]);
+
+        return wcCustomer($this->owner, 'Patel Traders', wcGstin('27AAAPP1234C1Z'));
+    });
+    $paste = ['variant_id' => wcVariant($this->paste), 'quantity' => '1'];
+
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [$paste], ['party_id' => $trader->id]))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors', ['lines.0.variant_id' => 'A bill to a GST-registered buyer needs each item\'s HSN code, at least 4 digits. Set it on the item.']);
+    // Without the buyer, no HSN code is asked for (turnover up to ₹5 crore).
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [$paste]))->assertOk();
+});
+
+it('saves a bill of ₹50,000 or more to a buyer without a GSTIN only with the buyer\'s details, kept on the invoice', function () {
+    $shampoo = wcVariant($this->shampoo);
+    // 500 × ₹100 = ₹50,000 exactly, including tax.
+    $large = [['variant_id' => $shampoo, 'quantity' => '500']];
+
+    $refused = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, $large, null, 5_000_000))->assertUnprocessable();
+    expect($refused->json('errors'))->toBe([
+        'buyer.name' => 'A bill of ₹50,000 or more needs the buyer\'s name.',
+        'buyer.address' => 'A bill of ₹50,000 or more needs the buyer\'s address.',
+        'buyer.delivery_address' => 'A bill of ₹50,000 or more needs the delivery address.',
+        'buyer.state_code' => 'A bill of ₹50,000 or more needs the buyer\'s state.',
+    ]);
+
+    $buyer = ['name' => ' R.  Kumar ', 'address' => '7 Station Road, Pune', 'delivery_address' => 'Shop 4, Camp, Pune', 'state_code' => '24'];
+    $saved = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), [...wcSave($this->web, $large, null, 5_000_000), 'buyer' => $buyer])
+        ->assertOk()->json('invoice');
+
+    // The place of supply stays the shop's: the goods are handed over here.
+    expect($saved['number'])->toBe('W1/2627/00001')
+        ->and($saved['bill']['place_of_supply']['code'])->toBe('27')
+        ->and($saved['bill']['inter_state'])->toBeFalse()
+        ->and($saved['bill']['buyer'])->toBe([
+            'name' => 'R. Kumar',
+            'gstin' => null,
+            'address' => '7 Station Road, Pune',
+            'delivery_address' => 'Shop 4, Camp, Pune',
+            'state' => ['code' => '24', 'name' => 'Gujarat'],
+        ]);
+    $this->context->run($this->tenant, function () use ($saved) {
+        $invoice = SalesInvoice::query()->findOrFail($saved['id']);
+        expect([$invoice->party_id, $invoice->buyer_name, $invoice->delivery_address, $invoice->buyer_state_code])
+            ->toBe([null, 'R. Kumar', 'Shop 4, Camp, Pune', '24']);
+    });
+
+    // Below ₹50,000 no details are asked for; a state must be one.
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [['variant_id' => $shampoo, 'quantity' => '499']], null, 4_990_000))->assertOk();
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, $large, ['buyer' => ['state_code' => '00']]))
+        ->assertUnprocessable()->assertJsonPath('errors', ['buyer.state_code' => 'Choose the buyer\'s state from the list.']);
 });
