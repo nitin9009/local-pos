@@ -19,6 +19,8 @@ import {
     NotebookPen,
     Package,
     Percent,
+    Receipt,
+    ReceiptText,
     Ruler,
     Scale,
     Settings,
@@ -66,6 +68,8 @@ export const navIcons: Record<string, LucideIcon> = {
     'life-buoy': LifeBuoy,
     settings: Settings,
     clock: Clock,
+    receipt: Receipt,
+    'receipt-text': ReceiptText,
 };
 
 /**

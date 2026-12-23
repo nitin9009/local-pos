@@ -24,7 +24,9 @@ return [
     // Exports, downloads and other bulk data: never available to support,
     // read or write. Every catalogue key containing export, download,
     // backup, bulk or print must be listed (SupportPermissionsTest).
-    'excluded_permissions' => [],
+    // Printing a copy of a bill or credit note (ADR 0043): support may
+    // see bills, never print them.
+    'excluded_permissions' => ['sales.reprint'],
 
     'read_minutes' => ['default' => 60, 'max' => 240],
     'write_minutes' => ['default' => 30, 'max' => 60],

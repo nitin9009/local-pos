@@ -32,6 +32,7 @@ import {
     report as reportRoute,
     undo as undoRoute,
 } from '@/routes/shifts';
+import { index as billsIndex } from '@/routes/bills';
 
 type ShiftOnPage = OpenShift & {
     counter: string;
@@ -57,6 +58,8 @@ type BranchShifts = {
     id: string;
     name: string;
     may_approve: boolean;
+    /** Whether each shift links to its bills (S8). */
+    may_view_bills: boolean;
     today: string;
     open: ShiftOnPage[];
     awaiting: AwaitingClose[];
@@ -570,7 +573,29 @@ function ClosedShifts({
                                             {status(row)}
                                         </Badge>
                                     </td>
-                                    <td className="px-3 py-2 text-right">
+                                    <td className="px-3 py-2 text-right whitespace-nowrap">
+                                        {branch.may_view_bills && (
+                                            <Link
+                                                href={billsIndex.url({
+                                                    query: {
+                                                        branch: branch.id,
+                                                        shift: row.shift_id,
+                                                    },
+                                                })}
+                                                aria-label={t(
+                                                    'Bills of :counter, :date',
+                                                    {
+                                                        counter: row.counter,
+                                                        date: formatDate(
+                                                            row.business_date,
+                                                        ),
+                                                    },
+                                                )}
+                                                className="mr-3 text-sm underline underline-offset-4"
+                                            >
+                                                {t('Bills')}
+                                            </Link>
+                                        )}
                                         <Button
                                             size="sm"
                                             variant="secondary"

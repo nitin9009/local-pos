@@ -169,6 +169,8 @@ export type ReceiptHeader = {
     intra_state_levy: string;
     /** Printed under "Authorised signatory"; empty leaves the line out. */
     signatory: string;
+    /** An older document's copy: these are today's details, not as issued (ADR 0043). */
+    as_of_today?: boolean;
 };
 
 export type Till = {
@@ -299,6 +301,8 @@ export type CreditNote = {
         address: string;
         gstin: string | null;
         state: { code: string; name: string };
+        /** An older note's copy: today's details, not as issued (ADR 0043). */
+        as_of_today?: boolean;
     };
     /** Null for a walk-in bill. */
     recipient: {

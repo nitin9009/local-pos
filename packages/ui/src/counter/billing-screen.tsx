@@ -29,6 +29,7 @@ import {
 } from './bill';
 import type { BillKeeper, BillLine } from './bill';
 import { CASH_RECEIPT_LIMIT_PAISE } from './cash-limits';
+import { originalFor } from './copy-mark';
 import { InvoicePage, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
@@ -1412,6 +1413,7 @@ function SavedBill({
                     number={saved.number}
                     payments={payments}
                     formatDate={formatDate}
+                    copy={originalFor(saved.bill.document_kind)}
                 />
             </div>
             {format !== 'receipt' && (
@@ -1424,6 +1426,7 @@ function SavedBill({
                     size={format}
                     formatDate={formatDate}
                     className="hidden print:block"
+                    copy={originalFor(saved.bill.document_kind)}
                 />
             )}
         </section>

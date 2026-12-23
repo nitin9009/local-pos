@@ -1,5 +1,7 @@
 import { Fragment } from 'react';
 import { cn } from '../cn';
+import { CopyMarking, TodaysDetails } from './copy-mark';
+import type { CopyMark } from './copy-mark';
 import { formatRupees, signedRupees } from '../money';
 import { formatQuantity } from '../quantity';
 import { tk, useUiText } from '../text';
@@ -128,6 +130,7 @@ export function ReceiptPreview({
     number,
     payments,
     formatDate,
+    copy,
 }: {
     header: ReceiptHeader;
     bill: PreviewBill;
@@ -138,6 +141,8 @@ export function ReceiptPreview({
     number: string | null;
     payments: ReceiptPayment[];
     formatDate: (date: string) => string;
+    /** Which copy this print is (Rule 48; ADR 0043); none for a preview. */
+    copy?: CopyMark;
 }) {
     const { t } = useUiText();
     const totals = bill.totals;
@@ -165,6 +170,7 @@ export function ReceiptPreview({
                 <p className="text-sm font-semibold">
                     {t(DOCUMENT_TITLES[bill.document_kind])}
                 </p>
+                {copy !== undefined && <CopyMarking copy={copy} />}
                 <p className="font-semibold">{header.name}</p>
                 {header.gstin !== null && (
                     <p>{t('GSTIN: :gstin', { gstin: header.gstin })}</p>
@@ -187,6 +193,7 @@ export function ReceiptPreview({
                         code: header.state_code,
                     })}
                 </p>
+                {header.as_of_today === true && <TodaysDetails />}
             </header>
 
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 border-t border-dashed border-border pt-1">

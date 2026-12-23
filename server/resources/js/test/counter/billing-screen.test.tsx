@@ -609,10 +609,13 @@ describe('BillingScreen', () => {
             'Paid by Cash',
             'Received',
             'Authorised signatory',
+            // Printed when saved, a tax invoice is the original (Rule 48, ADR 0043).
+            'Original for recipient',
         ]) {
             expect(receipt.textContent).toContain(particular);
         }
         expect(receipt.textContent).not.toContain('Preview only');
+        expect(receipt.textContent).not.toContain('Reprint');
         expect(screen.getByText('Saved: W1/2627/0001')).toBeTruthy();
         expect(context.print).toHaveBeenCalledTimes(1);
 

@@ -1,5 +1,7 @@
 import { Fragment } from 'react';
 import { cn } from '../cn';
+import { CopyMarking, TodaysDetails } from './copy-mark';
+import type { CopyMark } from './copy-mark';
 import { formatRupees, signedRupees } from '../money';
 import { formatQuantity } from '../quantity';
 import { tk, useUiText } from '../text';
@@ -130,6 +132,7 @@ export function CreditNoteReceipt({
     counterName,
     paper,
     formatDate,
+    copy,
 }: {
     note: CreditNote;
     /** SGST, or UTGST in a union territory. */
@@ -138,6 +141,8 @@ export function CreditNoteReceipt({
     /** 58mm or 80mm; anything else shows at 80 mm. */
     paper: string;
     formatDate: (date: string) => string;
+    /** A copy printed later (ADR 0043); a credit note has no original marking. */
+    copy?: CopyMark;
 }) {
     const { t } = useUiText();
     const totals = note.totals;
@@ -157,6 +162,7 @@ export function CreditNoteReceipt({
         >
             <header className="space-y-0.5 text-center">
                 <p className="text-sm font-semibold">{t('Credit note')}</p>
+                {copy !== undefined && <CopyMarking copy={copy} />}
                 <p className="font-semibold">{supplier.name}</p>
                 {supplier.gstin !== null && (
                     <p>{t('GSTIN: :gstin', { gstin: supplier.gstin })}</p>
@@ -171,6 +177,7 @@ export function CreditNoteReceipt({
                         code: supplier.state.code,
                     })}
                 </p>
+                {supplier.as_of_today === true && <TodaysDetails />}
             </header>
 
             <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-2 border-t border-dashed border-border pt-1">
@@ -394,6 +401,7 @@ export function CreditNotePage({
     size,
     formatDate,
     className,
+    copy,
 }: {
     note: CreditNote;
     levy: string;
@@ -401,6 +409,8 @@ export function CreditNotePage({
     size: PageSize;
     formatDate: (date: string) => string;
     className?: string;
+    /** A copy printed later (ADR 0043). */
+    copy?: CopyMark;
 }) {
     const { t } = useUiText();
     const totals = note.totals;
@@ -439,9 +449,11 @@ export function CreditNotePage({
                             code: supplier.state.code,
                         })}
                     </p>
+                    {supplier.as_of_today === true && <TodaysDetails />}
                 </div>
                 <div className="text-right">
                     <p className="text-lg font-semibold">{t('Credit note')}</p>
+                    {copy !== undefined && <CopyMarking copy={copy} />}
                     <dl className="mt-1 grid grid-cols-[auto_auto] justify-end gap-x-2">
                         <dt>{t('Credit note no.')}</dt>
                         <dd className="font-semibold">

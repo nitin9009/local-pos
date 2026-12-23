@@ -58,6 +58,11 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property int $cost_paise what the stock came back at
  * @property int $line_count
  * @property string|null $created_by
+ * @property string|null $shop_name trade name as printed (ADR 0043); null if saved before S8
+ * @property string|null $shop_legal_name
+ * @property string|null $shop_address
+ * @property string|null $signatory_name
+ * @property string|null $shift_id the counter shift it was saved in (ADR 0042)
  * @property string|null $device_id
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at

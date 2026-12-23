@@ -1,5 +1,7 @@
 import { Fragment } from 'react';
 import { cn } from '../cn';
+import { CopyMarking, TodaysDetails } from './copy-mark';
+import type { CopyMark } from './copy-mark';
 import { formatRupees, signedRupees } from '../money';
 import { formatQuantity } from '../quantity';
 import { useUiText } from '../text';
@@ -99,6 +101,7 @@ export function InvoicePage({
     size,
     formatDate,
     className,
+    copy,
 }: {
     header: ReceiptHeader;
     bill: PreviewBill;
@@ -108,6 +111,8 @@ export function InvoicePage({
     size: PageSize;
     formatDate: (date: string) => string;
     className?: string;
+    /** Which copy this print is (Rule 48; ADR 0043). */
+    copy?: CopyMark;
 }) {
     const { t } = useUiText();
     const totals = bill.totals;
@@ -172,11 +177,13 @@ export function InvoicePage({
                             code: header.state_code,
                         })}
                     </p>
+                    {header.as_of_today === true && <TodaysDetails />}
                 </div>
                 <div className="text-right">
                     <p className="text-lg font-semibold">
                         {t(DOCUMENT_TITLES[bill.document_kind])}
                     </p>
+                    {copy !== undefined && <CopyMarking copy={copy} />}
                     <dl className="mt-1 grid grid-cols-[auto_auto] justify-end gap-x-2">
                         <dt>{taxed ? t('Invoice no.') : t('Bill no.')}</dt>
                         <dd className="font-semibold">{number}</dd>

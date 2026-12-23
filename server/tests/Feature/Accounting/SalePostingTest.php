@@ -363,6 +363,7 @@ it('posts a credit sale to its customer, and flags one that takes them over thei
         $told = Membership::query()->whereIn('user_id', [$this->owner->id, $manager->id])->pluck('id')->sort()->values()->all();
         expect($notices->pluck('membership_id')->sort()->values()->all())->toBe($told)
             ->and($notices->first()?->data)->toBe([
+                'invoice_id' => $invoice->id,
                 'number' => $invoice->number,
                 'company' => 'Asha Stores',
                 'party_id' => $meena->id,
@@ -531,6 +532,7 @@ it('posts a bill dated in a locked period on the first open day, reported late, 
         $notices = Notice::query()->where('kind', Notices::SALES_REPORTED_LATE)->get();
         expect($notices)->toHaveCount(2)
             ->and($notices[0]->data)->toEqual([
+                'invoice_id' => $invoice->id,
                 'number' => 'C1/26-27/00002',
                 'company' => 'Asha Stores',
                 'document_date' => '2026-12-03',

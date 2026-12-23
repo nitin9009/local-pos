@@ -28,6 +28,8 @@ use LogicException;
  */
 final class CreditNoteStore
 {
+    public function __construct(private readonly ShopDetails $shop) {}
+
     /**
      * @param  list<Refund>  $refunds  already checked (SalesReturns::checkRefunds)
      */
@@ -45,8 +47,15 @@ final class CreditNoteStore
         $invoice = $draft->invoice;
         $tenant = $draft->company->tenant_id;
 
-        // The counter's shift it was saved in (ADR 0042), if any.
-        SalesCreditNote::query()->insert([...self::noteRow($draft, $number, $user, $device, $issuedAt), 'shift_id' => $shiftId, 'created_at' => $now, 'updated_at' => $now]);
+        // The counter's shift it was saved in (ADR 0042), if any, and the
+        // shop's details as printed (ADR 0043).
+        SalesCreditNote::query()->insert([
+            ...self::noteRow($draft, $number, $user, $device, $issuedAt),
+            'shift_id' => $shiftId,
+            ...$this->shop->columns($draft->company, $draft->branch),
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
         SalesCreditNoteLine::query()->insert(array_map(fn (array $row): array => [...$row, 'id' => (string) Str::uuid7(), 'created_at' => $now, 'updated_at' => $now], self::lineRows($draft)));
 
         if ($refunds !== []) {

@@ -36,6 +36,14 @@ export {
 } from './counter/invoice-page';
 export type { InvoiceColumn, PageSize } from './counter/invoice-page';
 export {
+    COPY_LABELS,
+    CopyMarking,
+    INVOICE_COPIES,
+    originalFor,
+    TodaysDetails,
+} from './counter/copy-mark';
+export type { CopyKind, CopyMark } from './counter/copy-mark';
+export {
     BuyerBlock,
     DOCUMENT_TITLES,
     ReceiptPreview,

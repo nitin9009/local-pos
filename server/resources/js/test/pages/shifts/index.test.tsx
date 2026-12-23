@@ -41,6 +41,7 @@ const branch: NonNullable<Props['branch']> = {
     id: 'b-1',
     name: 'Lashkar',
     may_approve: true,
+    may_view_bills: false,
     today: '2026-12-23',
     open: [
         {
