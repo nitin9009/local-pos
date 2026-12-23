@@ -15,14 +15,26 @@ use Illuminate\Support\Collection;
  * The expense accounts a drawer may pay petty expenses to (ADR 0042
  * amendment, S5-2): chosen by an Admin in `shifts.petty_expense_accounts`,
  * per company, up to MAX. Only an active account under Direct or Indirect
- * expenses, never one the application posts to itself (Cost of goods
- * sold, Round-off, Cash short or over, Stock written off). Two queries.
+ * expenses that cash can pay: never one the application posts to itself
+ * (Cost of goods sold, Round-off, Cash short or over, Stock written off),
+ * nor one nobody pays in cash (NEVER_CASH). Two queries.
  */
 final readonly class PettyExpenseAccounts
 {
     public const SETTING = 'shifts.petty_expense_accounts';
 
     public const MAX = 10;
+
+    /**
+     * Built-in accounts the business may post to but never pays in cash,
+     * so never a petty expense (#135's staging fix). The accounts the
+     * application posts to itself are ChartOfAccounts::REQUIRED, refused
+     * as well (notPaidInCash()).
+     *
+     *  - depreciation: a book entry for wear on fixed assets, no payment;
+     *  - discount_given: a reduction of what a customer pays, no payment.
+     */
+    public const NEVER_CASH = ['depreciation', 'discount_given'];
 
     /** The expense groups a petty expense's account is under. */
     private const ROOTS = ['direct_expenses', 'indirect_expenses'];
@@ -63,9 +75,15 @@ final readonly class PettyExpenseAccounts
             ->whereIn('group_id', $roots)
             ->whereNull('archived_at')
             ->get(['id', 'tenant_id', 'company_id', 'group_id', 'name', 'system_key', 'archived_at'])
-            ->reject(fn (Account $account): bool => ChartOfAccounts::isRequired($account->system_key))
+            ->reject(fn (Account $account): bool => self::notPaidInCash($account->system_key))
             ->sortBy(fn (Account $account): string => mb_strtolower($account->shownName()))
             ->values();
+    }
+
+    /** Whether an account with $systemKey is never a petty expense. */
+    public static function notPaidInCash(?string $systemKey): bool
+    {
+        return ChartOfAccounts::isRequired($systemKey) || in_array($systemKey, self::NEVER_CASH, true);
     }
 
     /**
@@ -103,7 +121,7 @@ final readonly class PettyExpenseAccounts
 
         foreach ($ids as $id) {
             if (! $eligible->has($id)) {
-                return (string) __('Choose active accounts under Direct or Indirect expenses, other than those the software posts to itself.');
+                return (string) __('Choose active accounts under Direct or Indirect expenses that are paid in cash, other than those the software posts to itself.');
             }
         }
 

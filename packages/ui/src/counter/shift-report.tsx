@@ -200,7 +200,19 @@ function ShiftReportBody({
 }) {
     const { t, tc } = useUiText();
     const count = report.count;
-    const standing = report.move_totals;
+    // A reason's total only where it sums more than one listed move: one
+    // pay-out with its own total looked listed twice (#135's staging fix).
+    const listed = new Map<string, number>();
+
+    for (const move of report.moves) {
+        const key = `${move.reason}|${move.account ?? ''}`;
+        listed.set(key, (listed.get(key) ?? 0) + 1);
+    }
+
+    const standing = report.move_totals.filter(
+        (total) =>
+            (listed.get(`${total.reason}|${total.account ?? ''}`) ?? 0) > 1,
+    );
 
     return (
         <article
@@ -407,7 +419,12 @@ function ShiftReportBody({
                         ))}
                     </ul>
                     {standing.length > 0 && (
-                        <dl className="space-y-0.5 border-t border-dashed border-foreground pt-1">
+                        <h4 className="mt-1 border-t border-dashed border-foreground pt-1 font-semibold">
+                            {t('Total by reason')}
+                        </h4>
+                    )}
+                    {standing.length > 0 && (
+                        <dl className="space-y-0.5">
                             {standing.map((total) => (
                                 <Row
                                     key={total.reason + (total.account ?? '')}
