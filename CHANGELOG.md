@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (W2a-2's staging findings, ADR 0035 §15)
+
+- **The A5 copy fits the page.** Its lines table is laid out fixed at the 132 mm printable width, with set column widths. Value and Discount show only when a line has a discount, text is 9 px, words wrap and amounts break only after a comma, and the unit prints without the UQC. Measured in Chrome: three-line bills with and without a discount are 498.9 px wide, with nothing clipped.
+- **The place of supply for a buyer who isn't registered follows the state recorded on the bill** (IGST Act s.10(1)(ca), provisional pending the CA). A Rule 46(f) buyer typed with another state is billed IGST, and the payment panel shows the place of supply as the state changes. Walk-ins with no address stay at the shop's state; registered buyers are unchanged.
+- **The Rule 46(f) buyer's state starts blank** ("Choose the buyer's state"), never the shop's, and the save refuses it blank.
+- **A refused line no longer shows "updating…"** forever.
+- **With no credit left,** the refusal says "<name> has no credit left (limit ₹1,000). Take the payment by another mode."
+- **The customer's Remove button is named "Remove the customer"**, apart from a line's Remove.
+- **The buyer's refusals use ’**, in English and Hindi.
+- **The party form's credit hint** now says billing checks the credit limit, and credit days come later.
+
+### Added (W2a-2's staging findings)
+
+- **"Clear the bill"** (button, or Shift+Delete in the list of lines) empties an open bill after "Clear this bill?": its lines, customer and payment. Nothing is saved or printed.
+- **"Credit isn't turned on for this counter."** in the payment panel when a customer is chosen but Credit isn't among the payment modes.
+- **A notice when a sale goes over a customer's credit limit**, to those who hold "Approve discounts, returns and voids beyond a cashier's limits" at the bill's branch. It names the bill and the customer, whose name is looked up when the notice is shown and never stored with it.
+
 ### Added (W2a-2: customers, B2B rules and A4 and A5 copies at the web counter, ADR 0035 §14)
 
 - **"Choose a customer"** finds an active customer by a 10-digit phone number or a GSTIN (`GET /counter/customers`), with the phone masked for roles without `parties.manage`. The chosen customer is never kept in the tab's session storage, and creating customers stays in the back office.

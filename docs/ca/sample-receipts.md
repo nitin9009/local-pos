@@ -125,11 +125,13 @@ Paid by                               Cash
 
 ## Bills of ₹50,000 or more to unregistered buyers
 
-Rule 46(f) requires the buyer's name and address, the delivery address, and the state with its code on a bill to an unregistered buyer when the taxable value is ₹50,000 or more. The counter can't record a customer yet. The next step requires these details when the bill's total including tax is ₹50,000 or more, and refuses to save the bill without them. The total including tax is never lower than the taxable value, so no bill the rule covers is missed.
+Rule 46(f) requires the buyer's name and address, the delivery address, and the state with its code on a bill to an unregistered buyer when the taxable value is ₹50,000 or more. The counter asks for these details when the bill's total including tax is ₹50,000 or more, and refuses to save the bill without them. The total including tax is never lower than the taxable value, so no bill the rule covers is missed. The state starts blank: the cashier chooses it.
+
+The place of supply for such a bill follows the state recorded on it (question 8). For example, 63 shirts at ₹799 including 5% GST (₹50,337) for a buyer whose recorded state is Maharashtra (27), from our Madhya Pradesh shop: the taxable value is ₹47,940 and IGST is ₹2,397.
 
 ## What we'd like you to check
 
-Questions 1 and 2 are open. For questions 3 to 7 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
+Questions 1, 2 and 9 are open. For questions 3 to 8 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
 
 1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
 2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
@@ -138,3 +140,8 @@ Questions 1 and 2 are open. For questions 3 to 7 we have working answers, which 
 5. **B2B bills.** They print the buyer's name, address and GSTIN; the place of supply with the state's name and code; and an HSN code on every line (4 digits up to ₹5 crore turnover, 6 above), refusing a line without one. E-way bills for delivered goods over ₹50,000 are not handled by the counter.
 6. **Signature.** A "Signatory name" setting prints the name under "Authorised signatory". For B2B bills, the counter offers an A4 copy to sign.
 7. **Rule 46(f).** The buyer's name, address, delivery address and state are required when the bill's total including tax is ₹50,000 or more, as above.
+8. **Place of supply for a buyer who isn't registered** (provisional; please confirm). We follow section 10(1)(ca) of the IGST Act, in force from 1 October 2023. For a supply to anyone who isn't registered, the place of supply is the location in the address recorded on the invoice. Its Explanation, and CBIC Circular 209/3/2024-GST, treat recording the buyer's state as recording the address. So:
+   - when the cashier records the buyer's state on the bill (Rule 46(f)), the place of supply is that state, with IGST if it is another state;
+   - for a customer chosen from our customers list who isn't registered, it is the state recorded for them;
+   - for a walk-in customer with no address recorded, it is the shop's state.
+9. **A registered buyer from another state at the counter** (open). We take the place of supply as the buyer's state and charge IGST. When such a buyer takes the goods away from the counter themselves, does section 10(1)(a) make it the shop's state instead, with CGST and SGST?
