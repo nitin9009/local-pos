@@ -212,7 +212,6 @@ function dbpBill(object $test, array $lines, array $more = []): array
  */
 function dbpPush(object $test, array $entries): TestResponse
 {
-    $test->withoutExceptionHandling();
     $body = json_encode([
         'v' => 1,
         'tenant_id' => $test->device->tenant_id,

@@ -2339,7 +2339,7 @@
     "The bill’s copy marking can’t be read.": "बिल की कॉपी की मार्किंग पढ़ी नहीं जा सकी।",
     "The bill’s customer can’t be read.": "बिल का ग्राहक पढ़ा नहीं जा सका।",
     "The bill’s customer isn’t on the server, and a bill to a GST-registered buyer or on credit needs one.": "बिल का ग्राहक सर्वर पर नहीं है, और GST-रजिस्टर्ड खरीदार या उधार के बिल के लिए ग्राहक ज़रूरी है।",
-    "The bill’s issued_at must be a date and time.": "बिल का issued_at तारीख़ और समय होना चाहिए।",
+    "The bill’s time of issue must be a date and time.": "बिल का जारी होने का समय तारीख़ और समय होना चाहिए।",
     "The bill’s place of supply or the buyer’s state isn’t a state code.": "बिल का प्लेस ऑफ़ सप्लाई या खरीदार का राज्य कोई राज्य कोड नहीं है।",
     "The books are already locked up to that day. To go back, unlock them.": "हिसाब उस दिन तक पहले से लॉक है। पीछे जाने के लिए उसे अनलॉक करें।",
     "The books are locked on :date, the day they begin. Ask an Admin to unlock them to enter opening stock.": "किताबें :date को, जिस दिन वे शुरू होती हैं, लॉक हैं। ओपनिंग स्टॉक डालने के लिए किसी एडमिन से उन्हें अनलॉक करवाएँ।",

@@ -367,7 +367,7 @@ final readonly class DeviceBillData
         try {
             return CarbonImmutable::parse($value);
         } catch (\Throwable) {
-            throw new InvalidArgumentException((string) __('The bill’s issued_at must be a date and time.'));
+            throw new InvalidArgumentException((string) __('The bill’s time of issue must be a date and time.'));
         }
     }
 }

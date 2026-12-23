@@ -146,6 +146,20 @@ return [
             'counter' => true,
         ],
 
+        // How far a counter app's printed figures may differ from the
+        // server's working of the same lines before the bill is flagged
+        // "Figures that differ" (ADR 0044, S7b): per line's tax and the
+        // total. The bill posts as printed either way. Set per company.
+        'sync.figures_tolerance_paise' => [
+            'label' => 'Flag a counter app’s bill when its figures differ from the server’s by more than (₹)',
+            'group' => 'billing',
+            'type' => 'paise',
+            'default' => 0,
+            'scopes' => ['tenant', 'company'],
+            'permission' => 'settings.manage',
+            'rules' => ['min:0', 'max:10000'],
+        ],
+
         // Shifts (ADR 0042). On: a web counter bills, takes returns and
         // exchanges only in an open shift held by the user.
         'shifts.required' => [
@@ -174,20 +188,6 @@ return [
 
         // A cash difference beyond this, short or over, waits for a holder of
         // shifts.approve at the branch; within it the close is final.
-        // How far a counter app's printed figures may differ from the
-        // server's working of the same lines before the bill is flagged
-        // "Figures that differ" (ADR 0044, S7b): per line's tax and the
-        // total. The bill posts as printed either way. Set per company.
-        'sync.figures_tolerance_paise' => [
-            'label' => 'Flag a counter app’s bill when its figures differ from the server’s by more than (₹)',
-            'group' => 'billing',
-            'type' => 'paise',
-            'default' => 0,
-            'scopes' => ['tenant', 'company'],
-            'permission' => 'settings.manage',
-            'rules' => ['min:0', 'max:10000'],
-        ],
-
         'shifts.close_tolerance_paise' => [
             'label' => 'Close without approval when the cash is short or over by at most (₹)',
             'group' => 'shifts',

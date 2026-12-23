@@ -17,6 +17,7 @@ use App\Models\VoucherFlag;
 use App\Settings\Gstin;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 
 /*
@@ -73,7 +74,8 @@ afterEach(function () {
 
 function stdEnrolled(object $test): Device
 {
-    $test->artisan('sync:test-device', ['action' => 'enrol', 'target' => $test->code])->assertSuccessful();
+    $status = Artisan::call('sync:test-device', ['action' => 'enrol', 'target' => $test->code]);
+    expect($status)->toBe(0, Artisan::output());
 
     return app(TenantContext::class)->run($test->tenant, function () use ($test): Device {
         $device = Device::query()->where('counter_id', $test->counter->id)->sole();

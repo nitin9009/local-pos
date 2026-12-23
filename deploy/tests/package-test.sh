@@ -13,11 +13,14 @@ trap 'rm -rf "$WORK"' EXIT
 server="$WORK/server"
 failures=0
 
+# check <name> <command...>: runs the command, counting a failure.
 check() {
-    if eval "$2"; then
-        echo "PASS  $1"
+    local name="$1"
+    shift
+    if "$@"; then
+        echo "PASS  $name"
     else
-        echo "FAIL  $1"
+        echo "FAIL  $name"
         failures=$((failures + 1))
     fi
 }
@@ -37,10 +40,13 @@ echo '{}' > "$server/storage/app/sync-test/0190a000-0000-7000-8000-000000000001/
 bash "$SCRIPT" "$server" deadbeef "$WORK/release.tar.gz" > /dev/null
 listing="$(tar -tzf "$WORK/release.tar.gz")"
 
-check 'the archive is built' '[[ -n "$listing" ]]'
-check 'no test device key or state in the archive' '! grep -qE "(^|/)sync-test(/|$)|key\.pem" <<< "$listing"'
-check 'no storage/ in the archive' '! grep -qE "^(\./)?storage/" <<< "$listing"'
-check 'the scenarios are in the archive' 'grep -qE "^(\./)?resources/sync-scenarios/plain-bills\.json$" <<< "$listing"'
+lacks() { ! grep -qE "$1" <<< "$listing"; }
+has() { grep -qE "$1" <<< "$listing"; }
+
+check 'the archive is built' test -n "$listing"
+check 'no test device key or state in the archive' lacks '(^|/)sync-test(/|$)|key\.pem'
+check 'no storage/ in the archive' lacks '^(\./)?storage/'
+check 'the scenarios are in the archive' has '^(\./)?resources/sync-scenarios/plain-bills\.json$'
 
 if ((failures > 0)); then
     echo "$failures check(s) failed"
