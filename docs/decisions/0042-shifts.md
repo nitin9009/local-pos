@@ -200,6 +200,11 @@ Code and this record cite the Income-tax Act, 1961. The Income-tax Act, 2025 rep
 - When nothing on a bill or credit note is taxable, the receipt and the A4 and A5 copies leave out the zero CGST, SGST and IGST lines and the table of zero tax.
 - The shift bar shows the date once ("Shift of 23 Dec 2026, opened 4:29 pm") while the shift is the day's. It shows both date-times once the shift runs past midnight. Dates keep the year, as everywhere else (`@/lib/dates`).
 
+### 18. Fixes from S5-2's staging test (2026-12-23)
+
+- **Cash at ₹2,00,000 or more.** When the bill, or the exchange balance the customer pays, is ₹2,00,000 or more, the payment panel opens with no mode chosen, not Cash. Saving without a mode asks "Choose how the customer pays." Choosing Cash, or typing a cash amount in a split that reaches the limit, shows the refusal at once and announces it (`role="alert"`). The save still refuses it (`CashReceiptLimit`).
+- **"Total by reason".** The X and Z reports total a reason only when more than one listed move has it, under the heading "Total by reason". One pay-out with its own total had looked listed twice.
+- **Accounts never paid in cash.** The petty expense picker and its save refuse Depreciation and Discount given (`PettyExpenseAccounts::NEVER_CASH`), as well as every account the software posts to itself (`ChartOfAccounts::REQUIRED`), through `PettyExpenseAccounts::notPaidInCash()`. A test derives the offered accounts from the chart, so a new built-in expense account is either offered or listed there deliberately. Accounts already chosen that are now refused simply stop being offered at the counter, like an archived one.
 ### Consequences of the amendment
 
 - **Drawer moves can post.** A drawer's cash leaving or entering for the owner or an expense is in the books the moment it is recorded. Safe moves still post nothing.

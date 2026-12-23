@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from S5-2's staging test, ADR 0042 §18)
+
+- A bill, or an exchange balance the customer pays, of ₹2,00,000 or more opens the payment panel with no mode chosen, not Cash. Choosing Cash, or a cash amount in a split that reaches the limit, shows the refusal at once, before Save.
+- The X and Z reports total cash moves by reason only where a reason has more than one move, under "Total by reason". A single pay-out no longer looks listed twice.
+- Petty expenses can't go to Depreciation or Discount given, which are never paid in cash, nor to any account the software posts to itself.
 ### Added (S5-2: shift reports, the Shifts page and pay-outs that post, ADR 0042 amendment)
 
 - **Pay out or in** from the drawer, with an amount and a note saying what it was for:
