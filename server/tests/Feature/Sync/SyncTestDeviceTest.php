@@ -16,7 +16,6 @@ use App\Models\User;
 use App\Models\VoucherFlag;
 use App\Settings\Gstin;
 use App\Tenancy\TenantContext;
-use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 
@@ -26,13 +25,15 @@ use Illuminate\Support\Facades\File;
  * scenario file signed with its own key, replays its last batch, and
  * forgets its key.
  *
- * Today is 10 Dec 2026. The scenario figures-differ sells the QA shirt (L,
+ * No time travel: the sign-up code and the device's challenge expire by
+ * the database's clock (pg_catalog.now()), so the test runs on today's
+ * date, and finds bills by their totals, not their numbers. The scenario
+ * figures-differ sells the QA shirt (L,
  * ₹799, 5%) printed at 12%, and a kilo of toor dal (₹140, exempt) whose
  * total is ₹1 more than its line.
  */
 
 beforeEach(function () {
-    $this->travelTo(CarbonImmutable::parse('2026-12-10 12:00', 'Asia/Kolkata'));
     config(['sync.test_device' => true]);
 
     $this->tenant = tenantWithRoles('Test device shop');
@@ -124,7 +125,7 @@ it('pushes a scenario signed with its key, replays it, and forgets its key', fun
         ->assertSuccessful();
 
     app(TenantContext::class)->run($this->tenant, function () {
-        $shirt = SalesInvoice::query()->where('number', 'PC1/2627/00001')->sole();
+        $shirt = SalesInvoice::query()->where('total_paise', 79_900)->sole();
 
         // ₹799 at 12%: 79900 × 6% ÷ 112% = 4280.36 → ₹42.80 each, as printed.
         // The flag is the tax off on the line: CGST and SGST, ₹23.78 each.

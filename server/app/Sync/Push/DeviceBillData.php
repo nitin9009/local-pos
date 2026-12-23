@@ -364,8 +364,10 @@ final readonly class DeviceBillData
             return null;
         }
 
+        // In UTC: Eloquent writes a time without its offset, so a device's
+        // "+05:30" would otherwise be stored 5½ hours late.
         try {
-            return CarbonImmutable::parse($value);
+            return CarbonImmutable::parse($value)->utc();
         } catch (\Throwable) {
             throw new InvalidArgumentException((string) __('The bill’s time of issue must be a date and time.'));
         }
