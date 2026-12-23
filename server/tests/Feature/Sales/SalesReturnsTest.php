@@ -51,7 +51,6 @@ use App\Settings\Gstin;
 use App\Settings\Settings;
 use App\Settings\SettingsService;
 use App\Stock\OpeningStock;
-use App\Stock\StockAdjustments;
 use App\Stock\StockLedger;
 use App\Support\FieldErrors;
 use App\Tax\HsnImport;
@@ -224,11 +223,12 @@ function cnReturnRequest(object $test, SalesInvoice $invoice, array $lines, ?Cou
 }
 
 /** What a return would come to, worked out and not saved. */
-function cnTotal(object $test, ReturnRequest $request, ?User $user = null): int
+/** The note's total, worked out with the owner's limits, so the save itself decides what the user may do. */
+function cnTotal(object $test, ReturnRequest $request): int
 {
     $returns = app(WebCounterReturns::class);
 
-    return DB::transaction(fn (): int => app(SalesReturns::class)->build($request, $returns->limits($user ?? $test->owner, $request->counter))->tax->totalPaise);
+    return DB::transaction(fn (): int => app(SalesReturns::class)->build($request, $returns->limits($test->owner, $request->counter))->tax->totalPaise);
 }
 
 /**
@@ -241,7 +241,7 @@ function cnTotal(object $test, ReturnRequest $request, ?User $user = null): int
 function cnReturn(object $test, SalesInvoice $invoice, array $lines, ?Closure $refunds = null, ?User $user = null, ?Counter $counter = null, ?string $date = null): SalesCreditNote
 {
     $request = cnReturnRequest($test, $invoice, $lines, $counter, $date);
-    $total = cnTotal($test, $request, $user);
+    $total = cnTotal($test, $request);
 
     return app(WebCounterReturns::class)->return($user ?? $test->owner, $request, ($refunds ?? fn (int $all): array => [new Refund('cash', $all)])($total));
 }
@@ -606,8 +606,9 @@ it('refunds a credit bill to the customer’s account, which frees their credit;
 it('brings stock back at the sale’s own cost, and the average moves as for any stock coming in', function () {
     $this->context->run($this->tenant, function () {
         $invoice = cnSell($this, [[$this->shirt, '1']]);
-        // 9 at ₹380; then 2 found at ₹500: 11 worth ₹4,420.
-        app(StockAdjustments::class)->post($this->owner, $this->branch, (string) Str::uuid7(), 'found', null, '2026-12-10', false, [
+        // 9 at ₹380; then 2 more opening stock at ₹500: 11 worth ₹4,420.
+        // (Stock found takes no typed rate while there is stock on hand.)
+        app(OpeningStock::class)->post($this->owner, $this->branch, (string) Str::uuid7(), [
             ['variant_id' => cnVariant($this->shirt), 'quantity' => '2', 'pack_id' => null, 'rate' => '500'],
         ]);
 
@@ -630,8 +631,10 @@ it('takes an exchange as a credit note and a new bill, the balance refunded or p
         expect($note->refunds->map(fn (SalesCreditNoteRefund $refund): array => [$refund->mode, $refund->amount_paise])->all())->toBe([['exchange', 22_000], ['cash', 57_900]])
             ->and($bill->number)->toBe('WEB1/B2627/0001')
             ->and($bill->payments->map(fn (SalesInvoicePayment $payment): array => [$payment->mode, $payment->amount_paise, $payment->credit_note_id])->all())->toBe([['exchange', 22_000, $note->id]])
-            ->and(cnLines(cnVoucher($note))[2])->toBe(['cash', 0, 57_900, null, null, null, null, null])
-            ->and(cnLines(cnVoucher($note))[3])->toBe(['exchange_clearing', 0, 22_000, null, null, null, null, null])
+            ->and(array_slice(cnLines(cnVoucher($note)), 4, 2))->toBe([
+                ['cash', 0, 57_900, null, null, null, null, null],
+                ['exchange_clearing', 0, 22_000, null, null, null, null, null],
+            ])
             ->and(cnBalance($this, 'exchange_clearing'))->toBe(0)
             ->and(cnBalance($this, 'cash'))->toBe(79_900 - 57_900);
 
@@ -751,7 +754,7 @@ it('takes a return in the same number of queries whatever its lines', function (
         $allTotal = cnTotal($this, $all);
 
         $forOne = $count(fn () => $returns->return($this->owner, $single, [new Refund('cash', $singleTotal)]));
-        $forThree = $count(fn () => $returns->return($this->owner, $all, [new Refund('cash', $allTotal)])) - $forOne;
+        $forThree = $count(fn () => $returns->return($this->owner, $all, [new Refund('cash', $allTotal)]));
 
         expect($forThree)->toBe($forOne);
     });

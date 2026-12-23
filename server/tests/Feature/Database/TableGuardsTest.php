@@ -154,7 +154,7 @@ it('never leaves a write the runtime user may not make to its missing grant alon
 
     expect($grantsAlone)->toBe([])
         ->and(TableGuards::OWNER_WRITES)->toBe(['migrations', 'tenants', 'user_tenant_directory', 'gst_states', 'uqc_codes', 'hsn_codes'])
-        ->and(TableGuards::NEVER_UPDATE)->toBe(['device_enrolments', 'pin_peppers', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals', 'counter_handovers', 'document_number_gaps', 'document_number_conflicts', 'sync_batches', 'sync_entries', 'sync_held_entries', 'sync_held_decisions', 'device_bills', 'counter_customer_links', 'sales_credit_notes', 'sales_credit_note_lines', 'sales_credit_note_refunds']);
+        ->and(TableGuards::NEVER_UPDATE)->toBe(['device_enrolments', 'pin_peppers', 'turnover_declarations', 'einvoice_coverage', 'einvoice_coverage_withdrawals', 'counter_handovers', 'document_number_gaps', 'document_number_conflicts', 'sync_batches', 'sync_entries', 'sync_held_entries', 'sync_held_decisions', 'device_bills', 'counter_customer_links']);
 });
 
 it('stops the runtime role inserting into or updating guarded tables while cPanel has re-granted everything', function () {
