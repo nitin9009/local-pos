@@ -320,6 +320,32 @@ function NoticeText({ notice }: { notice: Notice }) {
         );
     }
 
+    if (notice.kind === 'sales.return_reported_late') {
+        return (
+            <p className="text-sm">
+                {t(
+                    'Credit note :number of :company, dated :date, was posted on :posted because the books were locked. Report it in the return for :period.',
+                    {
+                        number: String(notice.data.number ?? ''),
+                        company: String(notice.data.company ?? ''),
+                        date: formatCalendarDate(
+                            String(notice.data.document_date ?? ''),
+                            locale,
+                        ),
+                        posted: formatCalendarDate(
+                            String(notice.data.posting_date ?? ''),
+                            locale,
+                        ),
+                        period: formatMonth(
+                            String(notice.data.period ?? ''),
+                            locale,
+                        ),
+                    },
+                )}
+            </p>
+        );
+    }
+
     if (notice.kind === 'sales.over_credit_limit') {
         const over = formatRupees(Number(notice.data.over_paise ?? 0));
         const number = String(notice.data.number ?? '');

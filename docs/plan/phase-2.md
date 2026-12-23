@@ -60,8 +60,8 @@ From S3 on (Nitin, 22 Dec 2026):
 | Band warning | Done: #127 (ADR 0030 amendment of 22 Dec 2026) |
 | W2a-1 | Done: #128 (ADR 0035 §13): saving, numbering, posting, payments with the UPI QR, receipts |
 | W2a-2 | Done: #129 (ADR 0035 §14): the customer picker, credit limits, the B2B rules, HSN length, Rule 46(f), the A4 and A5 copies |
-| W2a-2 staging findings | In review (ADR 0035 §15): the A5 copy's width, the place of supply by the recorded state, Clear the bill, the over-credit-limit notice |
-| S4 | After W2a |
+| W2a-2 staging findings | Done: #130 (ADR 0035 §15): the A5 copy's width, the place of supply by the recorded state, Clear the bill, the over-credit-limit notice |
+| S4 | In review (ADR 0041): credit notes with shares by running total, the s.34(2) cutoff and the annual return's date, refunds by mode and return limits, stock back at the sale's cost, exchanges; server only |
 | S5 | Not started |
 | S6 | Done: #110 (ADR 0038) |
 | S7 | In two parts (ADR 0039). S7a done (#111): signed batches, the per-device sequence, bills stored and numbered on receipt, the quarantine, PIN events, counter-created customers and the Devices page; then `accepted_through` on every push and pull, and the trial balance's notice of counter bills not yet posted. S7b, after S3 and S4: posting through them, which replaces S7a's waiting step |

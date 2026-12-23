@@ -1,0 +1,518 @@
+{
+    "about": "The credit note rules of ADR 0041 §2. App\\Sales\\ReturnMath passes every case; the counter's TypeScript calculator must too. Each case is one credit note: the invoice lines coming back, as stored on the invoice (sold quantity, amounts) with what earlier notes took back of them; what earlier notes credited before rounding and refunded; whether this note completes the invoice; and the invoice's total and rounding. Paise are integers; quantities are decimal strings. Every expected figure was worked out by hand: each amount is shared by running total, share(n) = round_half_up(amount × n ÷ sold), a return of q after r takes share(r + q) − share(r); gross is the discounts' shares and what is credited (the total when prices include tax, else the taxable value); the refund is the invoice's rounding of everything credited so far less what was refunded before, or the invoice's total less that on the note that completes it.",
+    "cases": [
+        {
+            "name": "WEB1/2627/00005, first note: the discounted shirt (5% off ₹799), rounded down by 5 paise",
+            "rounding": "1.00",
+            "reduces_gst": true,
+            "credited_before": 0,
+            "refunded_before": 0,
+            "completes": false,
+            "invoice_total": 169800,
+            "lines": [
+                {
+                    "sold": "1",
+                    "returned_before": "0",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "includes_tax": true,
+                    "gross": 79900,
+                    "line_discount": 3995,
+                    "bill_discount": 0,
+                    "taxable": 72291,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                }
+            }
+        },
+        {
+            "name": "WEB1/2627/00005, second note: the shirt at full price; ₹1,558.05 credited so far rounds to ₹1,558",
+            "rounding": "1.00",
+            "reduces_gst": true,
+            "credited_before": 75905,
+            "refunded_before": 75900,
+            "completes": false,
+            "invoice_total": 169800,
+            "lines": [
+                {
+                    "sold": "1",
+                    "returned_before": "0",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "includes_tax": true,
+                    "gross": 79900,
+                    "line_discount": 0,
+                    "bill_discount": 0,
+                    "taxable": 76096,
+                    "cgst": 1902,
+                    "sgst": 1902,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 76096,
+                        "cgst": 1902,
+                        "sgst": 1902,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 79900
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 0,
+                    "taxable": 76096,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1902,
+                    "sgst": 1902,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 0,
+                    "total": 79900
+                }
+            }
+        },
+        {
+            "name": "WEB1/2627/00005, last note: the dal (exempt) completes the bill, so the refunds come to its ₹1,698 exactly",
+            "rounding": "1.00",
+            "reduces_gst": true,
+            "credited_before": 155805,
+            "refunded_before": 155800,
+            "completes": true,
+            "invoice_total": 169800,
+            "lines": [
+                {
+                    "sold": "1",
+                    "returned_before": "0",
+                    "quantity": "1",
+                    "tax_kind": "exempt",
+                    "includes_tax": true,
+                    "gross": 14000,
+                    "line_discount": 0,
+                    "bill_discount": 0,
+                    "taxable": 14000,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "exempt",
+                        "gross": 14000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 14000,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 14000
+                    }
+                ],
+                "totals": {
+                    "gross": 14000,
+                    "discount": 0,
+                    "taxable": 0,
+                    "exempt": 14000,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 0,
+                    "total": 14000
+                }
+            }
+        },
+        {
+            "name": "three shirts with 5% off and ₹10 off the bill, first of three back: 1/3 of each amount, half up",
+            "rounding": "1.00",
+            "reduces_gst": true,
+            "credited_before": 0,
+            "refunded_before": 0,
+            "completes": false,
+            "invoice_total": 226700,
+            "lines": [
+                {
+                    "sold": "3",
+                    "returned_before": "0",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "includes_tax": true,
+                    "gross": 239700,
+                    "line_discount": 11985,
+                    "bill_discount": 1000,
+                    "taxable": 215919,
+                    "cgst": 5398,
+                    "sgst": 5398,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79899,
+                        "line_discount": 3995,
+                        "bill_discount": 333,
+                        "taxable": 71973,
+                        "cgst": 1799,
+                        "sgst": 1799,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75571
+                    }
+                ],
+                "totals": {
+                    "gross": 79899,
+                    "discount": 4328,
+                    "taxable": 71973,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1799,
+                    "sgst": 1799,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 29,
+                    "total": 75600
+                }
+            }
+        },
+        {
+            "name": "three shirts, second of three back: two-thirds less one-third; ₹1,511.44 credited so far rounds to ₹1,511",
+            "rounding": "1.00",
+            "reduces_gst": true,
+            "credited_before": 75571,
+            "refunded_before": 75600,
+            "completes": false,
+            "invoice_total": 226700,
+            "lines": [
+                {
+                    "sold": "3",
+                    "returned_before": "1",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "includes_tax": true,
+                    "gross": 239700,
+                    "line_discount": 11985,
+                    "bill_discount": 1000,
+                    "taxable": 215919,
+                    "cgst": 5398,
+                    "sgst": 5398,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79902,
+                        "line_discount": 3995,
+                        "bill_discount": 334,
+                        "taxable": 71973,
+                        "cgst": 1800,
+                        "sgst": 1800,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75573
+                    }
+                ],
+                "totals": {
+                    "gross": 79902,
+                    "discount": 4329,
+                    "taxable": 71973,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1800,
+                    "sgst": 1800,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -73,
+                    "total": 75500
+                }
+            }
+        },
+        {
+            "name": "three shirts, the last back takes the remainder and the refunds come to the bill's ₹2,267 (round-offs 29 − 73 + 29 = the bill's −15)",
+            "rounding": "1.00",
+            "reduces_gst": true,
+            "credited_before": 151144,
+            "refunded_before": 151100,
+            "completes": true,
+            "invoice_total": 226700,
+            "lines": [
+                {
+                    "sold": "3",
+                    "returned_before": "2",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "includes_tax": true,
+                    "gross": 239700,
+                    "line_discount": 11985,
+                    "bill_discount": 1000,
+                    "taxable": 215919,
+                    "cgst": 5398,
+                    "sgst": 5398,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79899,
+                        "line_discount": 3995,
+                        "bill_discount": 333,
+                        "taxable": 71973,
+                        "cgst": 1799,
+                        "sgst": 1799,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75571
+                    }
+                ],
+                "totals": {
+                    "gross": 79899,
+                    "discount": 4328,
+                    "taxable": 71973,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1799,
+                    "sgst": 1799,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 29,
+                    "total": 75600
+                }
+            }
+        },
+        {
+            "name": "after the s.34(2) cutoff: the first shirt of three as a financial credit note, its tax credited as value and no GST reduced",
+            "rounding": "1.00",
+            "reduces_gst": false,
+            "credited_before": 0,
+            "refunded_before": 0,
+            "completes": false,
+            "invoice_total": 226700,
+            "lines": [
+                {
+                    "sold": "3",
+                    "returned_before": "0",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "includes_tax": true,
+                    "gross": 239700,
+                    "line_discount": 11985,
+                    "bill_discount": 1000,
+                    "taxable": 215919,
+                    "cgst": 5398,
+                    "sgst": 5398,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79899,
+                        "line_discount": 3995,
+                        "bill_discount": 333,
+                        "taxable": 75571,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75571
+                    }
+                ],
+                "totals": {
+                    "gross": 79899,
+                    "discount": 4328,
+                    "taxable": 75571,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 29,
+                    "total": 75600
+                }
+            }
+        },
+        {
+            "name": "loose dal: 0.333 of 2.5 kg back, rounded to 50 paise as the bill was",
+            "rounding": "0.50",
+            "reduces_gst": true,
+            "credited_before": 0,
+            "refunded_before": 0,
+            "completes": false,
+            "invoice_total": 27500,
+            "lines": [
+                {
+                    "sold": "2.5",
+                    "returned_before": "0",
+                    "quantity": "0.333",
+                    "tax_kind": "exempt",
+                    "includes_tax": true,
+                    "gross": 27500,
+                    "line_discount": 0,
+                    "bill_discount": 0,
+                    "taxable": 27500,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "0.333",
+                        "tax_kind": "exempt",
+                        "gross": 3663,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 3663,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 3663
+                    }
+                ],
+                "totals": {
+                    "gross": 3663,
+                    "discount": 0,
+                    "taxable": 0,
+                    "exempt": 3663,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -13,
+                    "total": 3650
+                }
+            }
+        },
+        {
+            "name": "inter-state, prices before tax, no rounding: one of two back, half the IGST",
+            "rounding": "none",
+            "reduces_gst": true,
+            "credited_before": 0,
+            "refunded_before": 0,
+            "completes": false,
+            "invoice_total": 23600,
+            "lines": [
+                {
+                    "sold": "2",
+                    "returned_before": "0",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "includes_tax": false,
+                    "gross": 20000,
+                    "line_discount": 0,
+                    "bill_discount": 0,
+                    "taxable": 20000,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 3600,
+                    "cess": 0
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 10000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 10000,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 1800,
+                        "cess": 0,
+                        "total": 11800
+                    }
+                ],
+                "totals": {
+                    "gross": 10000,
+                    "discount": 0,
+                    "taxable": 10000,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 1800,
+                    "cess": 0,
+                    "round_off": 0,
+                    "total": 11800
+                }
+            }
+        }
+    ]
+}

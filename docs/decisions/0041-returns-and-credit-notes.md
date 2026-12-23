@@ -1,0 +1,132 @@
+# 0041. Returns and credit notes
+
+- Status: Accepted (provisional in parts, pending the CA: §4 and §5)
+- Date: 2026-12-23
+- Deciders: Nitin (product owner)
+- Relates to: ADRs 0025 (document numbering), 0031 (accounts and the Posting Service, amendment of 22 Dec 2026 on credit notes after the cutoff), 0032 (stock ledger), 0035 (web counter), 0036 (sales invoices), 0040 (posting a sale); CGST Act s.34, CGST Rule 53(1A); the Phase 2 plan, S4
+
+## Context
+
+A sale is never edited or reversed: it is credited (ADR 0040). S4 builds the credit note on the server, so W2b (returns at the web counter) and A7 (returns at the counter app) both use one rule. Nitin approved the plan on 23 Dec 2026, with the decisions and additions recorded below.
+
+The facts that shape it:
+
+- **CGST s.34(1)** allows a credit note when goods supplied are returned. It must say which invoice it is against.
+- **s.34(2), the cutoff.** A credit note reduces output tax only if it is declared by 30 November after the end of the financial year of the supply, or by the date the annual return is filed, if earlier. After that, it is a financial credit note.
+- **The s.34(2) proviso** (Finance Act 2025, in force 1 Oct 2025 by Notification 16/2025-Central Tax). The supplier may reduce output tax on a credit note to a registered recipient only if the recipient has reversed the matching input tax credit. The GST portal shows this through the Invoice Management System (IMS).
+- **Rule 53(1A)** lists a credit note's particulars: the supplier's name, address and GSTIN; its own number (consecutive, up to 16 characters, unique in the financial year) and date; the recipient's name, address and GSTIN if registered; the original invoice's number and date; the taxable value, rate and tax; and the signature.
+- **Bills of supply** carry no tax, so a return against one has no GST to reduce. The rules don't name a document for it.
+
+## Decision
+
+### 1. Three insert-only tables
+
+- **`sales_credit_notes`.** The note's company, branch, counter, financial year, number and date, and the invoice it is against.
+  - It copies from the invoice: the buyer, the supplier's GSTIN and state, the place of supply and the rounding rule.
+  - Its own totals, in the same columns as an invoice: gross, discount, taxable, exempt, nil-rated, non-GST, each tax, round-off, total and cost.
+  - Three flags: `gst_reduced`, `after_cutoff` and `awaits_recipient_reversal`.
+- **`sales_credit_note_lines`.** One per invoice line that comes back. Each keeps the item, HSN, unit, tax kind and rate from the invoice line, the quantity and base quantity returned, its share of each amount, and the cost it came back at.
+- **`sales_credit_note_refunds`.** One row per refund: cash, UPI, card, credit (naming the bill's party), or exchange. A return can be refunded in at most 20 parts.
+- **The database checks:**
+  - the refunds add up to the note's total exactly (a deferred trigger);
+  - every line belongs to the note's invoice, and all the notes against an invoice line never return more than was sold (a deferred trigger);
+  - a note reduces GST or is after the cutoff, never both. A note that doesn't reduce GST carries no tax. `awaits_recipient_reversal` is set exactly when GST is reduced and the buyer has a GSTIN.
+- **The runtime user** has SELECT and INSERT only. The tables are in `NEVER_DELETE` and have `_immutable` triggers.
+- **Numbering:** `DocumentNumbering::issue()` in the returning counter's credit note series, inside the transaction that saves and posts the note. `SeriesCheck` already keeps that series apart from invoices and bills of supply.
+
+### 2. What a return refunds
+
+`App\Sales\ReturnMath`, pure, with its cases in `tests/Fixtures/credit-note-tax.json`.
+
+- **Each amount of an invoice line is shared by running total.** Returning q units after d were returned before, out of s sold, gives an amount A: `halfUp(A × (d + q) / s) − halfUp(A × d / s)`. This applies to the gross, the line discount, the bill discount's share, the taxable value and each tax. The last unit back takes the remainder, so every return of a line adds up to the line exactly.
+- **The tax is the sale's own.** The rate, the kind (taxable, exempt, nil-rated, non-GST) and the split into CGST and SGST or IGST come from the invoice line. Nothing is worked out again from today's rates or prices.
+- **The place of supply is the invoice's.** It is never worked out again, even when the return is at another branch.
+- **Rounding:** the note rounds with the invoice's own rule (`sales_invoices.rounding`, stored on every invoice since S1), not today's `billing.rounding`. Each note's total is the rounding of everything credited on the invoice so far, less what earlier notes refunded. So the rounding never drifts, whatever order the returns come in.
+- **A return that completes the invoice** refunds exactly what is left of the invoice's total, round-off included. A full return in any number of notes nets the sale to nil.
+- **Never more than was sold.** A line can't come back beyond what is left of it. The service refuses with what is left ("Only 1 pc of this line is left to return."), and the database refuses again at commit.
+
+### 3. The cutoff (s.34(2))
+
+- `App\Sales\CreditNoteCutoff`: the last day a note reduces GST is the earlier of 30 November after the invoice's financial year ends, and the day that year's annual return was filed.
+- **The annual return date** is recorded per company and year (`financial_years.annual_return_filed_on`, an amendment to ADR 0031). It is changed under `financial_years.manage` on the Financial years page, and audited.
+- **After the cutoff,** the note is financial: no tax, `after_cutoff`, and the document says "GST can't be reduced: this credit note is after the time allowed by section 34(2) of the CGST Act." It posts Dr Sales returns with the whole refund, so output tax is untouched (ADR 0031 amendment of 22 Dec 2026). The voucher is flagged `gst_not_reduced`.
+- **Tests:** a note dated 30 November 2027 and 1 December 2027 against a 2026-27 bill, and with the annual return filed on 15 September 2027, notes dated 15 and 16 September.
+
+### 4. Returns against a bill of supply (provisional, pending the CA)
+
+- **The same credit note series.** The title is "Credit note", with the line "No GST: against bill of supply <number>.".
+- Such a note has `gst_reduced` and `after_cutoff` both false, and its voucher is flagged `gst_not_reduced`, like a financial note's. GSTR-1's credit note data leaves it out by the same rule as financial notes: only notes with `gst_reduced` go in.
+- An invoice-cum-bill of supply's return reduces GST on its taxable lines only. Its exempt lines carry no tax, like the sale's.
+
+### 5. A registered buyer's ITC reversal (s.34(2) proviso; provisional, pending the CA)
+
+- **A GST note to a buyer with a GSTIN still posts the tax reduction.**
+- It stores `awaits_recipient_reversal` = true, and its voucher is flagged `itc_reversal_pending`, for the GSTR-1 and GSTR-3B data. Later IMS work matches it with the recipient's action.
+- No IMS integration now.
+
+### 6. Refunds and limits
+
+- **By mode, split allowed.** The refunds must equal the note's total exactly ("The refunds come to ₹…, but the credit note is ₹…. They must match exactly.").
+- **Credit** goes back only to the bill's own customer, on the Customers account naming the party. A walk-in bill can't be refunded to an account.
+- **Per-mode caps.** No mode refunds more than the bill took in it, less earlier refunds in that mode ("This bill can be refunded ₹… at most by Cash. Refund the rest another way, or ask someone who approves returns."). A role with `sales.approve` covering the counter may refund beyond a mode's cap, for example cash back on a card sale.
+- **The return limit** is the most generous `max_return_paise` of the user's roles covering the counter. A note above it is refused: "This return is above your limit of ₹…. Ask someone with a higher return limit." `sales.approve` doesn't lift it.
+- **Who may take a return:** `sales.return` covering the counter (`WebCounterReturns`). Support access never holds a `sales.` permission.
+
+### 7. Posting a return
+
+`PostingService::postReturn(SalesCreditNote, ?User, ?Device)`, in the transaction that saves the note, by the user or device that issued it.
+
+- **The voucher**, kind `sale_return`, is numbered with the note's own number and built only from the stored note, lines and refunds. Its source is the note, so posting it again returns the first voucher.
+
+| | Debit | Credit |
+| --- | --- | --- |
+| Sales returns | One line per rate, per kind, per B2B or B2C, per place of supply, like the sale's Sales lines | |
+| Output tax | Output CGST, SGST or IGST, and Output cess, per rate (only when GST is reduced) | |
+| Round-off | When the note rounds up | When the note rounds down |
+| Stock | What comes back, at the sale's own cost | |
+| Refunds | | One line per mode: Cash, UPI awaiting settlement, Cards awaiting settlement, Customers (naming the party), Exchange adjustments |
+| Cost | | Cost of goods sold |
+
+- **The date.** A note dated in a locked period posts on the first open day after the lock, reported late. The owner and the Accountants get the notice `sales.return_reported_late`, with the note's number, its date, its tax period and the day it was posted.
+- **The company is the invoice's.** A return at another branch of the same company is allowed: the note takes the returning counter's series and posts in the invoice's company. A return against another company's (GSTIN's) invoice is refused.
+- **Refused:** a note dated before its invoice; a return of an invoice that isn't posted yet (a device bill waiting for S7b); and an archived counter, branch or company.
+- **One return at a time per invoice.** Each return takes `pg_advisory_xact_lock(7216, hashtext(invoice_id))` (`SalesReturns::RETURNS_LOCK_CLASS`). The two-key form, with its own class, can't collide with the audit chain's, e-invoicing's or stock's locks (7213–7215). Row locks can't be used: the sales tables are insert-only.
+- **Idempotency.** The note's UUID, made when the return starts, returns the first note to the same user at the same counter, and refuses anyone else.
+
+### 8. Stock comes back at the sale's own cost
+
+- **Each line comes back** into the returning branch's main godown, at its share of what the sale moved out. The share is taken by running total of the base quantity, as in §2, from the sale voucher's own stock moves. A full return brings back exactly what the sale took out.
+- **The weighted average moves as it does for any stock coming in** (ADR 0032). A return into stock below zero fills the hole and corrects Cost of goods sold, flagged `cost_corrected` (ADR 0040 §5).
+- **Every return line restocks in S4.** Damaged goods that don't go back to stock are out of scope. A later PR may add a "not back to stock" choice per line, posting to Stock written off.
+
+### 9. Exchanges
+
+- **An exchange is a credit note plus a new invoice**, saved and posted in one transaction at one counter, by someone who may both take returns and bill there (`WebCounterReturns::exchange`).
+- **The settled part:** the smaller of the two totals. The note refunds it in mode `exchange`, and the new bill takes it as a payment in mode `exchange` naming the note (`sales_invoice_payments.credit_note_id`).
+- **The balance is paid or refunded once.** If the return is more, the rest is refunded by mode. If the new bill is more, the rest is taken as payment. Neither may be the wrong way round.
+- **Posting:** the note credits, and the new bill debits, a new built-in account, **Exchange adjustments** (`exchange_clearing`, under Current Liabilities). `permissions:sync` installs it for existing companies. A deferred trigger checks that each exchange's refund and payment are equal and land on exactly one bill.
+- **Journals can't touch Exchange adjustments.**
+- **`books:check`** reports any exchange whose Exchange adjustments don't net to nil, and any company with a balance there that no exchange explains (`App\Sales\Exchanges`).
+
+### 10. The credit note document
+
+`App\Sales\CreditNoteDocument::of()` gives every Rule 53(1A) particular:
+
+- the supplier's name, legal name, address, GSTIN and state;
+- the number and date;
+- the recipient's name, address, GSTIN and state, when the bill named a buyer;
+- the original invoice's number and date;
+- the place of supply;
+- the lines, with HSN, quantity, taxable value, rate and tax;
+- the tax by rate, the totals and the refunds;
+- the signatory.
+
+W2b prints it in the receipt, A4 and A5 layouts. S4 adds no route or page for returns.
+
+## Consequences
+
+- **W2b** builds the returns screen on `WebCounterReturns::return()` and `exchange()`. Its routes go behind `can:sales.return`, and it prints `CreditNoteDocument`.
+- **A7 and S7b** post a counter's credit notes through the same `postReturn`, with numbers recorded by the device (ADR 0037).
+- **Reports.** GSTR-1 and GSTR-3B (Phase 5) read `gst_reduced` and `awaits_recipient_reversal` from the note. A financial note or a bill of supply's note is left out of the credit note tables. S8 lists credit notes and their flags.
+- **The vouchers page** shows Sales returns lines split like Sales, and marks a financial note's lines "GST can't be reduced". Sales and sales returns can't be reversed there.
+- **Revisit** when the CA answers §4 and §5, when IMS integration comes (Phase 5), and when damaged returns are needed.

@@ -129,9 +129,13 @@ Rule 46(f) requires the buyer's name and address, the delivery address, and the 
 
 The place of supply for such a bill follows the state recorded on it (question 8). For example, 63 shirts at ₹799 including 5% GST (₹50,337) for a buyer whose recorded state is Maharashtra (27), from our Madhya Pradesh shop: the taxable value is ₹47,940 and IGST is ₹2,397.
 
+## Credit notes
+
+A return is a credit note against the original bill (CGST s.34(1), Rule 53(1A)), numbered in the counter's credit note series (WEB1/R2627/0001). It carries the bill's own tax rates, place of supply and rounding, and refunds each line's share of what was charged for it. A credit note dated after 30 November following the bill's financial year, or after that year's annual return was filed if earlier, doesn't reduce GST (s.34(2)): it is a financial credit note, marked "GST can't be reduced", and left out of GSTR-1.
+
 ## What we'd like you to check
 
-Questions 1, 2 and 9 are open. For questions 3 to 8 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
+Questions 1, 2 and 9 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
 
 1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
 2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
@@ -145,3 +149,5 @@ Questions 1, 2 and 9 are open. For questions 3 to 8 we have working answers, whi
    - for a customer chosen from our customers list who isn't registered, it is the state recorded for them;
    - for a walk-in customer with no address recorded, it is the shop's state.
 9. **A registered buyer from another state at the counter** (open). We take the place of supply as the buyer's state and charge IGST. When such a buyer takes the goods away from the counter themselves, does section 10(1)(a) make it the shop's state instead, with CGST and SGST?
+10. **A return against a bill of supply** (provisional; please confirm). A bill of supply carries no tax, so its return has none to reduce. We issue it in the same credit note series, titled "Credit note", with the line "No GST: against bill of supply <number>.", and leave it out of GSTR-1's credit note data, as for a financial credit note. Is a credit note the right document, or should it be a separate document such as a refund voucher?
+11. **A registered buyer's ITC reversal** (provisional; please confirm). Since 1 October 2025 (Finance Act 2025, Notification 16/2025-Central Tax), the proviso to s.34(2) lets us reduce output tax on a credit note to a registered buyer only once the buyer has reversed the matching input tax credit. We still post the tax reduction in our books when the credit note is issued, and mark the note as awaiting the buyer's reversal, for the GSTR-1 and GSTR-3B data. Matching it against the buyer's action on the portal (IMS) comes later. Is posting the reduction at once right, or should it wait in a separate account until the buyer reverses the credit?

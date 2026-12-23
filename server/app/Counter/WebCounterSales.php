@@ -96,13 +96,14 @@ final class WebCounterSales
     /**
      * A credit sale stays within the customer's credit limit in the
      * company: their balance on Customers with this bill's credit. No limit
-     * set means no limit. One query for the balance.
+     * set means no limit. One query for the balance. An exchange's new bill
+     * is checked so too (WebCounterReturns).
      *
      * @param  list<Payment>  $payments
      *
      * @throws FieldErrors
      */
-    private function checkCreditLimit(InvoiceDraft $draft, array $payments): void
+    public function checkCreditLimit(InvoiceDraft $draft, array $payments): void
     {
         $credit = array_sum(array_map(fn (Payment $payment): int => $payment->mode === 'credit' ? $payment->amountPaise : 0, $payments));
         $party = $draft->party;

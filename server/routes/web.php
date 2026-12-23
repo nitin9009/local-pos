@@ -307,6 +307,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::middleware(['can:financial_years.manage', 'throttle:20,1'])->prefix('financial-years')->name('financial-years.')->group(function () {
             Route::post('open', [FinancialYearsController::class, 'open'])->name('open');
             Route::post('begin', [FinancialYearsController::class, 'changeBegin'])->name('begin');
+            Route::post('annual-return', [FinancialYearsController::class, 'annualReturn'])->name('annual-return');
         });
         Route::middleware(['can:financial_years.lock', 'throttle:20,1'])->prefix('financial-years')->name('financial-years.')->group(function () {
             Route::post('lock', [FinancialYearsController::class, 'lock'])->name('lock');

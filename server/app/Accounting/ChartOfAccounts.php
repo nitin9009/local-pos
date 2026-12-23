@@ -83,6 +83,9 @@ final class ChartOfAccounts
         // Posting a sale (ADR 0040): each sale's cost, and cess on what is sold.
         'cost_of_goods_sold' => ['Cost of goods sold', 'direct_expenses'],
         'output_cess' => ['Output cess', 'duties_taxes'],
+        // An exchange (ADR 0041): the credit note's part set against the new
+        // bill, and the part of the bill it pays. Nets to nil per exchange.
+        'exchange_clearing' => ['Exchange adjustments', 'current_liabilities'],
         'output_cgst' => ['Output CGST', 'duties_taxes'],
         'output_sgst' => ['Output SGST', 'duties_taxes'],
         'output_igst' => ['Output IGST', 'duties_taxes'],

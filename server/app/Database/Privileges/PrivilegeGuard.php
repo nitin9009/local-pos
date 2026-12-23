@@ -72,6 +72,10 @@ class PrivilegeGuard
         // How an invoice was paid, and what a voucher leaves for review (ADR 0040).
         'sales_invoice_payments' => ['SELECT', 'INSERT'],
         'voucher_flags' => ['SELECT', 'INSERT'],
+        // Issued credit notes are never edited or deleted (ADR 0041).
+        'sales_credit_notes' => ['SELECT', 'INSERT'],
+        'sales_credit_note_lines' => ['SELECT', 'INSERT'],
+        'sales_credit_note_refunds' => ['SELECT', 'INSERT'],
         // Platform defaults are changed, never deleted (ADR 0025).
         'platform_settings' => ['SELECT', 'INSERT', 'UPDATE'],
         // A number once issued stays issued (CGST Rule 46, ADR 0025): the
@@ -172,6 +176,15 @@ class PrivilegeGuard
         'sales_invoice_payments_paid' => ['function' => 'check_invoice_paid', 'tables' => ['sales_invoice_payments']],
         'sales_invoice_payments_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_invoice_payments']],
         'voucher_flags_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['voucher_flags']],
+        // Credit notes (ADR 0041): refunds add up at commit, no line back beyond what was sold, an exchange's halves equal; never changed.
+        'sales_credit_notes_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_credit_notes']],
+        'sales_credit_note_lines_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_credit_note_lines']],
+        'sales_credit_note_refunds_immutable' => ['function' => 'reject_voucher_change', 'tables' => ['sales_credit_note_refunds']],
+        'sales_credit_notes_refunded' => ['function' => 'check_credit_note_refunded', 'tables' => ['sales_credit_notes']],
+        'sales_credit_note_refunds_refunded' => ['function' => 'check_credit_note_refunded', 'tables' => ['sales_credit_note_refunds']],
+        'sales_credit_note_lines_returned' => ['function' => 'check_credit_note_returned', 'tables' => ['sales_credit_note_lines']],
+        'sales_credit_note_refunds_exchange' => ['function' => 'check_exchange_settled', 'tables' => ['sales_credit_note_refunds']],
+        'sales_invoice_payments_exchange' => ['function' => 'check_exchange_settled', 'tables' => ['sales_invoice_payments']],
         // What a counter pulls (ADR 0038): every insert and update gets the next sync_seq and its transaction's ID.
         'sync_stamp' => ['function' => 'stamp_sync_version', 'tables' => SyncTables::TABLES],
     ];

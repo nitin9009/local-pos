@@ -31,6 +31,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property CarbonImmutable $ends_on
  * @property CarbonImmutable $books_begin_on
  * @property CarbonImmutable|null $locked_at
+ * @property CarbonImmutable|null $annual_return_filed_on the day the year's annual return was filed: the s.34(2) cutoff, if before 30 November (ADR 0041)
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  */
@@ -110,6 +111,7 @@ class FinancialYear extends Model
             'ends_on' => 'immutable_date',
             'books_begin_on' => 'immutable_date',
             'locked_at' => 'immutable_datetime',
+            'annual_return_filed_on' => 'immutable_date',
             'created_at' => 'immutable_datetime',
             'updated_at' => 'immutable_datetime',
         ];

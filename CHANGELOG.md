@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (S4: returns and credit notes, ADR 0041; server only, W2b builds the screen)
+
+- **Credit notes against a sales invoice** (`sales_credit_notes`, their lines and refunds; insert-only). A return takes any quantity of any line, over as many notes as needed, never more than was sold, checked by the service and again by the database at commit. Each note is numbered in the returning counter's credit note series, saved and posted in one transaction, keyed by the UUID made when the return starts.
+- **What a return refunds** (`App\Sales\ReturnMath`, with its cases in `tests/Fixtures/credit-note-tax.json`): each amount of a line is shared by running total, half up, so the last unit takes the remainder. The tax, its rates and the place of supply are the invoice's own, never worked out again. The note rounds by the invoice's own rounding rule, and a return that completes the bill refunds exactly what is left of it, round-off included: a full return nets the sale to nil.
+- **The s.34(2) cutoff:** a note dated after 30 November following the bill's financial year, or after that year's annual return was filed if earlier, is a financial credit note. It carries no tax, posts the whole refund to Sales returns, says "GST can't be reduced", and its voucher is flagged `gst_not_reduced`.
+- **The annual return's date** per company and year, on the Financial years page, under `financial_years.manage`, audited (ADR 0031 amendment of 23 Dec 2026).
+- **Returns against a bill of supply** use the same series, with "No GST: against bill of supply <number>." (provisional, CA question 10).
+- **A GST note to a buyer with a GSTIN** still reduces output tax, and is marked as awaiting the buyer's ITC reversal for the GSTR-1 and GSTR-3B data (s.34(2) proviso; provisional, CA question 11; no IMS yet).
+- **Refunds by mode, split allowed**, adding up to the note exactly. Credit goes back only to the bill's own customer. No mode refunds more than the bill took in it unless the user holds `sales.approve`. A note above the user's return limit is refused: "This return is above your limit of ₹…. Ask someone with a higher return limit."
+- **Refused:** a return against another company's (GSTIN's) bill, a note dated before its bill, and a bill not yet posted. Another branch of the same company may take the return: the note takes its counter's series and posts in the bill's company.
+- **Posting a return** (`PostingService::postReturn`, voucher kind `sale_return`, numbered with the note's number): Dr Sales returns per rate, kind, B2B or B2C and place of supply, Dr output tax when GST is reduced, Dr Stock at the sale's own cost, Cr each refund mode, Cr Cost of goods sold, with Round-off. A note dated in a locked period posts on the first open day, reported late, with a notice to the owner and the Accountants.
+- **Stock comes back at the sale's own cost**, into the returning branch's main godown, and the weighted average moves as for any stock coming in. Every return line restocks; damaged goods are out of scope.
+- **Exchanges:** a credit note and a new bill in one transaction, the balance refunded or paid once. The settled part goes through a new built-in account, Exchange adjustments, which `permissions:sync` installs for existing companies; journals can't touch it, and `books:check` reports any exchange it doesn't net to nil for.
+- **The credit note document** (`CreditNoteDocument`) with every Rule 53(1A) particular, for W2b to print.
+- **The vouchers page** shows sales returns, their lines split like sales, and "GST can't be reduced" on a financial note's lines.
+- **"Yes, clear the bill"** names the confirm button of "Clear this bill?" at the web counter, in English and Hindi.
+
 ### Fixed (W2a-2's staging findings, ADR 0035 §15)
 
 - **The A5 copy fits the page.** Its lines table is laid out fixed at the 132 mm printable width, with set column widths. Value and Discount show only when a line has a discount, text is 9 px, words wrap and amounts break only after a comma, and the unit prints without the UQC. Measured in Chrome: three-line bills with and without a discount are 498.9 px wide, with nothing clipped.

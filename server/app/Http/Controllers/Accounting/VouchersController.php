@@ -20,6 +20,7 @@ use App\Models\StockAdjustment;
 use App\Models\StockMove;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
 use App\Parties\PartyList;
 use App\Support\Decimal;
@@ -82,6 +83,8 @@ final class VouchersController extends Controller
         ]);
         // The states sale lines name (ADR 0040): one query.
         $states = GstState::query()->whereIn('code', $voucher->lines->pluck('place_of_supply')->filter()->unique()->values()->all())->pluck('name', 'code');
+        // A credit note that reduces no GST (ADR 0041): its Sales returns lines say so.
+        $gstNotReduced = $voucher->kind === 'sale_return' && VoucherFlag::query()->where('voucher_id', $voucher->id)->where('flag', VoucherFlag::GST_NOT_REDUCED)->exists();
         // A line's value is its cost: only for those who may see it.
         $seeCost = $items->canSeeCost($user);
         // Why stock was adjusted (ADR 0032): one query more, for those only.
@@ -111,7 +114,7 @@ final class VouchersController extends Controller
                     'account' => $line->account->shownName(),
                     'party_id' => $line->party_id,
                     'party' => $line->party?->name,
-                    'split' => self::split($line, $states),
+                    'split' => self::split($line, $states, $gstNotReduced),
                     'debit_paise' => $line->debit_paise,
                     'credit_paise' => $line->credit_paise,
                 ])->values()->all(),
@@ -132,8 +135,8 @@ final class VouchersController extends Controller
                     'itc' => $adjustment->itc_may_need_reversal,
                 ],
             ],
-            // A sale is credited with a credit note, never reversed (ADR 0040).
-            'canReverse' => ! $voucher->isReversal() && $voucher->kind !== 'sale' && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
+            // A sale is credited with a credit note, never reversed (ADR 0040), and a credit note isn't either (ADR 0041).
+            'canReverse' => ! $voucher->isReversal() && ! in_array($voucher->kind, ['sale', 'sale_return'], true) && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
             'reverseDefaults' => self::reverseDefaults($voucher, $company),
         ]);
     }
@@ -141,12 +144,14 @@ final class VouchersController extends Controller
     /**
      * What a sale's line is for, as GSTR-1 splits it (ADR 0040): a Sales
      * line by rate or kind, B2B or B2C, and place of supply ("5% · B2C ·
-     * Madhya Pradesh (23)", "Exempt · B2C · …"); an output tax line by
+     * Madhya Pradesh (23)", "Exempt · B2C · …"), and a Sales returns line
+     * so (ADR 0041), with "GST can't be reduced" on a financial credit
+     * note; an output tax line by
      * rate ("5%"). Null for a line without these.
      *
      * @param  Collection<string, string>  $states
      */
-    private static function split(VoucherLine $line, Collection $states): ?string
+    private static function split(VoucherLine $line, Collection $states, bool $gstNotReduced = false): ?string
     {
         if ($line->supply_type === null) {
             return null;
@@ -160,7 +165,7 @@ final class VouchersController extends Controller
             default => $line->supply_type,
         }];
 
-        if ($line->account->system_key === 'sales') {
+        if (in_array($line->account->system_key, ['sales', 'sales_returns'], true)) {
             if ($line->supply_to !== null) {
                 $parts[] = strtoupper($line->supply_to);
             }
@@ -168,6 +173,10 @@ final class VouchersController extends Controller
             if ($line->place_of_supply !== null) {
                 $parts[] = (string) __(':state (:code)', ['state' => $states[$line->place_of_supply] ?? $line->place_of_supply, 'code' => $line->place_of_supply]);
             }
+        }
+
+        if ($gstNotReduced && $line->account->system_key === 'sales_returns' && $line->supply_type === 'taxable') {
+            $parts[] = (string) __('GST can’t be reduced');
         }
 
         return implode(' · ', $parts);

@@ -31,6 +31,8 @@ use InvalidArgumentException;
  *  - Nothing may be posted on or before companies.books_locked_through.
  *    Only an Admin locks or unlocks (PermissionCatalogue::isAdminOnly);
  *    unlocking needs a reason and tells the owner.
+ *  - The day a year's annual return was filed may be recorded: it can end
+ *    the time a credit note reduces GST (CGST s.34(2), ADR 0041 §4).
  *
  * Every change is audited, with the company's row locked.
  */
@@ -234,6 +236,44 @@ final readonly class FinancialYears
                 'to' => $date,
                 'reason' => $reason,
             ]);
+        });
+    }
+
+    /**
+     * Records the day a year's annual return was filed (ADR 0041 §4): from
+     * then, a credit note against that year's invoices can't reduce GST
+     * (CGST s.34(2): 30 November after the year, or the annual return's
+     * date if earlier). Null clears it. Never before the year ends, nor
+     * after today. Each credit note keeps what it was decided as, so a
+     * correction changes only notes issued later. Audited.
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function recordAnnualReturn(User $actor, Company $company, string $yearId, ?string $filedOn): void
+    {
+        $this->access->assertCan($actor, 'financial_years.manage', $company);
+
+        $this->db->connection()->transaction(function () use ($actor, $company, $yearId, $filedOn): void {
+            $this->lockRow($company);
+            $year = FinancialYear::query()->where('company_id', $company->id)->whereKey($yearId)->lockForUpdate()->first()
+                ?? throw FieldErrors::of('financial_year_id', (string) __('Choose a financial year of this company.'));
+            $date = $filedOn === null || trim($filedOn) === '' ? null : $this->validDay($filedOn, 'annual_return_filed_on');
+            $old = $year->annual_return_filed_on?->toDateString();
+
+            if ($date !== null && $date <= $year->ends_on->toDateString()) {
+                throw FieldErrors::of('annual_return_filed_on', (string) __('An annual return is filed after its year ends. Choose a later day.'));
+            }
+
+            if ($date !== null && $date > TaxRates::today()->toDateString()) {
+                throw FieldErrors::of('annual_return_filed_on', (string) __('Choose the day it was filed: today or earlier.'));
+            }
+
+            if ($old === $date) {
+                return;
+            }
+
+            $year->forceFill(['annual_return_filed_on' => $date])->save();
+            $this->audit->record('books.annual_return_recorded', $year, ['annual_return_filed_on' => $old], ['annual_return_filed_on' => $date], RequestContext::fromRequest(request()), Actor::user($actor->id));
         });
     }
 

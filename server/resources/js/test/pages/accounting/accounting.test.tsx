@@ -117,11 +117,15 @@ const books = {
             starts_on: '2026-04-01',
             ends_on: '2027-03-31',
             current: true,
+            ended: false,
+            annual_return_filed_on: null as string | null,
+            credit_notes_until: '2027-11-30',
         },
     ],
     next: '2027-28',
     earliest: '2017-04-01',
     latest: '2027-03-31',
+    today: '2026-12-10',
     yesterday: '2026-12-09',
     last_month_end: '2026-11-30',
     has_postings: false,
@@ -290,5 +294,66 @@ describe('Financial years', () => {
         expect(
             screen.queryByText('To change the day, unlock the books first.'),
         ).toBeNull();
+    });
+
+    it('An ended year shows how long its credit notes reduce GST, and takes its annual return date', async () => {
+        const ended = {
+            id: 'y-0',
+            label: '2025-26',
+            starts_on: '2025-04-01',
+            ends_on: '2026-03-31',
+            current: false,
+            ended: true,
+            annual_return_filed_on: '2026-09-15',
+            credit_notes_until: '2026-09-15',
+        };
+
+        expect(
+            await violations(
+                <FinancialYearsPage
+                    companies={companies}
+                    books={{ ...books, years: [ended, ...books.years] }}
+                />,
+            ),
+        ).toEqual([]);
+        expect(
+            screen.getByRole('heading', { name: 'Annual returns' }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Credit notes reduce GST on this year’s bills up to 15 Sep 2026.',
+            ),
+        ).toBeTruthy();
+        const filed = screen.getByLabelText<HTMLInputElement>(
+            'Annual return for 2025-26 filed on (leave empty if not filed)',
+        );
+        expect(filed.value).toBe('2026-09-15');
+        expect(filed.max).toBe('2026-12-10');
+        expect(
+            screen.getByRole('button', { name: 'Save the date' }),
+        ).toBeTruthy();
+        cleanup();
+
+        render(
+            <FinancialYearsPage
+                companies={companies}
+                books={{
+                    ...books,
+                    years: [ended, ...books.years],
+                    canManage: false,
+                    canLock: false,
+                }}
+            />,
+        );
+        expect(screen.getByRole('heading', { name: '2025-26' })).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'Save the date' }),
+        ).toBeNull();
+    });
+
+    it('A year still running has no annual return to record', () => {
+        render(<FinancialYearsPage companies={companies} books={books} />);
+
+        expect(screen.queryByText('Annual returns')).toBeNull();
     });
 });

@@ -229,8 +229,9 @@ final class InvoiceMath
 
     /**
      * Half up to the step: "none", "0.50" or "1.00" (billing.rounding).
+     * A credit note rounds by its invoice's rule with it (ReturnMath).
      */
-    private static function round(int $paise, string $rounding): int
+    public static function round(int $paise, string $rounding): int
     {
         $step = match ($rounding) {
             'none' => 1,

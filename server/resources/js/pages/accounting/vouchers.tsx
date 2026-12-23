@@ -19,7 +19,8 @@ export type VoucherKind =
     | 'stock_adjustment'
     | 'journal'
     | 'reversal'
-    | 'sale';
+    | 'sale'
+    | 'sale_return';
 
 type Book = {
     company_id: string;
@@ -51,6 +52,7 @@ const KIND_LABELS: Record<VoucherKind, string> = {
     journal: tk('Journal'),
     reversal: tk('Reversal'),
     sale: tk('Sale'),
+    sale_return: tk('Sales return'),
 };
 
 export function kindLabel(kind: VoucherKind): string {

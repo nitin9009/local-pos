@@ -292,3 +292,11 @@ Nitin answered the CA questions on 22 Dec 2026. The answers are **provisional, p
 
 - The CA no longer gates S3; the first real shop bill still waits for a practising CA's signature on these answers.
 - Phase 7's combined report has a stated rule. #121 and #122 are in the backlog.
+
+## Amendment (2026-12-23): the annual return's date (S4, ADR 0041)
+
+- **Each financial year records the day its annual return was filed** (`financial_years.annual_return_filed_on`, empty until then). It decides how long credit notes against that year's bills reduce GST: up to 30 November after the year, or that day, if earlier (CGST s.34(2), `App\Sales\CreditNoteCutoff`).
+- **Change it only through `FinancialYears::recordAnnualReturn()`**, with `financial_years.manage` at the company, on the Financial years page. Only a year that has ended takes a date, on a day after the year ends and no later than today. Clearing it is allowed. Each change is audited as `books.annual_return_recorded`, with the old and new dates.
+- **Recording the date changes no posted voucher.** It applies to credit notes saved afterwards.
+- **A new built-in account,** Exchange adjustments (`exchange_clearing`, under Current Liabilities), carries an exchange's settled part from its credit note to its new bill (ADR 0041 §9). Journals can't touch it, and `books:check` reports any exchange it doesn't net to nil for.
+- **A new voucher kind,** `sale_return`, numbered with its credit note's own number. Like a sale, it is never reversed.

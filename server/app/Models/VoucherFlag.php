@@ -39,6 +39,20 @@ class VoucherFlag extends Model
     /** A credit sale took the customer's balance over their credit limit. */
     public const OVER_CREDIT_LIMIT = 'over_credit_limit';
 
+    /**
+     * A credit note that reduces no output tax (ADR 0041): a financial
+     * credit note after the s.34(2) cutoff, or one against a bill of supply.
+     * Left out of GSTR-1's credit notes.
+     */
+    public const GST_NOT_REDUCED = 'gst_not_reduced';
+
+    /**
+     * A GST credit note to a registered buyer: the tax reduction holds only
+     * once the buyer has reversed the matching input tax credit (s.34(2)
+     * proviso, Finance Act 2025). For GSTR-1, GSTR-3B and later IMS work.
+     */
+    public const ITC_REVERSAL_PENDING = 'itc_reversal_pending';
+
     protected $guarded = ['*'];
 
     protected function performUpdate(Builder $query): never
