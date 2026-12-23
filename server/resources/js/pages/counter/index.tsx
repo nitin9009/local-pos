@@ -3,6 +3,8 @@ import {
     BillingScreen,
     EmptyState,
     isKeptBill,
+    isKeptReturn,
+    ReturnScreen,
     UiTextProvider,
 } from '@local-pos/ui';
 import type {
@@ -11,13 +13,21 @@ import type {
     CustomerLookup,
     PreviewAnswer,
     PreviewRequest,
+    ReturnBill,
+    ReturnBillLookup,
+    ReturnKeeper,
+    ReturnPreviewAnswer,
+    ReturnPreviewRequest,
+    ReturnSaveAnswer,
+    ReturnSaveRequest,
     SaveAnswer,
     SaveRequest,
+    SavedCreditNote,
     SavedInvoice,
     Till,
 } from '@local-pos/ui';
 import { ArrowLeft, LogOut, MonitorSmartphone } from 'lucide-react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { formatCalendarDate } from '@/lib/dates';
 import { useTrans } from '@/lib/i18n';
 import { jsonCall } from '@/lib/json';
@@ -31,6 +41,11 @@ import {
     upiQr as upiQrRoute,
 } from '@/routes/counter';
 import { store as saveRoute } from '@/routes/counter/invoices';
+import {
+    bill as returnBillRoute,
+    preview as returnPreviewRoute,
+    store as returnSaveRoute,
+} from '@/routes/counter/returns';
 
 type CounterChoice = {
     id: string;
@@ -187,6 +202,110 @@ export default function CounterPage({
         },
         [till?.id],
     );
+    // The open return, kept like the open bill (W2b-1), never with the
+    // customer. The return screen opens at once when a reload finds one.
+    const returnKeeper = useMemo((): ReturnKeeper | undefined => {
+        if (till === null) {
+            return undefined;
+        }
+
+        const key = `local-pos.counter-return.${userId}.${till.id}`;
+
+        return {
+            load: () => {
+                try {
+                    const found: unknown = JSON.parse(
+                        window.sessionStorage.getItem(key) ?? 'null',
+                    );
+
+                    return isKeptReturn(found) ? found : null;
+                } catch {
+                    return null;
+                }
+            },
+            keep: (kept) => {
+                try {
+                    window.sessionStorage.setItem(key, JSON.stringify(kept));
+                } catch {
+                    // Storage full or switched off: the return just isn't kept.
+                }
+            },
+            clear: () => window.sessionStorage.removeItem(key),
+        };
+    }, [till, userId]);
+    const [returning, setReturning] = useState(
+        () =>
+            till !== null &&
+            till.returns !== null &&
+            (returnKeeper?.load() ?? null) !== null,
+    );
+
+    const findBill = useCallback(
+        async (number: string): Promise<ReturnBillLookup> => {
+            const answer = await jsonCall<{
+                bill?: ReturnBill;
+                errors?: Record<string, string | string[]>;
+            }>(
+                returnBillRoute.url({
+                    query: { counter: till?.id ?? '', number },
+                }),
+                { accept: [422] },
+            );
+            const reasons = firstReasons(answer.data.errors ?? {});
+
+            return {
+                bill: answer.data.bill ?? null,
+                error: reasons.number ?? Object.values(reasons)[0] ?? null,
+            };
+        },
+        [till?.id],
+    );
+    const previewReturn = useCallback(
+        async (request: ReturnPreviewRequest): Promise<ReturnPreviewAnswer> => {
+            const answer = await jsonCall<{
+                seq?: number;
+                note?: ReturnPreviewAnswer['note'];
+                errors?: Record<string, string | string[]>;
+            }>(returnPreviewRoute.url(), {
+                method: 'POST',
+                body: { counter_id: till?.id, ...request },
+                accept: [422],
+            });
+
+            // A refusal by the form's own rules carries no sequence: it
+            // answers this request.
+            return {
+                seq: answer.data.seq ?? request.seq,
+                note: answer.data.note ?? null,
+                errors:
+                    answer.data.errors === undefined
+                        ? null
+                        : firstReasons(answer.data.errors),
+            };
+        },
+        [till?.id],
+    );
+    const saveReturn = useCallback(
+        async (request: ReturnSaveRequest): Promise<ReturnSaveAnswer> => {
+            const answer = await jsonCall<{
+                note?: SavedCreditNote;
+                errors?: Record<string, string | string[]>;
+            }>(returnSaveRoute.url(), {
+                method: 'POST',
+                body: { counter_id: till?.id, ...request },
+                accept: [422],
+            });
+
+            return answer.data.note !== undefined
+                ? { note: answer.data.note, errors: null }
+                : {
+                      note: null,
+                      errors: firstReasons(answer.data.errors ?? {}),
+                  };
+        },
+        [till?.id],
+    );
+
     const findCustomers = useCallback(
         async (search: string): Promise<CustomerLookup> => {
             const answer = await jsonCall<{
@@ -286,17 +405,43 @@ export default function CounterPage({
                     </main>
                 ) : till !== null ? (
                     <main className="flex min-h-0 flex-1 flex-col">
-                        <BillingScreen
-                            key={till.id}
-                            till={till}
-                            lookup={lookup}
-                            preview={preview}
-                            save={save}
-                            upiQr={upiQr}
-                            findCustomers={findCustomers}
-                            keeper={keeper}
-                            formatDate={formatDate}
-                        />
+                        {/* Kept while a return is open: the open bill and its
+                            customer are still there afterwards. */}
+                        <div
+                            className="flex min-h-0 flex-1 flex-col"
+                            hidden={returning}
+                        >
+                            <BillingScreen
+                                key={till.id}
+                                till={till}
+                                lookup={lookup}
+                                preview={preview}
+                                save={save}
+                                upiQr={upiQr}
+                                findCustomers={findCustomers}
+                                keeper={keeper}
+                                formatDate={formatDate}
+                                active={!returning}
+                                onTakeReturn={
+                                    till.returns === null
+                                        ? undefined
+                                        : () => setReturning(true)
+                                }
+                            />
+                        </div>
+                        {returning && till.returns !== null && (
+                            <ReturnScreen
+                                key={`return-${till.id}`}
+                                till={till}
+                                returns={till.returns}
+                                findBill={findBill}
+                                preview={previewReturn}
+                                save={saveReturn}
+                                keeper={returnKeeper}
+                                formatDate={formatDate}
+                                onClose={() => setReturning(false)}
+                            />
+                        )}
                     </main>
                 ) : counters.length === 0 ? (
                     <main>
@@ -339,5 +484,17 @@ export default function CounterPage({
                 )}
             </div>
         </UiTextProvider>
+    );
+}
+
+/** The first reason for each field, as the screens show them. */
+function firstReasons(
+    errors: Record<string, string | string[]>,
+): Record<string, string> {
+    return Object.fromEntries(
+        Object.entries(errors).map(([field, reason]) => [
+            field,
+            Array.isArray(reason) ? (reason[0] ?? '') : reason,
+        ]),
     );
 }

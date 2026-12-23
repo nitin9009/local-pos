@@ -61,6 +61,7 @@ const till: Till = {
         { code: '27', name: 'Maharashtra' },
     ],
     today: '2026-12-10',
+    returns: null,
 };
 
 /** A registered customer, as the picker finds them. */

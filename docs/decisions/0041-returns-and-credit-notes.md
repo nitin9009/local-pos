@@ -130,3 +130,20 @@ W2b prints it in the receipt, A4 and A5 layouts. S4 adds no route or page for re
 - **Reports.** GSTR-1 and GSTR-3B (Phase 5) read `gst_reduced` and `awaits_recipient_reversal` from the note. A financial note or a bill of supply's note is left out of the credit note tables. S8 lists credit notes and their flags.
 - **The vouchers page** shows Sales returns lines split like Sales, and marks a financial note's lines "GST can't be reduced". Sales and sales returns can't be reversed there.
 - **Revisit** when the CA answers §4 and §5, when IMS integration comes (Phase 5), and when damaged returns are needed.
+
+## Amendment of 23 Dec 2026: returns at the web counter (W2b-1)
+
+Nitin approved W2b-1 on 23 Dec 2026, with the additions below. Exchanges at the counter are W2b-2.
+
+- **The way in** is the button "Take a return (Shift+F12)" beside the bill, and the key Shift+F12 (ADR 0035's key map). Many laptops need Fn for F12, so the button comes first, and it names its key. Both appear only to a user who holds `sales.return` covering the counter. The open bill stays as it was underneath, and comes back with its customer afterwards.
+- **Finding the bill** (`App\Counter\ReturnBills`, `GET /counter/returns/bill`):
+  - by number, with `=` / `IN` only (leakproof under row-level security), as typed, in capitals and in small letters;
+  - each also with this counter's prefix in front, from its invoice and bill of supply formats up to `{CTR}` and the separator after it, so "2627/00005" and "b2627/0001" are found at WEB1;
+  - only within the counter's company: another company's bill answers "No bill … was found for this company.", the same as one that doesn't exist;
+  - a bill not yet in the books (a device's bill waiting for S7b) answers S4's reason instead of its lines;
+  - the answer names the customer only by name, never their phone or GSTIN.
+- **The preview writes nothing** (`SalesReturns::preview()`, `POST /counter/returns/preview`). Rolling back a transaction isn't enough: a rollback still uses up sequence numbers (`sync_seq`) and takes the returns advisory lock. So the preview takes no lock, inserts and updates nothing, and calls no `nextval`. It renders `CreditNoteDocument::ofDraft()` from an unsaved note, built by the same row mapping as the save. `WebCounterReturnsTest` checks that it sends no write statement.
+- **The save** (`POST /counter/returns`) goes through `WebCounterReturns::return()`, keyed by the UUID the screen made when the return started. That UUID, the bill's number and the quantities are kept in the tab's session storage, never the customer. The save refuses whatever the preview refuses, and the refund panel's checks again: each mode's cap, the return limit, and refunds adding up to the note.
+- **UPI and card refunds need the cashier's tick:** "I have sent ₹… back by UPI." and "Refunded on the card machine.". Without it, saving is refused under the field, as for the UPI receipt on a sale.
+- **The refund panel shows the return limit and each mode's cap** before saving ("UPI: up to ₹…"). Credit goes only to the bill's customer, saying how much comes off their balance.
+- **Printing:** nothing prints until the save answers with the note. Then its receipt prints at the counter's paper width (80 or 58 mm), with A4 and A5 copies on request, all from `CreditNoteDocument` with every particular of §10. A credit note to a registered buyer suggests the A4 copy.

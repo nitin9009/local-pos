@@ -8,7 +8,8 @@ import { tk } from '../text';
  * Ctrl+F (find), F5 and Ctrl+R (reload), F6, Ctrl+L and Alt+D (address
  * bar), F7 (caret browsing), F10 and Alt (menu), F11 (full screen), F12
  * (developer tools), Ctrl+W, Ctrl+T and Ctrl+N (tabs and windows), Ctrl+H
- * (history) and Shift+F5, Shift+F6 and Shift+F10.
+ * (history) and Shift+F5, Shift+F6 and Shift+F10. Shift+F12 does nothing
+ * in Chrome or Edge, so it takes a return (W2b-1).
  */
 export type CounterAction =
     | 'scan'
@@ -21,7 +22,8 @@ export type CounterAction =
     | 'clearBill'
     | 'close'
     | 'hold'
-    | 'recall';
+    | 'recall'
+    | 'takeReturn';
 
 export type CounterKey = {
     action: CounterAction;
@@ -103,6 +105,14 @@ export const COUNTER_KEYS: readonly CounterKey[] = [
         shift: false,
         shown: 'Esc',
         label: tk('Close'),
+    },
+    {
+        // A button is the main way in: many laptops need Fn for F12.
+        action: 'takeReturn',
+        key: 'F12',
+        shift: true,
+        shown: 'Shift+F12',
+        label: tk('Take a return'),
     },
     {
         action: 'hold',

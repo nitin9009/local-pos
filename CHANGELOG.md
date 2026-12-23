@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (W2b-1: returns at the web counter, ADR 0041 amendment of 23 Dec 2026)
+
+- **"Take a return (Shift+F12)"** beside the bill at `/counter`, and the key Shift+F12, for those who hold `sales.return` at the counter. The open bill stays underneath and comes back with its customer afterwards.
+- **Find the bill by its number**, in any case, with or without the counter's code ("2627/00005" at WEB1), within the counter's company only. Each line shows what was sold, what has come back and what is left. A bill not yet in the books says why instead of showing its lines, and the customer is shown by name only.
+- **Choose what comes back** per line, in kg too. A quantity the line can't take is refused under it, and the note is worked out on the server as you type: taxable value or value, tax by rate, round-off and refund. A banner shows when the note reduces no GST ("GST can't be reduced: …", "No GST: against bill of supply …"). The preview writes nothing, not even a sequence number or a lock.
+- **Refund by mode, or split,** with your return limit and each mode's cap shown before saving. Credit goes only to the bill's customer, saying how much comes off their balance. UPI and card refunds need a tick: "I have sent ₹… back by UPI." or "Refunded on the card machine.". The server refuses whatever the panel refuses, under the field.
+- **The credit note,** numbered from the counter's credit note series (WEB1/R2627/0001) when saved, never printed before. It prints at 80 or 58 mm, with A4 and A5 copies on request, with every Rule 53(1A) particular, including the original bill's number and date and the signatory. The open return is kept in the tab, without the customer, and saving it again returns the same note.
+- **In English and Hindi**, from the keyboard alone: F2 or Shift+F12 goes to the bill's number, F9 opens the refund, and Esc closes it.
+
 ### Added (S4: returns and credit notes, ADR 0041; server only, W2b builds the screen)
 
 - **Credit notes against a sales invoice** (`sales_credit_notes`, their lines and refunds; insert-only). A return takes any quantity of any line, over as many notes as needed, never more than was sold, checked by the service and again by the database at commit. Each note is numbered in the returning counter's credit note series, saved and posted in one transaction, keyed by the UUID made when the return starts.

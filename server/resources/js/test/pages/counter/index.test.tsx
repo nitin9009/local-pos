@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import axe from 'axe-core';
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,7 @@ const till: ComponentProps<typeof CounterPage>['till'] = {
     buyer_details_from_paise: 5_000_000,
     states: [{ code: '27', name: 'Maharashtra' }],
     today: '2026-12-10',
+    returns: null,
 };
 
 const choices = [
@@ -92,6 +93,53 @@ describe('counter/index', () => {
         ).toBeNull();
         expect(screen.getByRole('link', { name: 'Log out' })).toBeTruthy();
         expect(await violations()).toEqual([]);
+    });
+
+    it('opens a return from the billing screen, and keeps the bill for afterwards', async () => {
+        render(
+            <CounterPage
+                counters={choices}
+                till={{
+                    ...till,
+                    returns: {
+                        max_return_paise: 500_000,
+                        may_exceed_mode_caps: false,
+                    },
+                }}
+                backOffice={false}
+                profileLink={null}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Take a return (Shift+F12)' }),
+        );
+
+        expect(screen.getByLabelText('Bill number')).toBeTruthy();
+        expect(screen.queryByRole('combobox')).toBeNull();
+        expect(await violations()).toEqual([]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Back to billing' }),
+        );
+
+        expect(screen.queryByLabelText('Bill number')).toBeNull();
+        expect(screen.getByRole('combobox')).toBeTruthy();
+    });
+
+    it('has no way into returns without the right to take them', () => {
+        render(
+            <CounterPage
+                counters={choices}
+                till={till}
+                backOffice={false}
+                profileLink={null}
+            />,
+        );
+
+        expect(
+            screen.queryByRole('button', { name: /Take a return/ }),
+        ).toBeNull();
     });
 
     it('lets the user choose among several counters', async () => {

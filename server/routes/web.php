@@ -8,6 +8,7 @@ use App\Http\Controllers\Accounting\LedgersController;
 use App\Http\Controllers\Accounting\TrialBalanceController;
 use App\Http\Controllers\Accounting\VouchersController;
 use App\Http\Controllers\Counter\WebCounterController;
+use App\Http\Controllers\Counter\WebCounterReturnsController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Devices\DevicesController;
 use App\Http\Controllers\Invitations\AcceptInvitationController;
@@ -94,6 +95,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('invoices', [WebCounterController::class, 'save'])->middleware('throttle:60,1')->name('invoices.store');
             Route::get('upi-qr', [WebCounterController::class, 'upiQr'])->middleware('throttle:120,1')->name('upi-qr');
             Route::get('customers', [WebCounterController::class, 'customers'])->middleware('throttle:60,1')->name('customers');
+
+            // Returns (W2b-1, ADR 0041): sales.return somewhere; each action
+            // checks it at the counter. The preview is asked for as the
+            // quantities change, so its limit is generous.
+            Route::middleware('can:sales.return')->prefix('returns')->name('returns.')->group(function () {
+                Route::get('bill', [WebCounterReturnsController::class, 'bill'])->middleware('throttle:60,1')->name('bill');
+                Route::post('preview', [WebCounterReturnsController::class, 'preview'])->middleware('throttle:240,1')->name('preview');
+                Route::post('/', [WebCounterReturnsController::class, 'save'])->middleware('throttle:60,1')->name('store');
+            });
         });
 
         // Counters and devices (ADR 0022): devices.manage somewhere for the
