@@ -18,6 +18,7 @@ export type CounterAction =
     | 'billDiscount'
     | 'payment'
     | 'removeLine'
+    | 'clearBill'
     | 'close'
     | 'hold'
     | 'recall';
@@ -88,6 +89,15 @@ export const COUNTER_KEYS: readonly CounterKey[] = [
         where: tk('in the list of lines'),
     },
     {
+        // In the list only: in a text box Windows keeps Shift+Delete for cut.
+        action: 'clearBill',
+        key: 'Delete',
+        shift: true,
+        shown: 'Shift+Delete',
+        label: tk('Clear the bill'),
+        where: tk('in the list of lines'),
+    },
+    {
         action: 'close',
         key: 'Escape',
         shift: false,
@@ -124,14 +134,14 @@ export function counterAction(event: {
         return null;
     }
 
-    const found = COUNTER_KEYS.find(
-        (one) =>
-            one.key === event.key &&
-            // Delete and Esc act with or without Shift.
-            (one.shift === event.shiftKey ||
-                one.key === 'Delete' ||
-                one.key === 'Escape'),
-    );
+    const found =
+        COUNTER_KEYS.find(
+            (one) => one.key === event.key && one.shift === event.shiftKey,
+        ) ??
+        // Esc acts with or without Shift.
+        COUNTER_KEYS.find(
+            (one) => one.key === event.key && one.key === 'Escape',
+        );
 
     return found?.action ?? null;
 }

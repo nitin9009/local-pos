@@ -606,6 +606,11 @@ it('bills a registered customer on credit within their limit, posts it with a na
     $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $store([['variant_id' => wcVariant($this->paste), 'quantity' => '2']], 10_000))
         ->assertUnprocessable()
         ->assertJsonPath('errors.payments', 'This bill takes Patel Traders over their credit limit of ₹150: ₹50 is left. Take the rest by another mode.');
+    // ₹50 more uses it up; with none left, the refusal says so.
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $store([['variant_id' => wcVariant($this->paste), 'quantity' => '1']], 5_000))->assertOk();
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $store([['variant_id' => wcVariant($this->paste), 'quantity' => '1']], 5_000))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.payments', 'Patel Traders has no credit left (limit ₹150). Take the payment by another mode.');
 
     $voucherId = $this->context->run($this->tenant, function () use ($saved, $trader): string {
         $invoice = SalesInvoice::query()->findOrFail($saved['id']);
@@ -640,7 +645,7 @@ it('asks for HSN codes on a registered buyer\'s bill', function () {
 
     $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [$paste], ['party_id' => $trader->id]))
         ->assertUnprocessable()
-        ->assertJsonPath('errors', ['lines.0.variant_id' => 'A bill to a GST-registered buyer needs each item\'s HSN code, at least 4 digits. Set it on the item.']);
+        ->assertJsonPath('errors', ['lines.0.variant_id' => 'A bill to a GST-registered buyer needs each item’s HSN code, at least 4 digits. Set it on the item.']);
     // Without the buyer, no HSN code is asked for (turnover up to ₹5 crore).
     $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, [$paste]))->assertOk();
 });
@@ -652,20 +657,24 @@ it('saves a bill of ₹50,000 or more to a buyer without a GSTIN only with the b
 
     $refused = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, $large, null, 5_000_000))->assertUnprocessable();
     expect($refused->json('errors'))->toBe([
-        'buyer.name' => 'A bill of ₹50,000 or more needs the buyer\'s name.',
-        'buyer.address' => 'A bill of ₹50,000 or more needs the buyer\'s address.',
+        'buyer.name' => 'A bill of ₹50,000 or more needs the buyer’s name.',
+        'buyer.address' => 'A bill of ₹50,000 or more needs the buyer’s address.',
         'buyer.delivery_address' => 'A bill of ₹50,000 or more needs the delivery address.',
-        'buyer.state_code' => 'A bill of ₹50,000 or more needs the buyer\'s state.',
+        'buyer.state_code' => 'A bill of ₹50,000 or more needs the buyer’s state.',
     ]);
 
     $buyer = ['name' => ' R.  Kumar ', 'address' => '7 Station Road, Pune', 'delivery_address' => 'Shop 4, Camp, Pune', 'state_code' => '24'];
     $saved = $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), [...wcSave($this->web, $large, null, 5_000_000), 'buyer' => $buyer])
         ->assertOk()->json('invoice');
 
-    // The place of supply stays the shop's: the goods are handed over here.
+    // For a buyer not registered, the place of supply is the state recorded
+    // on the bill (IGST Act s.10(1)(ca)): Gujarat, from Maharashtra, so IGST.
+    // 18% backed out of ₹50,000: ₹42,372.88 taxable, ₹7,627.12 IGST.
     expect($saved['number'])->toBe('W1/2627/00001')
-        ->and($saved['bill']['place_of_supply']['code'])->toBe('27')
-        ->and($saved['bill']['inter_state'])->toBeFalse()
+        ->and($saved['bill']['place_of_supply'])->toBe(['code' => '24', 'name' => 'Gujarat'])
+        ->and($saved['bill']['inter_state'])->toBeTrue()
+        ->and([$saved['bill']['totals']['taxable_paise'], $saved['bill']['totals']['igst_paise'], $saved['bill']['totals']['cgst_paise'], $saved['bill']['totals']['total_paise']])
+        ->toBe([4_237_288, 762_712, 0, 5_000_000])
         ->and($saved['bill']['buyer'])->toBe([
             'name' => 'R. Kumar',
             'gstin' => null,
@@ -675,12 +684,23 @@ it('saves a bill of ₹50,000 or more to a buyer without a GSTIN only with the b
         ]);
     $this->context->run($this->tenant, function () use ($saved) {
         $invoice = SalesInvoice::query()->findOrFail($saved['id']);
-        expect([$invoice->party_id, $invoice->buyer_name, $invoice->delivery_address, $invoice->buyer_state_code])
-            ->toBe([null, 'R. Kumar', 'Shop 4, Camp, Pune', '24']);
+        expect([$invoice->party_id, $invoice->buyer_name, $invoice->delivery_address, $invoice->buyer_state_code, $invoice->place_of_supply])
+            ->toBe([null, 'R. Kumar', 'Shop 4, Camp, Pune', '24', '24']);
     });
+
+    // The preview takes the buyer's state alone, so the place of supply and
+    // the tax show as the state is chosen; the shop's own state stays CGST
+    // and SGST.
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, $large, ['buyer' => ['state_code' => '24']]))
+        ->assertOk()->assertJsonPath('bill.place_of_supply.code', '24')->assertJsonPath('bill.inter_state', true);
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, $large, ['buyer' => ['state_code' => '27']]))
+        ->assertOk()->assertJsonPath('bill.inter_state', false);
 
     // Below ₹50,000 no details are asked for; a state must be one.
     $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), wcSave($this->web, [['variant_id' => $shampoo, 'quantity' => '499']], null, 4_990_000))->assertOk();
     $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, $large, ['buyer' => ['state_code' => '00']]))
-        ->assertUnprocessable()->assertJsonPath('errors', ['buyer.state_code' => 'Choose the buyer\'s state from the list.']);
+        ->assertUnprocessable()->assertJsonPath('errors', ['buyer.state_code' => 'Choose the buyer’s state from the list.']);
+    // Foreign Country is a place of supply only, never a typed buyer's state.
+    $this->actingAs($this->cashier)->postJson(route('counter.preview'), wcPreview($this->web, $large, ['buyer' => ['state_code' => '96']]))
+        ->assertUnprocessable()->assertJsonPath('errors', ['buyer.state_code' => 'Choose the buyer’s state from the list.']);
 });

@@ -47,8 +47,11 @@ export type PreviewRequest = {
     bill_discount_paise: number | null;
     /** The customer chosen (W2a-2): their prices and place of supply. */
     party_id: string | null;
-    /** What was typed of the buyer (Rule 46(f)); never kept in the tab. */
-    buyer: BuyerInput | null;
+    /**
+     * What was typed of the buyer (Rule 46(f)); never kept in the tab. The
+     * preview sends the buyer's state alone, for the place of supply.
+     */
+    buyer: BuyerInput | Pick<BuyerInput, 'state_code'> | null;
 };
 
 /** The buyer's details as typed on a bill (CGST Rule 46(f)). */

@@ -304,7 +304,7 @@ it('asks for HSN codes by turnover: 4 digits to a registered buyer, 6 on every l
         // Corrected above ₹5 crore for 2025-26: 6 digits on every line.
         app(EInvoicing::class)->declare($this->owner, $this->company, 2025, 5_000_000_001, 'Branch sales were left out');
         expect(ibRefusals(fn () => ibBuild($this->counter, $soap)))->toBe([
-            'lines.0.variant_id' => 'This business\'s turnover is above ₹5 crore, so every item needs an HSN code of at least 6 digits. Set it on the item.',
+            'lines.0.variant_id' => 'This business’s turnover is above ₹5 crore, so every item needs an HSN code of at least 6 digits. Set it on the item.',
         ]);
         DB::table('items')->where('id', $this->soap->id)->update(['hsn_code' => '34011190']);
         expect(ibBuild($this->counter, $soap)->tax->totalPaise)->toBe(10_000);

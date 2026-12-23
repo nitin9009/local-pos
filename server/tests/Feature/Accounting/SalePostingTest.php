@@ -12,6 +12,7 @@ use App\Models\Account;
 use App\Models\Device;
 use App\Models\Item;
 use App\Models\ItemVariant;
+use App\Models\Membership;
 use App\Models\Notice;
 use App\Models\Party;
 use App\Models\SalesInvoice;
@@ -45,6 +46,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia as Assert;
 
 /*
  * Posting a sale (ADR 0040): payments by mode, sales by kind and rate,
@@ -330,7 +332,14 @@ it('balances every sale, whatever its lines, quantities and payments', function 
 });
 
 it('posts a credit sale to its customer, and flags one that takes them over their limit instead of refusing it', function () {
-    $this->context->run($this->tenant, function () {
+    $manager = User::factory()->create();
+    $elsewhere = User::factory()->create();
+
+    $meena = $this->context->run($this->tenant, function () use ($manager, $elsewhere) {
+        // Those who approve sales at the bill's branch hear of it: the Admin
+        // and this branch's Manager, not another branch's nor the Accountant.
+        giveRole($manager, 'manager', $this->branch);
+        giveRole($elsewhere, 'manager', app(CompanyService::class)->createBranch($this->owner, $this->company, 'Nashik', 'NSK'));
         $meena = spoCustomer($this->owner, 'Meena Joshi', creditLimit: 15_000);
 
         // ₹100 on credit: within the ₹150 limit.
@@ -348,7 +357,28 @@ it('posts a credit sale to its customer, and flags one that takes them over thei
             ->and(VoucherFlag::query()->where('voucher_id', $second->id)->get(['flag', 'amount_paise', 'variant_id'])->toArray())
             ->toBe([['flag' => 'over_credit_limit', 'amount_paise' => 5_000, 'variant_id' => null]])
             ->and(app(VoucherFlags::class)->forVouchers([$second->id])[$second->id][0]['flag'])->toBe('over_credit_limit');
+
+        // The notice names the bill, and the customer by ID only.
+        $notices = Notice::query()->where('kind', Notices::SALES_OVER_CREDIT_LIMIT)->get();
+        $told = Membership::query()->whereIn('user_id', [$this->owner->id, $manager->id])->pluck('id')->sort()->values()->all();
+        expect($notices->pluck('membership_id')->sort()->values()->all())->toBe($told)
+            ->and($notices->first()?->data)->toBe([
+                'number' => $invoice->number,
+                'company' => 'Asha Stores',
+                'party_id' => $meena->id,
+                'over_paise' => 5_000,
+            ]);
+
+        return $meena;
     });
+
+    // The Notices page names the customer as they are now.
+    $this->actingAs($manager)->get(route('notices.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('notices.0.kind', 'sales.over_credit_limit')
+            ->where('notices.0.data.party', 'Meena Joshi')
+            ->where('notices.0.data.party_id', $meena->id)
+            ->where('notices.0.data.over_paise', 5_000));
 });
 
 it('marks a registered buyer’s sale B2B with its place of supply, and taxes it IGST between states', function () {

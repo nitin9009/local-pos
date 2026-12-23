@@ -21,6 +21,48 @@ export const PAGE_STYLES = {
 export type PageSize = keyof typeof PAGE_STYLES;
 
 /**
+ * The A5 lines table's column widths, in percent of the page's printable
+ * width (148 mm less two 8 mm margins: 132 mm, about 499 px). The table is
+ * laid out fixed at the full width, so it never grows past the page, and
+ * the description takes what is left. Value and Discount show only when a
+ * line has a discount: otherwise the taxable value is the value.
+ */
+export const A5_COLUMNS = {
+    no: 4,
+    hsn: 10,
+    quantity: 9,
+    rate: 8,
+    value: 10,
+    discount: 9,
+    taxable: 11,
+    gst: 6,
+    tax: 9,
+    total: 11,
+} as const;
+
+export type InvoiceColumn = keyof typeof A5_COLUMNS | 'description';
+
+/** The lines table's columns for a page, in order. */
+export function invoiceColumns(
+    size: PageSize,
+    taxed: boolean,
+    discounted: boolean,
+): InvoiceColumn[] {
+    const valued = size === 'A4' || discounted;
+
+    return [
+        'no',
+        'description',
+        'hsn',
+        'quantity',
+        'rate',
+        ...(valued ? (['value', 'discount'] as const) : []),
+        'taxable',
+        ...(taxed ? (['gst', 'tax', 'total'] as const) : []),
+    ];
+}
+
+/**
  * Half a rate, for CGST and SGST: "2.5" of "5", "0.125" of "0.25". Whole
  * numbers only: a rate has at most 4 decimals, so its half has 5.
  */
@@ -71,8 +113,37 @@ export function InvoicePage({
     const totals = bill.totals;
     const levy = header.intra_state_levy;
     const taxed = bill.document_kind !== 'bill_of_supply';
-    const cell = 'border border-border px-1.5 py-1';
+    const compact = size === 'A5';
+    const columns = invoiceColumns(
+        size,
+        taxed,
+        bill.lines.some((line) => line.discount_paise > 0),
+    );
+    const shows = (column: InvoiceColumn) => columns.includes(column);
+    const cell = compact
+        ? 'border border-border px-0.5 py-0.5 align-top'
+        : 'border border-border px-1.5 py-1';
+    // On A5 words wrap anywhere rather than push the table past the page,
+    // and an amount wraps only after a comma (money()).
+    const wraps = compact ? '[overflow-wrap:anywhere]' : undefined;
+    const head = cn(cell, wraps);
     const number_ = 'text-right tabular-nums';
+    const money = (paise: number) => {
+        const shown = formatRupees(paise);
+
+        return compact
+            ? shown.split(',').map((part, index) => (
+                  <Fragment key={index}>
+                      {index > 0 && (
+                          <>
+                              ,<wbr />
+                          </>
+                      )}
+                      {part}
+                  </Fragment>
+              ))
+            : shown;
+    };
 
     return (
         <article
@@ -136,43 +207,67 @@ export function InvoicePage({
                 )}
             </div>
 
-            <table className="mt-2 w-full border-collapse">
+            <table
+                className={cn(
+                    'mt-2 w-full border-collapse',
+                    compact && 'table-fixed text-[9px] leading-tight',
+                )}
+            >
                 <caption className="sr-only">{t('Lines of the bill')}</caption>
+                {compact && (
+                    <colgroup>
+                        {columns.map((column) => (
+                            <col
+                                key={column}
+                                data-column={column}
+                                style={
+                                    column === 'description'
+                                        ? undefined
+                                        : { width: `${A5_COLUMNS[column]}%` }
+                                }
+                            />
+                        ))}
+                    </colgroup>
+                )}
                 <thead>
                     <tr>
-                        <th scope="col" className={cell}>
+                        <th scope="col" className={head}>
                             {t('No.')}
                         </th>
-                        <th scope="col" className={cn(cell, 'text-left')}>
+                        <th scope="col" className={cn(head, 'text-left')}>
                             {t('Description')}
                         </th>
-                        <th scope="col" className={cell}>
+                        <th scope="col" className={head}>
                             {t('HSN/SAC')}
                         </th>
-                        <th scope="col" className={cn(cell, number_)}>
+                        <th scope="col" className={cn(head, number_)}>
                             {t('Quantity')}
                         </th>
-                        <th scope="col" className={cn(cell, number_)}>
+                        <th scope="col" className={cn(head, number_)}>
                             {t('Rate (₹)')}
                         </th>
-                        <th scope="col" className={cn(cell, number_)}>
-                            {t('Value (₹)')}
-                        </th>
-                        <th scope="col" className={cn(cell, number_)}>
-                            {t('Discount (₹)')}
-                        </th>
-                        <th scope="col" className={cn(cell, number_)}>
+                        {shows('value') && (
+                            <>
+                                <th scope="col" className={cn(head, number_)}>
+                                    {t('Value (₹)')}
+                                </th>
+                                <th scope="col" className={cn(head, number_)}>
+                                    {t('Discount (₹)')}
+                                </th>
+                            </>
+                        )}
+                        <th scope="col" className={cn(head, number_)}>
                             {taxed ? t('Taxable value (₹)') : t('Amount (₹)')}
                         </th>
                         {taxed && (
                             <>
-                                <th scope="col" className={cell}>
+                                <th scope="col" className={head}>
                                     {t('GST')}
                                 </th>
-                                <th scope="col" className={cn(cell, number_)}>
+                                <th scope="col" className={cn(head, number_)}>
                                     {t('Tax (₹)')}
                                 </th>
-                                <th scope="col" className={cn(cell, number_)}>
+                                <th scope="col" className={cn(head, number_)}>
                                     {t('Total (₹)')}
                                 </th>
                             </>
@@ -185,7 +280,7 @@ export function InvoicePage({
                             <td className={cn(cell, 'text-center')}>
                                 {index + 1}
                             </td>
-                            <td className={cell}>{line.name}</td>
+                            <td className={cn(cell, wraps)}>{line.name}</td>
                             <td className={cn(cell, 'text-center')}>
                                 {line.hsn ?? '—'}
                             </td>
@@ -194,35 +289,42 @@ export function InvoicePage({
                                     line.quantity,
                                     line.unit,
                                     line.per_unit,
-                                )}{' '}
-                                ({line.uqc})
+                                )}
+                                {/* Rule 46(g): the unit or the UQC; A5 has room for one. */}
+                                {!compact && ` (${line.uqc})`}
                             </td>
                             <td className={cn(cell, number_)}>
-                                {formatRupees(line.price_paise)}
+                                {money(line.price_paise)}
                             </td>
+                            {shows('value') && (
+                                <>
+                                    <td className={cn(cell, number_)}>
+                                        {money(line.gross_paise)}
+                                    </td>
+                                    <td className={cn(cell, number_)}>
+                                        {line.discount_paise > 0
+                                            ? money(line.discount_paise)
+                                            : '—'}
+                                    </td>
+                                </>
+                            )}
                             <td className={cn(cell, number_)}>
-                                {formatRupees(line.gross_paise)}
-                            </td>
-                            <td className={cn(cell, number_)}>
-                                {line.discount_paise > 0
-                                    ? formatRupees(line.discount_paise)
-                                    : '—'}
-                            </td>
-                            <td className={cn(cell, number_)}>
-                                {formatRupees(line.taxable_paise)}
+                                {money(line.taxable_paise)}
                             </td>
                             {taxed && (
                                 <>
                                     <td className={cn(cell, 'text-center')}>
-                                        {taxText(line, t)}
+                                        {compact && line.tax_kind === 'taxable'
+                                            ? `${line.rate}%`
+                                            : taxText(line, t)}
                                         {line.cess_rate !== '0' &&
                                             ` ${t('+ cess :rate%', { rate: line.cess_rate })}`}
                                     </td>
                                     <td className={cn(cell, number_)}>
-                                        {formatRupees(line.tax_paise)}
+                                        {money(line.tax_paise)}
                                     </td>
                                     <td className={cn(cell, number_)}>
-                                        {formatRupees(line.total_paise)}
+                                        {money(line.total_paise)}
                                     </td>
                                 </>
                             )}
@@ -231,9 +333,20 @@ export function InvoicePage({
                 </tbody>
             </table>
 
-            <div className="mt-3 grid grid-cols-[1fr_auto] items-start gap-4">
+            <div
+                className={cn(
+                    'mt-3 grid items-start gap-4',
+                    // On A5 the tax by rate goes above the totals, not beside.
+                    compact ? 'grid-cols-1' : 'grid-cols-[1fr_auto]',
+                )}
+            >
                 {taxed ? (
-                    <table className="w-full border-collapse">
+                    <table
+                        className={cn(
+                            'w-full border-collapse',
+                            compact && 'table-fixed text-[10px] leading-tight',
+                        )}
+                    >
                         <caption className="text-left font-semibold">
                             {t('Tax by rate')}
                         </caption>
@@ -241,17 +354,17 @@ export function InvoicePage({
                             <tr>
                                 <th
                                     scope="col"
-                                    className={cn(cell, 'text-left')}
+                                    className={cn(head, 'text-left')}
                                 >
                                     {t('GST')}
                                 </th>
-                                <th scope="col" className={cn(cell, number_)}>
+                                <th scope="col" className={cn(head, number_)}>
                                     {t('Taxable value (₹)')}
                                 </th>
                                 {bill.inter_state ? (
                                     <th
                                         scope="col"
-                                        className={cn(cell, number_)}
+                                        className={cn(head, number_)}
                                     >
                                         {t('IGST (₹)')}
                                     </th>
@@ -259,19 +372,19 @@ export function InvoicePage({
                                     <>
                                         <th
                                             scope="col"
-                                            className={cn(cell, number_)}
+                                            className={cn(head, number_)}
                                         >
                                             {t('CGST (₹)')}
                                         </th>
                                         <th
                                             scope="col"
-                                            className={cn(cell, number_)}
+                                            className={cn(head, number_)}
                                         >
                                             {t(':levy (₹)', { levy })}
                                         </th>
                                     </>
                                 )}
-                                <th scope="col" className={cn(cell, number_)}>
+                                <th scope="col" className={cn(head, number_)}>
                                     {t('Cess (₹)')}
                                 </th>
                             </tr>
@@ -287,32 +400,32 @@ export function InvoicePage({
                                             : taxText(row, t)}
                                     </td>
                                     <td className={cn(cell, number_)}>
-                                        {formatRupees(row.taxable_paise)}
+                                        {money(row.taxable_paise)}
                                     </td>
                                     {bill.inter_state ? (
                                         <td className={cn(cell, number_)}>
                                             {row.tax_kind === 'taxable' &&
                                                 `${row.rate}%: `}
-                                            {formatRupees(row.igst_paise)}
+                                            {money(row.igst_paise)}
                                         </td>
                                     ) : (
                                         <>
                                             <td className={cn(cell, number_)}>
                                                 {row.tax_kind === 'taxable' &&
                                                     `${halfRate(row.rate)}%: `}
-                                                {formatRupees(row.cgst_paise)}
+                                                {money(row.cgst_paise)}
                                             </td>
                                             <td className={cn(cell, number_)}>
                                                 {row.tax_kind === 'taxable' &&
                                                     `${halfRate(row.rate)}%: `}
-                                                {formatRupees(row.sgst_paise)}
+                                                {money(row.sgst_paise)}
                                             </td>
                                         </>
                                     )}
                                     <td className={cn(cell, number_)}>
                                         {row.cess_rate !== '0' &&
                                             `${row.cess_rate}%: `}
-                                        {formatRupees(row.cess_paise)}
+                                        {money(row.cess_paise)}
                                     </td>
                                 </tr>
                             ))}
@@ -322,7 +435,12 @@ export function InvoicePage({
                     <div />
                 )}
 
-                <dl className="grid min-w-56 grid-cols-[1fr_auto] gap-x-3 tabular-nums">
+                <dl
+                    className={cn(
+                        'grid min-w-56 grid-cols-[1fr_auto] gap-x-3 tabular-nums',
+                        compact && 'justify-self-end',
+                    )}
+                >
                     <dt>{t('Value')}</dt>
                     <dd className="text-right">
                         ₹{formatRupees(totals.gross_paise)}

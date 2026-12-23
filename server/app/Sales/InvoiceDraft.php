@@ -64,9 +64,13 @@ final readonly class InvoiceDraft
         return $address === '' ? null : $address;
     }
 
-    /** The state typed on the bill, else the customer's. */
+    /** A registered buyer's state; else the state typed on the bill, else the customer's. */
     public function buyerStateCode(): ?string
     {
+        if ($this->party?->gstin !== null) {
+            return $this->party->state_code;
+        }
+
         return $this->buyer->stateCode ?? $this->party?->state_code;
     }
 }

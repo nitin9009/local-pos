@@ -151,6 +151,7 @@ export function previewRequest(
     billDiscount: BillDiscount | null,
     seq: number,
     partyId: string | null = null,
+    buyerState: string = '',
 ): PreviewRequest {
     return {
         seq,
@@ -176,8 +177,10 @@ export function previewRequest(
                 ? billDiscount.paise
                 : null,
         party_id: partyId,
-        // The preview needs no buyer details: only the save asks for them.
-        buyer: null,
+        // The preview needs only the buyer's state, which decides the place
+        // of supply for a buyer not registered (IGST Act s.10(1)(ca)); only
+        // the save sends the rest.
+        buyer: buyerState === '' ? null : { state_code: buyerState },
     };
 }
 
