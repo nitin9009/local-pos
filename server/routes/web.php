@@ -175,6 +175,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // The quarantine (ADR 0039): devices.handover at the device's branch, in SyncHeldEntries.
             Route::post('devices/held/{held}/accept', [DevicesController::class, 'acceptHeld'])->whereUuid('held')->middleware('throttle:30,1')->name('held.accept');
             Route::post('devices/held/{held}/reject', [DevicesController::class, 'rejectHeld'])->whereUuid('held')->middleware('throttle:30,1')->name('held.reject');
+            // Held counter bills (ADR 0044): devices.handover at the device's branch, in DeviceBillHolds.
+            Route::post('devices/bills/{hold}/accept', [DevicesController::class, 'acceptBill'])->whereUuid('hold')->middleware('throttle:30,1')->name('bills.accept');
+            Route::post('devices/bills/{hold}/reject', [DevicesController::class, 'rejectBill'])->whereUuid('hold')->middleware('throttle:30,1')->name('bills.reject');
         });
 
         // The member's own notices (ADR 0023 amendment): self-service.

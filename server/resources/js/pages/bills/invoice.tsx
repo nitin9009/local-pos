@@ -16,6 +16,8 @@ import type {
 import { useMemo } from 'react';
 import { INVOICE_KIND_LABELS } from '@/components/bills/bill-types';
 import CopyPrinter from '@/components/bills/copy-printer';
+import DeviceFigures from '@/components/bills/device-figures';
+import type { DeviceFiguresData } from '@/components/bills/device-figures';
 import type { DocumentAround } from '@/components/bills/document-details';
 import DocumentDetails, { Row } from '@/components/bills/document-details';
 import Heading from '@/components/heading';
@@ -30,6 +32,8 @@ type Props = {
         kind: DocumentKind;
         /** It printed "Original for recipient" when saved (Rule 48). */
         printed_original: boolean;
+        /** A counter app's bill whose figures differ from the server's (ADR 0044). */
+        device_figures: DeviceFiguresData | null;
         header: ReceiptHeader;
         bill: PreviewBill;
         payments: {
@@ -105,6 +109,10 @@ export default function InvoiceView({ document }: Props) {
                             </Row>
                         )}
                     </DocumentDetails>
+
+                    {document.device_figures && (
+                        <DeviceFigures figures={document.device_figures} />
+                    )}
 
                     {document.credit_notes.length > 0 && (
                         <section

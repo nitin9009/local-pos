@@ -54,7 +54,7 @@ use App\Settings\Settings;
 use App\SupportAccess\SupportContext;
 use App\SupportAccess\SupportPermissions;
 use App\Sync\Push\BillPoster;
-use App\Sync\Push\WaitingBillPoster;
+use App\Sync\Push\DeviceBillPoster;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -84,7 +84,7 @@ class AppServiceProvider extends ServiceProvider
         // Settings read once per request or job (ADR 0025).
         $this->app->scoped(Settings::class);
         // Received counter bills wait until S3 posts sales (ADR 0039).
-        $this->app->bind(BillPoster::class, WaitingBillPoster::class);
+        $this->app->bind(BillPoster::class, DeviceBillPoster::class);
     }
 
     /**

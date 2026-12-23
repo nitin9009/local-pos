@@ -33,6 +33,7 @@ const rows: InvoiceRow[] = [
         document_date: '2026-12-23',
         issued_at: '2026-12-23T12:10:00+05:30',
         counter_id: 'c-1',
+        cashier: 'Ravi Cashier',
         buyer_name: 'QA Traders',
         buyer_gstin: '23AABCQ1234B1Z2',
         total_paise: 99_800,
@@ -48,6 +49,7 @@ const rows: InvoiceRow[] = [
         document_date: '2026-12-23',
         issued_at: '2026-12-23T11:40:00+05:30',
         counter_id: 'c-1',
+        cashier: null,
         buyer_name: 'QA Traders',
         buyer_gstin: '23AABCQ1234B1Z2',
         total_paise: 79_900,
@@ -66,6 +68,7 @@ const rows: InvoiceRow[] = [
         document_date: '2026-12-23',
         issued_at: '2026-12-23T11:00:00+05:30',
         counter_id: 'c-1',
+        cashier: null,
         buyer_name: null,
         buyer_gstin: null,
         total_paise: 14_000,
@@ -104,6 +107,8 @@ describe('BillsPage', () => {
         );
         expect(table.textContent).toContain('Walk-in customer');
         expect(table.textContent).toContain('Exchange, Cash');
+        // Who billed, under the counter (ADR 0044).
+        expect(table.textContent).toContain('Ravi Cashier');
         expect(table.textContent).toContain('Cash, Credit');
         expect(
             screen
@@ -124,6 +129,8 @@ describe('BillsPage', () => {
 
         const review = screen.getByLabelText('Review');
         expect(review.textContent).toContain('Over the credit limit');
+        expect(review.textContent).toContain('Figures differ from the server’s');
+        expect(review.textContent).toContain('Cash of ₹2,00,000 or more');
         expect(review.textContent).not.toContain('Sold at ₹0 cost');
     });
 

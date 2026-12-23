@@ -12,10 +12,14 @@ use App\Models\Company;
 use App\Models\Counter;
 use App\Models\CounterShift;
 use App\Models\Device;
+use App\Models\DeviceBill;
+use App\Models\DeviceBillFigures;
 use App\Models\GstState;
 use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoicePayment;
+use App\Models\SyncEntry;
+use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherFlag;
@@ -59,10 +63,12 @@ final readonly class BillView
             'number' => $invoice->number,
             'kind' => $bill['document_kind'],
             'printed_original' => self::printedOriginal($invoice, $counter, $bill['document_kind']),
+            // Where a counter app's figures and the server's part (ADR 0044).
+            'device_figures' => $this->deviceFigures($invoice),
             'header' => $this->header($invoice, $company, $branch),
             'bill' => $saved['bill'],
             'payments' => $saved['payments'],
-            'flags' => BillList::reviewFlags(self::flagged($voucher), $flags, [VoucherFlag::OVER_CREDIT_LIMIT, ...($seeCost ? [VoucherFlag::SOLD_WITHOUT_COST] : [])]),
+            'flags' => BillList::reviewFlags(self::flagged($voucher), $flags, BillList::invoiceFlags($seeCost)),
             // Returned against it, newest first.
             'credit_notes' => array_values(SalesCreditNote::query()->where('invoice_id', $invoice->id)
                 ->orderByDesc('document_date')->orderByDesc('id')->get(['id', 'number', 'document_date', 'total_paise'])
@@ -112,19 +118,70 @@ final readonly class BillView
      * saved at a web counter since the marking shipped. The shop's details
      * on the bill shipped in the same release, so a bill that kept them was
      * printed with the marking; one saved before keeps none.
+     *
+     * A counter app's bill says itself what it printed (ADR 0044): its
+     * entry's `copy`, "original" for a tax invoice's first print.
      */
     public static function printedOriginal(SalesInvoice $invoice, Counter $counter, string $kind): bool
     {
-        return $counter->kind === Counter::KIND_WEB
-            && $invoice->shop_name !== null
-            && $kind !== DocumentKind::BILL_OF_SUPPLY;
+        if ($kind === DocumentKind::BILL_OF_SUPPLY) {
+            return false;
+        }
+
+        if ($invoice->device_id !== null) {
+            return self::deviceCopy($invoice) === 'original';
+        }
+
+        return $counter->kind === Counter::KIND_WEB && $invoice->shop_name !== null;
+    }
+
+    /** The copy marking a counter app's bill printed, from the entry it came in. */
+    private static function deviceCopy(SalesInvoice $invoice): ?string
+    {
+        $bill = DeviceBill::query()->find($invoice->id, ['id', 'sync_entry_id', 'held_entry_id']);
+
+        if ($bill === null) {
+            return null;
+        }
+
+        $payload = $bill->sync_entry_id !== null
+            ? SyncEntry::query()->whereKey($bill->sync_entry_id)->value('payload')
+            : SyncHeldEntry::query()->whereKey($bill->held_entry_id)->value('payload');
+        $entry = is_string($payload) ? json_decode($payload, true, 32) : null;
+        $copy = is_array($entry) && is_array($entry['data'] ?? null) ? ($entry['data']['copy'] ?? null) : null;
+
+        return is_string($copy) ? $copy : null;
+    }
+
+    /**
+     * The server's working of a counter app's bill where it differs, or the
+     * gap an Admin accepted (ADR 0044): figures only, never a customer.
+     *
+     * @return array{printed_total_paise: int, server_total_paise: int|null, difference_paise: int, reason: string, lines: list<array{line_no: int, field: string, printed: int|string, server: int|string|null}>}|null
+     */
+    private function deviceFigures(SalesInvoice $invoice): ?array
+    {
+        if ($invoice->device_id === null) {
+            return null;
+        }
+
+        $figures = DeviceBillFigures::query()->where('invoice_id', $invoice->id)->first();
+
+        return $figures === null ? null : [
+            'printed_total_paise' => $figures->printed_total_paise,
+            'server_total_paise' => $figures->server_total_paise,
+            'difference_paise' => $figures->difference_paise,
+            'reason' => $figures->reason,
+            'lines' => $figures->lines,
+        ];
     }
 
     /** @return array<string, mixed> what both views show around the document */
     private function around(User $user, SalesInvoice|SalesCreditNote $document, Company $company, Branch $branch, Counter $counter, ?Voucher $voucher): array
     {
         $shift = $document->shift_id === null ? null : CounterShift::query()->find($document->shift_id, ['id', 'counter_id', 'business_date', 'opened_by', 'opened_at']);
-        $people = User::query()->whereIn('id', array_values(array_filter([$document->created_by, $shift?->opened_by], 'is_string')))->pluck('name', 'id');
+        $people = User::query()->whereIn('id', array_values(array_filter([$document->created_by, $document->cashier_id, $shift?->opened_by], 'is_string')))->pluck('name', 'id');
+        $device = $document->device_id === null ? null : (string) Device::query()->whereKey($document->device_id)->value('name');
 
         return [
             'id' => $document->id,
@@ -133,9 +190,12 @@ final readonly class BillView
             'document_date' => $document->document_date->toDateString(),
             'issued_at' => $document->issued_at->toIso8601String(),
             'counter' => ['id' => $counter->id, 'name' => $counter->name],
-            'issued_by' => $document->created_by !== null
-                ? (string) ($people[$document->created_by] ?? '')
-                : (string) Device::query()->whereKey($document->device_id)->value('name'),
+            // A counter app's bill: its cashier on the device (ADR 0044).
+            'issued_by' => match (true) {
+                $document->created_by !== null => (string) ($people[$document->created_by] ?? ''),
+                $document->cashier_id !== null && isset($people[$document->cashier_id]) => (string) __(':cashier on :device', ['cashier' => $people[$document->cashier_id], 'device' => $device]),
+                default => (string) $device,
+            },
             'shift' => $shift === null ? null : [
                 'id' => $shift->id,
                 'business_date' => $shift->business_date->toDateString(),

@@ -2,6 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DevicesIndex from '@/pages/devices/index';
+import { page } from '@/test/inertia';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia'));
 
@@ -13,9 +14,54 @@ vi.mock('@inertiajs/react', () => import('@/test/inertia'));
 
 afterEach(() => {
     cleanup();
+    delete page.props.canViewBills;
 });
 
-function renderPage() {
+const tillPc = {
+    id: 'd-1',
+    name: 'Till PC',
+    status: 'active' as const,
+    branch: 'Pune',
+    counter: 'Till 1',
+    fingerprint: 'ABCD EFGH',
+    app_version: '1.0.0',
+    key_protection: 'tpm' as const,
+    last_seen_at: null,
+    signed_up_at: null,
+    approved_by: 'Asha',
+    reason: null,
+    awaits_handover: false,
+    handover: null,
+    attention: null,
+    sync: {
+        last_pull_at: null,
+        last_push_at: null,
+        outbox_count: 0,
+        outbox_oldest_at: null,
+        outbox_reported_at: null,
+        outbox_warning: null,
+        posted: 7,
+        waiting_to_post: 0,
+        bills_held: 1,
+        figures_differ: 2,
+        counter_id: 'c-pc',
+        held: 0,
+    },
+};
+
+const heldBill = {
+    id: 'h-1',
+    device: 'Till PC',
+    counter: 'Till 1',
+    kind: 'sales_invoice',
+    number: 'T1/2627/0009',
+    date: '2026-12-22',
+    reason: 'figures_inconsistent',
+    detail: 'The lines and round-off come to ₹100.00, but the bill’s total is ₹99.00.',
+    held_at: null,
+    can_decide: true,
+};
+function renderPage(extra: Partial<Parameters<typeof DevicesIndex>[0]> = {}) {
     render(
         <DevicesIndex
             branches={[{ id: 'b-1', name: 'Pune' }]}
@@ -40,7 +86,10 @@ function renderPage() {
             devices={[]}
             held={[]}
             heldTotal={0}
+            heldBills={[]}
+            canViewBills={false}
             confirmLength={8}
+            {...extra}
         />,
     );
 }
@@ -52,6 +101,78 @@ function counterRow(name: string): HTMLElement {
 }
 
 describe('devices/index', () => {
+    it('counts a counter’s bills and links to them for those who may see bills (ADR 0044)', () => {
+        page.props.canViewBills = true;
+        renderPage({ devices: [tillPc], canViewBills: true });
+
+        expect(screen.getByText('Bills posted').nextSibling?.textContent).toBe(
+            '7 (2 with figures that differ from the server’s)',
+        );
+        expect(screen.getByText('Bills held').nextSibling?.textContent).toBe(
+            '1',
+        );
+        expect(
+            screen
+                .getByRole('link', { name: 'See this counter’s bills' })
+                .getAttribute('href'),
+        ).toBe('/bills?counter=c-pc');
+    });
+
+    it('hides the bills link from those who may not see bills', () => {
+        renderPage({ devices: [tillPc] });
+
+        expect(
+            screen.queryByRole('link', { name: 'See this counter’s bills' }),
+        ).toBeNull();
+    });
+
+    it('lists a held bill with its reason, accept and reject (ADR 0044)', async () => {
+        renderPage({ heldBills: [heldBill] });
+
+        const section = within(
+            screen
+                .getByRole('heading', { name: 'Bills held before posting' })
+                .closest('section') as HTMLElement,
+        );
+        expect(section.getByText('Invoice T1/2627/0009')).toBeTruthy();
+        expect(section.getByText('Figures don’t add up')).toBeTruthy();
+        expect(section.getByText(heldBill.detail)).toBeTruthy();
+        expect(
+            section.getByRole('button', {
+                name: 'Accept and post bill T1/2627/0009',
+            }),
+        ).toBeTruthy();
+        expect(
+            section.getByRole('button', { name: 'Reject bill T1/2627/0009' }),
+        ).toBeTruthy();
+
+        const result = await axe.run(document.body, {
+            rules: {
+                region: { enabled: false },
+                'color-contrast': { enabled: false },
+            },
+        });
+        expect(result.violations.map((violation) => violation.id)).toEqual([]);
+    });
+
+    it('offers only rejection for a bill in the old format', () => {
+        renderPage({ heldBills: [{ ...heldBill, reason: 'old_format' }] });
+
+        expect(screen.getByText('Sent in an old format')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Accept and post/ })).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Reject bill T1/2627/0009' }),
+        ).toBeTruthy();
+    });
+
+    it('waits for an Admin where the user may not decide', () => {
+        renderPage({ heldBills: [{ ...heldBill, can_decide: false }] });
+
+        expect(
+            screen.getByText('Waiting for an Admin to accept or reject it.'),
+        ).toBeTruthy();
+        expect(screen.queryByRole('button', { name: /Reject bill/ })).toBeNull();
+    });
     it('shows a web counter as one, with its link and no sign-up code', async () => {
         renderPage();
 

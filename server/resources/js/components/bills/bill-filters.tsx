@@ -108,7 +108,12 @@ export default function BillFilters({
 
                     return (
                         <>
-                            <FormErrors errors={errors} />
+                            {/* Above the filters, full width: never beside From. */}
+                            {Object.values(errors).some(Boolean) && (
+                                <div className="basis-full">
+                                    <FormErrors errors={errors} />
+                                </div>
+                            )}
                             <input
                                 type="hidden"
                                 name="branch"

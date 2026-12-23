@@ -332,6 +332,23 @@ function NoticeText({ notice }: { notice: Notice }) {
         );
     }
 
+    if (notice.kind === 'sync.bill_held') {
+        return (
+            <p className="text-sm">
+                {t(
+                    'Bill :number from :device at :counter is recorded but couldn’t be posted: :reason. It waits for an Admin to accept or reject it.',
+                    { ...numbers, reason: billHoldReason(notice.data.reason, t) },
+                )}{' '}
+                <Link
+                    href={devicesIndex()}
+                    className="underline underline-offset-4"
+                >
+                    {t('Open Counters and devices')}
+                </Link>
+            </p>
+        );
+    }
+
     if (notice.kind === 'sales.reported_late') {
         return (
             <p className="text-sm">
@@ -588,3 +605,24 @@ NoticesIndex.layout = {
         },
     ],
 };
+
+/** Why the poster held a counter's bill (ADR 0044), in a sentence. */
+function billHoldReason(
+    reason: unknown,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    switch (reason) {
+        case 'figures_inconsistent':
+            return t('its figures don’t add up');
+        case 'unknown_item':
+            return t('an item on it isn’t on the server');
+        case 'no_open_year':
+            return t('no financial year covers its date');
+        case 'customer_refused':
+            return t('its customer wasn’t found');
+        case 'old_format':
+            return t('it was sent in an old format');
+        default:
+            return t('the server couldn’t post it');
+    }
+}

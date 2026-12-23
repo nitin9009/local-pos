@@ -62,6 +62,8 @@ export default function BillsPage({ branches, list }: Props) {
                                 'any',
                                 'reported_late',
                                 'over_credit_limit',
+                                'figures_differ',
+                                'cash_receipt_limit',
                                 ...(list.see_cost ? ['sold_without_cost'] : []),
                             ]}
                             noun={t('Bills')}
@@ -176,6 +178,11 @@ function BillTable({
                             </td>
                             <td className="hidden px-3 py-2 md:table-cell">
                                 {counterName(row.counter_id)}
+                                {row.cashier !== null && (
+                                    <span className="block text-muted-foreground">
+                                        {row.cashier}
+                                    </span>
+                                )}
                             </td>
                             <td className="px-3 py-2">
                                 {row.buyer_name ?? t('Walk-in customer')}

@@ -102,6 +102,10 @@ class PrivilegeGuard
         'sync_held_decisions' => ['SELECT', 'INSERT'],
         'device_bills' => ['SELECT', 'INSERT'],
         'counter_customer_links' => ['SELECT', 'INSERT'],
+        // Posting what counters push (ADR 0044): holds, decisions, the server's figures.
+        'device_bill_holds' => ['SELECT', 'INSERT'],
+        'device_bill_hold_decisions' => ['SELECT', 'INSERT'],
+        'device_bill_figures' => ['SELECT', 'INSERT'],
         // Platform masters, changed only by migration (ADR 0026).
         'gst_states' => ['SELECT'],
         'uqc_codes' => ['SELECT'],

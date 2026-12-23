@@ -15,11 +15,12 @@ use App\Models\Branch;
 use App\Models\Counter;
 use App\Models\CounterHandover;
 use App\Models\Device;
-use App\Models\DeviceBill;
+use App\Models\DeviceBillHold;
 use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Settings\DocumentNumbering;
 use App\Settings\SeriesFormat;
+use App\Sync\Push\DeviceBillHolds;
 use App\Sync\Push\SyncHeldEntries;
 use App\Tax\TaxRates;
 use Closure;
@@ -51,6 +52,7 @@ final class DevicesController extends Controller
         private readonly CounterHandovers $handovers,
         private readonly DocumentNumbering $numbering,
         private readonly SyncHeldEntries $heldEntries,
+        private readonly DeviceBillHolds $billHolds,
     ) {}
 
     /** The most held entries the page lists at once; the oldest first. */
@@ -82,11 +84,27 @@ final class DevicesController extends Controller
         $handedOver = $replaced->isEmpty() ? [] : CounterHandover::query()->whereIn('device_id', $replaced->modelKeys())->distinct()->pluck('device_id')->all();
         $awaiting = $replaced->reject(fn (Device $device): bool => in_array($device->id, $handedOver, true))->keyBy('id');
 
-        // What counters pushed (ADR 0039): bills waiting to post, and the
-        // quarantine. Three queries, however many devices.
+        // What counters pushed (ADR 0039, ADR 0044): their bills posted,
+        // waiting, held and with figures that differ; the quarantine; and
+        // the held bills. Five queries, however many devices.
         $deviceIds = $devices->modelKeys();
-        $waiting = $deviceIds === [] ? collect() : DeviceBill::query()->whereIn('device_id', $deviceIds)
-            ->selectRaw('device_id, count(*) AS bills')->groupBy('device_id')->pluck('bills', 'device_id');
+        $billCounts = $deviceIds === [] ? collect() : DB::table('device_bills as b')
+            ->leftJoin('sales_invoices as i', 'i.id', '=', 'b.id')
+            ->leftJoin('device_bill_holds as h', 'h.device_bill_id', '=', 'b.id')
+            ->leftJoin('device_bill_hold_decisions as d', 'd.hold_id', '=', 'h.id')
+            ->leftJoin('device_bill_figures as f', 'f.invoice_id', '=', 'i.id')
+            ->whereIn('b.device_id', $deviceIds)
+            ->groupBy('b.device_id')
+            ->selectRaw('b.device_id, count(i.id) AS posted, count(*) FILTER (WHERE i.id IS NULL AND h.id IS NULL) AS waiting, count(h.id) FILTER (WHERE i.id IS NULL AND d.id IS NULL) AS held, count(f.id) AS figures_differ')
+            ->get()
+            ->keyBy('device_id');
+        $heldBills = $deviceIds === [] ? collect() : DeviceBillHold::query()
+            ->whereDoesntHave('decision')
+            ->whereHas('deviceBill', fn ($query) => $query->whereIn('device_id', $deviceIds))
+            ->with('deviceBill:id,tenant_id,device_id,counter_id,doc_type,number,document_date')
+            ->orderBy('created_at')
+            ->limit(self::HELD_SHOWN)
+            ->get();
         $held = $deviceIds === [] ? collect() : SyncHeldEntry::query()->whereIn('device_id', $deviceIds)
             ->whereDoesntHave('decision')
             ->orderBy('created_at')
@@ -138,7 +156,11 @@ final class DevicesController extends Controller
                     'outbox_reported_at' => $device->outbox_reported_at?->toIso8601String(),
                     // The counter warns at an hour and a day too (Phase 2 plan).
                     'outbox_warning' => self::outboxWarning($device),
-                    'waiting_to_post' => (int) ($waiting[$device->id] ?? 0),
+                    'posted' => self::count($billCounts->get($device->id), 'posted'),
+                    'waiting_to_post' => self::count($billCounts->get($device->id), 'waiting'),
+                    'bills_held' => self::count($billCounts->get($device->id), 'held'),
+                    'figures_differ' => self::count($billCounts->get($device->id), 'figures_differ'),
+                    'counter_id' => $device->counter_id,
                     'held' => (int) ($heldCount[$device->id] ?? 0),
                 ] : null,
                 'attention' => $device->attention_reason,
@@ -164,6 +186,25 @@ final class DevicesController extends Controller
                 ];
             })->values()->all(),
             'heldTotal' => (int) $heldCount->sum(),
+            // Never the payload: a customer's name and phone are personal.
+            'heldBills' => $heldBills->map(function (DeviceBillHold $hold) use ($byId, $mayDecide): array {
+                $device = $byId[$hold->deviceBill->device_id];
+
+                return [
+                    'id' => $hold->id,
+                    'device' => $device->name,
+                    'counter' => $device->counter?->name,
+                    'kind' => $hold->deviceBill->doc_type,
+                    'number' => $hold->deviceBill->number,
+                    'date' => $hold->deviceBill->document_date->toDateString(),
+                    'reason' => $hold->reason,
+                    'detail' => $hold->detail,
+                    'held_at' => $hold->created_at?->toIso8601String(),
+                    'can_decide' => $mayDecide[$device->branch_id] ?? false,
+                ];
+            })->values()->all(),
+            // The link to a counter's bills (S8), for those who may see bills.
+            'canViewBills' => $user->can('sales.view'),
             'confirmLength' => DeviceService::CONFIRM_LENGTH,
         ]);
     }
@@ -294,6 +335,35 @@ final class DevicesController extends Controller
         $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
 
         return $this->attemptChange(fn () => $this->heldEntries->reject($user, SyncHeldEntry::query()->findOrFail($held), $reason), __('Entry rejected. The reason is in the audit log.'), 'devices');
+    }
+
+    /**
+     * Posts a held counter bill as printed (ADR 0044); a gap above ₹1 in
+     * its figures needs a reason. Only an Admin may.
+     */
+    public function acceptBill(Request $request, #[CurrentUser] User $user, string $hold): RedirectResponse
+    {
+        $reason = $request->validate(['reason' => ['nullable', 'string', 'max:500']])['reason'] ?? null;
+
+        return $this->attemptChange(fn () => $this->billHolds->accept($user, DeviceBillHold::query()->findOrFail($hold), is_string($reason) ? $reason : null), __('Bill accepted and posted.'), 'devices');
+    }
+
+    /**
+     * Rejects a held counter bill with a reason (ADR 0044): its number
+     * counts as cancelled. Only an Admin may.
+     */
+    public function rejectBill(Request $request, #[CurrentUser] User $user, string $hold): RedirectResponse
+    {
+        $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+
+        return $this->attemptChange(fn () => $this->billHolds->reject($user, DeviceBillHold::query()->findOrFail($hold), $reason), __('Bill rejected. The reason is in the audit log.'), 'devices');
+    }
+
+    private static function count(?object $row, string $column): int
+    {
+        $value = $row === null ? null : ((array) $row)[$column] ?? null;
+
+        return is_numeric($value) ? (int) $value : 0;
     }
 
     /**

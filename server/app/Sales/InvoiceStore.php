@@ -42,10 +42,11 @@ final class InvoiceStore
 
     /**
      * @param  list<Payment>  $payments
+     * @param  array{shop_name: string, shop_legal_name: string, shop_address: string, signatory_name: string}|null  $shop  what a device printed; the shop's details now when null
      *
      * @throws FieldErrors with a translated reason, under "payments"
      */
-    public function insert(InvoiceDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $payments, ?string $shiftId = null): SalesInvoice
+    public function insert(InvoiceDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $payments, ?string $shiftId = null, ?string $cashierId = null, ?array $shop = null): SalesInvoice
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('An invoice is saved inside the transaction that numbers and posts it.');
@@ -103,8 +104,11 @@ final class InvoiceStore
             'device_id' => $device?->id,
             // The counter's shift it was saved in (ADR 0042), if any.
             'shift_id' => $shiftId,
-            // The shop's details as printed (ADR 0043): a copy shows them as issued.
-            ...$this->shop->columns($draft->company, $draft->branch),
+            // Who billed (ADR 0044): the signed-in user, or a device's cashier.
+            'cashier_id' => $cashierId ?? $user?->id,
+            // The shop's details as printed (ADR 0043): a copy shows them as
+            // issued. A device's bill brings those it printed.
+            ...($shop ?? $this->shop->columns($draft->company, $draft->branch)),
             'created_at' => $now,
             'updated_at' => $now,
         ]);
@@ -126,14 +130,16 @@ final class InvoiceStore
             'unit_price_paise' => $line->price->pricePaise,
             'mrp_paise' => $line->pack === null ? $line->variant->mrp_paise : null,
             'price_source' => $line->price->source->value,
-            'prices_include_tax' => $line->item->prices_include_tax,
+            // One basis per bill; a device's bill keeps what it printed.
+            'prices_include_tax' => $draft->pricesIncludeTax,
             'tax_rate_id' => $line->item->tax_rate_id,
             'tax_rate_version_id' => $line->version->id,
             'tax_kind' => $line->tax->taxKind,
             'tax_rate' => $line->tax->rate,
             'cess_rate' => $line->tax->cessRate,
-            'slab_threshold_paise' => $line->version->slab_threshold_paise,
-            'rate_above' => $line->version->rate_above,
+            // A line without GST has no slab (ADR 0035 §10).
+            'slab_threshold_paise' => $line->tax->taxKind === 'taxable' ? $line->version->slab_threshold_paise : null,
+            'rate_above' => $line->tax->taxKind === 'taxable' ? $line->version->rate_above : null,
             'line_discount_basis_points' => $line->discount?->basisPoints,
             'gross_paise' => $line->tax->grossPaise,
             'line_discount_paise' => $line->tax->lineDiscountPaise,

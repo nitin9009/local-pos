@@ -50,6 +50,8 @@ export type InvoiceRow = {
     document_date: string;
     issued_at: string;
     counter_id: string;
+    /** Who billed (ADR 0044); null for a bill saved before it was kept. */
+    cashier: string | null;
     buyer_name: string | null;
     buyer_gstin: string | null;
     total_paise: number;
@@ -70,6 +72,7 @@ export type NoteRow = {
     document_date: string;
     issued_at: string;
     counter_id: string;
+    cashier: string | null;
     invoice: { id: string; number: string };
     buyer_name: string | null;
     buyer_gstin: string | null;
@@ -107,6 +110,8 @@ export const FLAG_LABELS: Record<string, string> = {
     any: tk('Anything to review'),
     reported_late: tk('Reported late'),
     over_credit_limit: tk('Over the credit limit'),
+    figures_differ: tk('Figures differ from the server’s'),
+    cash_receipt_limit: tk('Cash of ₹2,00,000 or more'),
     sold_without_cost: tk('Sold at ₹0 cost'),
     itc_reversal_pending: tk('Waiting for the buyer’s ITC reversal'),
 };

@@ -33,7 +33,8 @@ use Tests\Support\DeviceKeyPair;
 /*
  * What a counter pushes (ADR 0039): signed batches of entries, each with
  * its UUID and its place in the device's sequence. Bills are stored and
- * numbered on receipt and wait to post (S3 posts them); what can't be
+ * numbered on receipt, then posted (ADR 0044, DeviceBillPostingTest); these
+ * bills carry no lines, so the poster holds them as old_format. What can't be
  * applied is held for an Admin, never refused; a batch that reuses a
  * sequence number with other content is refused and the device needs
  * attention; a revoked device pushes by its signature alone, into the
@@ -613,8 +614,13 @@ it('reports the outbox with each pull, and shows sync and the quarantine on the 
     $this->actingAs($this->admin)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
         // Reported with the pull; the push reported nothing new.
         ->where('devices.0.sync.outbox_count', 3)
-        ->where('devices.0.sync.waiting_to_post', 1)
+        // A bill without lines (S7a's format) is held by the poster (ADR 0044).
+        ->where('devices.0.sync.posted', 0)
+        ->where('devices.0.sync.waiting_to_post', 0)
+        ->where('devices.0.sync.bills_held', 1)
         ->where('devices.0.sync.held', 1)
+        ->has('heldBills', 1)
+        ->where('heldBills.0.reason', 'old_format')
         ->where('devices.0.attention', null)
         ->has('devices.0.sync.last_pull_at')
         ->has('held', 1)
@@ -670,5 +676,6 @@ it('tells the trial balance how many counter bills it doesn’t include yet, wai
 
     // A held PIN event isn't a bill.
     assertMaxQueries(30, fn () => $this->actingAs($this->admin)->get(route('trial-balance.index')))
-        ->assertInertia(fn (Assert $page) => $page->where('counterBills', ['waiting' => 1, 'held' => 1, 'held_link' => true]));
+        // The first bill, without lines (S7a's format), is held by the poster (ADR 0044).
+        ->assertInertia(fn (Assert $page) => $page->where('counterBills', ['waiting' => 0, 'held' => 2, 'held_link' => true]));
 });

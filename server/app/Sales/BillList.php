@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Sales;
 
 use App\Accounting\VoucherFlags;
+use App\Models\User;
 use App\Models\VoucherFlag;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -34,11 +35,22 @@ final readonly class BillList
     public const MODES = ['cash', 'upi', 'card', 'credit', 'exchange'];
 
     /** Review flags on bills; a ₹0 cost only for those who may see costs. */
-    public const INVOICE_FLAGS = ['any', 'reported_late', VoucherFlag::OVER_CREDIT_LIMIT, VoucherFlag::SOLD_WITHOUT_COST];
+    public const INVOICE_FLAGS = ['any', 'reported_late', VoucherFlag::OVER_CREDIT_LIMIT, VoucherFlag::FIGURES_DIFFER, VoucherFlag::CASH_RECEIPT_LIMIT, VoucherFlag::SOLD_WITHOUT_COST];
 
     public const NOTE_FLAGS = ['any', 'reported_late', VoucherFlag::ITC_REVERSAL_PENDING];
 
     public function __construct(private VoucherFlags $flags) {}
+
+    /**
+     * The flags a bill's voucher may carry for review (ADR 0040, ADR 0044):
+     * a ₹0 cost only for those who may see costs.
+     *
+     * @return list<string>
+     */
+    public static function invoiceFlags(bool $seeCost): array
+    {
+        return [VoucherFlag::OVER_CREDIT_LIMIT, VoucherFlag::FIGURES_DIFFER, VoucherFlag::CASH_RECEIPT_LIMIT, ...($seeCost ? [VoucherFlag::SOLD_WITHOUT_COST] : [])];
+    }
 
     /**
      * @param  array{0: string, 1: string}|null  $after  the last row's date and ID
@@ -48,8 +60,9 @@ final readonly class BillList
     {
         $base = $this->invoiceQuery($filters, $seeCost);
         $totals = (clone $base)->selectRaw('count(*) AS documents, coalesce(sum(si.total_paise), 0) AS total')->first();
-        $found = $this->page($base, 'si', $after, ['si.id', 'si.number', 'si.document_date', 'si.issued_at', 'si.counter_id', 'si.buyer_name', 'si.buyer_gstin', 'si.total_paise']);
+        $found = $this->page($base, 'si', $after, ['si.id', 'si.number', 'si.document_date', 'si.issued_at', 'si.counter_id', 'si.cashier_id', 'si.buyer_name', 'si.buyer_gstin', 'si.total_paise']);
         $ids = array_column($found['rows'], 'id');
+        $cashiers = self::cashiers($found['rows']);
 
         $payments = $ids === [] ? collect() : DB::table('sales_invoice_payments')->whereIn('invoice_id', $ids)
             ->orderBy('invoice_id')->orderBy('line_no')->get(['invoice_id', 'mode'])->groupBy('invoice_id');
@@ -59,7 +72,7 @@ final readonly class BillList
             ->selectRaw('invoice_id, sum(total_paise) AS returned')->get()->keyBy('invoice_id');
         [$vouchers, $flags] = $this->vouchers($filters, 'sales_invoice', $ids);
 
-        $rows = array_map(function (array $row) use ($payments, $kinds, $returns, $vouchers, $flags, $seeCost): array {
+        $rows = array_map(function (array $row) use ($payments, $kinds, $returns, $vouchers, $flags, $seeCost, $cashiers): array {
             $modes = array_values(array_unique($payments->get($row['id'], collect())->pluck('mode')->all()));
             $kind = $kinds->get($row['id']);
             $returned = (int) ($returns->get($row['id'])->returned ?? 0);
@@ -71,6 +84,8 @@ final readonly class BillList
                 'document_date' => (string) $row['document_date'],
                 'issued_at' => self::iso($row['issued_at']),
                 'counter_id' => (string) $row['counter_id'],
+                // Who billed (ADR 0044): the signed-in user, or a counter app's cashier.
+                'cashier' => $cashiers[$row['cashier_id']] ?? null,
                 'buyer_name' => $row['buyer_name'],
                 'buyer_gstin' => $row['buyer_gstin'],
                 'total_paise' => (int) $row['total_paise'],
@@ -84,7 +99,7 @@ final readonly class BillList
                 // The new bill of an exchange is paid partly by its credit note.
                 'exchange' => in_array('exchange', $modes, true),
                 'returned' => $returned === 0 ? 'none' : ($returned >= (int) $row['total_paise'] ? 'full' : 'part'),
-                'flags' => self::reviewFlags($voucher, $flags, [VoucherFlag::OVER_CREDIT_LIMIT, ...($seeCost ? [VoucherFlag::SOLD_WITHOUT_COST] : [])]),
+                'flags' => self::reviewFlags($voucher, $flags, self::invoiceFlags($seeCost)),
             ];
         }, $found['rows']);
 
@@ -99,8 +114,9 @@ final readonly class BillList
     {
         $base = $this->noteQuery($filters);
         $totals = (clone $base)->selectRaw('count(*) AS documents, coalesce(sum(cn.total_paise), 0) AS total')->first();
-        $found = $this->page($base, 'cn', $after, ['cn.id', 'cn.number', 'cn.document_date', 'cn.issued_at', 'cn.counter_id', 'cn.invoice_id', 'cn.buyer_name', 'cn.buyer_gstin', 'cn.total_paise', 'cn.taxable_paise', 'cn.gst_reduced', 'cn.after_cutoff', 'cn.awaits_recipient_reversal']);
+        $found = $this->page($base, 'cn', $after, ['cn.id', 'cn.number', 'cn.document_date', 'cn.issued_at', 'cn.counter_id', 'cn.cashier_id', 'cn.invoice_id', 'cn.buyer_name', 'cn.buyer_gstin', 'cn.total_paise', 'cn.taxable_paise', 'cn.gst_reduced', 'cn.after_cutoff', 'cn.awaits_recipient_reversal']);
         $ids = array_column($found['rows'], 'id');
+        $cashiers = self::cashiers($found['rows']);
 
         $refunds = $ids === [] ? collect() : DB::table('sales_credit_note_refunds')->whereIn('credit_note_id', $ids)
             ->orderBy('credit_note_id')->orderBy('line_no')->get(['credit_note_id', 'mode'])->groupBy('credit_note_id');
@@ -111,7 +127,7 @@ final readonly class BillList
             ->whereIn('p.credit_note_id', $ids)->get(['p.credit_note_id', 'si.id', 'si.number'])->keyBy('credit_note_id');
         [$vouchers, $flags] = $this->vouchers($filters, 'sales_credit_note', $ids);
 
-        $rows = array_map(function (array $row) use ($refunds, $originals, $settled, $vouchers, $flags): array {
+        $rows = array_map(function (array $row) use ($refunds, $originals, $settled, $vouchers, $flags, $cashiers): array {
             $voucher = $vouchers[$row['id']] ?? null;
             $bill = $settled->get($row['id']);
             $reviewFlags = self::reviewFlags($voucher, $flags, []);
@@ -126,6 +142,7 @@ final readonly class BillList
                 'document_date' => (string) $row['document_date'],
                 'issued_at' => self::iso($row['issued_at']),
                 'counter_id' => (string) $row['counter_id'],
+                'cashier' => $cashiers[$row['cashier_id']] ?? null,
                 'invoice' => ['id' => (string) $row['invoice_id'], 'number' => (string) ($originals[$row['invoice_id']] ?? '')],
                 'buyer_name' => $row['buyer_name'],
                 'buyer_gstin' => $row['buyer_gstin'],
@@ -179,8 +196,7 @@ final readonly class BillList
                 ->whereColumn('p.tenant_id', 'si.tenant_id')->whereColumn('p.invoice_id', 'si.id')->where('p.mode', $filters->mode));
         }
 
-        $flags = [VoucherFlag::OVER_CREDIT_LIMIT, ...($seeCost ? [VoucherFlag::SOLD_WITHOUT_COST] : [])];
-        $this->flagged($query, 'si', 'sales_invoice', $filters->flag, $flags, null);
+        $this->flagged($query, 'si', 'sales_invoice', $filters->flag, self::invoiceFlags($seeCost), null);
 
         return $query;
     }
@@ -369,6 +385,20 @@ final readonly class BillList
     }
 
     /** A timestamp as ISO 8601, for @/lib/dates. */
+    /**
+     * The names of a page's cashiers, in one query; none for a page whose
+     * documents name none (saved before ADR 0044).
+     *
+     * @param  list<array<string, mixed>>  $rows
+     * @return array<string, string>
+     */
+    private static function cashiers(array $rows): array
+    {
+        $ids = array_values(array_unique(array_filter(array_column($rows, 'cashier_id'), 'is_string')));
+
+        return $ids === [] ? [] : User::query()->whereIn('id', $ids)->pluck('name', 'id')->map(fn (mixed $name): string => (string) $name)->all();
+    }
+
     private static function iso(mixed $timestamp): string
     {
         return CarbonImmutable::parse((string) $timestamp)->toIso8601String();
