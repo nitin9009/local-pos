@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Accounting\ChartOfAccounts;
 use App\Accounting\PostingService;
 use App\Authorization\TenantAccess;
 use App\Business\CompanyService;
@@ -23,6 +24,7 @@ use App\Models\VoucherLine;
 use App\Settings\Gstin;
 use App\Settings\Settings;
 use App\Settings\SettingsService;
+use App\Shifts\PettyExpenseAccounts;
 use App\Tax\HsnImport;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
@@ -428,13 +430,29 @@ it('keeps the Shifts page from those who neither open nor approve shifts', funct
 it('takes only active expense accounts the software doesn’t post to itself, up to ten, at company level', function () {
     $key = fn (string $systemKey): string => rpRun($this, fn (): string => Account::query()->where('company_id', $this->company->id)->where('system_key', $systemKey)->sole()->id);
 
-    foreach (['cash', 'cost_of_goods_sold', 'cash_short_over', 'round_off'] as $refused) {
+    foreach (['cash', 'cost_of_goods_sold', 'cash_short_over', 'round_off', 'depreciation', 'discount_given'] as $refused) {
         expect(fn () => rpChoose($this, [$key($refused)]))
-            ->toThrow(InvalidArgumentException::class, 'Choose active accounts under Direct or Indirect expenses, other than those the software posts to itself.');
+            ->toThrow(InvalidArgumentException::class, 'Choose active accounts under Direct or Indirect expenses that are paid in cash, other than those the software posts to itself.');
     }
 
     rpChoose($this, [$key('stationery'), $key('rent')]);
 
     expect(rpRun($this, fn (): mixed => app(Settings::class)->get('shifts.petty_expense_accounts', $this->company)))
         ->toBe([$key('stationery'), $key('rent')]);
+});
+
+it('never offers an account nobody pays in cash, nor one the software posts to itself', function () {
+    // The list is PettyExpenseAccounts::NEVER_CASH plus ChartOfAccounts::REQUIRED (#135's staging fix).
+    expect(PettyExpenseAccounts::NEVER_CASH)->toBe(['depreciation', 'discount_given'])
+        ->and(array_diff(PettyExpenseAccounts::NEVER_CASH, array_keys(ChartOfAccounts::STARTERS)))->toBe([]);
+
+    $offered = rpRun($this, fn (): array => app(PettyExpenseAccounts::class)->eligible($this->company)->pluck('system_key')->all());
+    $expenses = collect(ChartOfAccounts::accounts())
+        ->filter(fn (array $account): bool => in_array($account[1], ['direct_expenses', 'indirect_expenses'], true))
+        ->keys();
+
+    // Every built-in expense account is offered, except those two and the software's own.
+    expect($offered)->toEqualCanonicalizing($expenses->reject(fn (string $key): bool => PettyExpenseAccounts::notPaidInCash($key))->values()->all())
+        ->and($offered)->not->toContain('depreciation', 'discount_given', 'round_off', 'stock_written_off', 'cost_of_goods_sold', 'cash_short_over')
+        ->toContain('stationery', 'rent', 'misc_expenses');
 });

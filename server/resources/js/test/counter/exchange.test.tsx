@@ -585,6 +585,45 @@ describe('an exchange at the counter', () => {
         });
     });
 
+    it('chooses no mode when the customer pays ₹2,00,000 or more, and refuses Cash at once', async () => {
+        // The return is ₹799; the new bill ₹2,00,799 leaves ₹2,00,000 to pay.
+        const context = setUp({ billPaise: 20_079_900 });
+        await exchangeForDal(context);
+        fireEvent.keyDown(window, { key: 'F9' });
+        const panel = settlePanel();
+
+        expect(within(panel).getByText('Customer pays ₹2,00,000')).toBeTruthy();
+        expect(
+            within(panel)
+                .getAllByRole<HTMLInputElement>('radio')
+                .some((radio) => radio.checked),
+        ).toBe(false);
+        expect(within(panel).queryByRole('alert')).toBeNull();
+
+        fireEvent.click(within(panel).getByLabelText('Cash'));
+        expect(within(panel).getByRole('alert').textContent).toBe(
+            'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.',
+        );
+        await act(async () => {
+            fireEvent.click(
+                within(panel).getByRole('button', { name: 'Save and print' }),
+            );
+        });
+        expect(context.tools.save).not.toHaveBeenCalled();
+    });
+
+    it('chooses Cash as usual when the customer pays ₹1,99,999.99', async () => {
+        const context = setUp({ billPaise: 20_079_899 });
+        await exchangeForDal(context);
+        fireEvent.keyDown(window, { key: 'F9' });
+        const panel = settlePanel();
+
+        expect(
+            within(panel).getByLabelText<HTMLInputElement>('Cash').checked,
+        ).toBe(true);
+        expect(within(panel).queryByRole('alert')).toBeNull();
+    });
+
     it('saves an even exchange with nothing to pay or refund', async () => {
         const context = setUp({ billPaise: 79_900 });
         await exchangeForDal(context);

@@ -713,6 +713,13 @@ describe('pay-outs and reports (S5-2)', () => {
         );
         expect(shown.textContent).toContain('₹2,699');
         expect(shown.textContent).toContain('1 cleared bill');
+        // One pay-out is listed once: no total of one move (#135's staging fix).
+        expect(
+            within(shown).getAllByText(
+                'Petty expense: Printing and stationery',
+            ),
+        ).toHaveLength(1);
+        expect(within(shown).queryByText('Total by reason')).toBeNull();
         expect(await violations()).toEqual([]);
 
         fireEvent.click(screen.getByRole('button', { name: 'Print' }));
@@ -725,6 +732,67 @@ describe('pay-outs and reports (S5-2)', () => {
             screen.getByText('Billing screen').closest('[hidden]'),
         ).toBeNull();
         print.mockRestore();
+    });
+
+    it('totals a reason under "Total by reason" only when it has more than one move', async () => {
+        const [first] = report.moves;
+        const [firstTotal] = report.move_totals;
+
+        if (first === undefined || firstTotal === undefined) {
+            throw new Error('The report fixture has a move.');
+        }
+
+        const second = {
+            ...first,
+            id: 'm-2',
+            amount_paise: 5_000,
+            note: 'Pens',
+            voucher: 'CP/26-27/00002',
+        };
+        const reportTool = vi.fn(() =>
+            Promise.resolve({
+                ...report,
+                moves: [
+                    ...report.moves,
+                    second,
+                    {
+                        ...second,
+                        id: 'm-3',
+                        reason: 'owner_drawings',
+                        account: null,
+                        voucher: 'CP/26-27/00003',
+                        note: null,
+                    },
+                ],
+                move_totals: [
+                    { ...firstTotal, out_paise: 15_000 },
+                    {
+                        reason: 'owner_drawings',
+                        account: null,
+                        in_paise: 0,
+                        out_paise: 5_000,
+                    },
+                ],
+            }),
+        );
+        gate(
+            shift({ open: openShift({ may_report: true }) }),
+            tools({ report: reportTool }),
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'X report' }));
+        await settle();
+
+        const shown = screen.getByRole('article', { name: 'X report' });
+        expect(within(shown).getByText('Total by reason')).toBeTruthy();
+        // Two petty expenses: listed twice, and totalled once at −₹150.
+        expect(
+            within(shown).getAllByText(
+                'Petty expense: Printing and stationery',
+            ),
+        ).toHaveLength(3);
+        expect(shown.textContent).toContain('₹150');
+        expect(await violations()).toEqual([]);
     });
 
     it('prints the Z report once the shift is closed', async () => {

@@ -1455,9 +1455,22 @@ function PanelFrame({
     );
 }
 
-function FieldError({ id, text }: { id: string; text: string | null }) {
+function FieldError({
+    id,
+    text,
+    live = false,
+}: {
+    id: string;
+    text: string | null;
+    /** Announced the moment it appears, not only after a save (the cash limit). */
+    live?: boolean;
+}) {
     return text === null ? null : (
-        <p id={id} className="text-sm text-destructive">
+        <p
+            id={id}
+            role={live ? 'alert' : undefined}
+            className="text-sm text-destructive"
+        >
             {text}
         </p>
     );
@@ -2063,7 +2076,12 @@ function PaymentPanel({
     const paying = exchange === undefined || (balance !== null && balance > 0);
     const refunding = exchange !== undefined && balance !== null && balance < 0;
     const even = exchange !== undefined && balance === 0;
-    const [mode, setMode] = useState(modes[0] ?? 'cash');
+    // At ₹2,00,000 or more nothing is chosen until the cashier picks a
+    // mode: Cash can't take it all (s.269ST; #135's staging fix).
+    const [chosen, setMode] = useState<string | null>(null);
+    const large = totalPaise !== null && totalPaise >= CASH_RECEIPT_LIMIT_PAISE;
+    const mode =
+        chosen ?? (large && modes[0] === 'cash' ? null : (modes[0] ?? 'cash'));
     const [buyer, setBuyer] = useState<Omit<BuyerInput, 'state_code'>>({
         name: '',
         address: '',
@@ -2089,7 +2107,9 @@ function PaymentPanel({
                       ? 0
                       : rupeesToPaise(amounts[one] ?? ''),
           }))
-        : [{ mode, paise: totalPaise }];
+        : mode === null
+          ? []
+          : [{ mode, paise: totalPaise }];
     const upiPaise =
         shares.find((share) => share.mode === 'upi')?.paise ?? null;
     const splitSum = shares.reduce((sum, share) => sum + (share.paise ?? 0), 0);
@@ -2156,6 +2176,12 @@ function PaymentPanel({
             if (refunds !== null) {
                 onSave([], buyerInput, refunds);
             }
+
+            return;
+        }
+
+        if (!split && mode === null) {
+            setError(t('Choose how the customer pays.'));
 
             return;
         }
@@ -2290,7 +2316,7 @@ function PaymentPanel({
                                 <legend className="text-sm">
                                     {t('Paid by')}
                                 </legend>
-                                {modes.map((one) => (
+                                {modes.map((one, index) => (
                                     <label
                                         key={one}
                                         className="flex items-center gap-2 text-sm"
@@ -2298,9 +2324,16 @@ function PaymentPanel({
                                         <input
                                             type="radio"
                                             name={`${id}-mode`}
-                                            autoFocus={one === mode}
+                                            autoFocus={
+                                                mode === null
+                                                    ? index === 0
+                                                    : one === mode
+                                            }
                                             checked={one === mode}
-                                            onChange={() => setMode(one)}
+                                            onChange={() => {
+                                                setMode(one);
+                                                setError(null);
+                                            }}
                                         />
                                         {modeLabels[one] ?? one}
                                     </label>
@@ -2483,7 +2516,11 @@ function PaymentPanel({
                         onChange={setBuyer}
                     />
                 )}
-                <FieldError id={`${id}-error`} text={shown} />
+                <FieldError
+                    id={`${id}-error`}
+                    text={shown}
+                    live={shown !== null && shown === cashLimit}
+                />
                 {saving && (
                     <p role="status" className="text-sm">
                         {t('Saving…')}

@@ -784,7 +784,17 @@ describe('BillingScreen', () => {
         });
         fireEvent.keyDown(context.scan, { key: 'F9' });
 
-        expect(screen.getByText(refusal)).toBeTruthy();
+        // At ₹2,00,000 the panel opens with no mode chosen, and no refusal yet.
+        const radios = screen.getAllByRole<HTMLInputElement>('radio');
+        expect(radios.some((radio) => radio.checked)).toBe(false);
+        expect(screen.queryByText(refusal)).toBeNull();
+        await saveAndPrint();
+        expect(screen.getByText('Choose how the customer pays.')).toBeTruthy();
+        expect(context.save).not.toHaveBeenCalled();
+
+        // Choosing Cash refuses at once, announced, before any save.
+        fireEvent.click(screen.getByRole('radio', { name: 'Cash' }));
+        expect(screen.getByRole('alert').textContent).toBe(refusal);
         await saveAndPrint();
         expect(context.save).not.toHaveBeenCalled();
 
@@ -796,7 +806,7 @@ describe('BillingScreen', () => {
         fireEvent.change(screen.getByLabelText('Cash (₹)'), {
             target: { value: '2,00,000' },
         });
-        expect(screen.getByText(refusal)).toBeTruthy();
+        expect(screen.getByRole('alert').textContent).toBe(refusal);
 
         fireEvent.change(screen.getByLabelText('Cash (₹)'), {
             target: { value: '1,99,999' },
@@ -805,6 +815,26 @@ describe('BillingScreen', () => {
             target: { value: '1' },
         });
         expect(screen.queryByText(refusal)).toBeNull();
+    });
+
+    it('chooses Cash as usual for a bill of ₹1,99,999', async () => {
+        const context = setUp();
+        await scan(context.scan, '8901234567890');
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 19_999_900),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(
+            screen.getByRole<HTMLInputElement>('radio', { name: 'Cash' })
+                .checked,
+        ).toBe(true);
+        expect(screen.queryByRole('alert')).toBeNull();
+        await saveAndPrint();
+        expect(context.save.mock.calls[0]?.[0].payments).toEqual([
+            { mode: 'cash', amount_paise: 19_999_900, tendered_paise: null },
+        ]);
     });
 
     it('brings back a bill kept before a reload, and forgets it once saved', async () => {
