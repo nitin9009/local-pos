@@ -49,12 +49,16 @@ import type {
     Till,
 } from './types';
 
+/** Where a bill is supplied, and whether that is another state (IGST). */
+type PlaceOfSupply = { code: string; name: string; interState: boolean };
+
 type Panel =
     | 'quantity'
     | 'pack'
     | 'lineDiscount'
     | 'billDiscount'
     | 'remove'
+    | 'clear'
     | 'payment'
     | 'customer'
     | 'receipt';
@@ -146,6 +150,10 @@ export function BillingScreen({
     const [buyerErrors, setBuyerErrors] = useState<Record<string, string>>({});
     // Never kept with the open bill: chosen again after a reload.
     const [customer, setCustomer] = useState<CounterCustomer | null>(null);
+    // The buyer's state typed for Rule 46(f), '' until chosen: the place of
+    // supply for a buyer not registered (IGST Act s.10(1)(ca)), so the
+    // preview asks with it. Never kept with the open bill.
+    const [buyerState, setBuyerState] = useState('');
     const [scanText, setScanText] = useState('');
     const [matches, setMatches] = useState<CounterMatch[] | null>(null);
     const [activeMatch, setActiveMatch] = useState(0);
@@ -170,6 +178,9 @@ export function BillingScreen({
         (one) => one !== 'credit' || customer !== null,
     );
     const modes = payModes.length > 0 ? payModes : ['cash'];
+    // A customer chosen where Credit isn't a payment mode (Settings).
+    const creditOff =
+        customer !== null && !till.payment_modes.includes('credit');
 
     const modeLabels: Record<string, string> = {
         cash: t('Cash'),
@@ -203,7 +214,13 @@ export function BillingScreen({
         setUpdating(true);
         const keys = lines.map((line) => line.key);
         preview(
-            previewRequest(lines, billDiscount, mine, customer?.id ?? null),
+            previewRequest(
+                lines,
+                billDiscount,
+                mine,
+                customer?.id ?? null,
+                buyerState,
+            ),
         ).then(
             (answer) => {
                 if (answer.seq !== seq.current) {
@@ -240,7 +257,7 @@ export function BillingScreen({
                 setUnreachable(true);
             },
         );
-    }, [lines, billDiscount, customer, preview]);
+    }, [lines, billDiscount, customer, buyerState, preview]);
 
     // The open bill is kept as it changes, so a reload finds it again.
     useEffect(() => {
@@ -294,6 +311,7 @@ export function BillingScreen({
                 setSelected(-1);
                 setBillDiscount(null);
                 setCustomer(null);
+                setBuyerState('');
                 setBillId(uuid7());
                 setMessage(null);
                 setPanel('receipt');
@@ -413,6 +431,22 @@ export function BillingScreen({
 
     const current = selected >= 0 ? lines[selected] : undefined;
 
+    // An open bill emptied, unsaved: its lines, customer and payment go, and
+    // the next one starts with a new UUID.
+    const clearBill = () => {
+        keeper?.clear();
+        setLines([]);
+        setSelected(-1);
+        setBillDiscount(null);
+        setCustomer(null);
+        setBuyerState('');
+        setPaymentRefusal(null);
+        setBuyerErrors({});
+        setBillId(uuid7());
+        focusScan();
+        setMessage(t('The bill was cleared.'));
+    };
+
     const openForLine = useCallback(
         (wanted: Panel) => {
             if (current === undefined) {
@@ -434,8 +468,13 @@ export function BillingScreen({
         const onKey = (event: KeyboardEvent) => {
             const action = counterAction(event);
 
-            if (action === null || action === 'removeLine') {
-                // Delete acts only in the list of lines (its own handler).
+            if (
+                action === null ||
+                action === 'removeLine' ||
+                action === 'clearBill'
+            ) {
+                // Delete and Shift+Delete act only in the list of lines (its
+                // own handler).
                 return;
             }
 
@@ -522,7 +561,14 @@ export function BillingScreen({
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             event.preventDefault();
             moveSelection(event.key === 'ArrowDown' ? 1 : -1);
-        } else if (event.key === 'Delete' && current !== undefined) {
+        } else if (counterAction(event.nativeEvent) === 'clearBill') {
+            event.preventDefault();
+            setMatches(null);
+            setPanel('clear');
+        } else if (
+            counterAction(event.nativeEvent) === 'removeLine' &&
+            current !== undefined
+        ) {
             event.preventDefault();
             setPanel('remove');
         }
@@ -682,7 +728,10 @@ export function BillingScreen({
                                 >
                                     {figures !== undefined
                                         ? `₹${formatRupees(figures.total_paise)}`
-                                        : t('updating…')}
+                                        : // A line never worked out (refused, or
+                                          // the server unreachable) shows its
+                                          // reason, not "updating…".
+                                          updating && t('updating…')}
                                 </span>
                                 <span className="text-muted-foreground">
                                     {formatQuantity(
@@ -758,8 +807,10 @@ export function BillingScreen({
                             <button
                                 type="button"
                                 className={button}
+                                aria-label={t('Remove the customer')}
                                 onClick={() => {
                                     setCustomer(null);
+                                    setBuyerState('');
                                     focusScan();
                                 }}
                             >
@@ -870,8 +921,48 @@ export function BillingScreen({
                             )}
                         </p>
                     )}
+                    {(lines.length > 0 || customer !== null) && (
+                        <button
+                            type="button"
+                            className={cn(button, 'mt-3 w-full')}
+                            aria-keyshortcuts="Shift+Delete"
+                            onClick={() => {
+                                setMatches(null);
+                                setPanel('clear');
+                            }}
+                        >
+                            {t('Clear the bill')}
+                        </button>
+                    )}
                 </section>
 
+                {panel === 'clear' &&
+                    (lines.length > 0 || customer !== null) && (
+                        <PanelFrame title={t('Clear this bill?')}>
+                            <p className="mb-2 text-sm">
+                                {t(
+                                    'Its items, customer and payment go. Nothing is saved or printed.',
+                                )}
+                            </p>
+                            <div className="flex gap-2">
+                                <button
+                                    type="button"
+                                    autoFocus
+                                    className={primary}
+                                    onClick={clearBill}
+                                >
+                                    {t('Clear the bill')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className={button}
+                                    onClick={focusScan}
+                                >
+                                    {t('Keep it')}
+                                </button>
+                            </div>
+                        </PanelFrame>
+                    )}
                 {panel === 'quantity' && current !== undefined && (
                     <QuantityPanel
                         line={current}
@@ -955,6 +1046,7 @@ export function BillingScreen({
                         findCustomers={findCustomers}
                         onChoose={(chosen) => {
                             setCustomer(chosen);
+                            setBuyerState('');
                             focusScan();
                         }}
                         onCancel={focusScan}
@@ -965,17 +1057,28 @@ export function BillingScreen({
                         totalPaise={
                             updating ? null : (bill?.totals.total_paise ?? null)
                         }
+                        // From the last good total, so the fields stay while
+                        // a change of state is worked out.
                         buyerNeeded={
-                            !updating &&
-                            bill !== null &&
-                            bill.totals.total_paise >=
+                            good !== null &&
+                            good.totals.total_paise >=
                                 till.buyer_details_from_paise &&
                             (customer === null || customer.gstin === null)
                         }
                         customer={customer}
                         states={till.states}
-                        placeOfSupply={bill?.place_of_supply ?? null}
-                        homeState={till.receipt.state_code}
+                        placeOfSupply={
+                            updating || bill === null
+                                ? null
+                                : {
+                                      ...bill.place_of_supply,
+                                      interState: bill.inter_state,
+                                  }
+                        }
+                        levy={till.receipt.intra_state_levy}
+                        buyerState={buyerState}
+                        onBuyerState={setBuyerState}
+                        creditOff={creditOff}
                         buyerErrors={buyerErrors}
                         refused={refused}
                         modes={modes}
@@ -990,6 +1093,7 @@ export function BillingScreen({
                         onCancel={() => {
                             setPaymentRefusal(null);
                             setBuyerErrors({});
+                            setBuyerState('');
                             focusScan();
                         }}
                     />
@@ -1503,22 +1607,30 @@ function CustomerPanel({
  * Rule 46(f)'s buyer details (ADR 0035 §13): typed on a bill of ₹50,000 or
  * more to a buyer without a GSTIN, and kept on the invoice only. With a
  * customer chosen, the name is theirs, and an address typed here replaces
- * theirs on this bill.
+ * theirs on this bill. The state starts blank, never the shop's: it is the
+ * place of supply (IGST Act s.10(1)(ca), ADR 0035 §15), shown as it changes.
  */
 function BuyerFields({
     customer,
     states,
     placeOfSupply,
+    levy,
     buyer,
+    buyerState,
+    onBuyerState,
     errors,
     onChange,
 }: {
     customer: CounterCustomer | null;
     states: { code: string; name: string }[];
-    placeOfSupply: { code: string; name: string } | null;
-    buyer: BuyerInput;
+    /** Null while the bill is worked out again. */
+    placeOfSupply: PlaceOfSupply | null;
+    levy: string;
+    buyer: Omit<BuyerInput, 'state_code'>;
+    buyerState: string;
+    onBuyerState: (code: string) => void;
     errors: Record<string, string>;
-    onChange: (buyer: BuyerInput) => void;
+    onChange: (buyer: Omit<BuyerInput, 'state_code'>) => void;
 }) {
     const { t } = useUiText();
     const id = useId();
@@ -1612,13 +1724,21 @@ function BuyerFields({
                 id={`${id}-state`}
                 name="buyer.state_code"
                 className={field}
-                value={buyer.state_code}
+                value={buyerState}
                 aria-invalid={described('state_code') !== undefined}
-                aria-describedby={described('state_code')}
-                onChange={(event) =>
-                    onChange({ ...buyer, state_code: event.target.value })
-                }
+                aria-describedby={[described('state_code'), `${id}-place`]
+                    .filter((one) => one !== undefined)
+                    .join(' ')}
+                onChange={(event) => onBuyerState(event.target.value)}
             >
+                <option value="">
+                    {customer === null
+                        ? t('Choose the buyer’s state')
+                        : t('The customer’s state: :name (:code)', {
+                              name: customer.state.name,
+                              code: customer.state.code,
+                          })}
+                </option>
                 {states.map((state) => (
                     <option key={state.code} value={state.code}>
                         {t(':name (:code)', {
@@ -1632,22 +1752,34 @@ function BuyerFields({
                 id={`${id}-state_code-error`}
                 text={errors['buyer.state_code'] ?? null}
             />
-            {placeOfSupply !== null && (
-                <p className="text-xs text-muted-foreground">
-                    {customer === null
+            <p
+                id={`${id}-place`}
+                role="status"
+                className="text-xs text-muted-foreground"
+            >
+                {customer === null && buyerState === ''
+                    ? t(
+                          'The place of supply is the buyer’s state, once chosen.',
+                      )
+                    : placeOfSupply === null
+                      ? t('Place of supply: updating…')
+                      : placeOfSupply.interState
                         ? t(
-                              'Place of supply: :name (:code), where the goods are handed over.',
+                              'Place of supply: :name (:code), another state, so IGST.',
                               {
                                   name: placeOfSupply.name,
                                   code: placeOfSupply.code,
                               },
                           )
-                        : t('Place of supply: :name (:code).', {
-                              name: placeOfSupply.name,
-                              code: placeOfSupply.code,
-                          })}
-                </p>
-            )}
+                        : t(
+                              'Place of supply: :name (:code), this shop’s state, so CGST and :levy.',
+                              {
+                                  name: placeOfSupply.name,
+                                  code: placeOfSupply.code,
+                                  levy,
+                              },
+                          )}
+            </p>
         </fieldset>
     );
 }
@@ -1658,7 +1790,10 @@ function PaymentPanel({
     customer,
     states,
     placeOfSupply,
-    homeState,
+    levy,
+    buyerState,
+    onBuyerState,
+    creditOff,
     buyerErrors,
     refused,
     modes,
@@ -1675,9 +1810,15 @@ function PaymentPanel({
     buyerNeeded: boolean;
     customer: CounterCustomer | null;
     states: { code: string; name: string }[];
-    placeOfSupply: { code: string; name: string } | null;
-    /** The shop's state: the buyer's state until another is chosen. */
-    homeState: string;
+    /** Null while the bill is worked out again. */
+    placeOfSupply: PlaceOfSupply | null;
+    /** SGST or UTGST, for the shop's own state. */
+    levy: string;
+    /** The buyer's state, '' until chosen: the preview asks with it. */
+    buyerState: string;
+    onBuyerState: (code: string) => void;
+    /** A customer is chosen, but Credit isn't a mode at this counter. */
+    creditOff: boolean;
     buyerErrors: Record<string, string>;
     refused: boolean;
     modes: string[];
@@ -1693,11 +1834,10 @@ function PaymentPanel({
     const { t } = useUiText();
     const id = useId();
     const [mode, setMode] = useState(modes[0] ?? 'cash');
-    const [buyer, setBuyer] = useState<BuyerInput>({
+    const [buyer, setBuyer] = useState<Omit<BuyerInput, 'state_code'>>({
         name: '',
         address: '',
         delivery_address: '',
-        state_code: homeState,
     });
     const [split, setSplit] = useState(false);
     const [amounts, setAmounts] = useState<Record<string, string>>({});
@@ -1813,7 +1953,7 @@ function PaymentPanel({
                     amount_paise: share.paise ?? 0,
                     tendered_paise: cash ? receivedPaise : null,
                 })),
-            buyerNeeded ? buyer : null,
+            buyerNeeded ? { ...buyer, state_code: buyerState } : null,
         );
     };
 
@@ -1848,6 +1988,11 @@ function PaymentPanel({
                             </label>
                         ))}
                     </fieldset>
+                )}
+                {creditOff && (
+                    <p className="text-sm text-muted-foreground">
+                        {t('Credit isn’t turned on for this counter.')}
+                    </p>
                 )}
                 {modes.length > 1 && (
                     <label className="flex items-center gap-2 text-sm">
@@ -1990,6 +2135,9 @@ function PaymentPanel({
                         customer={customer}
                         states={states}
                         placeOfSupply={placeOfSupply}
+                        levy={levy}
+                        buyerState={buyerState}
+                        onBuyerState={onBuyerState}
                         buyer={buyer}
                         errors={buyerErrors}
                         onChange={setBuyer}

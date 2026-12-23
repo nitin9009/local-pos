@@ -31,8 +31,10 @@ use LogicException;
  *
  *  - the counter, branch and company must be active, and a financial year
  *    must cover the bill's date;
- *  - the customer must be an active customer; the place of supply is
- *    theirs (ADR 0029), or the company's own state with no customer;
+ *  - the customer must be an active customer. The place of supply is a
+ *    registered buyer's state; for anyone else, the state recorded on the
+ *    bill (IGST Act s.10(1)(ca), ADR 0035 §15): the buyer's state typed for
+ *    Rule 46(f), else the customer's (ADR 0029), else the company's own;
  *  - a bill to a registered buyer is refused while e-invoicing applies to
  *    the business (ADR 0026), until IRNs come in Phase 5;
  *  - every item, variant and pack must be for sale, every quantity fit its
@@ -42,9 +44,10 @@ use LogicException;
  *    line beside taxable ones (ADR 0035 §10), and every line's HSN code
  *    has the digits HsnRule asks for, for any buyer above ₹5 crore of
  *    aggregate turnover (ADR 0035 §13);
- *  - a typed buyer's state is a GST state. Rule 46(f)'s details on a
- *    bill of ₹50,000 or more are asked for by the save only
- *    (requireBuyerDetails()), since the preview has no buyer yet;
+ *  - a typed buyer's state is one a company may have (not legacy, not
+ *    Foreign Country). Rule 46(f)'s details on a bill of ₹50,000 or more
+ *    are asked for by the save only (requireBuyerDetails()): the preview
+ *    carries only the buyer's state, for the place of supply;
  *  - each line's own discount plus its share of the bill's, as a part of
  *    its gross, and the bill's discounts as a whole, stay within the
  *    biller's limit. A shared discount may round up to the paisa.
@@ -116,8 +119,8 @@ final class InvoiceBuilder
         if ($stateCode !== null) {
             $state = GstState::query()->find($stateCode);
 
-            if ($state === null || $state->legacy) {
-                $refusals->add('buyer.state_code', __('Choose the buyer\'s state from the list.'));
+            if ($state === null || $state->legacy || $state->place_of_supply_only) {
+                $refusals->add('buyer.state_code', __('Choose the buyer’s state from the list.'));
             }
         }
 
@@ -191,8 +194,8 @@ final class InvoiceBuilder
 
             if (! HsnRule::enough($item->hsn_code, $hsnDigits)) {
                 $refusals->add("{$field}.variant_id", $turnover !== null && $turnover > HsnRule::TURNOVER_PAISE
-                    ? __('This business\'s turnover is above ₹5 crore, so every item needs an HSN code of at least :digits digits. Set it on the item.', ['digits' => $hsnDigits])
-                    : __('A bill to a GST-registered buyer needs each item\'s HSN code, at least :digits digits. Set it on the item.', ['digits' => $hsnDigits]));
+                    ? __('This business’s turnover is above ₹5 crore, so every item needs an HSN code of at least :digits digits. Set it on the item.', ['digits' => $hsnDigits])
+                    : __('A bill to a GST-registered buyer needs each item’s HSN code, at least :digits digits. Set it on the item.', ['digits' => $hsnDigits]));
 
                 continue;
             }
@@ -242,7 +245,12 @@ final class InvoiceBuilder
         }
 
         $yearId = $year->id;
-        $placeOfSupply = $party !== null ? $party->state_code : $company->state_code;
+        // s.10(1)(ca): for a buyer not registered, the state recorded on the
+        // invoice. A registered buyer's stays theirs; whether goods handed
+        // over at the counter make it the shop's (s.10(1)(a)) is for the CA.
+        $placeOfSupply = $party?->gstin !== null
+            ? $party->state_code
+            : ($stateCode ?? $party->state_code ?? $company->state_code);
         $interState = $placeOfSupply !== $company->state_code;
         $rounding = (string) $this->settings->get('billing.rounding', $counter);
         $tax = InvoiceMath::calculate(array_values($inputs), $interState, $request->billDiscount, $rounding);
@@ -294,11 +302,11 @@ final class InvoiceBuilder
         $refusals = new Refusals;
 
         if ($draft->buyerName() === null) {
-            $refusals->add('buyer.name', __('A bill of ₹50,000 or more needs the buyer\'s name.'));
+            $refusals->add('buyer.name', __('A bill of ₹50,000 or more needs the buyer’s name.'));
         }
 
         if ($draft->buyerAddress() === null) {
-            $refusals->add('buyer.address', __('A bill of ₹50,000 or more needs the buyer\'s address.'));
+            $refusals->add('buyer.address', __('A bill of ₹50,000 or more needs the buyer’s address.'));
         }
 
         if ($draft->buyer?->deliveryAddress === null) {
@@ -306,7 +314,7 @@ final class InvoiceBuilder
         }
 
         if ($draft->buyerStateCode() === null) {
-            $refusals->add('buyer.state_code', __('A bill of ₹50,000 or more needs the buyer\'s state.'));
+            $refusals->add('buyer.state_code', __('A bill of ₹50,000 or more needs the buyer’s state.'));
         }
 
         $refusals->throwIfAny();

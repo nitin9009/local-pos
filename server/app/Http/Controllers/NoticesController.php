@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Authorization\TenantAccess;
 use App\Models\Notice;
+use App\Models\Party;
 use App\Models\User;
 use App\Notices\Notices;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -27,15 +28,25 @@ final class NoticesController extends Controller
     public function index(#[CurrentUser] User $user): Response
     {
         $membership = $this->access->membership($user);
+        $latest = $membership === null ? [] : $this->notices->latest($membership);
+        // A notice names a customer by ID only: their name, as it is now
+        // (anonymised included), is looked up for those notices, in one query.
+        $partyIds = array_values(array_unique(array_filter(array_map(
+            fn (Notice $notice): ?string => $notice->kind === Notices::SALES_OVER_CREDIT_LIMIT && is_string($notice->data['party_id'] ?? null) ? $notice->data['party_id'] : null,
+            $latest,
+        ))));
+        $parties = $partyIds === [] ? collect() : Party::query()->whereKey($partyIds)->pluck('name', 'id');
 
         return Inertia::render('notices/index', [
-            'notices' => $membership === null ? [] : array_map(fn (Notice $notice): array => [
+            'notices' => array_map(fn (Notice $notice): array => [
                 'id' => $notice->id,
                 'kind' => $notice->kind,
-                'data' => $notice->data,
+                'data' => $notice->kind === Notices::SALES_OVER_CREDIT_LIMIT
+                    ? [...$notice->data, 'party' => $parties[$notice->data['party_id'] ?? ''] ?? null]
+                    : $notice->data,
                 'read' => $notice->read_at !== null,
                 'created_at' => $notice->created_at->toIso8601String(),
-            ], $this->notices->latest($membership)),
+            ], $latest),
         ]);
     }
 

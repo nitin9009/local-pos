@@ -59,7 +59,8 @@ From S3 on (Nitin, 22 Dec 2026):
 | Signatory name | Done: #126 (ADR 0035 §11) |
 | Band warning | Done: #127 (ADR 0030 amendment of 22 Dec 2026) |
 | W2a-1 | Done: #128 (ADR 0035 §13): saving, numbering, posting, payments with the UPI QR, receipts |
-| W2a-2 | In review (ADR 0035 §14): the customer picker, credit limits, the B2B rules, HSN length, Rule 46(f), the A4 and A5 copies |
+| W2a-2 | Done: #129 (ADR 0035 §14): the customer picker, credit limits, the B2B rules, HSN length, Rule 46(f), the A4 and A5 copies |
+| W2a-2 staging findings | In review (ADR 0035 §15): the A5 copy's width, the place of supply by the recorded state, Clear the bill, the over-credit-limit notice |
 | S4 | After W2a |
 | S5 | Not started |
 | S6 | Done: #110 (ADR 0038) |

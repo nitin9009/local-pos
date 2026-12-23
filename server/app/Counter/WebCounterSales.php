@@ -121,6 +121,13 @@ final class WebCounterSales
             ->value('balance');
         $available = max($party->credit_limit_paise - $balance, 0);
 
+        if ($credit > $available && $available === 0) {
+            throw FieldErrors::of('payments', (string) __(':name has no credit left (limit ₹:limit). Take the payment by another mode.', [
+                'name' => $party->name,
+                'limit' => Rupees::shown($party->credit_limit_paise),
+            ]));
+        }
+
         if ($credit > $available) {
             throw FieldErrors::of('payments', (string) __('This bill takes :name over their credit limit of ₹:limit: ₹:available is left. Take the rest by another mode.', [
                 'name' => $party->name,

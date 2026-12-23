@@ -1510,6 +1510,59 @@
                 "round_off": -20,
                 "total": 16900
             }
+        },
+        {
+            "name": "Rule 46(f), a buyer not registered whose recorded state is another (IGST Act s.10(1)(ca)): 63 shirts at ₹799 including tax, slab 5% up to ₹2,500, IGST",
+            "inter_state": true,
+            "rounding": "1.00",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "quantity": "63",
+                    "factor": "1",
+                    "price": 79900,
+                    "includes_tax": true,
+                    "terms": {
+                        "rate": "5",
+                        "cess": "0",
+                        "slab_threshold": 250000,
+                        "rate_above": "18"
+                    },
+                    "discount": null,
+                    "tax_kind": "taxable"
+                }
+            ],
+            "expect": {
+                "lines": [
+                    {
+                        "gross": 5033700,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 4794000,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 239700,
+                        "cess": 0,
+                        "total": 5033700,
+                        "tax_kind": "taxable"
+                    }
+                ],
+                "gross": 5033700,
+                "discount": 0,
+                "taxable": 4794000,
+                "exempt": 0,
+                "nil_rated": 0,
+                "non_gst": 0,
+                "cgst": 0,
+                "sgst": 0,
+                "igst": 239700,
+                "cess": 0,
+                "before_rounding": 5033700,
+                "round_off": 0,
+                "total": 5033700
+            }
         }
     ]
 }

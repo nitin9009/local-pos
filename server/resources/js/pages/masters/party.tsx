@@ -779,7 +779,7 @@ function PartyForm({
                         <p className="text-sm text-muted-foreground">
                             {canManageWholeBusiness
                                 ? t(
-                                      'Stored now; billing checks them from a later update.',
+                                      'Billing checks the credit limit. Credit days are checked from a later update.',
                                   )
                                 : t(
                                       'Changing credit needs “Add and change customers and suppliers” for the whole business.',

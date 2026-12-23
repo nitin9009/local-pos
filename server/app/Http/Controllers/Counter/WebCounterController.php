@@ -318,7 +318,7 @@ final class WebCounterController extends Controller
             // Rule 46(f): from this total, a buyer without a GSTIN is named.
             'buyer_details_from_paise' => InvoiceBuilder::BUYER_DETAILS_FROM_PAISE,
             // The states a buyer may be from (not legacy codes).
-            'states' => GstState::query()->where('legacy', false)->orderBy('code')->get(['code', 'name'])
+            'states' => GstState::query()->forCompanies()->orderBy('code')->get(['code', 'name'])
                 ->map(fn (GstState $one): array => ['code' => $one->code, 'name' => $one->name])->values()->all(),
             'today' => TaxRates::today()->toDateString(),
         ];

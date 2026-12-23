@@ -12,6 +12,7 @@ import { index as noticesIndex, read, readAll } from '@/routes/notices';
 import { index as peopleIndex } from '@/routes/people';
 import { index as supportAccessIndex } from '@/routes/support-access';
 import { formatCalendarDate, formatDateTime, formatMonth } from '@/lib/dates';
+import { formatRupees } from '@/lib/money';
 
 type Notice = {
     id: string;
@@ -315,6 +316,31 @@ function NoticeText({ notice }: { notice: Notice }) {
                         ),
                     },
                 )}
+            </p>
+        );
+    }
+
+    if (notice.kind === 'sales.over_credit_limit') {
+        const over = formatRupees(Number(notice.data.over_paise ?? 0));
+        const number = String(notice.data.number ?? '');
+        const company = String(notice.data.company ?? '');
+
+        return (
+            <p className="text-sm">
+                {notice.data.party === null || notice.data.party === undefined
+                    ? t(
+                          'Bill :number of :company took its customer ₹:over over their credit limit.',
+                          { number, company, over },
+                      )
+                    : t(
+                          'Bill :number of :company took :customer ₹:over over their credit limit.',
+                          {
+                              number,
+                              company,
+                              over,
+                              customer: String(notice.data.party),
+                          },
+                      )}
             </p>
         );
     }

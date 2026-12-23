@@ -50,6 +50,8 @@ describe('the key map', () => {
         expect(press('F8', { shiftKey: true })).toBe('billDiscount');
         expect(press('F9')).toBe('payment');
         expect(press('Escape', { shiftKey: true })).toBe('close');
+        expect(press('Delete')).toBe('removeLine');
+        expect(press('Delete', { shiftKey: true })).toBe('clearBill');
         expect(press('F2', { shiftKey: true })).toBe('hold');
         expect(press('F9', { shiftKey: true })).toBe('recall');
         expect(press('F5')).toBeNull();
@@ -202,6 +204,10 @@ describe('keeping and saving a bill (W2a)', () => {
             seq: 3,
             party_id: 'p-1',
             buyer: null,
+        });
+        // The buyer's state alone, for the place of supply.
+        expect(previewRequest([line], null, 4, null, '24').buyer).toEqual({
+            state_code: '24',
         });
     });
 });

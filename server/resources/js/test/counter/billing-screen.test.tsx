@@ -405,6 +405,106 @@ describe('BillingScreen', () => {
         expect(document.activeElement).toBe(box);
     });
 
+    it('clears an open bill with its customer after asking, by its button or Shift+Delete in the list', async () => {
+        const context = setUp();
+        await scan(context.scan, '8901234567890');
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 10_000),
+            errors: null,
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98123 45621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+        // Its own name, apart from a line's "Remove".
+        expect(
+            screen.getByRole('button', { name: 'Remove the customer' }),
+        ).toBeTruthy();
+
+        // Shift+Delete in the scan box is the browser's (cut): only the list.
+        fireEvent.keyDown(context.scan, { key: 'Delete', shiftKey: true });
+        expect(
+            screen.queryByRole('heading', { name: 'Clear this bill?' }),
+        ).toBeNull();
+        const lines = screen.getByRole('listbox', {
+            name: 'Lines of the bill',
+        });
+        lines.focus();
+        fireEvent.keyDown(lines, { key: 'Delete', shiftKey: true });
+        expect(
+            screen.getByRole('heading', { name: 'Clear this bill?' }),
+        ).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+        expect(screen.getByText('Herbal shampoo')).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Clear the bill' }));
+        await act(async () => {
+            fireEvent.click(
+                within(
+                    screen
+                        .getByRole('heading', { name: 'Clear this bill?' })
+                        .closest('section') as HTMLElement,
+                ).getByRole('button', { name: 'Clear the bill' }),
+            );
+        });
+
+        expect(
+            screen.getByText('No items yet. Scan the first one.'),
+        ).toBeTruthy();
+        expect(screen.getByText('Walk-in customer')).toBeTruthy();
+        expect(screen.getByText('The bill was cleared.')).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'Clear the bill' }),
+        ).toBeNull();
+        expect(document.activeElement).toBe(context.scan);
+
+        // The next bill is a new one, with a new UUID.
+        await scan(context.scan, '8901234567890');
+        const latest = context.calls.at(-1);
+        await latest?.answer({
+            bill: billFor(latest.request, 10_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+        await saveAndPrint();
+        expect(context.save).toHaveBeenCalledTimes(1);
+        expect(context.save.mock.calls[0]?.[0].party_id).toBeNull();
+    });
+
+    it('says Credit isn’t turned on when a customer is chosen at a counter without it', async () => {
+        const context = setUp();
+        await scan(context.scan, '8901234567890');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98123 45621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+        const latest = context.calls.at(-1);
+        await latest?.answer({
+            bill: billFor(latest.request, 10_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(
+            screen.queryByRole('radio', { name: 'Credit (pay later)' }),
+        ).toBeNull();
+        expect(
+            screen.getByText('Credit isn’t turned on for this counter.'),
+        ).toBeTruthy();
+    });
+
     it('changes the quantity with F4 and closes a panel with Esc', async () => {
         const { calls, scan: box } = setUp();
         await scan(box, '8901234567890');
@@ -445,6 +545,8 @@ describe('BillingScreen', () => {
             screen.getByRole('listbox', { name: 'Lines of the bill' }),
         ).getByRole('option');
         expect(line.textContent).toContain('above your limit of 5%');
+        // A line never worked out shows its reason, not "updating…".
+        expect(line.textContent).not.toContain('updating…');
         expect(
             screen.getByText('1 line needs attention: see it in the list.'),
         ).toBeTruthy();
@@ -963,13 +1065,15 @@ describe('BillingScreen', () => {
         ).toBeTruthy();
     });
 
-    it('asks for the buyer’s details on a bill of ₹50,000 or more, and shows what the save refuses by its field', async () => {
+    it('asks for the buyer’s details on a bill of ₹50,000 or more, with the state blank until chosen, and shows what the save refuses by its field', async () => {
         const context = setUp(undefined, {
             save: async () => ({
                 invoice: null,
                 errors: {
                     'buyer.delivery_address':
                         'A bill of ₹50,000 or more needs the delivery address.',
+                    'buyer.state_code':
+                        'A bill of ₹50,000 or more needs the buyer’s state.',
                 },
             }),
         });
@@ -983,19 +1087,24 @@ describe('BillingScreen', () => {
         expect(
             screen.getByRole('group', { name: 'Buyer’s details' }),
         ).toBeTruthy();
+        // Never the shop's state: blank until the cashier chooses.
+        const state = screen.getByLabelText<HTMLSelectElement>('Buyer’s state');
+        expect(state.value).toBe('');
+        expect(state.selectedOptions[0]?.textContent).toBe(
+            'Choose the buyer’s state',
+        );
         expect(
             screen.getByText(
-                'Place of supply: Maharashtra (27), where the goods are handed over.',
+                'The place of supply is the buyer’s state, once chosen.',
             ),
         ).toBeTruthy();
+        expect(context.calls[0]?.request.buyer).toBeNull();
+
         fireEvent.change(screen.getByLabelText('Buyer’s name'), {
             target: { value: 'R. Kumar' },
         });
         fireEvent.change(screen.getByLabelText('Buyer’s address'), {
             target: { value: '7 Station Road, Pune' },
-        });
-        fireEvent.change(screen.getByLabelText('Buyer’s state'), {
-            target: { value: '24' },
         });
         await saveAndPrint();
 
@@ -1003,7 +1112,7 @@ describe('BillingScreen', () => {
             name: 'R. Kumar',
             address: '7 Station Road, Pune',
             delivery_address: '',
-            state_code: '24',
+            state_code: '',
         });
         expect(
             screen
@@ -1015,7 +1124,44 @@ describe('BillingScreen', () => {
                 'A bill of ₹50,000 or more needs the delivery address.',
             ),
         ).toBeTruthy();
+        expect(state.getAttribute('aria-invalid')).toBe('true');
+        expect(
+            screen.getByText(
+                'A bill of ₹50,000 or more needs the buyer’s state.',
+            ),
+        ).toBeTruthy();
         expect(context.print).not.toHaveBeenCalled();
+
+        // Choosing a state asks for the bill again with it (IGST Act
+        // s.10(1)(ca)); the fields stay while it is worked out.
+        fireEvent.change(state, { target: { value: '24' } });
+        expect(context.calls[1]?.request.buyer).toEqual({ state_code: '24' });
+        expect(screen.getByText('Place of supply: updating…')).toBeTruthy();
+        expect(screen.getByLabelText('Buyer’s name')).toBeTruthy();
+        await context.calls[1]?.answer({
+            bill: {
+                ...billFor(context.calls[1].request, 6_000_000),
+                place_of_supply: { code: '24', name: 'Gujarat' },
+                inter_state: true,
+            },
+            errors: null,
+        });
+        expect(
+            screen.getByText(
+                'Place of supply: Gujarat (24), another state, so IGST.',
+            ),
+        ).toBeTruthy();
+
+        fireEvent.change(state, { target: { value: '27' } });
+        await context.calls[2]?.answer({
+            bill: billFor(context.calls[2].request, 6_000_000),
+            errors: null,
+        });
+        expect(
+            screen.getByText(
+                'Place of supply: Maharashtra (27), this shop’s state, so CGST and SGST.',
+            ),
+        ).toBeTruthy();
     });
 
     it('has no accessibility violations with a line and the payment open', async () => {

@@ -525,6 +525,17 @@ final readonly class PostingService
 
             $this->writeFlags($voucher, $flags);
 
+            if ($over !== null) {
+                // Those who approve sales beyond a cashier's limits at the
+                // branch hear of it; the customer goes by ID, never by name.
+                $this->notices->toHoldersAt(Notices::SALES_OVER_CREDIT_LIMIT, 'sales.approve', $branch, [
+                    'number' => $stored->number,
+                    'company' => $locked->name,
+                    'party_id' => $stored->party_id,
+                    'over_paise' => $over,
+                ]);
+            }
+
             if ($voucher->reported_late) {
                 $this->notices->toOwnerAndAccountants(Notices::SALES_REPORTED_LATE, [
                     'number' => $stored->number,

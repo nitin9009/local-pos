@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notices;
 
+use App\Models\Branch;
 use App\Models\Membership;
 use App\Models\Notice;
 use App\Models\Role;
@@ -64,6 +65,14 @@ final class Notices
      */
     public const SALES_REPORTED_LATE = 'sales.reported_late';
 
+    /**
+     * A sale took its customer over their credit limit (ADR 0040 §3, flagged
+     * over_credit_limit): told to those who approve sales at the bill's
+     * branch, with its number and the customer's ID. The name is looked up
+     * when the notice is shown, so it is never stored here.
+     */
+    public const SALES_OVER_CREDIT_LIMIT = 'sales.over_credit_limit';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -81,6 +90,7 @@ final class Notices
         self::SYNC_HELD,
         self::PARTIES_POSSIBLE_DUPLICATE,
         self::SALES_REPORTED_LATE,
+        self::SALES_OVER_CREDIT_LIMIT,
     ];
 
     /**
@@ -145,6 +155,39 @@ final class Notices
             ->where(fn (Builder $query) => $query
                 ->where('is_owner', true)
                 ->orWhereHas('assignments.role', fn (Builder $query) => $query->where('system_key', Role::ACCOUNTANT)->whereNull('archived_at')))
+            ->pluck('id');
+
+        foreach ($members as $membershipId) {
+            $this->create((string) $membershipId, $kind, $data);
+        }
+
+        return $members->count();
+    }
+
+    /**
+     * Notifies every active member holding $permission through a role whose
+     * scope covers $branch: the whole business, its company, or the branch
+     * itself (not a single counter), once each.
+     *
+     * @param  array<string, string|int|bool|null>  $data  names, IDs and counts, never a secret
+     * @return int how many were notified
+     */
+    public function toHoldersAt(string $kind, string $permission, Branch $branch, array $data): int
+    {
+        $this->assertKind($kind);
+
+        $members = Membership::query()
+            ->where('status', Membership::STATUS_ACTIVE)
+            ->whereHas('user', fn (Builder $query) => $query->whereNull('deactivated_at'))
+            ->whereHas('assignments', fn (Builder $query) => $query
+                ->whereNull('counter_id')
+                ->where(fn (Builder $scope) => $scope
+                    ->where(fn (Builder $tenant) => $tenant->whereNull('company_id')->whereNull('branch_id'))
+                    ->orWhere('branch_id', $branch->id)
+                    ->orWhere(fn (Builder $company) => $company->whereNull('branch_id')->where('company_id', $branch->company_id)))
+                ->whereHas('role', fn (Builder $role) => $role
+                    ->whereNull('archived_at')
+                    ->whereHas('permissions', fn (Builder $held) => $held->where('permission_key', $permission))))
             ->pluck('id');
 
         foreach ($members as $membershipId) {
