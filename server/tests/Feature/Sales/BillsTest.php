@@ -647,7 +647,7 @@ it('flags a bill posted after the books were locked as reported late, and lists 
 
     expect($voucher->reported_late)->toBeTrue();
 
-    $this->actingAs($this->accountant)->get(route('bills.index', ['flag' => 'reported_late']))
+    $this->actingAs($this->accountant)->get(route('bills.index', ['flag' => 'reported_late', 'from' => '2026-12-23']))
         ->assertInertia(fn (Assert $page) => $page
             ->where('list.count', 1)
             ->where('list.rows.0.id', $late->id)
