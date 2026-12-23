@@ -600,7 +600,8 @@ it('bills a registered customer on credit within their limit, posts it with a na
             'delivery_address' => null,
             'state' => ['code' => '27', 'name' => 'Maharashtra'],
         ])
-        ->and($saved['payments'])->toBe($credit(10_000));
+        // A sale's payment names no credit note (only an exchange's does).
+        ->and($saved['payments'])->toBe([[...$credit(10_000)[0], 'credit_note_number' => null]]);
 
     // ₹100 owed now: ₹50 is left.
     $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $store([['variant_id' => wcVariant($this->paste), 'quantity' => '2']], 10_000))

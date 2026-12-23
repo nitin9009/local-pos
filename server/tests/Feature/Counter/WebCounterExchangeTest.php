@@ -177,6 +177,9 @@ function wxSell(object $test, array $lines, array $payments, ?Party $party = nul
  */
 function wxBody(object $test, SalesInvoice $bill, array $newLines, array $refunds = [], array $payments = [], ?string $id = null): array
 {
+    // Variants are tenant rows: read under the business's context.
+    $variants = $test->context->run($test->tenant, fn (): array => array_map(fn (array $line): string => wxVariant($line[0]), $newLines));
+
     return [
         'counter_id' => $test->web->id,
         'id' => $id ?? (string) Str::uuid7(),
@@ -184,13 +187,13 @@ function wxBody(object $test, SalesInvoice $bill, array $newLines, array $refund
         'invoice_id' => $bill->id,
         'lines' => [['invoice_line_id' => $bill->lines->sortBy('line_no')->first()?->id, 'quantity' => '1']],
         'sale' => [
-            'lines' => array_map(fn (array $line): array => [
-                'variant_id' => wxVariant($line[0]),
+            'lines' => array_map(fn (array $line, string $variant): array => [
+                'variant_id' => $variant,
                 'quantity' => $line[1],
                 'pack_id' => null,
                 'discount_basis_points' => null,
                 'discount_paise' => null,
-            ], $newLines),
+            ], $newLines, $variants),
             'bill_discount_basis_points' => null,
             'bill_discount_paise' => null,
             'party_id' => null,
