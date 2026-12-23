@@ -1,10 +1,12 @@
 import {
     addToBill,
     counterAction,
+    halfRate,
     discountText,
     isKeptBill,
     parseDiscount,
     percentText,
+    previewRequest,
     saveRequest,
     sortErrors,
     splitQuantity,
@@ -169,9 +171,48 @@ describe('keeping and saving a bill (W2a)', () => {
             ],
             bill_discount_basis_points: null,
             bill_discount_paise: 1_000,
+            party_id: null,
+            buyer: null,
             payments: [
                 { mode: 'cash', amount_paise: 50_000, tendered_paise: null },
             ],
         });
+    });
+
+    it('sends the customer and the buyer’s typed details with the save only', () => {
+        const id = uuid7();
+        const buyer = {
+            name: 'R. Kumar',
+            address: '7 Station Road, Pune',
+            delivery_address: 'Same',
+            state_code: '27',
+        };
+        const asked = saveRequest(
+            id,
+            [line],
+            null,
+            [{ mode: 'credit', amount_paise: 50_000, tendered_paise: null }],
+            'p-1',
+            buyer,
+        );
+
+        expect(asked.party_id).toBe('p-1');
+        expect(asked.buyer).toEqual(buyer);
+        expect(previewRequest([line], null, 3, 'p-1')).toMatchObject({
+            seq: 3,
+            party_id: 'p-1',
+            buyer: null,
+        });
+    });
+});
+
+describe('halfRate', () => {
+    it('halves a rate for CGST and SGST without floating point', () => {
+        expect(halfRate('18')).toBe('9');
+        expect(halfRate('5')).toBe('2.5');
+        expect(halfRate('0.25')).toBe('0.125');
+        expect(halfRate('3')).toBe('1.5');
+        expect(halfRate('0')).toBe('0');
+        expect(halfRate('0.0001')).toBe('0.00005');
     });
 });

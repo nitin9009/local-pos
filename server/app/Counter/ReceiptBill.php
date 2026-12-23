@@ -19,7 +19,9 @@ use App\Support\Decimal;
  * A bill as the counter's screen and receipt show it (packages/ui's
  * PreviewBill): from a draft for the preview, or from a saved invoice for
  * its receipt, the same shape either way. A saved invoice shows what was
- * stored, never worked out again.
+ * stored, never worked out again. The buyer is shown as a B2B bill and
+ * Rule 46(f) print it (W2a-2): name, GSTIN, address, delivery address and
+ * state; null with no buyer.
  */
 final class ReceiptBill
 {
@@ -30,6 +32,13 @@ final class ReceiptBill
 
         return self::shape(
             $draft->documentDate,
+            [
+                'name' => $draft->buyerName(),
+                'gstin' => $draft->party?->gstin,
+                'address' => $draft->buyerAddress(),
+                'delivery_address' => $draft->buyer?->deliveryAddress,
+                'state_code' => $draft->buyerStateCode(),
+            ],
             $draft->placeOfSupply,
             $draft->interState,
             $draft->pricesIncludeTax,
@@ -83,6 +92,13 @@ final class ReceiptBill
 
         return self::shape(
             $invoice->document_date->toDateString(),
+            [
+                'name' => $invoice->buyer_name,
+                'gstin' => $invoice->buyer_gstin,
+                'address' => $invoice->buyer_address,
+                'delivery_address' => $invoice->delivery_address,
+                'state_code' => $invoice->buyer_state_code,
+            ],
             $invoice->place_of_supply,
             $invoice->inter_state,
             $invoice->prices_include_tax,
@@ -144,11 +160,12 @@ final class ReceiptBill
     }
 
     /**
+     * @param  array{name: string|null, gstin: string|null, address: string|null, delivery_address: string|null, state_code: string|null}  $buyer
      * @param  list<array<string, mixed>>  $lines  with each tax component
      * @param  array<string, int>  $totals
      * @return array<string, mixed>
      */
-    private static function shape(string $date, string $placeOfSupply, bool $interState, bool $pricesIncludeTax, array $lines, array $totals): array
+    private static function shape(string $date, array $buyer, string $placeOfSupply, bool $interState, bool $pricesIncludeTax, array $lines, array $totals): array
     {
         $summary = [];
 
@@ -163,13 +180,21 @@ final class ReceiptBill
             }
         }
 
-        $state = GstState::query()->find($placeOfSupply);
+        $states = GstState::query()->whereIn('code', array_values(array_unique(array_filter([$placeOfSupply, $buyer['state_code']]))))->pluck('name', 'code');
+        $buyerState = $buyer['state_code'];
 
         return [
             'date' => $date,
+            'buyer' => $buyer['name'] === null && $buyer['gstin'] === null && $buyer['address'] === null && $buyer['delivery_address'] === null ? null : [
+                'name' => $buyer['name'],
+                'gstin' => $buyer['gstin'],
+                'address' => $buyer['address'],
+                'delivery_address' => $buyer['delivery_address'],
+                'state' => $buyerState === null ? null : ['code' => $buyerState, 'name' => (string) ($states[$buyerState] ?? $buyerState)],
+            ],
             // Each line's tax kind names the document (Rules 46, 46A, 49).
             'document_kind' => DocumentKind::of(array_map(fn (array $line): string => (string) $line['tax_kind'], $lines)),
-            'place_of_supply' => ['code' => $placeOfSupply, 'name' => $state->name ?? $placeOfSupply],
+            'place_of_supply' => ['code' => $placeOfSupply, 'name' => (string) ($states[$placeOfSupply] ?? $placeOfSupply)],
             'inter_state' => $interState,
             'prices_include_tax' => $pricesIncludeTax,
             'lines' => array_map(fn (array $line): array => [

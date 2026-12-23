@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\EInvoicing\EInvoicing;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\User;
@@ -176,4 +177,22 @@ it('lets only a Super Admin change platform defaults, recorded in the platform c
 
     expect(app(Settings::class)->get('einvoice.threshold_paise'))->toBe(2_000_000_000)
         ->and(DB::table('platform_audit_log')->where('action', 'setting.changed')->exists())->toBeTrue();
+});
+
+it('reminds a registered business to declare its turnover, which HSN length goes by', function () {
+    $company = withCompany();
+    $this->context->run($this->tenant, function () use ($company) {
+        giveRole($this->admin, 'admin', owner: true);
+        DB::table('companies')->where('id', $company->id)->update(['gstin' => '07AAACA1234A1Z'.Gstin::checkCharacter('07AAACA1234A1Z')]);
+    });
+
+    $this->actingAs($this->admin)->get(route('business-settings.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('businessProfile.turnover_undeclared', true)
+            ->where('businessProfile.turnover_link', route('einvoicing.index', [], false)));
+
+    $this->context->run($this->tenant, fn () => app(EInvoicing::class)->declare($this->admin, Company::query()->findOrFail($company->id), 2025, 100_000_000));
+
+    $this->actingAs($this->admin)->get(route('business-settings.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('businessProfile.turnover_undeclared', false));
 });

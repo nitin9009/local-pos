@@ -14,6 +14,7 @@ use App\Items\ItemAccess;
 use App\Masters\DefaultMasters;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\GstState;
 use App\Models\Party;
 use App\Models\StockAdjustment;
 use App\Models\StockMove;
@@ -31,6 +32,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -78,6 +80,8 @@ final class VouchersController extends Controller
             'lines.account:id,name,system_key', 'lines.party:id,name', 'reverses:id,number', 'reversal:id,number,reverses_voucher_id', 'poster:id,name',
             'stockMoves.godown:id,name,code', 'stockMoves.variant:id,item_id,options', 'stockMoves.variant.item:id,name,base_unit_id', 'stockMoves.variant.item.baseUnit:id,symbol,system_key',
         ]);
+        // The states sale lines name (ADR 0040): one query.
+        $states = GstState::query()->whereIn('code', $voucher->lines->pluck('place_of_supply')->filter()->unique()->values()->all())->pluck('name', 'code');
         // A line's value is its cost: only for those who may see it.
         $seeCost = $items->canSeeCost($user);
         // Why stock was adjusted (ADR 0032): one query more, for those only.
@@ -107,6 +111,7 @@ final class VouchersController extends Controller
                     'account' => $line->account->shownName(),
                     'party_id' => $line->party_id,
                     'party' => $line->party?->name,
+                    'split' => self::split($line, $states),
                     'debit_paise' => $line->debit_paise,
                     'credit_paise' => $line->credit_paise,
                 ])->values()->all(),
@@ -131,6 +136,41 @@ final class VouchersController extends Controller
             'canReverse' => ! $voucher->isReversal() && $voucher->kind !== 'sale' && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
             'reverseDefaults' => self::reverseDefaults($voucher, $company),
         ]);
+    }
+
+    /**
+     * What a sale's line is for, as GSTR-1 splits it (ADR 0040): a Sales
+     * line by rate or kind, B2B or B2C, and place of supply ("5% · B2C ·
+     * Madhya Pradesh (23)", "Exempt · B2C · …"); an output tax line by
+     * rate ("5%"). Null for a line without these.
+     *
+     * @param  Collection<string, string>  $states
+     */
+    private static function split(VoucherLine $line, Collection $states): ?string
+    {
+        if ($line->supply_type === null) {
+            return null;
+        }
+
+        $parts = [match ($line->supply_type) {
+            'taxable' => Decimal::trim((string) ($line->tax_rate ?? '0')).'%',
+            'exempt' => (string) __('Exempt'),
+            'nil_rated' => (string) __('Nil-rated'),
+            'non_gst' => (string) __('Non-GST'),
+            default => $line->supply_type,
+        }];
+
+        if ($line->account->system_key === 'sales') {
+            if ($line->supply_to !== null) {
+                $parts[] = strtoupper($line->supply_to);
+            }
+
+            if ($line->place_of_supply !== null) {
+                $parts[] = (string) __(':state (:code)', ['state' => $states[$line->place_of_supply] ?? $line->place_of_supply, 'code' => $line->place_of_supply]);
+            }
+        }
+
+        return implode(' · ', $parts);
     }
 
     /**

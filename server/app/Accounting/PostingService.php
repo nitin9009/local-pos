@@ -10,6 +10,7 @@ use App\Audit\RequestContext;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\Counter;
 use App\Models\Device;
 use App\Models\FinancialYear;
 use App\Models\Godown;
@@ -492,13 +493,14 @@ final readonly class PostingService
             $keys = $this->systemAccounts($locked, ['cash', 'upi_clearing', 'card_clearing', 'customers', 'sales', 'output_cgst', 'output_sgst', 'output_igst', 'output_cess', 'round_off', 'cost_of_goods_sold', 'stock']);
             [$moves, $cost, $uncosted] = $this->saleCost($locked, $branch, $stored, $postingDate, $actor);
             $lines = self::nonZero($this->saleLines($stored, $keys, $cost));
-            $draft = new VoucherDraft('sale', 'sales_invoice', $stored->id, $documentDate, $lines, null, true, $moves);
+            $narration = self::saleNarration($stored);
+            $draft = new VoucherDraft('sale', 'sales_invoice', $stored->id, $documentDate, $lines, $narration, true, $moves);
 
             $voucher = $this->write($locked, $year, $user, $actor, $draft->hash(), [
                 'kind' => 'sale',
                 'document_date' => $documentDate,
                 'posting_date' => $postingDate,
-                'narration' => null,
+                'narration' => $narration,
                 'source_type' => 'sales_invoice',
                 'source_id' => $stored->id,
                 'action' => 'post',
@@ -809,6 +811,28 @@ final readonly class PostingService
         $lines[] = new DraftLine($keys['stock'], 0, $cost);
 
         return $lines;
+    }
+
+    /**
+     * A sale's narration: its counter and how it was paid, "Web counter 1 ·
+     * Cash ₹439, UPI ₹500", in the language of whoever posts it (like an
+     * import's). One query, for the counter's name.
+     */
+    private static function saleNarration(SalesInvoice $invoice): string
+    {
+        $counter = (string) Counter::query()->whereKey($invoice->counter_id)->value('name');
+        $modes = [
+            'cash' => (string) __('Cash'),
+            'upi' => (string) __('UPI'),
+            'card' => (string) __('Card'),
+            'credit' => (string) __('Credit'),
+        ];
+        $paid = $invoice->payments->map(fn (SalesInvoicePayment $payment): string => (string) __(':mode ₹:amount', [
+            'mode' => $modes[$payment->mode] ?? $payment->mode,
+            'amount' => Rupees::shown($payment->amount_paise),
+        ]))->implode(', ');
+
+        return mb_substr((string) __(':counter · :payments', ['counter' => $counter, 'payments' => $paid]), 0, self::NARRATION_MAX);
     }
 
     /**

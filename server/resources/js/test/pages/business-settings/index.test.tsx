@@ -24,6 +24,8 @@ const profile = {
     state_code: '23',
     address: '12 Main Road, Bhopal',
     signatory_name: 'Asha Verma',
+    turnover_undeclared: false,
+    turnover_link: null,
     one_of: 1,
     can_change: true,
     states: [
@@ -138,6 +140,29 @@ describe('business-settings/index, Business profile', () => {
                 'This is Asha Stores. To see another company’s profile, choose it under Settings for.',
             ),
         ).toBeTruthy();
+    });
+
+    it('reminds a business with no turnover declared that HSN length goes by it', () => {
+        renderPage({
+            businessProfile: {
+                ...profile,
+                turnover_undeclared: true,
+                turnover_link: '/e-invoicing',
+            },
+        });
+        const form = within(section());
+
+        expect(
+            form.getByText(
+                'Declare your turnover so the right HSN length applies.',
+                { exact: false },
+            ),
+        ).toBeTruthy();
+        expect(
+            form
+                .getByRole('link', { name: 'Declare it under E-invoicing' })
+                .getAttribute('href'),
+        ).toBe('/e-invoicing');
     });
 
     it('has no section before the business has a company', () => {

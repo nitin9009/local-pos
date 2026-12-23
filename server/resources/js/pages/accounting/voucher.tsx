@@ -39,6 +39,8 @@ type Voucher = {
         account: string;
         party_id: string | null;
         party: string | null;
+        /** A sale's split, as GSTR-1 reads it: "5% · B2C · Madhya Pradesh (23)". */
+        split: string | null;
         debit_paise: number;
         credit_paise: number;
     }[];
@@ -217,6 +219,12 @@ export default function VoucherPage({
                                         >
                                             {line.account}
                                         </Link>
+                                        {line.split !== null && (
+                                            <span className="text-muted-foreground">
+                                                {' · '}
+                                                {line.split}
+                                            </span>
+                                        )}
                                         {line.party !== null &&
                                             line.party_id !== null && (
                                                 <Link

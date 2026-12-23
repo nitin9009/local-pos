@@ -21,6 +21,7 @@ use App\Parties\CustomerGroupService;
 use App\Parties\PartyService;
 use App\Pricing\PriceListService;
 use App\Pricing\PriceSource;
+use App\Sales\Buyer;
 use App\Sales\Discount;
 use App\Sales\InvoiceBuilder;
 use App\Sales\InvoiceDraft;
@@ -261,8 +262,10 @@ it('refuses a bill that mixes prices with and without tax', function () {
 
 it('refuses a bill to a registered buyer while e-invoicing applies, but not to a consumer', function () {
     $this->context->run($this->tenant, function () {
-        // Over ₹5 crore in 2025-26: covered from 1 April 2026.
+        // Over ₹5 crore in 2025-26: covered from 1 April 2026. Above ₹5
+        // crore every line needs 6 digits of HSN (W2a-2), so the soap has them.
         app(EInvoicing::class)->declare($this->owner, $this->company, 2025, 5_000_000_001);
+        DB::table('items')->where('id', $this->soap->id)->update(['hsn_code' => '340111']);
         $registered = ibCustomer($this->owner, 'Mumbai Traders', ibGstin('27AAACM1234A1Z'));
         $consumer = ibCustomer($this->owner, 'Ravi Kumar');
         $line = [new InvoiceRequestLine(ibVariant($this->soap), '1')];
@@ -270,6 +273,86 @@ it('refuses a bill to a registered buyer while e-invoicing applies, but not to a
         expect(ibRefusals(fn () => ibBuild($this->counter, $line, party: $registered)))->toHaveKey('party_id')
             ->and(ibBuild($this->counter, $line, party: $consumer)->tax->totalPaise)->toBe(10_000)
             ->and(ibBuild($this->counter, $line)->tax->totalPaise)->toBe(10_000);
+    });
+});
+
+it('asks for HSN codes by turnover: 4 digits to a registered buyer, 6 on every line above ₹5 crore', function () {
+    $this->context->run($this->tenant, function () {
+        $plain = ibItem($this->owner, 'Plain soap', 'pcs', 'gst_18', 10_000, true, null);
+        $registered = ibCustomer($this->owner, 'Mumbai Traders', ibGstin('27AAACM1234A1Z'));
+        $soap = [new InvoiceRequestLine(ibVariant($this->soap), '1')];
+        $noHsn = [new InvoiceRequestLine(ibVariant($plain), '1')];
+
+        // No declaration: none to a consumer, 4 digits to a registered buyer.
+        expect(ibBuild($this->counter, $noHsn)->tax->totalPaise)->toBe(10_000)
+            ->and(ibRefusals(fn () => ibBuild($this->counter, $noHsn, party: $registered)))->toBe([
+                'lines.0.variant_id' => 'A bill to a GST-registered buyer needs each item\'s HSN code, at least 4 digits. Set it on the item.',
+            ])
+            ->and(ibBuild($this->counter, $soap, party: $registered)->tax->totalPaise)->toBe(10_000);
+
+        // Up to ₹5 crore declared for 2025-26: the same.
+        app(EInvoicing::class)->declare($this->owner, $this->company, 2025, 5_000_000_000);
+        expect(ibBuild($this->counter, $noHsn)->tax->totalPaise)->toBe(10_000);
+
+        // Above ₹5 crore for 2024-25, the latest before this bill's year:
+        // the 2025-26 correction above still says ₹5 crore, so 4 digits.
+        app(EInvoicing::class)->declare($this->owner, $this->company, 2024, 6_000_000_000);
+        expect(ibBuild($this->counter, $noHsn)->tax->totalPaise)->toBe(10_000);
+
+        // Corrected above ₹5 crore for 2025-26: 6 digits on every line.
+        app(EInvoicing::class)->declare($this->owner, $this->company, 2025, 5_000_000_001, 'Branch sales were left out');
+        expect(ibRefusals(fn () => ibBuild($this->counter, $soap)))->toBe([
+            'lines.0.variant_id' => 'This business\'s turnover is above ₹5 crore, so every item needs an HSN code of at least 6 digits. Set it on the item.',
+        ]);
+        DB::table('items')->where('id', $this->soap->id)->update(['hsn_code' => '34011190']);
+        expect(ibBuild($this->counter, $soap)->tax->totalPaise)->toBe(10_000);
+    });
+});
+
+it('refuses a registered buyer\'s bill with exempt and taxable lines, which an unregistered buyer may have', function () {
+    $this->context->run($this->tenant, function () {
+        $milk = ibItem($this->owner, 'Fresh milk', 'pcs', 'exempt', 5_000, true, '1006');
+        $registered = ibCustomer($this->owner, 'Mumbai Traders', ibGstin('27AAACM1234A1Z'));
+        $lines = [new InvoiceRequestLine(ibVariant($this->soap), '1'), new InvoiceRequestLine(ibVariant($milk), '1')];
+
+        expect(ibRefusals(fn () => ibBuild($this->counter, $lines, party: $registered)))->toBe(['lines' => 'For a GST-registered buyer, bill exempt items separately.'])
+            ->and(ibBuild($this->counter, $lines)->tax->totalPaise)->toBe(15_000)
+            ->and(ibBuild($this->counter, [$lines[1]], party: $registered)->tax->exemptPaise)->toBe(5_000);
+    });
+});
+
+it('asks a bill of ₹50,000 or more to a buyer without a GSTIN for Rule 46(f)\'s details', function () {
+    $this->context->run($this->tenant, function () {
+        $builder = app(InvoiceBuilder::class);
+        $soaps = fn (string $quantity): array => [new InvoiceRequestLine(ibVariant($this->soap), $quantity)];
+        $withBuyer = fn (string $quantity, ?Buyer $buyer, ?Party $party = null): InvoiceDraft => $builder->build(new InvoiceRequest((string) Str::uuid7(), $this->counter, '2026-12-10', $soaps($quantity), 10_000, $party?->id, null, $buyer));
+        $asked = function (InvoiceDraft $draft) use ($builder): array {
+            try {
+                $builder->requireBuyerDetails($draft);
+            } catch (FieldErrors $e) {
+                return array_keys($e->errors);
+            }
+
+            return [];
+        };
+
+        // ₹49,900 asks nothing; ₹50,000 asks all four.
+        expect($asked($withBuyer('499', null)))->toBe([])
+            ->and($asked($withBuyer('500', null)))->toBe(['buyer.name', 'buyer.address', 'buyer.delivery_address', 'buyer.state_code']);
+
+        $typed = $withBuyer('500', new Buyer('R. Kumar', '7 Station Road', 'Shop 4, Camp', '27'));
+        expect($asked($typed))->toBe([])
+            ->and([$typed->buyerName(), $typed->buyerAddress(), $typed->buyerStateCode(), $typed->placeOfSupply])->toBe(['R. Kumar', '7 Station Road', '27', '27']);
+
+        // A consumer chosen gives the name and state; the delivery address
+        // is still typed. A registered buyer is asked nothing.
+        $consumer = ibCustomer($this->owner, 'Ravi Kumar');
+        expect($asked($withBuyer('500', null, $consumer)))->toBe(['buyer.address', 'buyer.delivery_address'])
+            ->and($asked($withBuyer('500', new Buyer(null, '9 Hill Road', 'Same', null), $consumer)))->toBe([])
+            ->and($asked($withBuyer('500', null, ibCustomer($this->owner, 'Mumbai Traders', ibGstin('27AAACM1234A1Z')))))->toBe([]);
+
+        // A typed state must be a GST state.
+        expect(ibRefusals(fn () => $withBuyer('1', new Buyer(null, null, null, '00'))))->toBe(['buyer.state_code' => 'Choose the buyer\'s state from the list.']);
     });
 });
 

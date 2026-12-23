@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Settings;
 
 use App\Business\CompanyService;
+use App\EInvoicing\EInvoicing;
 use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Company;
@@ -51,6 +52,7 @@ final class BusinessSettingsController extends Controller
         private readonly SettingsService $service,
         private readonly SeriesCheck $series,
         private readonly CompanyService $companies,
+        private readonly EInvoicing $einvoicing,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -185,6 +187,10 @@ final class BusinessSettingsController extends Controller
             'state_code' => $company->state_code,
             'address' => (string) $this->settings->get('business.address', $company),
             'signatory_name' => (string) $this->settings->get('business.signatory_name', $company),
+            // HSN length goes by declared turnover (ADR 0035 §13): without a
+            // declaration, a registered business is reminded to make one.
+            'turnover_undeclared' => $company->gstin !== null && ! $this->einvoicing->hasDeclaration($company),
+            'turnover_link' => $gate->allows('taxes.view') ? route('einvoicing.index', [], false) : null,
             // With several companies, the page says which one this is.
             'one_of' => $companies,
             'can_change' => $gate->allows('companies.manage', [$company])

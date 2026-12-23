@@ -6,6 +6,7 @@ namespace App\Sales;
 
 use App\EInvoicing\EInvoicing;
 use App\Models\FinancialYear;
+use App\Models\GstState;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
 use App\Models\Party;
@@ -37,6 +38,13 @@ use LogicException;
  *  - every item, variant and pack must be for sale, every quantity fit its
  *    unit, and every item's tax rate have a version on the bill's date;
  *  - every line's prices include tax, or none do;
+ *  - a GST-registered buyer's bill has no exempt, nil-rated or non-GST
+ *    line beside taxable ones (ADR 0035 §10), and every line's HSN code
+ *    has the digits HsnRule asks for, for any buyer above ₹5 crore of
+ *    aggregate turnover (ADR 0035 §13);
+ *  - a typed buyer's state is a GST state. Rule 46(f)'s details on a
+ *    bill of ₹50,000 or more are asked for by the save only
+ *    (requireBuyerDetails()), since the preview has no buyer yet;
  *  - each line's own discount plus its share of the bill's, as a part of
  *    its gross, and the bill's discounts as a whole, stay within the
  *    biller's limit. A shared discount may round up to the paisa.
@@ -48,6 +56,9 @@ use LogicException;
 final class InvoiceBuilder
 {
     public const MAX_LINES = 1000;
+
+    /** CGST Rule 46(f): ₹50,000, on the total including tax (ADR 0035 §11). */
+    public const BUYER_DETAILS_FROM_PAISE = 5_000_000;
 
     public function __construct(
         private TaxRates $rates,
@@ -100,6 +111,16 @@ final class InvoiceBuilder
             $refusals->add('party_id', __('E-invoicing applies to this business, so a bill to a registered buyer needs an IRN. That comes in a later release: bill them without their GSTIN, or from the back office later.'));
         }
 
+        $stateCode = $request->buyer?->stateCode;
+
+        if ($stateCode !== null) {
+            $state = GstState::query()->find($stateCode);
+
+            if ($state === null || $state->legacy) {
+                $refusals->add('buyer.state_code', __('Choose the buyer\'s state from the list.'));
+            }
+        }
+
         if ($request->lines === []) {
             $refusals->add('lines', __('Add at least one item.'));
         } elseif (count($request->lines) > self::MAX_LINES) {
@@ -121,6 +142,9 @@ final class InvoiceBuilder
         // Taxable, or without GST: exempt, nil-rated, non-GST (ADR 0035 §10).
         $taxKinds = $rateIds === [] ? collect() : TaxRate::query()->whereIn('id', $rateIds)->pluck('kind', 'id');
         $list = $this->lists->forGroup($party?->customer_group_id, $variantIds);
+        $registered = $party?->gstin !== null;
+        $turnover = $this->einvoicing->turnoverBefore($company, $date);
+        $hsnDigits = HsnRule::digits($registered, $turnover);
 
         $lines = [];
         $inputs = [];
@@ -165,6 +189,14 @@ final class InvoiceBuilder
                 continue;
             }
 
+            if (! HsnRule::enough($item->hsn_code, $hsnDigits)) {
+                $refusals->add("{$field}.variant_id", $turnover !== null && $turnover > HsnRule::TURNOVER_PAISE
+                    ? __('This business\'s turnover is above ₹5 crore, so every item needs an HSN code of at least :digits digits. Set it on the item.', ['digits' => $hsnDigits])
+                    : __('A bill to a GST-registered buyer needs each item\'s HSN code, at least :digits digits. Set it on the item.', ['digits' => $hsnDigits]));
+
+                continue;
+            }
+
             $price = PriceResolver::resolve(VariantPrice::of($variant), $pack === null ? null : PackPrice::of($pack), $list);
             $input = new InvoiceLineInput(
                 quantity: $quantity,
@@ -190,6 +222,11 @@ final class InvoiceBuilder
 
         if (count(array_unique(array_map(fn (InvoiceLineInput $input): bool => $input->pricesIncludeTax, $inputs))) > 1) {
             $refusals->add('lines', __('Every item on a bill must have prices that include tax, or every item prices before tax. Bill these items separately.'));
+        }
+
+        // Rule 46A's invoice-cum-bill of supply is for unregistered buyers.
+        if ($registered && count(array_unique(array_map(fn (InvoiceLineInput $input): bool => $input->taxKind === 'taxable', $inputs))) > 1) {
+            $refusals->add('lines', __('For a GST-registered buyer, bill exempt items separately.'));
         }
 
         $afterLineDiscounts = array_sum(array_map(fn (InvoiceLineInput $input): int => InvoiceMath::gross($input) - ($input->discount?->of(InvoiceMath::gross($input)) ?? 0), $inputs));
@@ -236,7 +273,43 @@ final class InvoiceBuilder
             billDiscount: $request->billDiscount,
             lines: $draftLines,
             tax: $tax,
+            buyer: $request->buyer,
         );
+    }
+
+    /**
+     * CGST Rule 46(f) (ADR 0035 §11 and §13): a bill of ₹50,000 or more,
+     * including tax, to a buyer without a GSTIN carries the buyer's name
+     * and address, the delivery address, and the state with its code. The
+     * save asks, before a number is issued.
+     *
+     * @throws FieldErrors
+     */
+    public function requireBuyerDetails(InvoiceDraft $draft): void
+    {
+        if ($draft->party?->gstin !== null || $draft->tax->totalPaise < self::BUYER_DETAILS_FROM_PAISE) {
+            return;
+        }
+
+        $refusals = new Refusals;
+
+        if ($draft->buyerName() === null) {
+            $refusals->add('buyer.name', __('A bill of ₹50,000 or more needs the buyer\'s name.'));
+        }
+
+        if ($draft->buyerAddress() === null) {
+            $refusals->add('buyer.address', __('A bill of ₹50,000 or more needs the buyer\'s address.'));
+        }
+
+        if ($draft->buyer?->deliveryAddress === null) {
+            $refusals->add('buyer.delivery_address', __('A bill of ₹50,000 or more needs the delivery address.'));
+        }
+
+        if ($draft->buyerStateCode() === null) {
+            $refusals->add('buyer.state_code', __('A bill of ₹50,000 or more needs the buyer\'s state.'));
+        }
+
+        $refusals->throwIfAny();
     }
 
     /**

@@ -338,6 +338,8 @@ it('posts a credit sale to its customer, and flags one that takes them over thei
 it('marks a registered buyer’s sale B2B with its place of supply, and taxes it IGST between states', function () {
     $this->context->run($this->tenant, function () {
         $buyer = spoCustomer($this->owner, 'Bengaluru Traders', spoGstin('29AABCB1234L1Z'));
+        // A registered buyer's bill needs each line's HSN code (W2a-2).
+        DB::table('items')->where('id', $this->soap->id)->update(['hsn_code' => '3401']);
 
         // ₹100 at 18% to Karnataka: 10000 × 18% ÷ 118% = 1525.42 → 1525 IGST.
         [$invoice, $voucher] = spoSell($this, [[$this->soap, '1']], fn (int $total): array => [new Payment('credit', $total)], $buyer);

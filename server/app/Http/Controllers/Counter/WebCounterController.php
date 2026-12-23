@@ -15,8 +15,12 @@ use App\Models\GstState;
 use App\Models\Item;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
+use App\Models\Party;
 use App\Models\SalesInvoice;
 use App\Models\User;
+use App\Parties\PartyAccess;
+use App\Parties\Phone;
+use App\Sales\Buyer;
 use App\Sales\Discount;
 use App\Sales\InvoiceBuilder;
 use App\Sales\InvoiceRequest;
@@ -55,6 +59,8 @@ use Inertia\Response;
  *    prints.
  *  - upiQr(): the QR for a UPI payment of an amount, to the counter's UPI
  *    ID (ADR 0035 §12).
+ *  - customers(): the customer picker (W2a-2), by phone or GSTIN exactly,
+ *    with the phone masked for those who may not manage parties.
  *
  * Behind `can:sales.bill` (held somewhere); each action checks the counter.
  */
@@ -62,6 +68,9 @@ final class WebCounterController extends Controller
 {
     /** Matches a name search shows. */
     public const FOUND = 20;
+
+    /** Customers the picker shows for one phone number. */
+    public const CUSTOMERS = 10;
 
     public function __construct(private readonly WebCounters $webCounters) {}
 
@@ -230,6 +239,47 @@ final class WebCounterController extends Controller
     }
 
     /**
+     * The customers a phone number or a GSTIN finds (W2a-2): active
+     * customers only, by `=` (ADR 0014: leakproof under row-level
+     * security). A basic picker; customers are added in the back office
+     * (A8 brings capture at the counter).
+     */
+    public function customers(Request $request, #[CurrentUser] User $user, PartyAccess $access): JsonResponse
+    {
+        $input = $request->validate([
+            'counter' => ['required', 'uuid'],
+            'q' => ['required', 'string', 'max:30'],
+        ]);
+        $this->counterFor($user, (string) $input['counter']);
+        $search = trim((string) $input['q']);
+        $phone = Phone::normalise($search);
+        $gstin = strtoupper((string) preg_replace('/\s+/', '', $search));
+        $gstin = preg_match('/^[0-9]{2}[0-9A-Z]{13}$/', $gstin) === 1 ? $gstin : null;
+
+        if ($phone === null && $gstin === null) {
+            return response()->json(['errors' => ['q' => __('Type a 10-digit phone number or a 15-character GSTIN.')]], 422);
+        }
+
+        $full = $access->canManage($user);
+        $found = Party::query()
+            ->whereNull('archived_at')
+            ->where('is_customer', true)
+            ->where(fn ($query) => $phone !== null ? $query->where('phone', $phone) : $query->where('gstin', $gstin))
+            ->orderByDesc('id')
+            ->limit(self::CUSTOMERS)
+            ->get(['id', 'name', 'gstin', 'phone', 'state_code']);
+        $states = GstState::query()->whereIn('code', $found->pluck('state_code')->unique()->values()->all())->pluck('name', 'code');
+
+        return response()->json(['customers' => $found->map(fn (Party $party): array => [
+            'id' => $party->id,
+            'name' => $party->name,
+            'gstin' => $party->gstin,
+            'phone' => $party->phone === null ? null : ($full ? Phone::display($party->phone) : Phone::mask($party->phone)),
+            'state' => ['code' => $party->state_code, 'name' => (string) ($states[$party->state_code] ?? $party->state_code)],
+        ])->values()->all()]);
+    }
+
+    /**
      * What the billing screen needs of a counter, and what its receipt
      * prints above the lines (CGST Rule 46).
      *
@@ -265,6 +315,11 @@ final class WebCounterController extends Controller
             ],
             // Empty: UPI is taken without a QR.
             'upi_id' => trim((string) $settings->get('billing.upi_id', $counter)),
+            // Rule 46(f): from this total, a buyer without a GSTIN is named.
+            'buyer_details_from_paise' => InvoiceBuilder::BUYER_DETAILS_FROM_PAISE,
+            // The states a buyer may be from (not legacy codes).
+            'states' => GstState::query()->where('legacy', false)->orderBy('code')->get(['code', 'name'])
+                ->map(fn (GstState $one): array => ['code' => $one->code, 'name' => $one->name])->values()->all(),
             'today' => TaxRates::today()->toDateString(),
         ];
     }
@@ -287,6 +342,12 @@ final class WebCounterController extends Controller
             'lines.*.discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
             'bill_discount_basis_points' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'bill_discount_paise' => ['nullable', 'integer', 'min:0', 'max:100000000000'],
+            'party_id' => ['nullable', 'uuid'],
+            'buyer' => ['nullable', 'array'],
+            'buyer.name' => ['nullable', 'string', 'max:200'],
+            'buyer.address' => ['nullable', 'string', 'max:500'],
+            'buyer.delivery_address' => ['nullable', 'string', 'max:500'],
+            'buyer.state_code' => ['nullable', 'string', 'size:2'],
         ];
     }
 
@@ -312,7 +373,9 @@ final class WebCounterController extends Controller
                 discount: self::discount($line['discount_basis_points'] ?? null, $line['discount_paise'] ?? null),
             ), $asked),
             maxDiscountBasisPoints: $this->webCounters->maxDiscount($user, $counter),
+            partyId: isset($input['party_id']) ? strtolower((string) $input['party_id']) : null,
             billDiscount: self::discount($input['bill_discount_basis_points'] ?? null, $input['bill_discount_paise'] ?? null),
+            buyer: self::buyer($input['buyer'] ?? null),
         );
     }
 
@@ -393,6 +456,19 @@ final class WebCounterController extends Controller
                 ])->all()),
             ];
         }, $found);
+    }
+
+    /** What was typed of the buyer, or null with nothing typed. */
+    private static function buyer(mixed $typed): ?Buyer
+    {
+        if (! is_array($typed)) {
+            return null;
+        }
+
+        $text = fn (string $key): ?string => isset($typed[$key]) && is_string($typed[$key]) ? $typed[$key] : null;
+        $buyer = new Buyer($text('name'), $text('address'), $text('delivery_address'), $text('state_code'));
+
+        return $buyer->isEmpty() ? null : $buyer;
     }
 
     private static function discount(mixed $basisPoints, mixed $paise): ?Discount

@@ -65,9 +65,11 @@ final class InvoiceStore
             'document_date' => $draft->documentDate,
             'issued_at' => $issuedAt,
             'party_id' => $party?->id,
-            'buyer_name' => $party?->name,
+            'buyer_name' => $draft->buyerName(),
             'buyer_gstin' => $party?->gstin,
-            'buyer_address' => $party === null ? null : self::address([$party->address, $party->city, $party->pin_code]),
+            'buyer_address' => $draft->buyerAddress(),
+            'delivery_address' => $draft->buyer?->deliveryAddress,
+            'buyer_state_code' => $draft->buyerStateCode(),
             'supplier_gstin' => $draft->company->gstin,
             'supplier_state_code' => $draft->company->state_code,
             'place_of_supply' => $draft->placeOfSupply,
@@ -196,15 +198,5 @@ final class InvoiceStore
                 'total' => Rupees::fromPaise($totalPaise),
             ]));
         }
-    }
-
-    /**
-     * @param  list<string|null>  $parts
-     */
-    private static function address(array $parts): ?string
-    {
-        $address = implode(', ', array_filter($parts, fn (?string $part): bool => $part !== null && trim($part) !== ''));
-
-        return $address === '' ? null : $address;
     }
 }

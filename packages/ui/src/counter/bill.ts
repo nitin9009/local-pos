@@ -2,6 +2,7 @@ import { formatRupees, rupeesToPaise } from '../money';
 import { fromThousandths, signedThousandths } from '../quantity';
 import type {
     BillDiscount,
+    BuyerInput,
     CounterMatch,
     PaymentInput,
     PreviewRequest,
@@ -112,14 +113,18 @@ export function saveRequest(
     lines: BillLine[],
     billDiscount: BillDiscount | null,
     payments: PaymentInput[],
+    partyId: string | null = null,
+    buyer: BuyerInput | null = null,
 ): SaveRequest {
-    const asked = previewRequest(lines, billDiscount, 0);
+    const asked = previewRequest(lines, billDiscount, 0, partyId);
 
     return {
         id,
         lines: asked.lines,
         bill_discount_basis_points: asked.bill_discount_basis_points,
         bill_discount_paise: asked.bill_discount_paise,
+        party_id: asked.party_id,
+        buyer,
         payments,
     };
 }
@@ -145,6 +150,7 @@ export function previewRequest(
     lines: BillLine[],
     billDiscount: BillDiscount | null,
     seq: number,
+    partyId: string | null = null,
 ): PreviewRequest {
     return {
         seq,
@@ -169,6 +175,9 @@ export function previewRequest(
             billDiscount !== null && 'paise' in billDiscount
                 ? billDiscount.paise
                 : null,
+        party_id: partyId,
+        // The preview needs no buyer details: only the save asks for them.
+        buyer: null,
     };
 }
 

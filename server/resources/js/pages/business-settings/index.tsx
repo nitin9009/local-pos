@@ -1,4 +1,4 @@
-import { Form, Head, router } from '@inertiajs/react';
+import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import FormErrors from '@/components/form-errors';
 import Heading from '@/components/heading';
@@ -41,6 +41,10 @@ type BusinessProfile = {
     state_code: string;
     address: string;
     signatory_name: string;
+    /** No turnover declared for its PAN: HSN length can't follow it. */
+    turnover_undeclared: boolean;
+    /** E-invoicing, where turnover is declared, for those who may see it. */
+    turnover_link: string | null;
     /** How many companies the business has. */
     one_of: number;
     can_change: boolean;
@@ -172,6 +176,24 @@ function ProfileSection({ profile }: { profile: BusinessProfile }) {
             <h2 id="business-profile-heading" className="text-lg font-semibold">
                 {t('Business profile')}
             </h2>
+            {profile.turnover_undeclared && (
+                <p
+                    role="status"
+                    className="rounded-md border border-warning-foreground/40 bg-warning p-3 text-sm text-warning-foreground"
+                >
+                    {t(
+                        'Declare your turnover so the right HSN length applies.',
+                    )}{' '}
+                    {profile.turnover_link !== null && (
+                        <Link
+                            href={profile.turnover_link}
+                            className="underline underline-offset-4"
+                        >
+                            {t('Declare it under E-invoicing')}
+                        </Link>
+                    )}
+                </p>
+            )}
             {profile.one_of > 1 && (
                 <p className="text-sm text-muted-foreground">
                     {t(
