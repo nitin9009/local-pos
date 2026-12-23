@@ -68,6 +68,14 @@ const till: Till = {
     states: [{ code: '23', name: 'Madhya Pradesh' }],
     today: '2026-12-23',
     returns: { max_return_paise: 500_000, may_exceed_mode_caps: false },
+    shift: {
+        required: false,
+        blind_count: true,
+        may_own: false,
+        may_approve: false,
+        open: null,
+        awaiting: [],
+    },
 };
 
 const SHIRT = '01940000-0000-7000-8000-0000000000a1';

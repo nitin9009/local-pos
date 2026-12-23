@@ -105,6 +105,17 @@ export type {
     SaveAnswer,
     SaveRequest,
     SavedInvoice,
+    AwaitingClose,
+    ClosedShift,
+    OpenShift,
+    ShiftAnswer,
+    ShiftCountRequest,
+    ShiftCountResult,
+    ShiftExpected,
+    ShiftMove,
+    ShiftTools,
     Till,
     TillReturns,
+    TillShift,
 } from './counter/types';
+export { SHIFT_NOTES, ShiftGate } from './counter/shifts';

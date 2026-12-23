@@ -93,6 +93,8 @@ beforeEach(function () {
 
     $set = $this->context->run($this->tenant, function (): array {
         giveRole($this->owner, 'admin', owner: true);
+        // Shifts (ADR 0042) have their own tests: here documents are saved outside them.
+        app(SettingsService::class)->set($this->owner, 'shifts.required', null, false);
         $companies = app(CompanyService::class);
         $company = $companies->create($this->owner, ['name' => 'Gwalior Stores', 'gstin' => cnGstin('23AAACG1234A1Z'), 'state_code' => '23']);
         $branch = $companies->createBranch($this->owner, $company, 'Lashkar', 'LSK');

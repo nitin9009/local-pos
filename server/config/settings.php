@@ -28,6 +28,7 @@ return [
         'business' => 'Business',
         'billing' => 'Billing',
         'items' => 'Items',
+        'shifts' => 'Shifts',
         'printing' => 'Printing',
         'einvoice' => 'E-invoicing',
         'security' => 'Security',
@@ -142,6 +143,45 @@ return [
             'scopes' => ['company', 'branch', 'counter'],
             'permission' => 'settings.manage',
             'rules' => ['max:100', 'regex:/^$|^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,63}$/'],
+            'counter' => true,
+        ],
+
+        // Shifts (ADR 0042). On: a web counter bills, takes returns and
+        // exchanges only in an open shift held by the user.
+        'shifts.required' => [
+            'label' => 'Bill only in an open shift',
+            'group' => 'shifts',
+            'type' => 'bool',
+            'default' => true,
+            'scopes' => ['tenant', 'company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+            'counter' => true,
+        ],
+
+        // On: the cashier counts the cash before seeing what was expected.
+        // The mid-shift figures then need shifts.approve (S5-2's X report).
+        'shifts.blind_count' => [
+            'label' => 'Count the cash before seeing what was expected',
+            'group' => 'shifts',
+            'type' => 'bool',
+            'default' => true,
+            'scopes' => ['tenant', 'company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+            'counter' => true,
+        ],
+
+        // A cash difference beyond this, short or over, waits for a holder of
+        // shifts.approve at the branch; within it the close is final.
+        'shifts.close_tolerance_paise' => [
+            'label' => 'Close without approval when the cash is short or over by at most (₹)',
+            'group' => 'shifts',
+            'type' => 'paise',
+            'default' => 0,
+            'scopes' => ['tenant', 'company', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => ['min:0', 'max:10000000'],
             'counter' => true,
         ],
 

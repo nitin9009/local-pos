@@ -371,6 +371,72 @@ function NoticeText({ notice }: { notice: Notice }) {
         );
     }
 
+    if (notice.kind === 'shifts.awaiting_approval') {
+        const difference = Number(notice.data.difference_paise ?? 0);
+        const about = {
+            name: String(notice.data.closed_by ?? ''),
+            counter: String(notice.data.counter ?? ''),
+            branch: String(notice.data.branch ?? ''),
+            amount: formatRupees(Math.abs(difference)),
+        };
+
+        return (
+            <p className="text-sm">
+                {difference < 0
+                    ? t(
+                          ':name closed the shift at :counter, :branch, with the cash short by ₹:amount. Approve the close at that counter.',
+                          about,
+                      )
+                    : t(
+                          ':name closed the shift at :counter, :branch, with the cash over by ₹:amount. Approve the close at that counter.',
+                          about,
+                      )}
+            </p>
+        );
+    }
+
+    if (notice.kind === 'shifts.open_long') {
+        return (
+            <p className="text-sm">
+                {t(
+                    'The shift at :counter, :branch, opened :opened and held by :holder, has been open more than a day.',
+                    {
+                        counter: String(notice.data.counter ?? ''),
+                        branch: String(notice.data.branch ?? ''),
+                        opened: formatDateTime(
+                            String(notice.data.opened_at ?? ''),
+                            locale,
+                        ),
+                        holder: String(notice.data.holder ?? ''),
+                    },
+                )}
+            </p>
+        );
+    }
+
+    if (notice.kind === 'shifts.difference_reported_late') {
+        return (
+            <p className="text-sm">
+                {t(
+                    'Cash difference :number at :counter of :company, closed on :date, was posted on :posted because the books were locked.',
+                    {
+                        number: String(notice.data.number ?? ''),
+                        counter: String(notice.data.counter ?? ''),
+                        company: String(notice.data.company ?? ''),
+                        date: formatCalendarDate(
+                            String(notice.data.document_date ?? ''),
+                            locale,
+                        ),
+                        posted: formatCalendarDate(
+                            String(notice.data.posting_date ?? ''),
+                            locale,
+                        ),
+                    },
+                )}
+            </p>
+        );
+    }
+
     if (notice.kind === 'parties.possible_duplicate') {
         return (
             <p className="text-sm">

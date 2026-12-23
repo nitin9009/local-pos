@@ -191,6 +191,8 @@ export type Till = {
     today: string;
     /** Null: this user takes no returns here. */
     returns: TillReturns | null;
+    /** The counter's shift (S5-1, ADR 0042). */
+    shift: TillShift;
 };
 
 /** One payment towards a bill: a split payment is several. */
@@ -384,3 +386,118 @@ export type ExchangeSaveAnswer =
 export type ReturnSaveAnswer =
     | { note: SavedCreditNote; errors: null }
     | { note: null; errors: Record<string, string> };
+
+/** Cash into or out of a shift's drawer (ADR 0042). */
+export type ShiftMove = {
+    id: string;
+    direction: 'in' | 'out';
+    /** safe_drop, safe_change or correction */
+    reason: string;
+    amount_paise: number;
+    note: string | null;
+    moved_at: string;
+    /** Not a correction, and not corrected yet. */
+    correctable: boolean;
+};
+
+/** What a shift's posted documents and moves come to, by mode. */
+export type ShiftExpected = {
+    cash_paise: number;
+    upi_paise: number;
+    card_paise: number;
+    /** Shown, never counted. */
+    credit_paise: number;
+};
+
+/** The shift open at a counter. */
+export type OpenShift = {
+    id: string;
+    business_date: string;
+    opened_at: string;
+    opened_by: string;
+    holder: string;
+    held_by_me: boolean;
+    float_paise: number;
+    /** The holder's view only. */
+    moves: ShiftMove[];
+    /** Only with blind counting off, to the holder. */
+    expected: ShiftExpected | null;
+};
+
+/** A count, with what was expected when it was saved. */
+export type ShiftCountResult = {
+    cash_paise: number;
+    upi_paise: number | null;
+    card_paise: number | null;
+    expected: ShiftExpected;
+    /** Counted less expected cash: below nil is short. */
+    difference_paise: number;
+};
+
+/** A close waiting for approval at the counter. */
+export type AwaitingClose = ShiftCountResult & {
+    shift_id: string;
+    business_date: string;
+    opened_at: string;
+    closed_at: string;
+    closed_by: string;
+    closed_by_me: boolean;
+    /** False for your own close while someone else may approve it. */
+    may_approve: boolean;
+};
+
+/** A counter's shift as this user may see it (S5-1). */
+export type TillShift = {
+    /** On: bills, returns and exchanges only in an open shift the user holds. */
+    required: boolean;
+    blind_count: boolean;
+    may_own: boolean;
+    may_approve: boolean;
+    open: OpenShift | null;
+    awaiting: AwaitingClose[];
+};
+
+/** A close just saved. */
+export type ClosedShift = ShiftCountResult & {
+    shift_id: string;
+    needs_approval: boolean;
+    voucher_number: string | null;
+    /** Nobody else may approve it here: the closer may, recorded as such. */
+    may_approve_self: boolean;
+};
+
+/** Cash counted: one amount, or notes by count and coins. */
+export type ShiftCountRequest = {
+    id: string;
+    cash_paise?: number;
+    notes?: Record<string, number>;
+    coins_paise?: number;
+    upi_paise?: number | null;
+    card_paise?: number | null;
+};
+
+/** An answer about the counter's shift: its new state, or the reasons by field. */
+export type ShiftAnswer = {
+    shift: TillShift | null;
+    errors: Record<string, string> | null;
+};
+
+/** What the shift screens ask the server for. */
+export type ShiftTools = {
+    open: (id: string, floatPaise: number) => Promise<ShiftAnswer>;
+    takeOver: (countedPaise: number | null) => Promise<ShiftAnswer>;
+    moveCash: (request: {
+        id: string;
+        reason?: string;
+        amount_paise?: number;
+        note?: string | null;
+        corrects_id?: string;
+    }) => Promise<ShiftAnswer>;
+    close: (
+        request: ShiftCountRequest,
+    ) => Promise<ShiftAnswer & { closed: ClosedShift | null }>;
+    approve: (
+        shiftId: string,
+        recount: ShiftCountRequest | null,
+    ) => Promise<ShiftAnswer>;
+};

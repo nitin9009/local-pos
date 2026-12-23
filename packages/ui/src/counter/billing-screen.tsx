@@ -154,6 +154,7 @@ export function BillingScreen({
     print = browserPrint,
     formatDate,
     onTakeReturn,
+    onCleared,
     active = true,
     exchange,
 }: {
@@ -170,6 +171,15 @@ export function BillingScreen({
     formatDate: (date: string) => string;
     /** Opens the return screen (W2b-1); without it, no return is offered. */
     onTakeReturn?: () => void;
+    /**
+     * A bill with lines cleared unsaved (ADR 0042): its UUID, line count
+     * and total, never its lines or customer, for the shift's report.
+     */
+    onCleared?: (cleared: {
+        id: string;
+        line_count: number;
+        total_paise: number;
+    }) => void;
     /** False while the return screen is open: this screen keeps its bill but takes no keys. */
     active?: boolean;
     exchange?: ExchangeMode;
@@ -522,6 +532,14 @@ export function BillingScreen({
     // An open bill emptied, unsaved: its lines, customer and payment go, and
     // the next one starts with a new UUID.
     const clearBill = () => {
+        if (lines.length > 0 && exchange === undefined) {
+            onCleared?.({
+                id: billId,
+                line_count: lines.length,
+                total_paise: (bill ?? good)?.totals.total_paise ?? 0,
+            });
+        }
+
         keeper?.clear();
         setLines([]);
         setSelected(-1);

@@ -11,6 +11,7 @@ use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Counter;
+use App\Models\CounterShift;
 use App\Models\Device;
 use App\Models\FinancialYear;
 use App\Models\Godown;
@@ -389,6 +390,11 @@ final readonly class PostingService
             throw new InvalidArgumentException((string) __('A sale isn’t reversed: issue a credit note against its bill instead.'));
         }
 
+        // A shift's close is final (ADR 0042 §7): its difference stays with it.
+        if ($original->kind === 'shift_difference') {
+            throw new InvalidArgumentException((string) __('A shift’s cash difference isn’t reversed: it stays with the shift’s close. Post a journal to move it to another account.'));
+        }
+
         $refusals = new Refusals;
         $day = $refusals->check('date', fn (): string => $this->validDay($date, 'date'));
         $reason = trim($reason);
@@ -664,6 +670,87 @@ final readonly class PostingService
                     'company' => $locked->name,
                     'document_date' => $documentDate,
                     'period' => substr($documentDate, 0, 7),
+                    'posting_date' => $postingDate,
+                ]);
+            }
+
+            return $voucher;
+        });
+
+        return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * Posts a shift's cash counted short or over (ADR 0042 §4): Cash short
+     * or over against Cash, dated the day the shift closed, numbered in
+     * the company's CD series. Called in the transaction that makes the
+     * close final (at the close within the tolerance, else at approval),
+     * by the user who did. A locked day posts on the first open day,
+     * reported late. The same shift again returns its first voucher.
+     *
+     * Float, safe drops and change from the safe stay in the one Cash
+     * account and are never posted (option A).
+     *
+     * @param  int  $differencePaise  counted less expected: below nil is short
+     *
+     * @throws AuthorizationException|InvalidArgumentException with a translated reason
+     */
+    public function postShiftDifference(CounterShift $shift, int $differencePaise, string $closedOn, User $user): Voucher
+    {
+        if ($this->db->connection()->transactionLevel() === 0) {
+            throw new LogicException('A shift\'s difference is posted inside the transaction that closes or approves it.');
+        }
+
+        if ($differencePaise === 0 || abs($differencePaise) > self::MAX_PAISE) {
+            throw new LogicException('A shift\'s difference is posted only when there is one.');
+        }
+
+        $this->refuseSupport();
+        $company = Company::query()->findOrFail($shift->company_id);
+
+        $result = $this->db->connection()->transaction(function () use ($shift, $differencePaise, $closedOn, $user, $company): Voucher|PostingConflict {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, 'counter_shift', $shift->id, 'post');
+
+            // A shift's difference is decided once, so the same one again is the first posting.
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $documentDate = TaxRates::day($closedOn);
+            $refusals = new Refusals;
+            $day = $refusals->check('document_date', fn (): array => $this->postingDay($locked, $this->years->years($locked), $documentDate, true));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $day ?? throw new LogicException('No posting day.');
+
+            $keys = $this->systemAccounts($locked, ['cash', 'cash_short_over']);
+            $amount = abs($differencePaise);
+            $lines = $differencePaise < 0
+                ? [new DraftLine($keys['cash_short_over'], $amount, 0), new DraftLine($keys['cash'], 0, $amount)]
+                : [new DraftLine($keys['cash'], $amount, 0), new DraftLine($keys['cash_short_over'], 0, $amount)];
+            $counter = (string) Counter::query()->whereKey($shift->counter_id)->value('name');
+            $narration = mb_substr($differencePaise < 0
+                ? (string) __('Cash short at :counter, counted at the shift’s close', ['counter' => $counter])
+                : (string) __('Cash over at :counter, counted at the shift’s close', ['counter' => $counter]), 0, self::NARRATION_MAX);
+            $draft = new VoucherDraft('shift_difference', 'counter_shift', $shift->id, $documentDate, $lines, $narration, true);
+
+            $voucher = $this->write($locked, $year, $user, Actor::user($user->id), $draft->hash(), [
+                'kind' => 'shift_difference',
+                'document_date' => $documentDate,
+                'posting_date' => $postingDate,
+                'narration' => $narration,
+                'source_type' => 'counter_shift',
+                'source_id' => $shift->id,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines);
+
+            if ($voucher instanceof Voucher && $voucher->wasRecentlyCreated && $voucher->reported_late) {
+                $this->notices->toOwnerAndAccountants(Notices::SHIFT_DIFFERENCE_REPORTED_LATE, [
+                    'number' => $voucher->number,
+                    'company' => $locked->name,
+                    'counter' => $counter,
+                    'document_date' => $documentDate,
                     'posting_date' => $postingDate,
                 ]);
             }

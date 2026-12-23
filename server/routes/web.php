@@ -7,6 +7,7 @@ use App\Http\Controllers\Accounting\FinancialYearsController;
 use App\Http\Controllers\Accounting\LedgersController;
 use App\Http\Controllers\Accounting\TrialBalanceController;
 use App\Http\Controllers\Accounting\VouchersController;
+use App\Http\Controllers\Counter\ShiftsController;
 use App\Http\Controllers\Counter\WebCounterController;
 use App\Http\Controllers\Counter\WebCounterReturnsController;
 use App\Http\Controllers\DashboardController;
@@ -109,6 +110,22 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 Route::get('customer', [WebCounterReturnsController::class, 'customer'])->middleware('throttle:60,1')->name('customer');
                 Route::post('exchange', [WebCounterReturnsController::class, 'exchange'])->middleware('throttle:60,1')->name('exchange');
             });
+
+            // Shifts (S5-1, ADR 0042): shifts.own somewhere to open, take
+            // over, move cash and close; shifts.approve to approve. Each is
+            // checked again at the counter.
+            Route::middleware('can:shifts.own')->prefix('shifts')->name('shifts.')->group(function () {
+                Route::post('/', [ShiftsController::class, 'open'])->middleware('throttle:30,1')->name('open');
+                Route::post('take-over', [ShiftsController::class, 'takeOver'])->middleware('throttle:30,1')->name('take-over');
+                Route::post('cash', [ShiftsController::class, 'moveCash'])->middleware('throttle:60,1')->name('cash');
+                Route::post('close', [ShiftsController::class, 'close'])->middleware('throttle:30,1')->name('close');
+            });
+            Route::post('shifts/{shift}/approve', [ShiftsController::class, 'approve'])
+                ->whereUuid('shift')
+                ->middleware(['can:shifts.approve', 'throttle:30,1'])
+                ->name('shifts.approve');
+            // A bill with lines cleared unsaved, counted on the shift.
+            Route::post('cleared-bills', [ShiftsController::class, 'clearedBill'])->middleware('throttle:120,1')->name('cleared-bills.store');
         });
 
         // Counters and devices (ADR 0022): devices.manage somewhere for the

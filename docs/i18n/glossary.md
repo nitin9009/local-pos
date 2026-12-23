@@ -124,3 +124,9 @@ Rules:
 | column, line (of a file) | कॉलम, लाइन | स्तंभ, पंक्ति |
 | record (one item or party in a file) | रिकॉर्ड | अभिलेख |
 | skip (a record already there) | छोड़ना | परित्याग करना |
+| shift (at a counter) | शिफ़्ट | पाली |
+| float (cash at the start) | ओपनिंग कैश | प्रारंभिक नकद |
+| drawer (cash drawer) | गल्ला | दराज़, नकद पेटिका |
+| safe | तिजोरी | सुरक्षित कोष |
+| take over (a shift) | सँभालना | अधिग्रहण करना |
+| change (small notes and coins) | छुट्टे | रेज़गारी |

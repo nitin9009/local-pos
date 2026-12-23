@@ -17,6 +17,7 @@ use App\Sales\InvoiceRequest;
 use App\Sales\InvoiceStore;
 use App\Sales\Payment;
 use App\Settings\DocumentNumbering;
+use App\Shifts\CounterShifts;
 use App\Support\FieldErrors;
 use App\Support\Rupees;
 use Carbon\CarbonImmutable;
@@ -47,6 +48,7 @@ final class WebCounterSales
         private readonly DocumentNumbering $numbering,
         private readonly InvoiceStore $store,
         private readonly PostingService $posting,
+        private readonly CounterShifts $shifts,
         private readonly DatabaseManager $db,
     ) {}
 
@@ -70,6 +72,8 @@ final class WebCounterSales
                 InvoiceStore::checkPayments($payments, $draft->tax->totalPaise, $draft->party !== null);
                 $this->builder->requireBuyerDetails($draft);
                 $this->checkCreditLimit($draft, $payments);
+                // In the user's open shift, or refused (ADR 0042 §2).
+                $shift = $this->shifts->shiftFor($user, $request->counter);
                 $kind = DocumentKind::of(array_map(fn (DraftLine $line): string => $line->tax->taxKind, $draft->lines));
 
                 try {
@@ -82,7 +86,7 @@ final class WebCounterSales
                     throw FieldErrors::of('counter_id', $refused->getMessage());
                 }
 
-                $invoice = $this->store->insert($draft, $number, $user, null, CarbonImmutable::now(), $payments);
+                $invoice = $this->store->insert($draft, $number, $user, null, CarbonImmutable::now(), $payments, $shift);
                 $this->posting->postSale($invoice, $user, null);
 
                 return $invoice;
