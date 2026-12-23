@@ -58,8 +58,8 @@ From S3 on (Nitin, 22 Dec 2026):
 | Bill of supply series | Done: #125 (ADR 0035 §11) |
 | Signatory name | Done: #126 (ADR 0035 §11) |
 | Band warning | Done: #127 (ADR 0030 amendment of 22 Dec 2026) |
-| W2a-1 | In review (ADR 0035 §13): saving, numbering, posting, payments with the UPI QR, receipts |
-| W2a-2 | After W2a-1: the customer picker, the B2B rules, Rule 46(f), the A4 and A5 copies |
+| W2a-1 | Done: #128 (ADR 0035 §13): saving, numbering, posting, payments with the UPI QR, receipts |
+| W2a-2 | In review (ADR 0035 §14): the customer picker, credit limits, the B2B rules, HSN length, Rule 46(f), the A4 and A5 copies |
 | S4 | After W2a |
 | S5 | Not started |
 | S6 | Done: #110 (ADR 0038) |

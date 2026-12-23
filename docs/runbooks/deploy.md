@@ -281,7 +281,7 @@ Counters' bills are stored and numbered when they arrive, then handed to the bil
 - When S3 ships, post what waits: `php artisan sync:post-waiting` (every business) or `php artisan sync:post-waiting <tenant-id>`. It works 100 bills at a time, each in its own transaction, and prints how many were posted, waited or were held. Run it again at any time: the Posting Service's idempotency key (the bill) never posts a bill twice.
 - A bill the posting refuses is held for review on the Devices page, with an Admin notice, never dropped.
 
-## 5c. Printing at the web counter (ADR 0035 §12–13)
+## 5c. Printing at the web counter (ADR 0035 §12–14)
 
 A saved bill's receipt prints through the browser and the printer's Windows driver. No print agent is installed.
 
@@ -289,7 +289,8 @@ A saved bill's receipt prints through the browser and the printer's Windows driv
 2. **Silent printing.** Without it, Chrome shows its print dialog for every bill. To print straight to the default printer, start Chrome for the counter with `--kiosk-printing`, from a shortcut whose target ends: `chrome.exe --kiosk-printing https://<host>/counter`. Make the receipt printer Windows' default printer on that PC. Use the flag only on counter PCs: it prints every page without asking.
 3. **Cash drawer.** A drawer on the printer's RJ11 port opens by the driver's own option ("Open cash drawer" before or after printing). Turn it on in the driver.
 4. **UPI QR.** Set "UPI ID for the payment QR code" for the company, branch or counter. Without one, UPI is taken without a QR. Either way the cashier ticks "UPI payment received", after checking the money arrived in the shop's UPI app, never from a screenshot.
-5. **Check.** Save a ₹1 test bill with cash and see that it prints once, whole, with its number. Reprints come with S8. Until then, "Print again" works while the bill is still on screen.
+5. **A4 and A5 copies.** After saving, "Print an A4 copy" or "Print an A5 copy" prints the bill as a page through the print dialog: choose the office printer and the paper there, or "Save as PDF". With `--kiosk-printing` there is no dialog, and the copy goes to the default (receipt) printer. A counter that prints copies needs a second Chrome shortcut without the flag and with its own profile (`--user-data-dir=<folder>`, signed in separately), because a Chrome already running keeps the flags it started with. Otherwise the copy is printed from the back office once S8 brings reprints.
+6. **Check.** Save a ₹1 test bill with cash and see that it prints once, whole, with its number. Reprints come with S8. Until then, "Print again" works while the bill is still on screen.
 
 ## 6. Troubleshooting
 
