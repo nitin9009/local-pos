@@ -23,6 +23,9 @@ import CounterBillsNotice from '@/components/counter-bills-notice';
 import type { BillListData, ReviewFlag } from './bill-types';
 import { FLAG_LABELS } from './bill-types';
 
+// Counts in Indian grouping (1,00,000), whatever the reader's language.
+const COUNT = new Intl.NumberFormat('en-IN');
+
 /** The invoices' or credit notes' list: the same shape. */
 type ListRoute = typeof index | typeof creditNotes;
 
@@ -203,7 +206,7 @@ export default function BillFilters({
                 <div>
                     <dt className="text-muted-foreground">{noun}</dt>
                     <dd className="text-lg font-semibold tabular-nums">
-                        {list.count.toLocaleString('en-IN')}
+                        {COUNT.format(list.count)}
                     </dd>
                 </div>
                 <div>

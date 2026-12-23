@@ -161,10 +161,13 @@ final class BillsController extends Controller
 
         abort_if($wanted !== null && $branch === null, 404);
 
-        return Inertia::render($invoices ? 'bills/index' : 'bills/credit-notes', [
+        $props = [
             'branches' => array_values($branches->map(fn (Branch $one): array => ['id' => $one->id, 'name' => $one->name])->all()),
             'list' => $branch instanceof Branch ? $this->listOf($user, $branch, $input, $invoices) : null,
-        ]);
+        ];
+
+        // Page names stay literal, for InertiaPagesTest.
+        return $invoices ? Inertia::render('bills/index', $props) : Inertia::render('bills/credit-notes', $props);
     }
 
     /**

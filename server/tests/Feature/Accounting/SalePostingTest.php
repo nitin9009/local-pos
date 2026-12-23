@@ -363,10 +363,10 @@ it('posts a credit sale to its customer, and flags one that takes them over thei
         $told = Membership::query()->whereIn('user_id', [$this->owner->id, $manager->id])->pluck('id')->sort()->values()->all();
         expect($notices->pluck('membership_id')->sort()->values()->all())->toBe($told)
             ->and($notices->first()?->data)->toBe([
-                'invoice_id' => $invoice->id,
                 'number' => $invoice->number,
                 'company' => 'Asha Stores',
                 'party_id' => $meena->id,
+                'invoice_id' => $invoice->id,
                 'over_paise' => 5_000,
             ]);
 

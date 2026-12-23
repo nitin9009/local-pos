@@ -40,7 +40,7 @@ it('catches a new export permission until it is excluded, and never reads it mea
     expect(app(SupportPermissions::class)->unlistedBulkPermissions())->toBe(['reports.sales.export'])
         ->and(app(SupportPermissions::class)->readable())->not->toContain('reports.sales.export');
 
-    config(['support.excluded_permissions' => ['reports.sales.export']]);
+    config(['support.excluded_permissions' => [...config('support.excluded_permissions'), 'reports.sales.export']]);
 
     expect(app(SupportPermissions::class)->unlistedBulkPermissions())->toBe([]);
 

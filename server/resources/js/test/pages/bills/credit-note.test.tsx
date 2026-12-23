@@ -109,8 +109,9 @@ describe('CreditNoteView', () => {
         expect(print).toHaveBeenCalledTimes(1);
         const area = document.querySelector('[data-print-area]');
         expect(area?.textContent).toContain('Copy');
-        expect(area?.textContent).toContain(
-            'Reprint · printed 24 Dec 2026, 10:15 am',
+        // In the browser's own time zone: 10:15 am in India, 4:45 am in CI's UTC.
+        expect(area?.textContent).toMatch(
+            /Reprint · printed 24 Dec 2026, \d{1,2}:\d{2} [ap]m/,
         );
     });
 });

@@ -203,14 +203,15 @@ function bvSell(object $test, array $lines, ?array $payments = null, ?Party $par
  *
  * @param  list<array{0: Item, 1: string}>  $lines
  * @param  Closure(int): list<Payment>  $payments
+ * @param  string|null  $date  the document date; today when null
  */
-function bvPosted(object $test, array $lines, Closure $payments, ?Party $party, string $number): SalesInvoice
+function bvPosted(object $test, array $lines, Closure $payments, ?Party $party, string $number, ?string $date = null): SalesInvoice
 {
-    return $test->context->run($test->tenant, fn (): SalesInvoice => DB::transaction(function () use ($test, $lines, $payments, $party, $number): SalesInvoice {
+    return $test->context->run($test->tenant, fn (): SalesInvoice => DB::transaction(function () use ($test, $lines, $payments, $party, $number, $date): SalesInvoice {
         $draft = app(InvoiceBuilder::class)->build(new InvoiceRequest(
             (string) Str::uuid7(),
             $test->web,
-            CarbonImmutable::now('Asia/Kolkata')->toDateString(),
+            $date ?? CarbonImmutable::now('Asia/Kolkata')->toDateString(),
             array_map(fn (array $line): InvoiceRequestLine => new InvoiceRequestLine(bvVariant($line[0]), $line[1], null, null), $lines),
             10_000,
             $party?->id,
@@ -430,7 +431,8 @@ it('filters by shift, from its day, and lists the shift’s bills only', functio
 
 it('lists credit notes with the bill each was against, an exchange’s new bill, and the ITC flag', function () {
     $walkIn = bvSell($this, [[$this->shirt, '1']]);
-    $b2b = bvSell($this, [[$this->shirt, '1']], [new Payment('credit', 79_900)], $this->traders);
+    // Over QA Traders' ₹500 limit, which only a device's bill may go (ADR 0040).
+    $b2b = bvPosted($this, [[$this->shirt, '1']], fn (int $total): array => [new Payment('credit', $total)], $this->traders, 'DEV1/2627/00001');
     $exchanged = bvSell($this, [[$this->shirt, '1']]);
     $refund = bvReturn($this, $walkIn, 'cash', 79_900);
     $itc = bvReturn($this, $b2b, 'credit', 79_900);
@@ -616,7 +618,7 @@ it('finds customers to filter by in a POST, by phone or GSTIN with =, masking th
         ->assertExactJson(['errors' => ['q' => 'Type a 10-digit phone number or a 15-character GSTIN.']]);
     // Never by name, and never in a URL.
     $this->postJson(route('bills.customers'), ['q' => 'QA Traders'])->assertStatus(422);
-    $this->get(route('bills.customers').'?q=9812345621')->assertMethodNotAllowed();
+    $this->get(route('bills.customers').'?q=9812345621')->assertNotFound(); // the catch-all route answers a GET to a POST-only path
 
     $shown = $this->actingAs($this->viewer)->postJson(route('bills.customers'), ['q' => '9812345621'])->assertOk()->json('customers.0.phone');
     expect($shown)->not->toContain('45621');
@@ -637,8 +639,10 @@ it('links a sale’s voucher and its notices to the bill, for those who may see 
 });
 
 it('flags a bill posted after the books were locked as reported late, and lists it under review', function () {
+    // The books begin with the opening stock, today: lock today from tomorrow, then post a bill dated today.
+    $this->travelTo(CarbonImmutable::parse('2026-12-24 12:00', 'Asia/Kolkata'));
     $this->context->run($this->tenant, fn () => app(FinancialYears::class)->lock($this->owner, $this->company->fresh(), '2026-12-23'));
-    $late = bvPosted($this, [[$this->dal, '1']], fn (int $total): array => [new Payment('cash', $total)], null, 'DEV1/2627/00002');
+    $late = bvPosted($this, [[$this->dal, '1']], fn (int $total): array => [new Payment('cash', $total)], null, 'DEV1/2627/00002', '2026-12-23');
     $voucher = $this->context->run($this->tenant, fn (): Voucher => Voucher::query()->where('source_id', $late->id)->sole());
 
     expect($voucher->reported_late)->toBeTrue();
