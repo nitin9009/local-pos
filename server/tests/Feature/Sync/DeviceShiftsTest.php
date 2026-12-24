@@ -671,3 +671,42 @@ it('undoes a posted pay-out by reversing its voucher, and a held one by settling
     $this->actingAs($this->owner)->post(route('devices.pay-outs.decide', $hold->id), ['decision' => 'short_over', 'reason' => 'Late'])
         ->assertSessionHasErrors(['decision' => 'The counter corrected this pay-out: nothing is posted.']);
 });
+
+it('lists as posted after the close only what posted after the server settled it, at the document’s own amount, and names the device on its vouchers', function () {
+    $stationery = dshAccount($this, 'stationery');
+    dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'shifts.petty_expense_accounts', $this->company, [$stationery]));
+    $petty = dshMove($this, 'petty_expense', 30_000, ['account_id' => $stationery]);
+    $held = dshMove($this, 'petty_expense', 40_000, ['account_id' => dshAccount($this, 'rent')]);
+    // ₹2,000 + ₹100 − ₹300 − ₹400. The device's close time (17:30 on 10 Dec) is long before the push.
+    $close = dshClose($this, 140_000, 140_000);
+
+    expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['sales_invoice', dshBill($this)], ['cash_move', $petty], ['cash_move', $held], ['shift_close', $close]])))
+        ->toBe(array_fill(0, 5, 'stored'));
+
+    $report = fn (): array => dshIn($this, fn () => app(ShiftReport::class)->of(CounterShift::query()->sole()));
+
+    // The bill and the pay-out came in the close's push: they posted before the settlement.
+    expect(dshIn($this, fn () => DeviceShiftSettlement::query()->count()))->toBe(1)
+        ->and($report()['after_close'])->toBe([]);
+
+    $hold = dshIn($this, fn () => ShiftCashMoveHold::query()->sole());
+    $this->actingAs($this->owner)->post(route('devices.pay-outs.decide', $hold->id), ['decision' => 'as_recorded', 'reason' => 'Rent paid from the drawer'])->assertSessionHasNoErrors();
+    $decided = dshIn($this, fn () => Voucher::query()->findOrFail(ShiftCashMoveDecision::query()->sole()->voucher_id));
+
+    expect($report()['after_close'])->toBe([['number' => $decided->number, 'kind' => 'cash_payment', 'posting_date' => '2026-12-10', 'amount_paise' => 40_000]]);
+
+    // A voucher the device posted names it, its counter and the cashier; one an Admin posted, the Admin.
+    $sale = dshIn($this, fn () => Voucher::query()->where('source_type', 'sales_invoice')->sole());
+    $pay = dshIn($this, fn () => Voucher::query()->where('source_type', 'shift_cash_move')->where('source_id', $petty['move_id'])->sole());
+    $device = ['device' => $this->device->name, 'counter' => 'Counter 1', 'cashier' => 'Ravi Cashier'];
+
+    foreach ([$sale, $pay] as $voucher) {
+        $this->actingAs($this->owner)->get(route('vouchers.show', $voucher->id))->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('voucher.posted_by', null)
+            ->where('voucher.posted_by_device', $device));
+    }
+
+    $this->actingAs($this->owner)->get(route('vouchers.show', $decided->id))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('voucher.posted_by', 'Asha Admin')
+        ->where('voucher.posted_by_device', null));
+});

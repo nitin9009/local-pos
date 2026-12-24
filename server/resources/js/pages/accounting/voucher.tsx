@@ -34,6 +34,12 @@ type Voucher = {
     narration: string | null;
     total_paise: number;
     posted_by: string | null;
+    // A counter app's posting (S7b): the device, its counter and the cashier.
+    posted_by_device: {
+        device: string;
+        counter: string;
+        cashier: string | null;
+    } | null;
     posted_at: string;
     reverses: { id: string; number: string } | null;
     reversal: { id: string; number: string } | null;
@@ -132,7 +138,7 @@ export default function VoucherPage({
                     <dt className="text-muted-foreground">{t('Posted by')}</dt>
                     <dd>
                         {t(':name, :when', {
-                            name: voucher.posted_by ?? t('the system'),
+                            name: postedBy(voucher, t),
                             when: formatDateTime(voucher.posted_at, locale),
                         })}
                     </dd>
@@ -515,3 +521,29 @@ function ReverseForm({
 VoucherPage.layout = {
     breadcrumbs: [{ title: tk('Vouchers'), href: index() }],
 };
+
+function postedBy(
+    voucher: Pick<Voucher, 'posted_by' | 'posted_by_device'>,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    if (voucher.posted_by !== null) {
+        return voucher.posted_by;
+    }
+
+    const device = voucher.posted_by_device;
+
+    if (device === null) {
+        return t('the system');
+    }
+
+    return device.cashier === null
+        ? t(':device (counter :counter)', {
+              device: device.device,
+              counter: device.counter,
+          })
+        : t(':device (counter :counter), cashier :cashier', {
+              device: device.device,
+              counter: device.counter,
+              cashier: device.cashier,
+          });
+}

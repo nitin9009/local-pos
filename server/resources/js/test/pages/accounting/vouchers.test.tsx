@@ -85,6 +85,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
         narration: 'Bank charges',
         total_paise: 125050,
         posted_by: 'Kiran Accountant',
+        posted_by_device: null,
         posted_at: '2026-12-01T10:30:00+05:30',
         reverses: null,
         reversal: null,
@@ -287,6 +288,42 @@ describe('One voucher', () => {
             screen.getByRole('link', { name: 'RV/26-27/00001' }),
         ).toBeTruthy();
         expect(screen.queryByText('Reverse this voucher')).toBeNull();
+    });
+
+    it('Names the device, its counter and the cashier when a counter app posted it', () => {
+        const { rerender } = render(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    posted_by: null,
+                    posted_by_device: {
+                        device: 'Staging test device 2',
+                        counter: 'DEV2',
+                        cashier: 'Cashier',
+                    },
+                }}
+            />,
+        );
+
+        expect(
+            screen.getByText(
+                /Staging test device 2 \(counter DEV2\), cashier Cashier/,
+            ),
+        ).toBeTruthy();
+
+        rerender(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    posted_by: null,
+                    posted_by_device: null,
+                }}
+            />,
+        );
+
+        expect(screen.getByText(/the system/)).toBeTruthy();
     });
 
     it('Shows the stock an opening stock entry moved, with its value only when costs may be seen', async () => {
