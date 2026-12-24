@@ -77,6 +77,7 @@ it('pins the privilege matrix', function () {
             'device_bill_holds' => ['SELECT', 'INSERT'],
             'device_bill_hold_decisions' => ['SELECT', 'INSERT'],
             'device_bill_figures' => ['SELECT', 'INSERT'],
+            'device_shift_settlements' => ['SELECT', 'INSERT'],
             'gst_states' => ['SELECT'],
             'uqc_codes' => ['SELECT'],
             'units' => ['SELECT', 'INSERT', 'UPDATE'],

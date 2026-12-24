@@ -33,6 +33,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string|null $exchange_bill_id the new bill an exchange's credit note settles, sent in the same entry
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
+ * @property string|null $shift_id the shift it was printed in, as sent (S7b-3a)
  * @property-read Device $device
  * @property-read SyncEntry|null $syncEntry
  * @property-read SyncHeldEntry|null $heldEntry

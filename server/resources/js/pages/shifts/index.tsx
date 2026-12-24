@@ -49,9 +49,14 @@ type ClosedRow = {
     closed_at: string;
     closed_by: string;
     difference_paise: number;
-    status: 'final' | 'waiting' | 'approved';
+    /** settling: a counter app's close waiting for its bills and notes (S7b-3a). */
+    status: 'final' | 'waiting' | 'approved' | 'settling';
     self_approved: boolean;
     voucher: string | null;
+    device: boolean;
+    waiting_bills: number;
+    /** The server's expected figures differ from the counter's. */
+    expected_differs: boolean;
 };
 
 type BranchShifts = {
@@ -448,8 +453,17 @@ function ClosedShifts({
     formatWhen: (iso: string) => string;
     onReport: (shiftId: string) => void;
 }) {
-    const { t } = useTrans();
+    const { t, tc } = useTrans();
     const status = (row: ClosedRow): string => {
+        if (row.status === 'settling') {
+            return row.waiting_bills > 0
+                ? tc(
+                      'Waiting for :count bill|Waiting for :count bills',
+                      row.waiting_bills,
+                  )
+                : t('Not settled yet');
+        }
+
         if (row.status === 'waiting') {
             return t('Waiting for approval');
         }
@@ -565,13 +579,21 @@ function ClosedShifts({
                                     <td className="px-3 py-2">
                                         <Badge
                                             variant={
-                                                row.status === 'waiting'
+                                                row.status === 'waiting' ||
+                                                row.status === 'settling'
                                                     ? 'outline'
                                                     : 'secondary'
                                             }
                                         >
                                             {status(row)}
                                         </Badge>
+                                        {row.expected_differs && (
+                                            <span className="mt-1 block text-sm text-muted-foreground">
+                                                {t(
+                                                    'Expected figures differ from the counter’s',
+                                                )}
+                                            </span>
+                                        )}
                                     </td>
                                     <td className="px-3 py-2 text-right whitespace-nowrap">
                                         {branch.may_view_bills && (

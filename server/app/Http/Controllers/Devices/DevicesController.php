@@ -14,6 +14,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Branch;
 use App\Models\Counter;
 use App\Models\CounterHandover;
+use App\Models\CounterShift;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
 use App\Models\DeviceBillHoldDecision;
@@ -21,6 +22,7 @@ use App\Models\SalesInvoice;
 use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Settings\DocumentNumbering;
+use App\Shifts\DeviceShiftSettling;
 use App\Sync\Push\DeviceBillHolds;
 use App\Sync\Push\PushEntry;
 use App\Sync\Push\SyncHeldEntries;
@@ -52,6 +54,7 @@ final class DevicesController extends Controller
         private readonly DeviceEnrolments $enrolments,
         private readonly DeviceService $devices,
         private readonly CounterHandovers $handovers,
+        private readonly DeviceShiftSettling $settling,
         private readonly DocumentNumbering $numbering,
         private readonly SyncHeldEntries $heldEntries,
         private readonly DeviceBillHolds $billHolds,
@@ -104,6 +107,19 @@ final class DevicesController extends Controller
             ->selectRaw('b.device_id, count(DISTINCT b.id) FILTER (WHERE i.id IS NOT NULL OR n.id IS NOT NULL) AS posted, count(DISTINCT b.id) FILTER (WHERE i.id IS NULL AND n.id IS NULL AND h.id IS NULL) AS waiting, count(DISTINCT b.id) FILTER (WHERE i.id IS NULL AND n.id IS NULL AND d.id IS NULL AND h.id IS NOT NULL) AS held, count(DISTINCT b.id) FILTER (WHERE f.id IS NOT NULL) AS figures_differ')
             ->get()
             ->keyBy('device_id');
+        // A shift closed on the counter, waiting for its bills and notes to settle (S7b-3a).
+        $unsettled = $deviceIds === [] ? [] : CounterShift::query()
+            ->whereIn('device_id', $deviceIds)
+            ->whereExists(fn ($query) => $query->selectRaw('1')->from('shift_closes')->whereColumn('shift_closes.shift_id', 'counter_shifts.id'))
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('device_shift_settlements')->whereColumn('device_shift_settlements.shift_id', 'counter_shifts.id'))
+            ->get(['id', 'tenant_id', 'device_id'])->all();
+        $waitingByShift = $this->settling->waiting(array_values(array_map(fn (CounterShift $shift): string => $shift->id, $unsettled)));
+        $closeWaiting = [];
+
+        foreach ($unsettled as $shift) {
+            $closeWaiting[(string) $shift->device_id] = ($closeWaiting[(string) $shift->device_id] ?? 0) + ($waitingByShift[$shift->id] ?? 0);
+        }
+
         $heldBills = $deviceIds === [] ? collect() : DeviceBillHold::query()
             ->whereDoesntHave('decision')
             ->whereHas('deviceBill', fn ($query) => $query->whereIn('device_id', $deviceIds))
@@ -169,6 +185,8 @@ final class DevicesController extends Controller
                     'figures_differ' => self::count($billCounts->get($device->id), 'figures_differ'),
                     'counter_id' => $device->counter_id,
                     'held' => (int) ($heldCount[$device->id] ?? 0),
+                    // Null when no shift close waits to settle.
+                    'shift_close_waiting' => $closeWaiting[$device->id] ?? null,
                 ] : null,
                 'attention' => $device->attention_reason,
             ])->values()->all(),

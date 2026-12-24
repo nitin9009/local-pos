@@ -98,6 +98,8 @@ type DeviceSync = {
     counter_id: string | null;
     /** Entries in the quarantine (ADR 0039). */
     held: number;
+    /** Bills and notes a closed shift waits for (S7b-3a); null when none waits. */
+    shift_close_waiting?: number | null;
 };
 
 type HeldEntry = {
@@ -769,6 +771,22 @@ function BillCountRows({ sync }: { sync: DeviceSync }) {
             <dd>{sync.bills_held}</dd>
             <dt className="text-muted-foreground">{t('Held for review')}</dt>
             <dd>{sync.held}</dd>
+            {sync.shift_close_waiting !== undefined &&
+                sync.shift_close_waiting !== null && (
+                    <>
+                        <dt className="text-muted-foreground">
+                            {t('Shift close')}
+                        </dt>
+                        <dd>
+                            {sync.shift_close_waiting > 0
+                                ? tc(
+                                      'Waiting for :count bill|Waiting for :count bills',
+                                      sync.shift_close_waiting,
+                                  )
+                                : t('Not settled yet')}
+                        </dd>
+                    </>
+                )}
             {canViewBills && sync.counter_id && (
                 <dd className="sm:col-start-2">
                     <Link

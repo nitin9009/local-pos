@@ -301,3 +301,67 @@ A note's status is derived like a bill's: posted when a credit note has its ID. 
 - **Known limit.** A counter note that refunded more than its share by running total can leave the web counter unable to work out the last return of that bill. The web counter then says so in a translated message, and an Admin looks at the bill's notes.
 - A note whose bill never arrives waits for ever, and the books notice counts it as waiting.
 - S7b-3 posts shift closes and cash moves (decisions 10 and 11).
+
+## Amendment, 24 Dec 2026: shifts from the counter app (S7b-3a)
+
+On Nitin's answers of 24 Dec 2026 to the S7b-3 plan (decisions 10 and 11). S7b-3 is two PRs: S7b-3a (this amendment) receives a device's shifts and settles their closes; S7b-3b posts the counter app's pay-outs and pay-ins, decides a held petty expense, and adds the shift report by cashier.
+
+### B1. The shift entries, format v1
+
+A counter app sends its shift as pushed entries, each `v: 1`, under the same signature and sequence as its bills (ADR 0039). `App\Sync\Push\DeviceShiftEntries` receives them in a savepoint under the counter's shift lock (class 7216), audits each with the device as actor and the device's time, and stores them in the shift tables of ADR 0042 as the device recorded them:
+
+| Kind | Data | Stored as |
+| --- | --- | --- |
+| `shift_open` | `shift_id`, `cashier_membership_id`, `opened_at`, `business_date`, `float_paise` | `counter_shifts`, `source = device`, with the device |
+| `shift_handover` | `shift_id`, `from_membership_id`, `to_membership_id`, `handed_at`; `counted_cash_paise` and `expected_cash_paise` together or neither | `shift_handovers` |
+| `cash_move` | `shift_id`, `move_id`, `reason` (`safe_drop`, `safe_change`, or `correction` with `corrects_id`), `amount_paise`, `note`, `membership_id`, `moved_at` | `shift_cash_moves`; a correction takes the opposite direction and the corrected amount |
+| `bill_cleared` | `shift_id`, `clear_id`, `line_count`, `total_paise`, `membership_id`, `cleared_at` | `cleared_bills`, even after the close |
+| `shift_close` | `shift_id`, `count_id`, `membership_id`, `closed_at`, `closed_on`, `blind`, `cash_paise`, `denominations`, `upi_paise`, `card_paise`, the device's `expected_cash_paise`, `expected_upi_paise`, `expected_card_paise`, and `credit_paise` | `shift_counts` and `shift_closes` |
+
+A bill or note of the shift carries its `shift_id` (`device_bills.shift_id`, and the posted document's `shift_id` when the shift is the counter's).
+
+Nothing the cashier did is refused. An entry is held in the quarantine as `invalid_entry`, for an Admin to reject, only when:
+
+- it can't be read;
+- it names a cashier or shift the server doesn't know;
+- it contradicts what the device sent before (a second open while one is open, a correction of another shift's move).
+
+A pay-out or pay-in (`owner_drawings`, `owner_capital`, `petty_expense`) is held the same way until S7b-3b receives it.
+
+### B2. The close is recorded at once and settles later (decision 10)
+
+The close is recorded when it arrives. Its difference is the device's own: what was counted, less what the device expected. It needs approval when that is beyond `shifts.close_tolerance_paise` at the counter, as at the web counter.
+
+The close **settles** once every bill and note of the shift has posted or been decided. `App\Shifts\DeviceShiftSettling` settles it:
+
+- after every push;
+- after an Admin decides a held bill or a quarantined entry;
+- from `sync:post-waiting`.
+
+Settling writes one insert-only row in `device_shift_settlements`. The row holds the server's own expected cash, UPI and card (`ShiftTotals`, from posted documents and cash moves). It is flagged `expected_differs` when any of them differs from the device's. Within the tolerance, a difference posts at settling by the device (`postShiftDifference`, dated the close day). Beyond it, the close waits for `shifts.approve` on the Shifts page. Approval is refused until the close has settled.
+
+A difference whose close day is locked by then posts on the first open day, reported late, with the notice to the owner and Accountants, as a late credit note does.
+
+A held bill keeps its shift waiting until an Admin decides it. There is no timeout. The Shifts page shows such a close as "Waiting for N bills"; the device's card on the Devices page shows "Shift close" with the same count. The X and Z reports are available at once. They are marked provisional until the difference has posted (or the close was approved), and show the server's expected figures when they differ.
+
+### B3. Other rules
+
+- **One open shift per counter and device.** `counter_shifts_one_open` now compares the device as well. A replaced PC's shift left open no longer blocks its replacement. **Known gap:** nothing closes such a stale shift yet. It stays open on the Shifts page until a later PR offers to close it.
+- **No back-office moves on a device's shift.** The Shifts page offers no pay-outs on a device's shift, and `CounterShifts::pay()` and `undo()` refuse one: the device's expected figures would not include them.
+- **Rights.** A device's safe moves are recorded whoever made them. Flagging a move the cashier had no right to comes with the posted moves in S7b-3b (decision 11).
+- **Test device.** `sync:test-device` sends shift entries (`shift_open`, `shift_handover`, `cash_move`, `bill_cleared`, `shift_close`). It keeps the open shift in its state, tags bills and notes with it, and works out the device's expected figures as the counter app would. New scenarios: `shift` and `shift-waiting`.
+
+### B4. Decided for S7b-3b (provisional until the CA confirms)
+
+- **A held petty expense** (its account no longer allowed) is never simply rejected. An Admin chooses one of three, each with a required reason in the audit log:
+  - (a) post to the account as recorded, flagged;
+  - (b) post to another allowed account the Admin picks;
+  - (c) post to Cash short or over, to recover from the cashier.
+- **Drawings and capital follow the company's constitution.** For a proprietor they are owner's drawings and capital; for a company (Pvt Ltd) they are a director's loan. They are mapped by the business profile's constitution if it records one. Otherwise S7b-3b adds the setting or records the gap.
+- **s.269SS.** A cash pay-in of ₹20,000 or more recorded as a loan is warned about, never refused, like s.40A(3). A proprietor's own capital is not a loan.
+
+### Consequences of the amendment
+
+- A device's shifts reach the Shifts page and the books without blocking the counter. A close never waits for a person unless its difference needs approval.
+- A close can wait indefinitely on a held bill. That is deliberate: the Admin's decision is the only way to settle it.
+- The migration `2027_01_19_100000_add_device_shifts` is expand-only: `device_bills.shift_id`, the `device_shift_settlements` table (insert-only, in the privilege matrix and both table guards), and the per-device one-open rule.

@@ -7,6 +7,7 @@ namespace App\Shifts;
 use App\Models\Account;
 use App\Models\ClearedBill;
 use App\Models\CounterShift;
+use App\Models\DeviceShiftSettlement;
 use App\Models\ShiftApproval;
 use App\Models\ShiftCashMove;
 use App\Models\ShiftClose;
@@ -37,6 +38,7 @@ final readonly class ShiftReport
         private ShiftFigures $figures,
         private DatabaseManager $db,
         private Settings $settings,
+        private DeviceShiftSettling $settling,
     ) {}
 
     /** @return array<string, mixed> */
@@ -48,6 +50,9 @@ final readonly class ShiftReport
         $totals = $this->figures->of($shift);
         $close = ShiftClose::query()->where('shift_id', $shift->id)->first();
         $approval = $close === null ? null : ShiftApproval::query()->where('shift_id', $shift->id)->first();
+        $device = $shift->source === CounterShift::SOURCE_DEVICE;
+        $settlement = $device && $close !== null ? DeviceShiftSettlement::query()->where('shift_id', $shift->id)->first() : null;
+        $waiting = $device && $close !== null && $settlement === null ? ($this->settling->waiting([$shift->id])[$shift->id] ?? 0) : 0;
         $counts = $close === null ? collect() : ShiftCount::query()->whereIn('id', array_values(array_filter([$close->count_id, $approval?->count_id])))->get()->keyBy('id');
         $handovers = ShiftHandover::query()->where('shift_id', $shift->id)->orderBy('handed_at')->orderBy('id')->get();
         $moves = ShiftCashMove::query()->where('shift_id', $shift->id)->orderBy('moved_at')->orderBy('id')->get();
@@ -55,7 +60,7 @@ final readonly class ShiftReport
             ->selectRaw('count(*) AS bills, coalesce(sum(total_paise), 0) AS total')
             ->toBase()->first();
         $extra = $this->documentExtras($shift);
-        $after = $close === null ? [] : $this->postedAfter($shift, $close, $approval);
+        $after = $close === null ? [] : $this->postedAfter($shift, $close->voucher_id ?? $settlement?->voucher_id, $close, $approval);
 
         $userIds = array_values(array_unique(array_filter([
             $shift->opened_by,
@@ -67,7 +72,7 @@ final readonly class ShiftReport
         ])));
         $names = User::query()->whereIn('id', $userIds)->pluck('name', 'id');
         $accounts = Account::query()->whereIn('id', $moves->pluck('account_id')->filter()->unique()->values()->all())->get()->keyBy('id');
-        $voucherIds = array_values(array_filter([$close?->voucher_id, $approval?->voucher_id, ...$moves->pluck('voucher_id')->all()]));
+        $voucherIds = array_values(array_filter([$close?->voucher_id, $settlement?->voucher_id, $approval?->voucher_id, ...$moves->pluck('voucher_id')->all()]));
         $numbers = $voucherIds === [] ? collect() : Voucher::query()->whereIn('id', $voucherIds)->pluck('number', 'id');
         $name = fn (?string $id): string => $id === null ? '' : (string) ($names[$id] ?? '');
         $number = fn (?string $id): ?string => $id === null ? null : (isset($numbers[$id]) ? (string) $numbers[$id] : null);
@@ -158,7 +163,7 @@ final readonly class ShiftReport
             'close' => $close === null ? null : [
                 'needs_approval' => $close->needs_approval,
                 'tolerance_paise' => $close->tolerance_paise,
-                'voucher' => $number($close->voucher_id),
+                'voucher' => $number($close->voucher_id ?? $settlement?->voucher_id),
                 'counted_paise' => $closed?->cash_paise,
             ],
             'approval' => $approval === null ? null : [
@@ -169,6 +174,18 @@ final readonly class ShiftReport
                 'voucher' => $number($approval->voucher_id),
             ],
             'after_close' => $after,
+            // A counter app's shift (S7b-3a): provisional until its difference has
+            // posted, waiting for its bills and notes; and the server's own
+            // expected figures once settled, when they differ from the device's.
+            'device' => ! $device ? null : [
+                'provisional' => $close !== null && ($settlement === null || ($close->needs_approval && $approval === null)),
+                'waiting_bills' => $waiting,
+                'server_expected' => $settlement === null || ! $settlement->expected_differs ? null : [
+                    'cash_paise' => $settlement->server_expected_cash_paise,
+                    'upi_paise' => $settlement->server_expected_upi_paise,
+                    'card_paise' => $settlement->server_expected_card_paise,
+                ],
+            ],
         ];
     }
 
@@ -208,7 +225,7 @@ final readonly class ShiftReport
      *
      * @return list<array{number: string, kind: string, posting_date: string, amount_paise: int}>
      */
-    private function postedAfter(CounterShift $shift, ShiftClose $close, ?ShiftApproval $approval): array
+    private function postedAfter(CounterShift $shift, ?string $closeVoucherId, ShiftClose $close, ?ShiftApproval $approval): array
     {
         $rows = $this->db->connection()->select(<<<'SQL'
             SELECT v.number, v.kind, v.posting_date,
@@ -228,7 +245,7 @@ final readonly class ShiftReport
             SQL, [
             'company' => $shift->company_id,
             'closed' => $close->closed_at->toIso8601String(),
-            'own' => $close->voucher_id,
+            'own' => $closeVoucherId,
             'approved' => $approval?->voucher_id,
             'bills' => $shift->id,
             'notes' => $shift->id,

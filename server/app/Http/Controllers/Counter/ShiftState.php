@@ -8,12 +8,14 @@ use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Counter;
 use App\Models\CounterShift;
+use App\Models\DeviceShiftSettlement;
 use App\Models\ShiftCashMove;
 use App\Models\ShiftClose;
 use App\Models\ShiftCount;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Shifts\CounterShifts;
+use App\Shifts\DeviceShiftSettling;
 use App\Shifts\PettyExpenseAccounts;
 use App\Shifts\ShiftCashReasons;
 use App\Shifts\ShiftTotals;
@@ -32,6 +34,7 @@ final readonly class ShiftState
     public function __construct(
         private CounterShifts $shifts,
         private PettyExpenseAccounts $expenseAccounts,
+        private DeviceShiftSettling $settling,
     ) {}
 
     /** @return array<string, mixed> */
@@ -220,8 +223,13 @@ final readonly class ShiftState
         $names = User::query()->whereIn('id', $closes->pluck('closed_by')->unique()->values()->all())->pluck('name', 'id');
         $only = $closes->contains('closed_by', $user->id) && $this->shifts->onlyApproverAt($user, $branch);
         $counters = Counter::query()->whereIn('id', $shifts->pluck('counter_id')->unique()->values()->all())->pluck('name', 'id');
+        // A counter app's close is approved once settled (S7b-3a).
+        $deviceIds = $shifts->where('source', CounterShift::SOURCE_DEVICE)->keys()->all();
+        $settled = $deviceIds === [] ? [] : DeviceShiftSettlement::query()->whereIn('shift_id', $deviceIds)->pluck('shift_id')->all();
+        $unsettled = array_values(array_diff($deviceIds, $settled));
+        $waiting = $this->settling->waiting($unsettled);
 
-        return array_values($closes->map(function (ShiftClose $close) use ($counts, $shifts, $names, $counters, $user, $only): array {
+        return array_values($closes->map(function (ShiftClose $close) use ($counts, $shifts, $names, $counters, $user, $only, $unsettled, $waiting): array {
             /** @var ShiftCount $count */
             $count = $counts->get($close->count_id);
             /** @var CounterShift $shift */
@@ -237,7 +245,8 @@ final readonly class ShiftState
                 'closed_by' => (string) ($names[$close->closed_by] ?? ''),
                 'closed_by_me' => $self,
                 // Your own close: only when nobody else may approve here.
-                'may_approve' => ! $self || $only,
+                'may_approve' => (! $self || $only) && ! in_array($close->shift_id, $unsettled, true),
+                'waiting_bills' => $waiting[$close->shift_id] ?? 0,
                 ...self::count($count),
             ];
         })->all());

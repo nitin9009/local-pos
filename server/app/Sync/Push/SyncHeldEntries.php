@@ -16,6 +16,7 @@ use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Settings\DocumentNumbering;
 use App\Settings\RecordedNumber;
+use App\Shifts\DeviceShiftSettling;
 use App\Support\FieldErrors;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -40,6 +41,7 @@ final readonly class SyncHeldEntries
     public const REASON_MAX = 500;
 
     public function __construct(
+        private DeviceShiftSettling $settling,
         private CounterHandovers $handovers,
         private PermissionCatalogue $catalogue,
         private DocumentNumbering $numbering,
@@ -223,7 +225,7 @@ final readonly class SyncHeldEntries
     private function deciding(Closure $change): mixed
     {
         try {
-            return $this->db->connection()->transaction($change);
+            $decided = $this->db->connection()->transaction($change);
         } catch (QueryException $e) {
             if ((string) $e->getCode() === '23505') {
                 throw new InvalidArgumentException((string) __('This entry was already decided.'));
@@ -231,5 +233,10 @@ final readonly class SyncHeldEntries
 
             throw $e;
         }
+
+        // The decision may free a device shift's close to settle (S7b-3a).
+        $this->settling->settleReady();
+
+        return $decided;
     }
 }

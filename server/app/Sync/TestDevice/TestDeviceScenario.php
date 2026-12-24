@@ -9,12 +9,14 @@ use App\Models\DeviceBill;
 use App\Models\FinancialYear;
 use App\Models\Item;
 use App\Models\ItemVariant;
+use App\Models\Membership;
 use App\Models\Party;
 use App\Models\SalesInvoice;
 use App\Models\SalesInvoiceLine;
 use App\Models\SyncEntry;
 use App\Models\SyncHeldEntry;
 use App\Models\TaxRate;
+use App\Models\User;
 use App\Sales\CreditNoteCutoff;
 use App\Sales\Discount;
 use App\Sales\DocumentKind;
@@ -56,9 +58,20 @@ use LogicException;
  * notes, unless the scenario says the counter knew of none (`stale`) or
  * printed GST as reduced whatever the cutoff (`print_gst_reduced`). An
  * exchange's new bill comes in the same entry, paid first by the note.
+ *
+ * Shifts (S7b-3a) are entries too: an open, handovers, cash to and from
+ * the safe, cleared bills and the close. While a shift is open, each bill
+ * and note carries its UUID, and the device's expected figures move as
+ * the counter app's would: the float, plus what bills took in each mode,
+ * less what notes refunded, plus change from the safe, less cash to it.
+ * The close counts those figures (off by `count_off_paise`), and says it
+ * expected them (off by `expected_off_paise`, a device whose sums went
+ * wrong).
  */
 final readonly class TestDeviceScenario
 {
+    public const SHIFT_KINDS = ['shift_open', 'shift_handover', 'cash_move', 'bill_cleared', 'shift_close'];
+
     public function __construct(
         private TaxRates $rates,
         private DocumentNumbering $numbering,
@@ -72,11 +85,12 @@ final readonly class TestDeviceScenario
      * @param  array<string, int>  $running  the last running number by prefix, moved on as bills are numbered
      * @param  array<string, array{id: string, gstin: string|null, state_code: string|null}>  $customers  by ref, with those added
      * @param  array<string, string>  $bills  bill IDs by ref, with those added
+     * @param  array{id: string, cashier: string, cash: int, upi: int, card: int, credit: int, moves: array<string, array{id: string, signed: int}>}|null  $shift  the device's open shift, moved on
      * @return list<array{kind: string, data: array<string, mixed>, hold_back: bool}>
      *
      * @throws InvalidArgumentException naming what the scenario lacks
      */
-    public function entries(Counter $counter, array $scenario, array &$running, array &$customers, ?string $cashierMembershipId, array &$bills = []): array
+    public function entries(Counter $counter, array $scenario, array &$running, array &$customers, ?string $cashierMembershipId, array &$bills = [], ?array &$shift = null): array
     {
         $entries = $scenario['entries'] ?? null;
 
@@ -94,12 +108,31 @@ final readonly class TestDeviceScenario
             }
 
             $kind = (string) ($entry['kind'] ?? '');
+
+            if (in_array($kind, self::SHIFT_KINDS, true)) {
+                $built[] = ['kind' => $kind, 'data' => $this->shiftEntry($kind, $entry, $shift, $cashierMembershipId), 'hold_back' => ($entry['hold_back'] ?? false) === true];
+
+                continue;
+            }
+
             $data = match ($kind) {
                 'customer' => $this->customer($entry, $customers),
                 'bill' => $this->bill($counter, $entry, $running, $customers, $cashierMembershipId),
                 'return' => $this->returnNote($counter, $entry, $running, $customers, $cashierMembershipId, $fresh, $bills),
-                default => throw new InvalidArgumentException("Entry {$index}: unknown kind \"{$kind}\" (customer, bill or return)."),
+                default => throw new InvalidArgumentException("Entry {$index}: unknown kind \"{$kind}\" (customer, bill, return, or a shift's ".implode(', ', self::SHIFT_KINDS).').'),
             };
+
+            if ($shift !== null && $kind !== 'customer') {
+                $data['shift_id'] = $shift['id'];
+                $data['cashier_membership_id'] = $shift['cashier'];
+
+                if (is_array($data['exchange'] ?? null)) {
+                    $data['exchange']['shift_id'] = $shift['id'];
+                    $data['exchange']['cashier_membership_id'] = $shift['cashier'];
+                }
+
+                self::tally($shift, $data);
+            }
 
             if (isset($entry['ref']) && $kind !== 'customer') {
                 $fresh[(string) $entry['ref']] = $data;
@@ -613,5 +646,176 @@ final readonly class TestDeviceScenario
         $year = FinancialYear::query()->where('company_id', $companyId)->where('starts_on', '<=', $sold)->where('ends_on', '>=', $sold)->first();
 
         return $year !== null && CreditNoteCutoff::reducesGst($day, $year->ends_on->toDateString(), $year->annual_return_filed_on?->toDateString());
+    }
+
+    /**
+     * A shift entry as the counter app sends it (format v1).
+     *
+     * @param  array<array-key, mixed>  $entry
+     * @param  array{id: string, cashier: string, cash: int, upi: int, card: int, credit: int, moves: array<string, array{id: string, signed: int}>}|null  $shift
+     * @return array<string, mixed>
+     */
+    private function shiftEntry(string $kind, array $entry, ?array &$shift, ?string $cashierMembershipId): array
+    {
+        $cashier = $cashierMembershipId ?? throw new InvalidArgumentException('Shift entries name the cashier: give --cashier.');
+        $now = CarbonImmutable::now('Asia/Kolkata');
+
+        if ($kind === 'shift_open') {
+            if ($shift !== null) {
+                throw new InvalidArgumentException('The test device has a shift open already: close it first.');
+            }
+
+            $float = (int) ($entry['float_paise'] ?? 0);
+            $shift = ['id' => (string) Str::uuid7(), 'cashier' => $cashier, 'cash' => $float, 'upi' => 0, 'card' => 0, 'credit' => 0, 'moves' => []];
+
+            return [
+                'v' => 1,
+                'shift_id' => $shift['id'],
+                'cashier_membership_id' => $cashier,
+                'opened_at' => $now->toIso8601String(),
+                'business_date' => self::date((string) ($entry['date'] ?? 'today'))->toDateString(),
+                'float_paise' => $float,
+            ];
+        }
+
+        if ($shift === null) {
+            throw new InvalidArgumentException("A {$kind} needs an open shift: open one first.");
+        }
+
+        if ($kind === 'shift_handover') {
+            $to = self::membership((string) ($entry['to'] ?? ''));
+            $counted = isset($entry['count_off_paise']) ? $shift['cash'] + (int) $entry['count_off_paise'] : null;
+            $data = [
+                'v' => 1,
+                'shift_id' => $shift['id'],
+                'from_membership_id' => $shift['cashier'],
+                'to_membership_id' => $to,
+                'handed_at' => $now->toIso8601String(),
+                'counted_cash_paise' => $counted,
+                'expected_cash_paise' => $counted === null ? null : $shift['cash'],
+            ];
+            $shift['cashier'] = $to;
+
+            return $data;
+        }
+
+        if ($kind === 'cash_move') {
+            $reason = (string) ($entry['reason'] ?? '');
+            $id = (string) Str::uuid7();
+            $amount = (int) ($entry['amount_paise'] ?? 0);
+            $correctsId = null;
+
+            if ($reason === 'correction') {
+                $ref = (string) ($entry['corrects'] ?? '');
+                $corrected = $shift['moves'][$ref] ?? throw new InvalidArgumentException("No cash move has the ref \"{$ref}\".");
+                $correctsId = $corrected['id'];
+                $amount = abs($corrected['signed']);
+                $shift['cash'] -= $corrected['signed'];
+            } else {
+                $signed = match ($reason) {
+                    'safe_drop', 'owner_drawings', 'petty_expense' => -$amount,
+                    default => $amount,
+                };
+                $shift['cash'] += $signed;
+
+                if (isset($entry['ref'])) {
+                    $shift['moves'][(string) $entry['ref']] = ['id' => $id, 'signed' => $signed];
+                }
+            }
+
+            return array_filter([
+                'v' => 1,
+                'shift_id' => $shift['id'],
+                'move_id' => $id,
+                'reason' => $reason,
+                'amount_paise' => $amount,
+                'note' => isset($entry['note']) ? (string) $entry['note'] : null,
+                'corrects_id' => $correctsId,
+                'membership_id' => $shift['cashier'],
+                'moved_at' => $now->toIso8601String(),
+            ], fn (mixed $value): bool => $value !== null);
+        }
+
+        if ($kind === 'bill_cleared') {
+            return [
+                'v' => 1,
+                'shift_id' => $shift['id'],
+                'clear_id' => (string) Str::uuid7(),
+                'line_count' => (int) ($entry['line_count'] ?? 1),
+                'total_paise' => (int) ($entry['total_paise'] ?? 0),
+                'membership_id' => $shift['cashier'],
+                'cleared_at' => $now->toIso8601String(),
+            ];
+        }
+
+        // The close: counted as expected, off by count_off_paise; the
+        // device's own expected cash off by expected_off_paise.
+        $expectedCash = $shift['cash'] + (int) ($entry['expected_off_paise'] ?? 0);
+        $data = [
+            'v' => 1,
+            'shift_id' => $shift['id'],
+            'count_id' => (string) Str::uuid7(),
+            'membership_id' => $shift['cashier'],
+            'closed_at' => $now->toIso8601String(),
+            'closed_on' => self::date((string) ($entry['date'] ?? 'today'))->toDateString(),
+            'blind' => ($entry['blind'] ?? true) === true,
+            'cash_paise' => max(0, $shift['cash'] + (int) ($entry['count_off_paise'] ?? 0)),
+            'denominations' => null,
+            'upi_paise' => $shift['upi'],
+            'card_paise' => $shift['card'],
+            'expected_cash_paise' => $expectedCash,
+            'expected_upi_paise' => $shift['upi'],
+            'expected_card_paise' => $shift['card'],
+            'credit_paise' => $shift['credit'],
+        ];
+        $shift = null;
+
+        return $data;
+    }
+
+    /**
+     * Moves the shift's expected figures by a bill's payments, a note's
+     * refunds and an exchange's new bill, as the counter app does.
+     *
+     * @param  array{id: string, cashier: string, cash: int, upi: int, card: int, credit: int, moves: array<string, array{id: string, signed: int}>}  $shift
+     * @param  array<string, mixed>  $data
+     */
+    private static function tally(array &$shift, array $data): void
+    {
+        $flows = [];
+
+        foreach (is_array($data['payments'] ?? null) ? $data['payments'] : [] as $payment) {
+            $flows[] = [(string) $payment['mode'], (int) $payment['amount_paise']];
+        }
+
+        foreach (is_array($data['refunds'] ?? null) ? $data['refunds'] : [] as $refund) {
+            $flows[] = [(string) $refund['mode'], -(int) $refund['amount_paise']];
+        }
+
+        $exchange = is_array($data['exchange'] ?? null) ? $data['exchange'] : [];
+
+        foreach (is_array($exchange['payments'] ?? null) ? $exchange['payments'] : [] as $payment) {
+            $flows[] = [(string) $payment['mode'], (int) $payment['amount_paise']];
+        }
+
+        foreach ($flows as [$mode, $paise]) {
+            match ($mode) {
+                'cash' => $shift['cash'] += $paise,
+                'upi' => $shift['upi'] += $paise,
+                'card' => $shift['card'] += $paise,
+                'credit' => $shift['credit'] += $paise,
+                default => null,
+            };
+        }
+    }
+
+    /** A cashier's membership of the business, by the user's email. */
+    private static function membership(string $email): string
+    {
+        $user = User::query()->where('email', strtolower($email))->value('id')
+            ?? throw new InvalidArgumentException('A handover names the next cashier by email, a user of this business.');
+        $membership = Membership::query()->where('user_id', $user)->value('id');
+
+        return is_string($membership) ? $membership : throw new InvalidArgumentException('That user isn’t a member of the test device’s business.');
     }
 }

@@ -10,6 +10,7 @@ use App\Http\Controllers\Counter\ShiftState;
 use App\Models\Branch;
 use App\Models\Counter;
 use App\Models\CounterShift;
+use App\Models\DeviceShiftSettlement;
 use App\Models\ShiftApproval;
 use App\Models\ShiftClose;
 use App\Models\ShiftCount;
@@ -18,6 +19,7 @@ use App\Models\User;
 use App\Models\Voucher;
 use App\Sales\BillAccess;
 use App\Shifts\CounterShifts;
+use App\Shifts\DeviceShiftSettling;
 use App\Shifts\ShiftCashReasons;
 use App\Shifts\ShiftReport;
 use App\Support\FieldErrors;
@@ -48,6 +50,7 @@ final class ShiftsPageController extends Controller
         private readonly CounterShifts $shifts,
         private readonly ShiftReport $reports,
         private readonly ShiftState $state,
+        private readonly DeviceShiftSettling $settling,
     ) {}
 
     public function index(Request $request, #[CurrentUser] User $user): Response
@@ -58,8 +61,8 @@ final class ShiftsPageController extends Controller
         ]);
         $abilities = [CounterShifts::APPROVE, CounterShifts::OWN];
         $gate = Gate::forUser($user);
-        $counters = Counter::query()->where('kind', Counter::KIND_WEB)->whereNull('archived_at')->get()->groupBy('branch_id');
-        // A role at the branch, or at one of its web counters (a Cashier's, say).
+        $counters = Counter::query()->whereNull('archived_at')->get()->groupBy('branch_id');
+        // A role at the branch, or at one of its counters (a Cashier's, say).
         $branches = Branch::query()->whereNull('archived_at')->with('company')->orderBy('name')->get()
             ->filter(fn (Branch $branch): bool => $gate->any($abilities, $branch)
                 || $counters->get($branch->id, collect())->contains(fn (Counter $counter): bool => $gate->any($abilities, $counter->setRelation('branch', $branch))))
@@ -151,7 +154,8 @@ final class ShiftsPageController extends Controller
     private function branch(User $user, Branch $branch, ?string $before): array
     {
         $approver = Gate::forUser($user)->allows(CounterShifts::APPROVE, $branch);
-        $counters = Counter::query()->where('branch_id', $branch->id)->where('kind', 'web')->get()->keyBy('id');
+        // Web counters' shifts, and the counter app's (S7b-3a).
+        $counters = Counter::query()->where('branch_id', $branch->id)->get()->keyBy('id');
         $openQuery = CounterShift::query()
             ->where('branch_id', $branch->id)
             ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('shift_closes')
@@ -180,8 +184,11 @@ final class ShiftsPageController extends Controller
         $closes = $closes->take(self::PAGE);
         $closedShifts = CounterShift::query()->whereIn('id', $closes->pluck('shift_id')->all())->get()->keyBy('id');
         $approvals = ShiftApproval::query()->whereIn('shift_id', $closes->pluck('shift_id')->all())->get()->keyBy('shift_id');
+        $deviceIds = $closedShifts->where('source', CounterShift::SOURCE_DEVICE)->keys()->all();
+        $settlements = $deviceIds === [] ? collect() : DeviceShiftSettlement::query()->whereIn('shift_id', $deviceIds)->get()->keyBy('shift_id');
+        $waiting = $this->settling->waiting(array_values(array_diff($deviceIds, $settlements->keys()->all())));
         $counts = ShiftCount::query()->whereIn('id', [...$closes->pluck('count_id')->all(), ...$approvals->pluck('count_id')->all()])->get()->keyBy('id');
-        $voucherIds = array_values(array_filter([...$closes->pluck('voucher_id')->all(), ...$approvals->pluck('voucher_id')->all()]));
+        $voucherIds = array_values(array_filter([...$closes->pluck('voucher_id')->all(), ...$approvals->pluck('voucher_id')->all(), ...$settlements->pluck('voucher_id')->all()]));
         $numbers = $voucherIds === [] ? collect() : Voucher::query()->whereIn('id', $voucherIds)->pluck('number', 'id');
         $names = User::query()->whereIn('id', array_values(array_unique([...$open->pluck('opened_by')->all(), ...$closes->pluck('closed_by')->all(), ...$approvals->pluck('approved_by')->all()])))->pluck('name', 'id');
         $last = $closes->last();
@@ -197,19 +204,25 @@ final class ShiftsPageController extends Controller
                 /** @var Counter|null $counter */
                 $counter = $counters->get($shift->counter_id);
                 $shift->setRelation('counter', $counter ?? $shift->counter);
-                $reasons = $this->shifts->payReasons($user, $shift->counter);
+                $device = $shift->source === CounterShift::SOURCE_DEVICE;
+                // The counter app records its own drawer's moves: none from here.
+                $reasons = $device ? [] : $this->shifts->payReasons($user, $shift->counter);
 
                 return [
                     'counter' => $shift->counter->name,
+                    'device' => $device,
                     'pay' => $reasons,
                     ...$this->state->open($user, $shift, true, $reasons),
                 ];
             })->all()),
             'awaiting' => $approver ? $this->state->awaitingAt($user, $branch) : [],
-            'closed' => array_values($closes->map(function (ShiftClose $close) use ($closedShifts, $approvals, $counts, $numbers, $names, $counters): array {
+            'closed' => array_values($closes->map(function (ShiftClose $close) use ($closedShifts, $approvals, $counts, $numbers, $names, $counters, $settlements, $waiting): array {
                 /** @var CounterShift $shift */
                 $shift = $closedShifts->get($close->shift_id);
                 $approval = $approvals->get($close->shift_id);
+                $device = $shift->source === CounterShift::SOURCE_DEVICE;
+                $settlement = $settlements->get($close->shift_id);
+                $settling = $device && $settlement === null;
                 /** @var ShiftCount|null $count */
                 $count = $counts->get($approval->count_id ?? $close->count_id);
 
@@ -222,9 +235,13 @@ final class ShiftsPageController extends Controller
                     'closed_at' => $close->closed_at->toIso8601String(),
                     'closed_by' => (string) ($names[$close->closed_by] ?? ''),
                     'difference_paise' => $count->difference_paise ?? 0,
-                    'status' => $close->needs_approval ? ($approval === null ? 'waiting' : 'approved') : 'final',
+                    // A counter app's close settles once its bills and notes have posted or been decided.
+                    'status' => $settling ? 'settling' : ($close->needs_approval ? ($approval === null ? 'waiting' : 'approved') : 'final'),
                     'self_approved' => $approval->self_approved ?? false,
-                    'voucher' => ($id = $approval->voucher_id ?? $close->voucher_id) === null ? null : (string) ($numbers[$id] ?? ''),
+                    'voucher' => ($id = $approval->voucher_id ?? $close->voucher_id ?? $settlement?->voucher_id) === null ? null : (string) ($numbers[$id] ?? ''),
+                    'device' => $device,
+                    'waiting_bills' => $settling ? ($waiting[$shift->id] ?? 0) : 0,
+                    'expected_differs' => $settlement !== null && $settlement->expected_differs,
                 ];
             })->all()),
             'next' => $more && $last !== null ? $last->closed_at->toIso8601String().'|'.$last->id : null,

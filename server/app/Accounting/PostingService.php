@@ -750,11 +750,14 @@ final readonly class PostingService
      * Float, safe drops and change from the safe stay in the one Cash
      * account and are never posted (option A).
      *
+     * A device shift's difference (S7b-3a) posts with its device as actor,
+     * once the shift's bills and notes have posted or been decided.
+     *
      * @param  int  $differencePaise  counted less expected: below nil is short
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
-    public function postShiftDifference(CounterShift $shift, int $differencePaise, string $closedOn, User $user): Voucher
+    public function postShiftDifference(CounterShift $shift, int $differencePaise, string $closedOn, User|Device $by): Voucher
     {
         if ($this->db->connection()->transactionLevel() === 0) {
             throw new LogicException('A shift\'s difference is posted inside the transaction that closes or approves it.');
@@ -767,7 +770,14 @@ final readonly class PostingService
         $this->refuseSupport();
         $company = Company::query()->findOrFail($shift->company_id);
 
-        $result = $this->db->connection()->transaction(function () use ($shift, $differencePaise, $closedOn, $user, $company): Voucher|PostingConflict {
+        if ($by instanceof Device && $shift->device_id !== $by->id) {
+            throw new LogicException('A device shift\'s difference is posted by its own device.');
+        }
+
+        $user = $by instanceof User ? $by : null;
+        $actor = $by instanceof User ? Actor::user($by->id) : Actor::device($by->id);
+
+        $result = $this->db->connection()->transaction(function () use ($shift, $differencePaise, $closedOn, $user, $actor, $company): Voucher|PostingConflict {
             $locked = $this->shareLock($company);
             $existing = $this->existing($locked, 'counter_shift', $shift->id, 'post');
 
@@ -793,7 +803,7 @@ final readonly class PostingService
                 : (string) __('Cash over at :counter, counted at the shift’s close', ['counter' => $counter]), 0, self::NARRATION_MAX);
             $draft = new VoucherDraft('shift_difference', 'counter_shift', $shift->id, $documentDate, $lines, $narration, true);
 
-            $voucher = $this->write($locked, $year, $user, Actor::user($user->id), $draft->hash(), [
+            $voucher = $this->write($locked, $year, $user, $actor, $draft->hash(), [
                 'kind' => 'shift_difference',
                 'document_date' => $documentDate,
                 'posting_date' => $postingDate,

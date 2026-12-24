@@ -1,0 +1,32 @@
+{
+    "description": "A shift on the counter app (S7b-3a): opened with a ₹2,000 float, a cash bill and a UPI bill, ₹500 to the safe, ₹200 change from the safe entered by mistake and corrected, a cleared bill, and a close counted ₹10 short. Needs --cashier. Every bill posts, so the close settles at once; at the default tolerance (₹0) it waits for approval.",
+    "entries": [
+        { "kind": "shift_open", "float_paise": 200000 },
+        {
+            "kind": "bill",
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "payments": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "bill",
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "2" }],
+            "payments": [{ "mode": "upi" }]
+        },
+        { "kind": "cash_move", "reason": "safe_drop", "amount_paise": 50000 },
+        {
+            "kind": "cash_move",
+            "ref": "change",
+            "reason": "safe_change",
+            "amount_paise": 20000
+        },
+        { "kind": "cash_move", "reason": "correction", "corrects": "change" },
+        { "kind": "bill_cleared", "line_count": 2, "total_paise": 15000 },
+        { "kind": "shift_close", "count_off_paise": -1000 }
+    ]
+}
