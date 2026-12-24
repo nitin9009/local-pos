@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DevicesIndex from '@/pages/devices/index';
-import { page } from '@/test/inertia';
+import { formState, page } from '@/test/inertia';
 
 vi.mock('@inertiajs/react', () => import('@/test/inertia'));
 
@@ -295,6 +295,72 @@ describe('devices/index', () => {
         expect(
             section.getByText('Held for review').nextSibling?.textContent,
         ).toBe('1');
+    });
+
+    it('asks for the last numbers in each open financial year of a replaced PC (ADR 0037 amendment)', async () => {
+        const examples = (year: string) => ({
+            invoice_example: `T1/${year}/00001`,
+            bill_of_supply_example: `T1/B${year}/0001`,
+            credit_note_example: `T1/R${year}/0001`,
+        });
+        formState.errors = {
+            'earlier.2025.last_invoice':
+                'Enter one number for each financial year: 2025-26 already has T1/2526/00002.',
+        };
+        renderPage({
+            devices: [
+                {
+                    ...tillPc,
+                    status: 'revoked' as const,
+                    reason: 'PC replaced',
+                    awaits_handover: true,
+                    handover: {
+                        year: '2026-27',
+                        ...examples('2627'),
+                        earlier: [
+                            {
+                                year: 2025,
+                                label: '2025-26',
+                                ...examples('2526'),
+                            },
+                        ],
+                    },
+                },
+            ],
+        });
+
+        const current = within(
+            screen.getByRole('group', { name: 'Financial year 2026-27' }),
+        );
+        const earlier = within(
+            screen.getByRole('group', { name: 'Financial year 2025-26' }),
+        );
+        expect(
+            current
+                .getByLabelText('Last invoice number on its receipts')
+                .getAttribute('name'),
+        ).toBe('last_invoice');
+        const earlierInvoice = earlier.getByLabelText(
+            'Last invoice number on its receipts',
+        );
+        expect(earlierInvoice.getAttribute('name')).toBe(
+            'earlier[2025][last_invoice]',
+        );
+        expect(earlierInvoice.getAttribute('data-field')).toBe(
+            'earlier.2025.last_invoice',
+        );
+        expect(
+            (earlierInvoice.getAttribute('aria-describedby') ?? '')
+                .split(' ')
+                .map((id) => document.getElementById(id)?.textContent)
+                .join(' | '),
+        ).toBe(
+            'Like T1/2526/00001 | Enter one number for each financial year: 2025-26 already has T1/2526/00002.',
+        );
+        expect(earlier.getByText('Like T1/B2526/0001')).toBeTruthy();
+        const results = await axe.run(document.body);
+        expect(results.violations).toEqual([]);
+        formState.errors = {};
     });
 
     it('waits for an Admin where the user may not decide', () => {

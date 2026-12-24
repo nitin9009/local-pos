@@ -62,14 +62,23 @@ type Device = {
     reason: string | null;
     awaits_handover: boolean;
     /** Only for someone who may record the handover (ADR 0037). */
-    handover: {
-        invoice_example: string;
-        bill_of_supply_example: string;
-        credit_note_example: string;
-    } | null;
+    handover:
+        | (HandoverExamples & {
+              /** This financial year, like "2026-27". */
+              year: string;
+              /** The year before, while it is open (ADR 0037 amendment). */
+              earlier: (HandoverExamples & { year: number; label: string })[];
+          })
+        | null;
     /** A counter device's sync (ADR 0039); null for one never approved. */
     sync: DeviceSync | null;
     attention: 'sequence_conflict' | null;
+};
+
+type HandoverExamples = {
+    invoice_example: string;
+    bill_of_supply_example: string;
+    credit_note_example: string;
 };
 
 type DeviceSync = {
@@ -519,86 +528,23 @@ function ReplacedDevice({ device }: { device: Device }) {
                     {({ processing, errors }) => (
                         <>
                             <FormErrors />
-                            <div className="grid gap-2">
-                                <Label htmlFor={`last-invoice-${device.id}`}>
-                                    {t('Last invoice number on its receipts')}
-                                </Label>
-                                <Input
-                                    id={`last-invoice-${device.id}`}
-                                    name="last_invoice"
-                                    maxLength={16}
-                                    autoComplete="off"
-                                    aria-describedby={`last-invoice-${device.id}-hint`}
+                            <HandoverYear
+                                id={device.id}
+                                label={form.year}
+                                year={null}
+                                examples={form}
+                                errors={errors}
+                            />
+                            {form.earlier.map((year) => (
+                                <HandoverYear
+                                    key={year.year}
+                                    id={`${device.id}-${year.year}`}
+                                    label={year.label}
+                                    year={year.year}
+                                    examples={year}
+                                    errors={errors}
                                 />
-                                <p
-                                    id={`last-invoice-${device.id}-hint`}
-                                    className="text-sm text-muted-foreground"
-                                >
-                                    {t('Like :example', {
-                                        example: form.invoice_example,
-                                    })}
-                                </p>
-                                <InputError
-                                    id={`last-invoice-${device.id}-error`}
-                                    message={errors.last_invoice}
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label
-                                    htmlFor={`last-bill-of-supply-${device.id}`}
-                                >
-                                    {t(
-                                        'Last bill of supply number on its receipts',
-                                    )}
-                                </Label>
-                                <Input
-                                    id={`last-bill-of-supply-${device.id}`}
-                                    name="last_bill_of_supply"
-                                    maxLength={16}
-                                    autoComplete="off"
-                                    aria-describedby={`last-bill-of-supply-${device.id}-hint`}
-                                />
-                                <p
-                                    id={`last-bill-of-supply-${device.id}-hint`}
-                                    className="text-sm text-muted-foreground"
-                                >
-                                    {t('Like :example', {
-                                        example: form.bill_of_supply_example,
-                                    })}
-                                </p>
-                                <InputError
-                                    id={`last-bill-of-supply-${device.id}-error`}
-                                    message={errors.last_bill_of_supply}
-                                />
-                            </div>
-                            <div className="grid gap-2">
-                                <Label
-                                    htmlFor={`last-credit-note-${device.id}`}
-                                >
-                                    {t(
-                                        'Last credit note number on its receipts',
-                                    )}
-                                </Label>
-                                <Input
-                                    id={`last-credit-note-${device.id}`}
-                                    name="last_credit_note"
-                                    maxLength={16}
-                                    autoComplete="off"
-                                    aria-describedby={`last-credit-note-${device.id}-hint`}
-                                />
-                                <p
-                                    id={`last-credit-note-${device.id}-hint`}
-                                    className="text-sm text-muted-foreground"
-                                >
-                                    {t('Like :example', {
-                                        example: form.credit_note_example,
-                                    })}
-                                </p>
-                                <InputError
-                                    id={`last-credit-note-${device.id}-error`}
-                                    message={errors.last_credit_note}
-                                />
-                            </div>
+                            ))}
                             <div className="flex items-start gap-2">
                                 <input
                                     id={`nothing-missing-${device.id}`}
@@ -632,6 +578,89 @@ function ReplacedDevice({ device }: { device: Device }) {
                 </Form>
             )}
         </li>
+    );
+}
+
+/**
+ * One financial year's last numbers. The current year's fields are
+ * last_invoice and the others; an earlier year's are earlier[<year>][…].
+ */
+function HandoverYear({
+    id,
+    label,
+    year,
+    examples,
+    errors,
+}: {
+    id: string;
+    label: string;
+    /** Null for the current year. */
+    year: number | null;
+    examples: HandoverExamples;
+    errors: Record<string, string | undefined>;
+}) {
+    const { t } = useTrans();
+    const fields = [
+        {
+            name: 'last_invoice',
+            slug: 'last-invoice',
+            label: t('Last invoice number on its receipts'),
+            example: examples.invoice_example,
+        },
+        {
+            name: 'last_bill_of_supply',
+            slug: 'last-bill-of-supply',
+            label: t('Last bill of supply number on its receipts'),
+            example: examples.bill_of_supply_example,
+        },
+        {
+            name: 'last_credit_note',
+            slug: 'last-credit-note',
+            label: t('Last credit note number on its receipts'),
+            example: examples.credit_note_example,
+        },
+    ];
+
+    return (
+        <fieldset className="grid gap-3">
+            <legend className="mb-1 text-sm font-semibold">
+                {t('Financial year :year', { year: label })}
+            </legend>
+            {fields.map((field) => {
+                const control = `${field.slug}-${id}`;
+                const key =
+                    year === null
+                        ? field.name
+                        : `earlier.${year}.${field.name}`;
+                const error = errors[key];
+
+                return (
+                    <div key={field.name} className="grid gap-2">
+                        <Label htmlFor={control}>{field.label}</Label>
+                        <Input
+                            id={control}
+                            name={
+                                year === null
+                                    ? field.name
+                                    : `earlier[${year}][${field.name}]`
+                            }
+                            data-field={key}
+                            maxLength={16}
+                            autoComplete="off"
+                            aria-invalid={error ? true : undefined}
+                            aria-describedby={`${control}-hint${error ? ` ${control}-error` : ''}`}
+                        />
+                        <p
+                            id={`${control}-hint`}
+                            className="text-sm text-muted-foreground"
+                        >
+                            {t('Like :example', { example: field.example })}
+                        </p>
+                        <InputError id={`${control}-error`} message={error} />
+                    </div>
+                );
+            })}
+        </fieldset>
     );
 }
 

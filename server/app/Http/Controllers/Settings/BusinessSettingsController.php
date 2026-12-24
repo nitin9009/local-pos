@@ -25,6 +25,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -109,13 +110,46 @@ final class BusinessSettingsController extends Controller
             ],
             'settings' => $settings,
             // For the invoice number preview.
-            'codes' => [
-                'branch' => $scope instanceof Counter ? $scope->branch->code : ($scope instanceof Branch ? $scope->code : ($branches->first()->code ?? 'BR')),
-                'counter' => $scope instanceof Counter ? ($scope->code ?? 'C1') : ($counters->first()->code ?? 'C1'),
-            ],
+            'codes' => self::sampleCodes($scope, $branches, $counters),
             'seriesProblem' => $company === null ? null : $this->series->problem($company),
             'businessProfile' => $this->profileOf($company ?? $companies->sortBy('created_at')->first(), $user, $companies->count()),
         ]);
+    }
+
+    /**
+     * The branch and counter codes the number format preview shows: a
+     * counter within the level shown (one with a code first), and its
+     * branch; never another company's. "BR" and "C1" when the level has
+     * none.
+     *
+     * @param  Collection<int, Branch>  $branches
+     * @param  Collection<int, Counter>  $counters
+     * @return array{branch: string, counter: string}
+     */
+    private static function sampleCodes(Company|Branch|Counter|null $scope, Collection $branches, Collection $counters): array
+    {
+        $inScope = $branches->filter(fn (Branch $branch): bool => match (true) {
+            $scope instanceof Counter => $branch->id === $scope->branch_id,
+            $scope instanceof Branch => $branch->id === $scope->id,
+            $scope instanceof Company => $branch->company_id === $scope->id,
+            default => true,
+        })->keyBy('id');
+
+        $counter = $scope instanceof Counter
+            ? $scope
+            : $counters->filter(fn (Counter $counter): bool => $inScope->has($counter->branch_id))
+                ->sortBy(fn (Counter $counter): int => $counter->code === null ? 1 : 0)
+                ->first();
+        $branch = match (true) {
+            $scope instanceof Counter => $scope->branch,
+            $counter instanceof Counter => $inScope->get($counter->branch_id),
+            default => $inScope->first(),
+        };
+
+        return [
+            'branch' => $branch instanceof Branch ? $branch->code : 'BR',
+            'counter' => $counter instanceof Counter && $counter->code !== null ? $counter->code : 'C1',
+        ];
     }
 
     /**

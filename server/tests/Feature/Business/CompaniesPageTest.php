@@ -292,3 +292,22 @@ it('gives a new company the business’s settings, none of another company’s, 
     $this->get(route('business-settings.index'))
         ->assertInertia(fn (Assert $page) => $page->where('levels', fn ($levels) => collect($levels)->contains('value', 'company:'.$second->id))->etc());
 });
+
+it('previews a company’s number formats with its own counter, never another company’s', function () {
+    cpIn(function () {
+        $companies = app(CompanyService::class);
+        $counters = app(CounterService::class);
+        $counters->create($this->admin, Branch::query()->where('code', 'GWL')->sole(), 'Gwalior 1', 'GWL1', Counter::KIND_WEB);
+        $second = $companies->create($this->admin, ['name' => 'QA Cutoff Co', 'gstin' => cpGstin('27AAACQ9999Q1Z'), 'state_code' => '']);
+        $companies->create($this->admin, ['name' => 'QA Empty Co', 'gstin' => null, 'state_code' => '09']);
+        $pune = $companies->createBranch($this->admin, $second, 'Pune', 'PUN');
+        $counters->create($this->admin, $pune, 'Device 2', 'DEV2');
+    });
+    $codes = fn (string $level): mixed => $this->actingAs($this->admin)->get(route('business-settings.index', ['level' => $level]))->inertiaProps('codes');
+
+    expect($codes('company:'.cpCompany('QA Cutoff Co')->id))->toBe(['branch' => 'PUN', 'counter' => 'DEV2'])
+        ->and($codes('company:'.$this->first->id))->toBe(['branch' => 'GWL', 'counter' => 'GWL1'])
+        ->and($codes('branch:'.cpIn(fn () => Branch::query()->where('code', 'PUN')->sole()->id)))->toBe(['branch' => 'PUN', 'counter' => 'DEV2'])
+        // No branch or counter of its own: a neutral sample.
+        ->and($codes('company:'.cpCompany('QA Empty Co')->id))->toBe(['branch' => 'BR', 'counter' => 'C1']);
+});

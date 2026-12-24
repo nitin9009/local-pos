@@ -108,3 +108,24 @@ All are tenant tables, insert-only for the runtime user (SELECT and INSERT; `gua
 - **§5, "if the old device syncs later"**: a revoked device's bills now all go to the quarantine first (ADR 0039 §4). An Admin accepting one under its number fills its gap, as a late arrival would.
 - **`recordCorrected()`** records an accepted bill under the number it printed or a corrected one: in the counter's device series for the bill's year, and free; at or below the cutoff for a device handed over; a missing number for a device still approved.
 - **`cancel()`** marks a rejected bill's number cancelled: a `document_number_gaps` row with the reason `cancelled`, for GSTR-1 Table 13. `document_number_gaps.reason` now allows `cancelled`.
+
+## Amendment (2026-12-24): a handover across a year end, and the format preview
+
+From #144's staging test.
+
+### Context
+
+The handover recorded numbers only in this financial year's series. A counter that billed in March and was replaced in April couldn't record its last March number: "Enter a number from this counter's series, like DEV2/2627/00001". So the bills the old PC printed in March and never sent went unnoticed.
+
+### Decision
+
+1. **One last number per document type in each open year.** The handover form asks for this year's numbers. While the year before is open (its books began on or before it), it also asks for that year's (`earlier[<year>][…]`). Older years aren't asked: a PC doesn't hold bills unsent for over a year.
+2. **A number typed under the other year's field counts for its own year,** recognised by its series. Two numbers for one type and year are refused: "Enter one number for each financial year: :year already has :number." A number from neither series names both years' examples.
+3. **The cutoff is per year.** In each year with a number, the new device starts after the higher of that number and the server's last. The numbers in between are "lost with device X" in that year's gap report, and the old PC's later bills in that series go to the quarantine. When nothing is missing, the year before gets a cutoff only if the server already has that year's series for the counter.
+4. `counter_handovers` is unique per device and series (it was per device and document type). This only relaxes a rule, so the previous release still works with it.
+5. **The number format preview uses a counter of the level shown.** That is the counter itself, a counter at the branch, or a counter of one of the company's branches (one with a code first), together with its branch. It never uses another company's counter. A level with none shows "BR" and "C1".
+
+### Consequences
+
+- An April handover records both years' numbers, and the gap report shows what is missing in each.
+- The audit entry `device.handed_over` keys each number by type and year (`sales_invoice 2025-26`).

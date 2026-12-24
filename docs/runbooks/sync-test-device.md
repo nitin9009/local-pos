@@ -79,7 +79,7 @@ Nothing new is stored or posted, and the answer is the same.
 To test a replacement, or to test again after a device was forgotten:
 
 1. Revoke the device on the Devices page (if it isn't already).
-2. Record its last numbers through **Hand over** (Admin only): the last invoice, bill of supply and credit note it printed. Leave a type blank, and tick that nothing is missing, if it printed none of that type.
+2. Record its last numbers through **Hand over** (Admin only): the last invoice, bill of supply and credit note it printed. Leave a type blank, and tick that nothing is missing, if it printed none of that type. While last financial year is open, the form asks for that year's numbers too: enter there the last number the PC printed before 1 April (one per type and year).
 3. Create a new sign-up code for the same counter, enrol a new test device with it (§2), and approve it.
 
 The new device numbers on from the old one's last numbers, in the same series.

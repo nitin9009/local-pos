@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from #144's staging test, ADR 0037 amendment)
+
+- **Replacing a counter PC across a year end.** The handover now asks for the last numbers of last financial year too, while that year is open, with one number per document type in each year. A PC that billed in March and was replaced in April can record its last March number. The new device starts after the right number in each year, and the March bills it never sent show as missing in that year's gap report. A number typed under the other year's field counts for its own year.
+- **The number format preview at a company's level** shows one of that company's counters ("DEV2/2627/00001"), never another company's, or "BR" and "C1" when it has none.
+
 ### Fixed (from #143's staging test, ADR 0045 amendment)
 
 - **Each company's bills print its own name.** A second company's bills and credit notes printed the first company's "Name shown on bills and screens". That setting is now each company's own. A document shows its company's value, or else the company's name. A business-wide value is copied to the first company by a migration, so its bills don't change.

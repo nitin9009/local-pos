@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Accounting\FinancialYears;
 use App\Authorization\RoleService;
 use App\Devices\CounterHandovers;
 use App\Devices\CounterService;
@@ -326,7 +327,7 @@ it('shows a replaced PC on the Devices page and records its handover there', fun
 
     $this->actingAs($this->admin)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->where('devices.0.awaits_handover', true)
-        ->where('devices.0.handover', ['invoice_example' => 'C1/2627/00001', 'bill_of_supply_example' => 'C1/B2627/0001', 'credit_note_example' => 'C1/R2627/0001']));
+        ->where('devices.0.handover', ['year' => '2026-27', 'invoice_example' => 'C1/2627/00001', 'bill_of_supply_example' => 'C1/B2627/0001', 'credit_note_example' => 'C1/R2627/0001', 'earlier' => []]));
 
     $this->actingAs($this->admin)->post(route('devices.handover', $this->device->id), ['last_invoice' => '', 'last_bill_of_supply' => '', 'last_credit_note' => ''])
         ->assertSessionHasErrors(['last_invoice', 'last_bill_of_supply', 'last_credit_note']);
@@ -336,4 +337,61 @@ it('shows a replaced PC on the Devices page and records its handover there', fun
 
     $this->context->initialize($this->tenant);
     expect(DB::table('counter_handovers')->where('doc_type', 'sales_invoice')->value('cutoff'))->toBe(3);
+});
+
+it('hands over across a year end: one last number in each open year, the new device starting after each', function () {
+    // Billed in March, replaced in April: 2026-27 and 2027-28 are both open.
+    $this->travelTo(CarbonImmutable::parse('2027-04-05 12:00', 'Asia/Kolkata'));
+    app(FinancialYears::class)->ensureOpen($this->company, null, '2026-04-01');
+
+    foreach ([1, 2, 3] as $seq) {
+        dnRecord($this->device, $seq, date: '2027-03-30');
+    }
+    dnRecord($this->device, 1, date: '2027-04-02', prefix: 'C1/2728/');
+    app(DeviceService::class)->revoke($this->admin, $this->device, 'Replaced in April');
+    $old = $this->device->refresh()->load('branch', 'counter.branch');
+    $handovers = app(CounterHandovers::class);
+
+    expect($handovers->years($this->counter))->toBe([2027, 2026]);
+
+    // A 2026-27 number typed in this year's field is taken as 2026-27's; a second one for that year is refused.
+    try {
+        $handovers->record($this->admin, $old, ['sales_invoice' => 'C1/2627/00005'], true, [2026 => ['sales_invoice' => 'C1/2627/00004']]);
+        $this->fail('Two numbers for one year were taken.');
+    } catch (FieldErrors $e) {
+        expect($e->errors)->toBe(['earlier.2026.last_invoice' => 'Enter one number for each financial year: 2026-27 already has C1/2627/00005.']);
+    }
+
+    try {
+        $handovers->record($this->admin, $old, ['sales_invoice' => 'X/1'], true);
+        $this->fail('A number from no series was taken.');
+    } catch (FieldErrors $e) {
+        expect($e->errors)->toBe(['last_invoice' => 'Enter a number from one of this counter’s series, like C1/2728/00001 or C1/2627/00001.']);
+    }
+
+    $this->context->end();
+    $this->actingAs($this->admin)->get(route('devices.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('devices.0.handover.year', '2027-28')
+        ->where('devices.0.handover.earlier', [['year' => 2026, 'label' => '2026-27', 'invoice_example' => 'C1/2627/00001', 'bill_of_supply_example' => 'C1/B2627/0001', 'credit_note_example' => 'C1/R2627/0001']]));
+    $this->post(route('devices.handover', $this->device->id), [
+        'last_invoice' => 'C1/2728/00002',
+        'earlier' => [2026 => ['last_invoice' => 'c1/2627/00005']],
+        'nothing_missing' => '1',
+    ])->assertSessionHasNoErrors();
+    $this->context->initialize($this->tenant);
+
+    expect(DB::table('counter_handovers')->join('document_series', 'document_series.id', '=', 'counter_handovers.series_id')
+        ->orderBy('document_series.prefix')->pluck('counter_handovers.cutoff', 'document_series.prefix')->all())
+        ->toBe(['C1/2627/' => 5, 'C1/2728/' => 2, 'C1/B2728/' => 0, 'C1/R2728/' => 0])
+        ->and(dnGaps())->toBe([['C1/2627/00004', 'C1/2627/00005', 2, 'lost_with_device', 'Front PC']])
+        ->and(array_map(fn (NumberGap $gap): array => [$gap->from, $gap->to], app(NumberGaps::class)->forCompany($this->company, 2027)))->toBe([['C1/2728/00002', 'C1/2728/00002']]);
+
+    // The new device starts after 5 in 2026-27 and after 2 in 2027-28.
+    $new = dnDevice($this->counter, 'New PC');
+    expect(dnRecord($new, 6, date: '2027-03-31')->fillsGap)->toBeFalse()
+        ->and(dnRecord($new, 3, date: '2027-04-05', prefix: 'C1/2728/')->fillsGap)->toBeFalse();
+
+    // The old PC's unsent March bill fills its gap; anything after its cutoff is quarantined.
+    expect(dnRecord($old, 4, date: '2027-03-31')->fillsGap)->toBeTrue()
+        ->and(dnRecord($old, 3, date: '2027-04-04', prefix: 'C1/2728/')->reason)->toBe(DocumentNumberConflict::AFTER_HANDOVER);
 });
