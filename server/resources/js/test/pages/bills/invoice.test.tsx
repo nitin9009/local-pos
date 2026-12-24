@@ -33,6 +33,7 @@ function bill(more: Partial<Document> = {}): Document {
         kind: 'tax_invoice',
         // Saved before the marking shipped.
         printed_original: false,
+        device_figures: null,
         header,
         bill: shirtBill,
         payments: [
@@ -239,6 +240,74 @@ describe('InvoiceView', () => {
         const printed = screen.getByRole('region', { name: 'As it printed' });
         expect(printed.textContent).toContain('Original for recipient');
         expect(printed.textContent).not.toContain('Reprint');
+    });
+
+    it('shows where a counter app’s figures differ from the server’s (ADR 0044)', async () => {
+        render(
+            <InvoiceView
+                document={bill({
+                    device_figures: {
+                        printed_total_paise: 1_05_000,
+                        server_total_paise: 1_12_000,
+                        difference_paise: 7_000,
+                        reason: 'recomputed',
+                        lines: [
+                            {
+                                line_no: 1,
+                                field: 'tax_rate',
+                                printed: '5',
+                                server: '12',
+                            },
+                            {
+                                line_no: 1,
+                                field: 'cgst_paise',
+                                printed: 2_500,
+                                server: 6_000,
+                            },
+                            {
+                                line_no: 0,
+                                field: 'total_paise',
+                                printed: 1_05_000,
+                                server: 1_12_000,
+                            },
+                        ],
+                    },
+                })}
+            />,
+        );
+
+        const section = screen.getByRole('region', {
+            name: 'The server’s figures differ',
+        });
+        expect(section.textContent).toContain('it differs by ₹70');
+        const table = within(section).getByRole('table', {
+            name: 'Printed figures and the server’s',
+        });
+        expect(table.textContent).toContain('Tax rate (%)512');
+        expect(table.textContent).toContain('CGST (₹)2560');
+        expect(table.textContent).toContain('BillTotal (₹)1,0501,120');
+        expect(await violations()).toEqual([]);
+    });
+
+    it('says when an Admin accepted printed figures, with the gap to Round-off', () => {
+        render(
+            <InvoiceView
+                document={bill({
+                    device_figures: {
+                        printed_total_paise: 9_900,
+                        server_total_paise: null,
+                        difference_paise: 100,
+                        reason: 'accepted',
+                        lines: [],
+                    },
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('region', { name: 'Figures accepted as printed' })
+                .textContent,
+        ).toContain('₹1 went to Round-off');
     });
 
     it('says an older bill’s shop details are today’s', () => {

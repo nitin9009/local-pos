@@ -53,6 +53,12 @@ class VoucherFlag extends Model
      */
     public const ITC_REVERSAL_PENDING = 'itc_reversal_pending';
 
+    /** A counter's printed figures differ from the server's working of its lines (ADR 0044). */
+    public const FIGURES_DIFFER = 'figures_differ';
+
+    /** Cash of ₹2,00,000 or more on one counter bill (Income-tax Act s.269ST; ADR 0044). */
+    public const CASH_RECEIPT_LIMIT = 'cash_receipt_limit';
+
     protected $guarded = ['*'];
 
     protected function performUpdate(Builder $query): never

@@ -1,0 +1,405 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Console\Commands;
+
+use App\Devices\DeviceTokens;
+use App\Models\Device;
+use App\Models\Membership;
+use App\Models\Tenant;
+use App\Models\User;
+use App\Sync\Push\PushBatch;
+use App\Sync\TestDevice\TestDeviceKey;
+use App\Sync\TestDevice\TestDeviceScenario;
+use App\Tenancy\TenantContext;
+use Illuminate\Console\Command;
+use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use JsonException;
+use RuntimeException;
+
+/**
+ * A counter app for staging, before there is one (ADR 0044): signs up with
+ * a sign-up code through the real device API, waits for an Admin to
+ * approve it on the Devices page, then pushes scenario files, signed with
+ * its own key, keeping its sequence numbers as a counter would.
+ *
+ * Refused unless APP_ENV isn't production and `.env` has
+ * SYNC_TEST_DEVICE=true. The key and state live in storage/app/sync-test/,
+ * readable by the owner only, never packaged (deploy/package.sh) and
+ * excluded from backups (runbook sync-test-device.md); `forget` deletes
+ * them. Nothing here logs a key, a token, a signature or a batch's body.
+ *
+ *   sync:test-device enrol <sign-up code> [--name=]
+ *   sync:test-device push <device ID> <scenario> [--cashier=<email>] [--var=name=value]
+ *   sync:test-device push <device ID> --replay
+ *   sync:test-device forget <device ID>
+ */
+final class SyncTestDeviceCommand extends Command
+{
+    /** @var string */
+    protected $signature = 'sync:test-device
+        {action : enrol, push or forget}
+        {target : The sign-up code (enrol), or the device ID (push, forget)}
+        {scenario? : For push: a file in resources/sync-scenarios, without .json}
+        {--name=Staging test device : For enrol: the name the Devices page shows}
+        {--cashier= : For push: the email of the cashier the bills name}
+        {--replay : For push: send the last batch again, exactly as it was sent}
+        {--var=* : For push: name=value, filling {{name}} in the scenario}';
+
+    /** @var string */
+    protected $description = 'A test counter device for staging: enrol, push scenario files, forget its key';
+
+    public const FOLDER = 'app/sync-test';
+
+    public function handle(Kernel $kernel, TenantContext $tenants, TestDeviceScenario $scenarios): int
+    {
+        if (app()->environment('production') || config('sync.test_device') !== true) {
+            $this->error('The test device works only outside production, with SYNC_TEST_DEVICE=true in .env.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            return match ((string) $this->argument('action')) {
+                'enrol' => $this->enrol($kernel),
+                'push' => $this->push($kernel, $tenants, $scenarios),
+                'forget' => $this->forget(),
+                default => throw new InvalidArgumentException('The action is enrol, push or forget.'),
+            };
+        } catch (InvalidArgumentException|RuntimeException $e) {
+            $this->error($e->getMessage());
+
+            return self::FAILURE;
+        }
+    }
+
+    public static function folder(string $deviceId): string
+    {
+        if (! Str::isUuid($deviceId)) {
+            throw new InvalidArgumentException('A device ID is a UUID.');
+        }
+
+        return storage_path(self::FOLDER.'/'.strtolower($deviceId));
+    }
+
+    private function enrol(Kernel $kernel): int
+    {
+        $key = TestDeviceKey::generate();
+        $deviceId = (string) Str::uuid7();
+        [$status, $answer] = $this->api($kernel, 'POST', '/api/v1/devices/enrol', [
+            'code' => (string) $this->argument('target'),
+            'public_key' => $key->spki(),
+            'device_id' => $deviceId,
+            'name' => (string) $this->option('name'),
+            'app_version' => 'sync:test-device',
+            'key_protection' => 'software',
+        ]);
+
+        if ($status !== 201 && $status !== 200) {
+            $this->error("The server refused the sign-up ({$status}): ".(string) ($answer['message'] ?? ''));
+
+            return self::FAILURE;
+        }
+
+        $this->save($deviceId, $key, [
+            'tenant_id' => (string) $answer['tenant_id'],
+            'device_id' => $deviceId,
+            'seq' => 0,
+            'running' => [],
+            'customers' => [],
+            'held_back' => [],
+            'last_batch' => null,
+        ]);
+
+        $this->info("Signed up as device {$deviceId}. Its key code starts ".(string) ($answer['fingerprint'] ?? '').'.');
+        $this->line('An Admin approves it on the Devices page, by typing the start of that key code. Then push scenarios to it.');
+
+        return self::SUCCESS;
+    }
+
+    private function push(Kernel $kernel, TenantContext $tenants, TestDeviceScenario $scenarios): int
+    {
+        $deviceId = (string) $this->argument('target');
+        [$key, $state] = $this->load($deviceId);
+        $token = $this->token($kernel, $key, $state);
+
+        if ($this->option('replay')) {
+            $body = $state['last_batch'] ?? throw new InvalidArgumentException('Nothing was pushed yet, so there is nothing to replay.');
+
+            return $this->send($kernel, $key, $token, (string) $body);
+        }
+
+        $name = (string) $this->argument('scenario');
+
+        if (preg_match('/^[a-z0-9-]+$/', $name) !== 1) {
+            throw new InvalidArgumentException('Name a scenario from resources/sync-scenarios, such as plain-bills.');
+        }
+
+        $path = resource_path("sync-scenarios/{$name}.json");
+
+        if (! is_file($path)) {
+            throw new InvalidArgumentException("There is no scenario {$name}.");
+        }
+
+        try {
+            $scenario = json_decode($this->filled((string) file_get_contents($path)), true, 32, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            throw new InvalidArgumentException("The scenario {$name} isn't valid JSON: {$e->getMessage()}");
+        }
+
+        if (! is_array($scenario)) {
+            throw new InvalidArgumentException("The scenario {$name} isn't an object.");
+        }
+
+        $tenant = Tenant::query()->findOrFail($state['tenant_id']);
+        $running = $state['running'];
+        $customers = $state['customers'];
+        $built = $tenants->run($tenant, function () use ($deviceId, $scenarios, $scenario, &$running, &$customers): array {
+            $device = Device::query()->with('counter.branch.company')->findOrFail($deviceId);
+            $counter = $device->counter ?? throw new InvalidArgumentException('The test device has no counter.');
+
+            return $scenarios->entries($counter, $scenario, $running, $customers, $this->cashier());
+        });
+
+        // Held-back entries (a jump in the sequence) go first when asked for.
+        $sendHeldBack = ($scenario['send_held_back'] ?? false) === true;
+        $entries = $sendHeldBack ? $state['held_back'] : [];
+        $heldBack = $sendHeldBack ? [] : $state['held_back'];
+        $seq = $state['seq'];
+
+        foreach ($built as $entry) {
+            $one = ['id' => (string) Str::uuid7(), 'seq' => ++$seq, 'kind' => $entry['kind'], 'at' => now()->toIso8601String(), 'data' => $entry['data']];
+
+            if ($entry['hold_back']) {
+                $heldBack[] = $one;
+            } else {
+                $entries[] = $one;
+            }
+        }
+
+        $state = [...$state, 'seq' => $seq, 'running' => $running, 'customers' => $customers, 'held_back' => $heldBack];
+
+        if ($entries === []) {
+            $this->warn('Nothing to send: every entry is held back.');
+            $this->save($deviceId, null, $state);
+
+            return self::SUCCESS;
+        }
+
+        $body = json_encode(['v' => 1, 'tenant_id' => $state['tenant_id'], 'device_id' => $deviceId, 'entries' => $entries], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        $state['last_batch'] = $body;
+        $this->save($deviceId, null, $state);
+
+        $this->line(sprintf('Pushing %d entries%s.', count($entries), $heldBack === [] ? '' : sprintf(', holding back %d', count($heldBack))));
+
+        return $this->send($kernel, $key, $token, $body);
+    }
+
+    /**
+     * The scenario's text with each --var filled in; a {{name}} left over
+     * is refused.
+     */
+    private function filled(string $text): string
+    {
+        foreach ($this->option('var') as $var) {
+            [$name, $value] = array_pad(explode('=', (string) $var, 2), 2, '');
+
+            if (preg_match('/^[a-z_]+$/', $name) !== 1) {
+                throw new InvalidArgumentException('Give each --var as name=value.');
+            }
+
+            $text = str_replace('{{'.$name.'}}', addcslashes($value, '"\\'), $text);
+        }
+
+        if (preg_match('/\{\{([a-z_]+)\}\}/', $text, $left) === 1) {
+            throw new InvalidArgumentException("This scenario needs --var {$left[1]}=<value>.");
+        }
+
+        return $text;
+    }
+
+    private function forget(): int
+    {
+        $folder = self::folder((string) $this->argument('target'));
+
+        if (! is_dir($folder)) {
+            $this->warn('This server holds no key for that device.');
+
+            return self::SUCCESS;
+        }
+
+        foreach (['key.pem', 'state.json'] as $file) {
+            if (is_file("{$folder}/{$file}")) {
+                unlink("{$folder}/{$file}");
+            }
+        }
+
+        rmdir($folder);
+        $this->info('The test device’s key and state are deleted. Revoke the device on the Devices page too.');
+
+        return self::SUCCESS;
+    }
+
+    private function cashier(): ?string
+    {
+        $email = $this->option('cashier');
+
+        if (! is_string($email) || $email === '') {
+            return null;
+        }
+
+        $user = User::query()->where('email', strtolower($email))->first() ?? throw new InvalidArgumentException('No user has that email.');
+        $membership = Membership::query()->where('user_id', $user->id)->value('id');
+
+        return is_string($membership) ? $membership : throw new InvalidArgumentException('That user isn’t a member of the test device’s business.');
+    }
+
+    /**
+     * @param  array{tenant_id: string, device_id: string}  $state
+     */
+    private function token(Kernel $kernel, TestDeviceKey $key, array $state): string
+    {
+        [$status, $challenge] = $this->api($kernel, 'POST', '/api/v1/devices/challenge', ['tenant_id' => $state['tenant_id'], 'device_id' => $state['device_id']]);
+        $nonce = (string) ($challenge['nonce'] ?? '');
+
+        if ($status !== 200 || $nonce === '') {
+            throw new RuntimeException("The server gave no challenge ({$status}).");
+        }
+
+        [$status, $issued] = $this->api($kernel, 'POST', '/api/v1/devices/token', [
+            'tenant_id' => $state['tenant_id'],
+            'device_id' => $state['device_id'],
+            'nonce' => $nonce,
+            'signature' => $key->sign(DeviceTokens::message($state['tenant_id'], $state['device_id'], $nonce)),
+        ]);
+
+        if ($status !== 200 || ! is_string($issued['token'] ?? null)) {
+            throw new RuntimeException("The server gave no token ({$status}). Has an Admin approved the device?");
+        }
+
+        return $issued['token'];
+    }
+
+    private function send(Kernel $kernel, TestDeviceKey $key, string $token, string $body): int
+    {
+        [$status, $answer] = $this->api($kernel, 'POST', '/api/v1/sync/push', null, [
+            'HTTP_AUTHORIZATION' => 'Bearer '.$token,
+            'HTTP_X_BATCH_SIGNATURE' => $key->sign(PushBatch::message($body)),
+        ], $body);
+
+        $this->line("The server answered {$status}.");
+        // The answer names entries by ID, sequence and outcome: never a customer.
+        $this->line((string) json_encode($answer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+
+        return $status === 200 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /**
+     * A request to this server's own API, in-process.
+     *
+     * @param  array<string, mixed>|null  $json
+     * @param  array<string, string>  $headers
+     * @return array{0: int, 1: array<array-key, mixed>}
+     */
+    private function api(Kernel $kernel, string $method, string $uri, ?array $json, array $headers = [], ?string $raw = null): array
+    {
+        $request = Request::create($uri, $method, [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'REMOTE_ADDR' => '127.0.0.1',
+            ...$headers,
+        ], $raw ?? json_encode($json, JSON_THROW_ON_ERROR));
+        $response = $kernel->handle($request);
+        $kernel->terminate($request, $response);
+        $decoded = json_decode((string) $response->getContent(), true);
+
+        return [$response->getStatusCode(), is_array($decoded) ? $decoded : []];
+    }
+
+    /**
+     * @return array{0: TestDeviceKey, 1: array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, held_back: list<array<string, mixed>>, last_batch: string|null}}
+     */
+    private function load(string $deviceId): array
+    {
+        $folder = self::folder($deviceId);
+
+        if (! is_file("{$folder}/key.pem") || ! is_file("{$folder}/state.json")) {
+            throw new InvalidArgumentException('This server holds no key for that device: enrol a test device first.');
+        }
+
+        $saved = json_decode((string) file_get_contents("{$folder}/state.json"), true, 64, JSON_THROW_ON_ERROR);
+
+        return [TestDeviceKey::fromPem((string) file_get_contents("{$folder}/key.pem")), self::state(is_array($saved) ? $saved : [])];
+    }
+
+    /**
+     * The saved state, checked field by field.
+     *
+     * @param  array<array-key, mixed>  $saved
+     * @return array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, held_back: list<array<string, mixed>>, last_batch: string|null}
+     */
+    private static function state(array $saved): array
+    {
+        $running = [];
+        $customers = [];
+        $heldBack = [];
+
+        foreach (is_array($saved['running'] ?? null) ? $saved['running'] : [] as $prefix => $number) {
+            $running[(string) $prefix] = is_int($number) ? $number : 0;
+        }
+
+        foreach (is_array($saved['customers'] ?? null) ? $saved['customers'] : [] as $ref => $customer) {
+            if (is_array($customer) && is_string($customer['id'] ?? null)) {
+                $customers[(string) $ref] = [
+                    'id' => $customer['id'],
+                    'gstin' => is_string($customer['gstin'] ?? null) ? $customer['gstin'] : null,
+                    'state_code' => is_string($customer['state_code'] ?? null) ? $customer['state_code'] : null,
+                ];
+            }
+        }
+
+        foreach (is_array($saved['held_back'] ?? null) ? $saved['held_back'] : [] as $entry) {
+            if (is_array($entry)) {
+                $heldBack[] = array_combine(array_map('strval', array_keys($entry)), array_values($entry));
+            }
+        }
+
+        if (! is_string($saved['tenant_id'] ?? null) || ! is_string($saved['device_id'] ?? null) || ! is_int($saved['seq'] ?? null)) {
+            throw new RuntimeException('The test device’s state can’t be read: forget it and enrol again.');
+        }
+
+        return [
+            'tenant_id' => $saved['tenant_id'],
+            'device_id' => $saved['device_id'],
+            'seq' => $saved['seq'],
+            'running' => $running,
+            'customers' => $customers,
+            'held_back' => $heldBack,
+            'last_batch' => is_string($saved['last_batch'] ?? null) ? $saved['last_batch'] : null,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    private function save(string $deviceId, ?TestDeviceKey $key, array $state): void
+    {
+        $folder = self::folder($deviceId);
+
+        if (! is_dir($folder) && ! mkdir($folder, 0700, true) && ! is_dir($folder)) {
+            throw new RuntimeException('The test device’s folder can’t be made.');
+        }
+
+        if ($key !== null) {
+            file_put_contents("{$folder}/key.pem", $key->pem());
+            chmod("{$folder}/key.pem", 0600);
+        }
+
+        file_put_contents("{$folder}/state.json", json_encode($state, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+        chmod("{$folder}/state.json", 0600);
+    }
+}

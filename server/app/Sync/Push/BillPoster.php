@@ -13,7 +13,7 @@ use App\Models\DeviceBill;
  *
  * It never refuses: a bill it can't post is held for review, with a
  * notice to the Admins (S3). Posting the same bill again returns the
- * first result. S7a binds WaitingBillPoster; S3 replaces it.
+ * first result. S7a left every bill waiting; DeviceBillPoster posts them (ADR 0044).
  */
 interface BillPoster
 {

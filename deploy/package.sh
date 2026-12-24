@@ -15,13 +15,17 @@ archive="${3:?archive path}"
 cd "$server"
 echo "$sha" > REVISION
 
-# storage/ and .env come from shared/ on the server. lang/ carries the Hindi
+# storage/ and .env come from shared/ on the server, so the staging test
+# device's key (storage/app/sync-test, ADR 0044) is never packaged; the
+# exclude below holds even if storage/ is ever added. lang/ carries the Hindi
 # (ADR 0019); without it every string falls back to English.
+# resources/sync-scenarios carries sync:test-device's scenarios: no secrets.
 tar -czf "$archive" \
     --exclude='public/hot' \
     --exclude='bootstrap/cache/config.php' \
     --exclude='bootstrap/cache/routes-*.php' \
+    --exclude='storage/app/sync-test' \
     REVISION artisan composer.json composer.lock \
-    app bootstrap config database lang public resources/views routes vendor
+    app bootstrap config database lang public resources/sync-scenarios resources/views routes vendor
 
 echo "packaged $(du -h "$archive" | cut -f1) for $sha"

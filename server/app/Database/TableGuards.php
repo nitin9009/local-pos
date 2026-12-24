@@ -110,6 +110,9 @@ final class TableGuards
         'shift_closes',
         'shift_approvals',
         'cleared_bills',
+        'device_bill_holds',
+        'device_bill_hold_decisions',
+        'device_bill_figures',
     ];
 
     /**
@@ -155,6 +158,9 @@ final class TableGuards
         'shift_closes',
         'shift_approvals',
         'cleared_bills',
+        'device_bill_holds',
+        'device_bill_hold_decisions',
+        'device_bill_figures',
     ];
 
     /** Tables with guard_delete (a table may be in both lists). */

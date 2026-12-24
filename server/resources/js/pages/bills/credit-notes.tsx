@@ -184,6 +184,11 @@ function NoteTable({
                             </td>
                             <td className="hidden px-3 py-2 md:table-cell">
                                 {counterName(row.counter_id)}
+                                {row.cashier !== null && (
+                                    <span className="block text-muted-foreground">
+                                        {row.cashier}
+                                    </span>
+                                )}
                             </td>
                             <td className="hidden px-3 py-2 md:table-cell">
                                 {row.buyer_name ?? t('Walk-in customer')}

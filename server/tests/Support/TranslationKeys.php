@@ -19,7 +19,8 @@ use ReflectionClass;
  * Every translation key the application uses (ADR 0019):
  *  - t('…') and tk('…') in resources/js (generated routes excluded) and
  *    in the shared components of packages/ui (ADR 0035);
- *  - __('…') with a sentence key in app/ and resources/views (emails);
+ *  - __('…') and trans_choice('…') with a sentence key in app/ and
+ *    resources/views (emails);
  *  - the permission descriptions and system role names in config;
  *  - the settings labels, groups and options (config/settings.php);
  *  - the navigation groups and titles;
@@ -31,7 +32,7 @@ final class TranslationKeys
 {
     private const JS_CALL = "/\\b(?:t|tk|tc)\\(\\s*'((?:[^'\\\\]|\\\\.)*)'/s";
 
-    private const PHP_CALL = "/__\\(\\s*'((?:[^'\\\\]|\\\\.)*)'/";
+    private const PHP_CALL = "/\\b(?:__|trans_choice)\\(\\s*'((?:[^'\\\\]|\\\\.)*)'/";
 
     private const FRAMEWORK_KEY = '/^[a-z_]+\\.[a-z_.]+$/';
 

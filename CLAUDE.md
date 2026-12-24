@@ -121,12 +121,18 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - Cursors are sealed by `SyncCursors` (a key derived from `APP_KEY` with the label "sync-cursor") and bound to the device and the business's sync epoch. Anything else gets `full_resync`. After a database restore, run `sync:reset --all` (deploy runbook §5).
 - Counter push (ADR 0039, a deviation from architecture §8 step 3):
   - What a counter sends is received only by `App\Sync\Push\SyncPush` (`POST /api/v1/sync/push`, `device.push`): batches signed with the device's key over the whole body, each entry with its UUID and its place in the device's sequence. Never log a batch's body or signature.
-  - A bill is stored as received and numbered on receipt, then handed to `BillPoster` (S3 fills it in; `sync:post-waiting` posts what waits). Its acknowledgement means "stored and numbered", not "posted".
+  - A bill is stored as received and numbered on receipt, then handed to `BillPoster` (`DeviceBillPoster`, ADR 0044; `sync:post-waiting` posts what waits). Its acknowledgement means "stored and numbered", not "posted".
   - Never refuse what a counter printed: what can't be applied is held in the quarantine (`sync_held_entries`), acknowledged, and noticed. Only an Admin (`devices.handover`) accepts or rejects it, through `SyncHeldEntries`.
   - A sequence number resent with other content refuses the batch and marks the device as needing attention; recovery is revoke and hand over. A revoked device pushes by its signature alone, for 90 days, into the quarantine.
   - Counter customers go through `PartyService::createForCounter()`, keyed by the counter's UUID (`counter_customer_links`). PIN events are audited with the device's time and the receipt time, never a PIN.
   - Every push and pull answer to a proven device carries `accepted_through` from `AcceptedThrough::settle()`: contiguous, received or held, only walked forward. The counter resends from the next one (A6).
   - Until S3 posts them, counter bills aren't in the books: every report on the books shows `CounterBillsNotice` (from `PendingCounterBills`) whenever any wait or are held.
+- Posting counter bills (ADR 0044, S7b-1):
+  - A counter's bill posts **as printed** (entry format v1, `DeviceBillData`), only through `DeviceBillPoster` under advisory lock class 7217 on the bill, with the device as actor and the printed cashier as `cashier_id`. The server works it out again with `InvoiceMath` only to compare; it never reprices or refuses a printed bill.
+  - Beyond the company's `sync.figures_tolerance_paise` (per line's tax and the total) it still posts, flagged `figures_differ`, with both sets of figures in `device_bill_figures`. Cash of ₹2,00,000 or more posts flagged `cash_receipt_limit`.
+  - What can't post is held (`device_bill_holds`, reasons in `DeviceBillHold::REASONS`), noticed, and decided only by an Admin (`devices.handover`) through `DeviceBillHolds`: accept posts as printed with the gap to Round-off and flagged (a reason needed over ₹1), reject needs a reason. A rejected bill's number counts as cancelled by its decision. Holds, decisions and figures are insert-only; a bill's status is derived, never stored.
+  - `sales_invoices.cashier_id` and `sales_credit_notes.cashier_id` name who billed, for web documents too.
+  - The staging test device (`sync:test-device`) runs only outside production with `SYNC_TEST_DEVICE=true`; its key stays in `storage/app/sync-test`, never in a package (`deploy/tests/package-test.sh`) or a backup (runbook `sync-test-device.md`).
 - Cashier PINs (ADR 0023):
   - Hash only through `PinHasher`: bcrypt over hex HMAC, never raw binary. Change PINs only through `CashierPins` and sign in only through `CounterSessions`.
   - Peppers are `PIN_PEPPER_V{n}` in `.env` only. Never change or remove one outside the rotation in the deploy runbook.

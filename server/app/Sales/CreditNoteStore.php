@@ -52,6 +52,8 @@ final class CreditNoteStore
         SalesCreditNote::query()->insert([
             ...self::noteRow($draft, $number, $user, $device, $issuedAt),
             'shift_id' => $shiftId,
+            // Who billed (ADR 0044): the signed-in user; a device's cashier from S7b-2.
+            'cashier_id' => $user?->id,
             ...$this->shop->columns($draft->company, $draft->branch),
             'created_at' => $now,
             'updated_at' => $now,

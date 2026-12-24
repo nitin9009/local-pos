@@ -56,6 +56,12 @@ final class Notices
     /** Entries a counter pushed went to the quarantine. */
     public const SYNC_HELD = 'sync.held';
 
+    /**
+     * A counter's bill was stored and numbered but couldn't be posted (ADR
+     * 0044): held for an Admin, with its number and the reason's key.
+     */
+    public const SYNC_BILL_HELD = 'sync.bill_held';
+
     /** A counter added a customer whose phone another party has. */
     public const PARTIES_POSSIBLE_DUPLICATE = 'parties.possible_duplicate';
 
@@ -121,6 +127,7 @@ final class Notices
         self::SYNC_SEQUENCE_CONFLICT,
         self::SYNC_SEQUENCE_JUMPED,
         self::SYNC_HELD,
+        self::SYNC_BILL_HELD,
         self::PARTIES_POSSIBLE_DUPLICATE,
         self::SALES_REPORTED_LATE,
         self::SALES_RETURN_REPORTED_LATE,

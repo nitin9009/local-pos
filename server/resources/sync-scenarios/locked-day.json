@@ -1,0 +1,11 @@
+{
+    "description": "A bill dated 1 Dec 2026. With the books locked through that day it posts on the first open day, reported late, and the owner and Accountants are told.",
+    "entries": [
+        {
+            "kind": "bill",
+            "date": "2026-12-01",
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "payments": [{ "mode": "cash" }]
+        }
+    ]
+}

@@ -1,0 +1,16 @@
+{
+    "description": "Two bills; the first is held back on the device, so the server sees its sequence jump. Push fill afterwards to send it.",
+    "entries": [
+        {
+            "kind": "bill",
+            "hold_back": true,
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "payments": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "bill",
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "payments": [{ "mode": "upi" }]
+        }
+    ]
+}

@@ -63,6 +63,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string|null $shop_address
  * @property string|null $signatory_name
  * @property string|null $shift_id the counter shift it was saved in (ADR 0042)
+ * @property string|null $cashier_id who billed: the signed-in user, or a device's PIN session cashier (ADR 0044)
  * @property string|null $device_id
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at

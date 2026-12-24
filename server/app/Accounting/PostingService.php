@@ -13,6 +13,7 @@ use App\Models\Company;
 use App\Models\Counter;
 use App\Models\CounterShift;
 use App\Models\Device;
+use App\Models\DeviceBillFigures;
 use App\Models\FinancialYear;
 use App\Models\Godown;
 use App\Models\Item;
@@ -30,6 +31,7 @@ use App\Models\Voucher;
 use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
 use App\Notices\Notices;
+use App\Sales\CashReceiptLimit;
 use App\Settings\DocumentNumbering;
 use App\Stock\AdjustmentValue;
 use App\Stock\Godowns;
@@ -557,6 +559,7 @@ final readonly class PostingService
                 $flags[] = ['flag' => VoucherFlag::OVER_CREDIT_LIMIT, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => $over];
             }
 
+            array_push($flags, ...self::deviceBillFlags($stored));
             $this->writeFlags($voucher, $flags);
 
             if ($over !== null) {
@@ -588,6 +591,36 @@ final readonly class PostingService
         });
 
         return $result instanceof PostingConflict ? throw $result : $result;
+    }
+
+    /**
+     * A counter app's bill (ADR 0044), from what was stored: figures_differ
+     * when its device_bill_figures row exists, with the difference; and
+     * cash_receipt_limit when it took ₹2,00,000 or more in cash (s.269ST),
+     * which the web counter refuses but a printed bill never is.
+     *
+     * @return list<array{flag: string, variant_id: null, branch_id: null, amount_paise: int}>
+     */
+    private static function deviceBillFlags(SalesInvoice $stored): array
+    {
+        if ($stored->device_id === null) {
+            return [];
+        }
+
+        $flags = [];
+        $difference = DeviceBillFigures::query()->where('invoice_id', $stored->id)->value('difference_paise');
+
+        if (is_numeric($difference) && (int) $difference > 0) {
+            $flags[] = ['flag' => VoucherFlag::FIGURES_DIFFER, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => (int) $difference];
+        }
+
+        $cash = (int) $stored->payments->where('mode', 'cash')->sum('amount_paise');
+
+        if ($cash >= CashReceiptLimit::LIMIT_PAISE) {
+            $flags[] = ['flag' => VoucherFlag::CASH_RECEIPT_LIMIT, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => $cash];
+        }
+
+        return $flags;
     }
 
     /**

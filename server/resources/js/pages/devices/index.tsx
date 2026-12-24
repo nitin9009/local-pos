@@ -23,6 +23,11 @@ import {
     reject as rejectHeld,
 } from '@/routes/devices/held';
 import {
+    accept as acceptBill,
+    reject as rejectBill,
+} from '@/routes/devices/bills';
+import { index as billsIndex } from '@/routes/bills';
+import {
     archive as archiveCounter,
     rename as renameCounter,
     store as storeCounter,
@@ -76,7 +81,13 @@ type DeviceSync = {
     outbox_reported_at: string | null;
     /** How long the oldest unsent bill has waited, by the server. */
     outbox_warning: 'hour' | 'day' | null;
+    /** The counter's bills (ADR 0044): posted, waiting, held by the poster, and posted with figures that differ. */
+    posted: number;
     waiting_to_post: number;
+    bills_held: number;
+    figures_differ: number;
+    counter_id: string | null;
+    /** Entries in the quarantine (ADR 0039). */
     held: number;
 };
 
@@ -96,12 +107,28 @@ type HeldEntry = {
     can_decide: boolean;
 };
 
+/** A counter's bill, stored and numbered, that the poster held (ADR 0044). */
+type HeldBill = {
+    id: string;
+    device: string;
+    counter: string | null;
+    kind: string;
+    number: string;
+    date: string;
+    reason: string;
+    detail: string | null;
+    held_at: string | null;
+    can_decide: boolean;
+};
+
 type Props = {
     branches: Branch[];
     counters: Counter[];
     devices: Device[];
     held: HeldEntry[];
     heldTotal: number;
+    heldBills: HeldBill[];
+    canViewBills: boolean;
     confirmLength: number;
 };
 
@@ -124,6 +151,7 @@ export default function DevicesIndex({
     devices,
     held,
     heldTotal,
+    heldBills,
     confirmLength,
 }: Props) {
     const { t } = useTrans();
@@ -209,6 +237,10 @@ export default function DevicesIndex({
                                     ))}
                                 </ul>
                             </section>
+                        )}
+
+                        {heldBills.length > 0 && (
+                            <HeldBillsSection bills={heldBills} />
                         )}
 
                         {held.length > 0 && (
@@ -613,6 +645,8 @@ function Attention() {
 /** When a counter last synced, and what waits on it and here (ADR 0039). */
 function SyncRows({ sync }: { sync: DeviceSync }) {
     const { t, tc, locale } = useTrans();
+    const canViewBills = usePage<{ canViewBills: boolean }>().props
+        .canViewBills;
     return (
         <>
             <dt className="text-muted-foreground">{t('Last pull')}</dt>
@@ -662,14 +696,193 @@ function SyncRows({ sync }: { sync: DeviceSync }) {
                     </>
                 )}
             </dd>
+            <dt className="text-muted-foreground">{t('Bills posted')}</dt>
+            <dd>
+                {sync.posted}
+                {sync.figures_differ > 0 && (
+                    <>
+                        {' '}
+                        <span className="text-muted-foreground">
+                            {tc(
+                                '(:count with figures that differ from the server’s)|(:count with figures that differ from the server’s)',
+                                sync.figures_differ,
+                            )}
+                        </span>
+                    </>
+                )}
+            </dd>
             <dt className="text-muted-foreground">
                 {t('Bills waiting to post')}
             </dt>
             <dd>{sync.waiting_to_post}</dd>
+            <dt className="text-muted-foreground">{t('Bills held')}</dt>
+            <dd>{sync.bills_held}</dd>
             <dt className="text-muted-foreground">{t('Held for review')}</dt>
             <dd>{sync.held}</dd>
+            {canViewBills && sync.counter_id && (
+                <dd className="sm:col-start-2">
+                    <Link
+                        href={billsIndex({
+                            query: { counter: sync.counter_id },
+                        })}
+                        className="underline underline-offset-4"
+                    >
+                        {t('See this counter’s bills')}
+                    </Link>
+                </dd>
+            )}
         </>
     );
+}
+
+/**
+ * Counter bills stored and numbered that couldn't be posted (ADR 0044).
+ * An Admin accepts one, and it posts as printed (figures that don't add
+ * up with the gap to Round-off; a reason above ₹1), or rejects it with a
+ * reason, and its number counts as cancelled.
+ */
+function HeldBillsSection({ bills }: { bills: HeldBill[] }) {
+    const { t } = useTrans();
+
+    return (
+        <section aria-labelledby="held-bills-heading" className="grid gap-4">
+            <h2 id="held-bills-heading" className="text-lg font-semibold">
+                {t('Bills held before posting')}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+                {t(
+                    'These bills are recorded under the numbers they printed, but aren’t in the books yet. Accept one to post it as printed, or reject it with the reason: its number is then reported as cancelled.',
+                )}
+            </p>
+            <ul className="grid gap-4">
+                {bills.map((bill) => (
+                    <HeldBillItem key={bill.id} bill={bill} />
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function HeldBillItem({ bill }: { bill: HeldBill }) {
+    const { t, locale } = useTrans();
+    const id = `accept-bill-${bill.id}`;
+
+    return (
+        <li className="grid gap-3 rounded-xl border p-4">
+            <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-semibold">
+                    {heldKind({ kind: bill.kind, number: bill.number }, t)}
+                </h3>
+                <Badge variant="secondary">{holdReason(bill.reason, t)}</Badge>
+            </div>
+            <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                <dt className="text-muted-foreground">{t('Sent by')}</dt>
+                <dd>
+                    {bill.counter
+                        ? t(':device at :counter', {
+                              device: bill.device,
+                              counter: bill.counter,
+                          })
+                        : bill.device}
+                </dd>
+                <dt className="text-muted-foreground">{t('Bill date')}</dt>
+                <dd>{formatDate(bill.date, locale)}</dd>
+                <dt className="text-muted-foreground">{t('Held')}</dt>
+                <dd>
+                    <When iso={bill.held_at} />
+                </dd>
+                {bill.detail && (
+                    <>
+                        <dt className="text-muted-foreground">{t('Why')}</dt>
+                        <dd>{bill.detail}</dd>
+                    </>
+                )}
+            </dl>
+            {!bill.can_decide ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('Waiting for an Admin to accept or reject it.')}
+                </p>
+            ) : (
+                <div className="grid gap-4 md:grid-cols-2">
+                    {bill.reason !== 'old_format' && (
+                        <Form
+                            noValidate
+                            {...acceptBill.form(bill.id)}
+                            options={{ preserveScroll: true }}
+                            className="grid gap-2"
+                        >
+                            {({ processing, errors }) => (
+                                <fieldset className="grid gap-2">
+                                    <legend className="text-sm font-medium">
+                                        {t('Accept')}
+                                    </legend>
+                                    <FormErrors />
+                                    <Label htmlFor={id}>
+                                        {t(
+                                            'Reason (needed when the figures are more than ₹1 apart)',
+                                        )}
+                                    </Label>
+                                    <Input
+                                        id={id}
+                                        name="reason"
+                                        maxLength={500}
+                                    />
+                                    <InputError
+                                        id={`${id}-error`}
+                                        message={errors.reason}
+                                    />
+                                    <InputError
+                                        id={`${id}-hold-error`}
+                                        message={errors.hold}
+                                    />
+                                    <div>
+                                        <Button
+                                            type="submit"
+                                            size="sm"
+                                            disabled={processing}
+                                        >
+                                            {t('Accept and post bill :number', {
+                                                number: bill.number,
+                                            })}
+                                        </Button>
+                                    </div>
+                                </fieldset>
+                            )}
+                        </Form>
+                    )}
+                    <ReasonForm
+                        action={rejectBill.form(bill.id)}
+                        id={`reject-bill-${bill.id}`}
+                        legend={t('Reject')}
+                        submit={t('Reject bill :number', {
+                            number: bill.number,
+                        })}
+                        destructive
+                    />
+                </div>
+            )}
+        </li>
+    );
+}
+
+function holdReason(
+    reason: string,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    switch (reason) {
+        case 'figures_inconsistent':
+            return t('Figures don’t add up');
+        case 'unknown_item':
+            return t('Item not on the server');
+        case 'no_open_year':
+            return t('No financial year for its date');
+        case 'customer_refused':
+            return t('Customer not found');
+        case 'old_format':
+            return t('Sent in an old format');
+        default:
+            return t('Couldn’t be posted');
+    }
 }
 
 function When({ iso }: { iso: string | null }) {
@@ -848,7 +1061,7 @@ function AcceptHeld({ entry }: { entry: HeldEntry }) {
 }
 
 function heldKind(
-    entry: HeldEntry,
+    entry: Pick<HeldEntry, 'kind' | 'number'>,
     t: ReturnType<typeof useTrans>['t'],
 ): string {
     switch (entry.kind) {

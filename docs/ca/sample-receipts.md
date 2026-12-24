@@ -135,7 +135,7 @@ A return is a credit note against the original bill (CGST s.34(1), Rule 53(1A)),
 
 ## What we'd like you to check
 
-Questions 1, 2, 9, 12 and 13 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
+Questions 1, 2, 9, 12, 13 and 14 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
 
 1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
 2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
@@ -159,3 +159,4 @@ Questions 1, 2, 9, 12 and 13 are open. For questions 3 to 8, 10 and 11 we have w
 13. **Marking the original and copies (Rule 48)** (open). A tax invoice or an invoice-cum-bill of supply printed when it is saved at the counter is marked "Original for recipient", on the thermal receipt and on the A4 or A5 copy printed at the same sale. A copy printed later from the back office is marked "Duplicate for transporter" (A4 or A5 only), "Triplicate for supplier" or "Copy", with "Reprint · printed" and the time. A bill of supply and a credit note are marked "Copy" when printed again, and carry no marking when first printed.
     - May the thermal receipt and the A4 copy printed at the same sale both say "Original for recipient"?
     - Is a "Copy" acceptable for a buyer's input tax credit when the original is lost?
+14. **Tax charged at an old rate by a counter that was offline** (open). A counter that bills offline uses the tax rates it last received. If a rate went up while it was offline, the bill it printed charges less tax than due on its date. We post such a bill exactly as printed, since the customer already holds it, and flag it for review with both the printed and the correct figures (ADR 0044). How should the shop correct the tax it undercharged: a debit note to the buyer (s.34(3)) for the difference, or paying the difference itself without recovering it? Does the answer change for a buyer who isn't registered?

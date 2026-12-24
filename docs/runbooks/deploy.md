@@ -276,10 +276,11 @@ Keep a copy of the value in your password manager. Without it, a lost `.env` mea
 
 ## 5b. Counter bills waiting to post (ADR 0039)
 
-Counters' bills are stored and numbered when they arrive, then handed to the bill poster. Until S3 the poster leaves them waiting, and the Devices page counts them.
+Counters' bills are stored and numbered when they arrive, then handed to the bill poster, which posts them as printed (ADR 0044). Credit notes wait until S7b-2. The Devices page counts what is posted, waiting and held.
 
-- When S3 ships, post what waits: `php artisan sync:post-waiting` (every business) or `php artisan sync:post-waiting <tenant-id>`. It works 100 bills at a time, each in its own transaction, and prints how many were posted, waited or were held. Run it again at any time: the Posting Service's idempotency key (the bill) never posts a bill twice.
-- A bill the posting refuses is held for review on the Devices page, with an Admin notice, never dropped.
+- To post what waits (after a deploy that adds posting, such as S7b-2's credit notes): `php artisan sync:post-waiting` (every business) or `php artisan sync:post-waiting <tenant-id>`. It works 100 bills at a time, each in its own transaction, and prints how many were posted, waited or were held. Run it again at any time: the Posting Service's idempotency key (the bill) never posts a bill twice.
+- A bill the posting refuses is held for review on the Devices page, with an Admin notice, never dropped. An Admin accepts it (posting it as printed, flagged) or rejects it there.
+- To test this on staging without a counter app, see the [test device runbook](sync-test-device.md).
 
 ## 5c. Printing at the web counter (ADR 0035 §12–14)
 
