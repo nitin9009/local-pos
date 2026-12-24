@@ -218,6 +218,14 @@ function ShiftReportBody({
         listed.set(key, (listed.get(key) ?? 0) + 1);
     }
 
+    // An undone move and its correction read as a pair, not two moves.
+    const byId = new Map(report.moves.map((move) => [move.id, move]));
+    const correctionOf = new Map(
+        report.moves
+            .filter((move) => (move.corrects_id ?? null) !== null)
+            .map((move) => [move.corrects_id as string, move]),
+    );
+
     const standing = report.move_totals.filter(
         (total) =>
             (listed.get(`${total.reason}|${total.account ?? ''}`) ?? 0) > 1,
@@ -488,51 +496,98 @@ function ShiftReportBody({
             {report.moves.length > 0 && (
                 <Section title={t('Cash moves')}>
                     <ul className="space-y-1">
-                        {report.moves.map((move) => (
-                            <li key={move.id}>
-                                <div className="flex justify-between gap-2">
-                                    <span>
-                                        {moveReasonLabel(
-                                            move.reason,
-                                            move.direction,
-                                            t,
-                                            report.by_directors,
+                        {report.moves.map((move) => {
+                            const correction = correctionOf.get(move.id);
+                            const original =
+                                (move.corrects_id ?? null) === null
+                                    ? undefined
+                                    : byId.get(move.corrects_id as string);
+
+                            return (
+                                <li key={move.id}>
+                                    <div
+                                        className={cn(
+                                            'flex justify-between gap-2',
+                                            correction !== undefined &&
+                                                'line-through',
                                         )}
-                                        {move.account !== null &&
-                                            `: ${move.account}`}
-                                    </span>
-                                    <span className="whitespace-nowrap">
-                                        {move.direction === 'in' ? '+' : '−'}
-                                        {rupees(move.amount_paise)}
-                                    </span>
-                                </div>
-                                {move.note !== null && <p>{move.note}</p>}
-                                <p>
-                                    {t(':when by :name', {
-                                        when: formatDateTime(move.at),
-                                        name: move.by,
-                                    })}
-                                    {move.voucher !== null &&
-                                        ` · ${move.voucher}`}
-                                </p>
-                                {(move.held ?? null) !== null && (
-                                    <p className="font-semibold">
-                                        {t(
-                                            'Held for an Admin to decide: not posted yet',
-                                        )}
+                                    >
+                                        <span>
+                                            {moveReasonLabel(
+                                                move.reason,
+                                                move.direction,
+                                                t,
+                                                report.by_directors,
+                                            )}
+                                            {move.account !== null &&
+                                                `: ${move.account}`}
+                                        </span>
+                                        <span className="whitespace-nowrap">
+                                            {move.direction === 'in'
+                                                ? '+'
+                                                : '−'}
+                                            {rupees(move.amount_paise)}
+                                        </span>
+                                    </div>
+                                    {move.note !== null && <p>{move.note}</p>}
+                                    <p>
+                                        {t(':when by :name', {
+                                            when: formatDateTime(move.at),
+                                            name: move.by,
+                                        })}
+                                        {move.voucher !== null &&
+                                            ` · ${move.voucher}`}
                                     </p>
-                                )}
-                                {(move.flags ?? []).map((flag) => (
-                                    <p key={flag} className="font-semibold">
-                                        {voucherFlagLabel(
-                                            flag,
-                                            move.day ?? indiaDay(move.at),
-                                            t,
-                                        )}
-                                    </p>
-                                ))}
-                            </li>
-                        ))}
+                                    {correction !== undefined && (
+                                        <p className="font-semibold">
+                                            {correction.voucher === null
+                                                ? t('Undone')
+                                                : t('Undone · :voucher', {
+                                                      voucher:
+                                                          correction.voucher,
+                                                  })}
+                                        </p>
+                                    )}
+                                    {original !== undefined && (
+                                        <p className="font-semibold">
+                                            {t(
+                                                'Undoes :what ₹:amount of :when',
+                                                {
+                                                    what: moveReasonLabel(
+                                                        original.reason,
+                                                        original.direction,
+                                                        t,
+                                                        report.by_directors,
+                                                    ),
+                                                    amount: formatRupees(
+                                                        original.amount_paise,
+                                                    ),
+                                                    when: formatDateTime(
+                                                        original.at,
+                                                    ),
+                                                },
+                                            )}
+                                        </p>
+                                    )}
+                                    {(move.held ?? null) !== null && (
+                                        <p className="font-semibold">
+                                            {t(
+                                                'Held for an Admin to decide: not posted yet',
+                                            )}
+                                        </p>
+                                    )}
+                                    {(move.flags ?? []).map((flag) => (
+                                        <p key={flag} className="font-semibold">
+                                            {voucherFlagLabel(
+                                                flag,
+                                                move.day ?? indiaDay(move.at),
+                                                t,
+                                            )}
+                                        </p>
+                                    ))}
+                                </li>
+                            );
+                        })}
                     </ul>
                     {standing.length > 0 && (
                         <h4 className="mt-1 border-t border-dashed border-foreground pt-1 font-semibold">

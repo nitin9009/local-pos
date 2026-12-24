@@ -723,6 +723,7 @@ it('undoes a posted pay-out by reversing its voucher, and a held one by settling
         expect($original->source_id)->toBe($posted['move_id'])
             ->and($reversal->reverses_voucher_id)->toBe($original->id)
             ->and($reversal->posted_by)->toBeNull()
+            ->and($reversal->narration)->toBe('Undone at Counter 1: Petty expense recorded by mistake')
             ->and(ShiftCashMove::query()->where('corrects_id', $posted['move_id'])->sole()->voucher_id)->toBe($reversal->id)
             ->and(ShiftCashMoveDecision::query()->where('hold_id', $hold->id)->sole()->only(['decision', 'voucher_id', 'decided_by']))
             ->toBe(['decision' => 'corrected', 'voucher_id' => null, 'decided_by' => null])

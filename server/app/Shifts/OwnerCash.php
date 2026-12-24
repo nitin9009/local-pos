@@ -8,6 +8,7 @@ use App\Accounting\Ledgers;
 use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyDirector;
+use App\Models\ShiftCashMove;
 use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
 use App\Settings\Settings;
@@ -207,6 +208,22 @@ final readonly class OwnerCash
         return (string) __('The shared Directors’ loan account still holds ₹:amount not yet split by director, so this check may be too low.', [
             'amount' => Rupees::shown(abs($sharedPaise)).' '.($sharedPaise < 0 ? __('Dr') : __('Cr')),
         ]);
+    }
+
+    /**
+     * The reason on the reversal that undoes a pay-out or pay-in at its
+     * shift, by the move's own label: a director's cash names the
+     * director; the owner's wording stays for proprietors and partners.
+     * A reversal keeps the reason it was posted with.
+     */
+    public function undoReason(Company $company, string $counterName, ShiftCashMove $move): string
+    {
+        $director = $move->director_id === null ? null : CompanyDirector::query()->find($move->director_id);
+        $what = self::label($move->reason, $director !== null || $this->byDirectors($company));
+
+        return $director instanceof CompanyDirector
+            ? (string) __('Undone at :counter: :what (:director) recorded by mistake', ['counter' => $counterName, 'what' => $what, 'director' => $director->name])
+            : (string) __('Undone at :counter: :what recorded by mistake', ['counter' => $counterName, 'what' => $what]);
     }
 
     /** What the reason is called for this company, in the reader's language. */

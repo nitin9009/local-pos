@@ -546,7 +546,8 @@ it('undoes a pay-out while the shift is open by reversing its voucher, and never
         ->where('voucher.reversal', ['id' => $reversal->id, 'number' => 'RV/26-27/00001'])
         ->where('voucher.flags', []));
     $this->actingAs($this->owner)->get(route('vouchers.show', $reversal->id))->assertOk()->assertInertia(fn (Assert $page) => $page
-        ->where('voucher.reverses', ['id' => $paid->id, 'number' => 'CP/26-27/00001']));
+        ->where('voucher.reverses', ['id' => $paid->id, 'number' => 'CP/26-27/00001'])
+        ->where('voucher.narration', 'Undone at Web counter 1: Petty expense recorded by mistake'));
 
     expect(rpBalance($this, 'stationery'))->toBe(0)
         ->and(rpBalance($this, 'cash'))->toBe(0);
@@ -556,6 +557,31 @@ it('undoes a pay-out while the shift is open by reversing its voucher, and never
     $this->actingAs($this->owner)->postJson(route('counter.shifts.close'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'cash_paise' => 200_000])
         ->assertOk()
         ->assertJsonPath('closed.difference_paise', 0);
+});
+
+it('words an undo’s reason by the move’s own label: a director’s cash names the director, an owner’s keeps the owner’s words', function () {
+    $undo = function (string $shift, array $body): string {
+        $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), $body)->assertOk();
+        $this->actingAs($this->owner)->postJson(route('shifts.undo', ['shift' => $shift, 'move' => $body['id']]), ['id' => (string) Str::uuid7()])->assertOk();
+
+        return rpRun($this, fn (): string => (string) Voucher::query()->where('kind', 'reversal')->orderByDesc('number')->value('narration'));
+    };
+
+    // A proprietor's drawings: the owner's words.
+    rpRun($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'proprietorship'));
+    $shift = rpOpen($this, $this->owner);
+    expect($undo($shift, rpPay('owner_drawings', 50_000, 'For home')))->toBe('Undone at Web counter 1: Owner’s drawings recorded by mistake');
+
+    // A private company's director: the director's loan, naming them.
+    $director = rpRun($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', null);
+    });
+    expect($undo($shift, [...rpPay('owner_capital', 100_000, 'Change'), 'director_id' => $director->id]))
+        ->toBe('Undone at Web counter 1: Director’s loan: cash in (Vikram Rao) recorded by mistake')
+        ->and($undo($shift, [...rpPay('owner_drawings', 50_000, 'For home'), 'director_id' => $director->id]))
+        ->toBe('Undone at Web counter 1: Director’s loan: cash out (Vikram Rao) recorded by mistake');
 });
 
 it('shows the X report to approvers while counting is blind, and to the holder too once it isn’t', function () {

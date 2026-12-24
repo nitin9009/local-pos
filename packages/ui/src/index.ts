@@ -131,6 +131,7 @@ export type {
 } from './counter/types';
 export {
     Approvals,
+    MoveList,
     PayForm,
     SHIFT_NOTES,
     SHIFT_REFRESH_MS,

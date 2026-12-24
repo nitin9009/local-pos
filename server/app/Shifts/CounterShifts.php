@@ -823,10 +823,11 @@ final readonly class CounterShifts
             if ($wrong->voucher_id !== null) {
                 /** @var Voucher $original */
                 $original = Voucher::query()->findOrFail($wrong->voucher_id);
-                $reversal = $this->posting->reverseShiftCashMove($original, (string) __('Undone at :counter: :what recorded by mistake', [
-                    'counter' => $counter->name,
-                    'what' => ShiftCashReasons::label($wrong->reason),
-                ]), $user);
+                $reversal = $this->posting->reverseShiftCashMove($original, $this->ownerCash->undoReason(
+                    $counter->branch->company ?? throw new LogicException('A branch belongs to a company.'),
+                    $counter->name,
+                    $wrong,
+                ), $user);
             }
 
             $move = (new ShiftCashMove)->forceFill([

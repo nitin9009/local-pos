@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from #154's staging test)
+
+- **The Shifts page now marks undone moves** as the web counter does. It had its own copy of the moves list, which ignored the undo data. Both now use the shared `MoveList`: struck through, "Undone · RV/…", and links between the move and its correction.
+- **The X and Z reports pair an undone move with its correction.** The original is struck through with "Undone · RV/…", and the correction reads "Undoes … of …".
+- **An undo's reversal reason uses the move's own label.**
+  - A director's cash reads "Director's loan: cash in (name) recorded by mistake".
+  - Proprietors and partners keep the owner's words.
+  - This covers both the web and a counter app's correction. Reversals already posted keep their stored reason.
+
 ### Added (from #153's staging test)
 
 - **The voucher page lists a voucher's flags** under "Posted by", in the same words as the X and Z reports.
