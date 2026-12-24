@@ -40,7 +40,7 @@ Keep the device ID: every later command takes it.
 /usr/local/bin/php artisan sync:test-device push <device ID> <scenario> --cashier=<cashier's email> [--var name=value]
 ```
 
-`--cashier` names the member of the business the bills say billed them: the bills list shows that member under the counter. Each bill is numbered next in the counter's series, priced at the item's price and taxed at the rate in force on its date, unless the scenario says the counter printed otherwise. The command prints the server's answer, including `accepted_through`.
+`--cashier` names the member of the business the bills say billed them: the bills list shows that member under the counter. Each bill is numbered next in the counter's series, priced at the item's price and taxed at the rate in force on its date, unless the scenario says the counter printed otherwise. The command prints the server's answer, including `accepted_through`. Then it prints one line per document, with its number and what became of it, for example `Credit note DEV1/R2627/0010: stored, held (Returns more than is left)`. The other outcomes are `stored, posted`, `stored, waiting to post`, and `held for review (<reason>)` for an entry in the quarantine. An exchange line also names its new bill.
 
 | Scenario | What it pushes | What to check |
 | --- | --- | --- |

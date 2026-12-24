@@ -155,12 +155,18 @@ it('sends a credit note returning more than is left, which the server holds for 
     $device = stdEnrolled($this);
 
     // A kilo of dal sold, and returned in full by its own note.
-    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'waiting-return'])->assertSuccessful();
-    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'fill'])->assertSuccessful();
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'waiting-return'])
+        ->expectsOutputToContain(': stored, waiting to post')
+        ->assertSuccessful();
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'fill'])
+        ->expectsOutputToContain(': stored, posted')
+        ->assertSuccessful();
     $bill = app(TenantContext::class)->run($this->tenant, fn () => SalesInvoice::query()->sole()->number);
 
     // A counter that missed that return sends another, signed and numbered as usual.
-    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'over-return', '--var' => ['bill='.$bill]])->assertSuccessful();
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'over-return', '--var' => ['bill='.$bill]])
+        ->expectsOutputToContain(': stored, held (Returns more than is left)')
+        ->assertSuccessful();
 
     $hold = app(TenantContext::class)->run($this->tenant, fn () => DeviceBillHold::query()->with('deviceBill')->sole());
     expect($hold->reason)->toBe(DeviceBillHold::RETURN_EXCEEDS_SALE)
