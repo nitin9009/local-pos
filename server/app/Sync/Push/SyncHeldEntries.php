@@ -89,7 +89,7 @@ final readonly class SyncHeldEntries
         return $this->deciding(function () use ($actor, $held, $device, $bill, $number): DeviceBill {
             $this->assertUndecided($held);
 
-            if (DeviceBill::query()->whereKey($bill->id)->exists()) {
+            if (ReceivedBills::received($bill)) {
                 throw new InvalidArgumentException((string) __('This bill was already received in another entry. Reject this one, with the reason.'));
             }
 
@@ -99,8 +99,22 @@ final readonly class SyncHeldEntries
                 throw FieldErrors::of('number', $e->getMessage());
             }
 
+            // An exchange's new bill keeps the number it printed (ADR 0044
+            // amendment); if that is taken, the exchange can only be rejected.
+            $exchange = null;
+
+            if ($bill->exchange !== null) {
+                $new = $bill->exchange;
+
+                try {
+                    $exchange = $this->db->connection()->transaction(fn (): RecordedNumber => $this->numbering->recordCorrected($device, (string) $bill->exchangeType, $new->id, $new->date, $new->number));
+                } catch (InvalidArgumentException $e) {
+                    throw FieldErrors::of('number', (string) __('The exchange’s new bill :number can’t be recorded: :reason Reject this exchange, with the reason.', ['number' => $new->number, 'reason' => $e->getMessage()]));
+                }
+            }
+
             $this->decide($held, $actor, SyncHeldDecision::ACCEPTED, $number, $recorded->id, null);
-            $saved = $this->bills->store($device, $held->kind, $bill, $recorded->id, $number, null, $held->id);
+            $saved = $this->bills->store($device, $held->kind, $bill, $recorded->id, $number, null, $held->id, $exchange);
 
             $this->audit->record('sync.held_accepted', $device, null, [
                 'number' => $number,
@@ -135,6 +149,12 @@ final readonly class SyncHeldEntries
         return $this->deciding(function () use ($actor, $held, $device, $bill, $reason): SyncHeldDecision {
             $this->assertUndecided($held);
             $cancelled = $bill !== null && $this->numbering->cancel($device, $held->kind, $bill->date, $bill->number, $actor->id);
+
+            // An exchange's new bill was printed too: its number is cancelled with it.
+            if ($bill?->exchange !== null) {
+                $this->numbering->cancel($device, (string) $bill->exchangeType, $bill->exchange->date, $bill->exchange->number, $actor->id);
+            }
+
             $decision = $this->decide($held, $actor, SyncHeldDecision::REJECTED, $bill?->number, null, $reason);
 
             $this->audit->record('sync.held_rejected', $device, null, [

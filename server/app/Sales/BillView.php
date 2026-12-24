@@ -90,7 +90,7 @@ final readonly class BillView
     {
         $company = $branch->company ?? Company::query()->findOrFail($note->company_id);
         $voucher = $this->voucher($company, 'sales_credit_note', $note->id);
-        $flags = BillList::reviewFlags(self::flagged($voucher), [], []);
+        $flags = BillList::reviewFlags(self::flagged($voucher), $voucher === null ? [] : $this->flags->forVouchers([$voucher->id]), BillList::NOTE_VOUCHER_FLAGS);
 
         if ($note->awaits_recipient_reversal) {
             $flags[] = ['flag' => VoucherFlag::ITC_REVERSAL_PENDING, 'corrected_on' => null];
@@ -107,6 +107,8 @@ final readonly class BillView
             'levy' => GstState::query()->whereKey($note->supplier_state_code)->value('intra_state_levy') ?? 'SGST',
             'flags' => $flags,
             'invoice_id' => $note->invoice_id,
+            // Where a counter app's figures and the server's part (ADR 0044 amendment).
+            'device_figures' => $this->deviceFigures($note),
             'settled_bill' => is_string($settled) ? ['id' => $settled, 'number' => (string) SalesInvoice::query()->whereKey($settled)->value('number')] : null,
             'copies' => ['copy'],
         ];
@@ -159,13 +161,13 @@ final readonly class BillView
      *
      * @return array{printed_total_paise: int, server_total_paise: int|null, difference_paise: int, reason: string, lines: list<array{line_no: int, field: string, printed: int|string, server: int|string|null}>}|null
      */
-    private function deviceFigures(SalesInvoice $invoice): ?array
+    private function deviceFigures(SalesInvoice|SalesCreditNote $document): ?array
     {
-        if ($invoice->device_id === null) {
+        if ($document->device_id === null) {
             return null;
         }
 
-        $figures = DeviceBillFigures::query()->where('invoice_id', $invoice->id)->first();
+        $figures = DeviceBillFigures::query()->where($document instanceof SalesCreditNote ? 'credit_note_id' : 'invoice_id', $document->id)->first();
 
         return $figures === null ? null : [
             'printed_total_paise' => $figures->printed_total_paise,

@@ -41,6 +41,7 @@ function note(more: Partial<Document> = {}): Document {
         kind: 'gst_reduced',
         settled_bill: null,
         copies: ['copy'],
+        device_figures: null,
         ...more,
     };
 }
@@ -72,6 +73,55 @@ describe('CreditNoteView', () => {
 
         render(<CreditNoteView document={note()} />);
         expect(document.body.textContent).toContain('Reduces GST');
+    });
+
+    it('shows where a counter app’s note and the server part: GST not reduced after the cutoff (S7b-2)', () => {
+        render(
+            <CreditNoteView
+                document={note({
+                    kind: 'after_cutoff',
+                    device_figures: {
+                        printed_total_paise: 79_900,
+                        server_total_paise: 79_900,
+                        difference_paise: 3_804,
+                        reason: 'recomputed',
+                        lines: [
+                            {
+                                line_no: 1,
+                                field: 'cgst_paise',
+                                printed: 1_902,
+                                server: 0,
+                            },
+                            {
+                                line_no: 1,
+                                field: 'sgst_paise',
+                                printed: 1_902,
+                                server: 0,
+                            },
+                            {
+                                line_no: 0,
+                                field: 'gst_reduced',
+                                printed: 'yes',
+                                server: 'no',
+                            },
+                        ],
+                    },
+                })}
+            />,
+        );
+
+        expect(
+            screen.getByRole('heading', {
+                name: 'The server’s figures differ',
+            }),
+        ).toBeTruthy();
+        expect(document.body.textContent).toContain(
+            'except that it reduces GST only where the server allows',
+        );
+        const row = screen
+            .getByText('Reduces GST')
+            .closest('tr') as HTMLElement;
+        expect(row.textContent).toBe('NoteReduces GSTYesNo');
     });
 
     it('links an exchange’s new bill', () => {

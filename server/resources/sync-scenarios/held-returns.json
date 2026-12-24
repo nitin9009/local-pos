@@ -1,0 +1,18 @@
+{
+    "description": "A bill whose total is ₹1 more than its lines (held), and a credit note against it: held too, until the bill is decided. Reject the bill, then the note (accept is refused); push rejected-return afterwards.",
+    "entries": [
+        {
+            "kind": "bill",
+            "ref": "held-bill",
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "total_adjust_paise": 100,
+            "payments": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "return",
+            "bill": { "ref": "held-bill" },
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "refunds": [{ "mode": "cash" }]
+        }
+    ]
+}

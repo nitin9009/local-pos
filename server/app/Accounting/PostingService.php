@@ -712,6 +712,13 @@ final readonly class PostingService
                 $flags[] = ['flag' => VoucherFlag::ITC_REVERSAL_PENDING, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => null];
             }
 
+            // A counter's note whose figures the server works out otherwise (ADR 0044 amendment).
+            $difference = $stored->device_id === null ? null : DeviceBillFigures::query()->where('credit_note_id', $stored->id)->value('difference_paise');
+
+            if (is_numeric($difference) && (int) $difference > 0) {
+                $flags[] = ['flag' => VoucherFlag::FIGURES_DIFFER, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => (int) $difference];
+            }
+
             $this->writeFlags($voucher, $flags);
             $this->flagCorrections($voucher, $branch, $moves);
 

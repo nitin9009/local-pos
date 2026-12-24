@@ -111,6 +111,7 @@ final class SyncTestDeviceCommand extends Command
             'seq' => 0,
             'running' => [],
             'customers' => [],
+            'bills' => [],
             'held_back' => [],
             'last_batch' => null,
         ]);
@@ -158,11 +159,12 @@ final class SyncTestDeviceCommand extends Command
         $tenant = Tenant::query()->findOrFail($state['tenant_id']);
         $running = $state['running'];
         $customers = $state['customers'];
-        $built = $tenants->run($tenant, function () use ($deviceId, $scenarios, $scenario, &$running, &$customers): array {
+        $bills = $state['bills'];
+        $built = $tenants->run($tenant, function () use ($deviceId, $scenarios, $scenario, &$running, &$customers, &$bills): array {
             $device = Device::query()->with('counter.branch.company')->findOrFail($deviceId);
             $counter = $device->counter ?? throw new InvalidArgumentException('The test device has no counter.');
 
-            return $scenarios->entries($counter, $scenario, $running, $customers, $this->cashier());
+            return $scenarios->entries($counter, $scenario, $running, $customers, $this->cashier(), $bills);
         });
 
         // Held-back entries (a jump in the sequence) go first when asked for.
@@ -181,7 +183,7 @@ final class SyncTestDeviceCommand extends Command
             }
         }
 
-        $state = [...$state, 'seq' => $seq, 'running' => $running, 'customers' => $customers, 'held_back' => $heldBack];
+        $state = [...$state, 'seq' => $seq, 'running' => $running, 'customers' => $customers, 'bills' => $bills, 'held_back' => $heldBack];
 
         if ($entries === []) {
             $this->warn('Nothing to send: every entry is held back.');
@@ -321,7 +323,7 @@ final class SyncTestDeviceCommand extends Command
     }
 
     /**
-     * @return array{0: TestDeviceKey, 1: array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, held_back: list<array<string, mixed>>, last_batch: string|null}}
+     * @return array{0: TestDeviceKey, 1: array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, bills: array<string, string>, held_back: list<array<string, mixed>>, last_batch: string|null}}
      */
     private function load(string $deviceId): array
     {
@@ -340,12 +342,13 @@ final class SyncTestDeviceCommand extends Command
      * The saved state, checked field by field.
      *
      * @param  array<array-key, mixed>  $saved
-     * @return array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, held_back: list<array<string, mixed>>, last_batch: string|null}
+     * @return array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, bills: array<string, string>, held_back: list<array<string, mixed>>, last_batch: string|null}
      */
     private static function state(array $saved): array
     {
         $running = [];
         $customers = [];
+        $bills = [];
         $heldBack = [];
 
         foreach (is_array($saved['running'] ?? null) ? $saved['running'] : [] as $prefix => $number) {
@@ -359,6 +362,13 @@ final class SyncTestDeviceCommand extends Command
                     'gstin' => is_string($customer['gstin'] ?? null) ? $customer['gstin'] : null,
                     'state_code' => is_string($customer['state_code'] ?? null) ? $customer['state_code'] : null,
                 ];
+            }
+        }
+
+        // Bills by the ref a scenario gave them, for later returns (S7b-2).
+        foreach (is_array($saved['bills'] ?? null) ? $saved['bills'] : [] as $ref => $id) {
+            if (is_string($id) && Str::isUuid($id)) {
+                $bills[(string) $ref] = $id;
             }
         }
 
@@ -378,6 +388,7 @@ final class SyncTestDeviceCommand extends Command
             'seq' => $saved['seq'],
             'running' => $running,
             'customers' => $customers,
+            'bills' => $bills,
             'held_back' => $heldBack,
             'last_batch' => is_string($saved['last_batch'] ?? null) ? $saved['last_batch'] : null,
         ];

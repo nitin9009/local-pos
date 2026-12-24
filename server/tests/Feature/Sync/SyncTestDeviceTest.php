@@ -9,12 +9,14 @@ use App\Devices\DeviceEnrolments;
 use App\Items\ItemService;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
+use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\VoucherFlag;
 use App\Settings\Gstin;
+use App\Sync\Push\DeviceBillHolds;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
@@ -156,4 +158,39 @@ it('asks for what a scenario needs filled in', function () {
         ->expectsOutput('This scenario needs --var qa_traders_gstin=<value>.')
         ->assertFailed();
     $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => '../secrets'])->assertFailed();
+});
+
+it('pushes credit notes against the bills a scenario built, in this run or an earlier one (S7b-2)', function () {
+    $device = stdEnrolled($this);
+    /** @return list<string> the holds' reasons, for one kind of document */
+    $reasons = fn (string $docType): array => app(TenantContext::class)->run($this->tenant, fn () => DeviceBillHold::query()
+        ->whereHas('deviceBill', fn ($query) => $query->where('doc_type', $docType))->orderBy('reason')->pluck('reason')->all());
+
+    // A held bill, and a note against it: held until the bill is decided.
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'held-returns'])->assertSuccessful();
+
+    expect($reasons('bill_of_supply'))->toBe([DeviceBillHold::FIGURES_INCONSISTENT])
+        ->and($reasons('credit_note'))->toBe([DeviceBillHold::BILL_HELD]);
+
+    // Rejected, the bill makes a later note against it (by its ref, from the device's state) held at once.
+    app(TenantContext::class)->run($this->tenant, fn () => app(DeviceBillHolds::class)->reject($this->owner, DeviceBillHold::query()->where('reason', DeviceBillHold::FIGURES_INCONSISTENT)->sole(), 'Printed total is wrong.'));
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'rejected-return'])->assertSuccessful();
+
+    expect($reasons('credit_note'))->toBe([DeviceBillHold::BILL_HELD, DeviceBillHold::BILL_REJECTED]);
+
+    // A note whose bill is held back on the device waits, and posts once fill sends the bill.
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'waiting-return'])
+        ->expectsOutput('Pushing 1 entries, holding back 1.')
+        ->assertSuccessful();
+    expect(app(TenantContext::class)->run($this->tenant, fn () => SalesCreditNote::query()->count()))->toBe(0);
+
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'fill'])->assertSuccessful();
+
+    app(TenantContext::class)->run($this->tenant, function () {
+        $note = SalesCreditNote::query()->sole();
+
+        expect($note->total_paise)->toBe(14_000)
+            ->and($note->gst_reduced)->toBeFalse()
+            ->and(SalesInvoice::query()->whereKey($note->invoice_id)->value('total_paise'))->toBe(14_000);
+    });
 });

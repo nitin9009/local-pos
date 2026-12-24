@@ -10,6 +10,8 @@ import { useMemo } from 'react';
 import { NOTE_KIND_LABELS } from '@/components/bills/bill-types';
 import type { NoteKind } from '@/components/bills/bill-types';
 import CopyPrinter from '@/components/bills/copy-printer';
+import DeviceFigures from '@/components/bills/device-figures';
+import type { DeviceFiguresData } from '@/components/bills/device-figures';
 import type { DocumentAround } from '@/components/bills/document-details';
 import DocumentDetails, { Row } from '@/components/bills/document-details';
 import Heading from '@/components/heading';
@@ -28,6 +30,8 @@ type Props = {
         /** An exchange's new bill, which this note paid part of. */
         settled_bill: { id: string; number: string } | null;
         copies: CopyKind[];
+        /** Where a counter app's figures and the server's part (ADR 0044). */
+        device_figures: DeviceFiguresData | null;
     };
 };
 
@@ -88,6 +92,10 @@ export default function CreditNoteView({ document }: Props) {
                             </span>
                         </Row>
                     </DocumentDetails>
+
+                    {document.device_figures && (
+                        <DeviceFigures figures={document.device_figures} note />
+                    )}
 
                     <section aria-labelledby="note-as-printed">
                         <h2 id="note-as-printed" className="mb-2 font-semibold">
