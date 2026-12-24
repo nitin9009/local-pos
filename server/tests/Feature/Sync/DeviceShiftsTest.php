@@ -689,6 +689,8 @@ it('lists as posted after the close only what posted after the server settled it
     expect(dshIn($this, fn () => DeviceShiftSettlement::query()->count()))->toBe(1)
         ->and($report()['after_close'])->toBe([]);
 
+    // The Admin decides the held one later (the clock is frozen in these tests).
+    $this->travel(10)->minutes();
     $hold = dshIn($this, fn () => ShiftCashMoveHold::query()->sole());
     $this->actingAs($this->owner)->post(route('devices.pay-outs.decide', $hold->id), ['decision' => 'as_recorded', 'reason' => 'Rent paid from the drawer'])->assertSessionHasNoErrors();
     $decided = dshIn($this, fn () => Voucher::query()->findOrFail(ShiftCashMoveDecision::query()->sole()->voucher_id));
