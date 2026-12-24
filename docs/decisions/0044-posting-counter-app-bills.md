@@ -214,3 +214,90 @@ There is no counter app yet (A1 onwards), so S7b is tested on staging with a tes
   - a note printed as reducing GST after the cutoff posts without it, flagged.
 - S7b-3 posts shift closes and cash moves, and adds the shift report's summary by cashier.
 - The test device and its scenarios go once the counter app (A6) can be tested against staging.
+
+## Amendment, 24 Dec 2026: credit notes and exchanges (S7b-2)
+
+On Nitin's decisions 7, 8 and 9 for S7b. Decisions 2, 3 and 4 hold for notes as for bills: they post as printed, beyond the tolerance they are flagged, and figures that don't add up are held.
+
+### A1. The credit note format, version 1
+
+A `credit_note` entry's `data` (`App\Sync\Push\DeviceNoteData`) has `v: 1`, and carries:
+
+- `id`, `number`, `prefix`, `running_number` and `date`, numbered in the counter's credit note series (`record()`, as for bills);
+- `invoice_id`: the UUID of the bill it returns. That can be a web bill, a counter's bill, or an exchange's new bill;
+- `issued_at`, `cashier_membership_id` and `shift_id`;
+- `gst_reduced`: whether the note printed GST as reduced (CGST Act s.34);
+- `lines`: for each, the bill's `invoice_line_no`, the `quantity` back, and its printed shares of that line: gross, discounts, taxable, CGST, SGST, IGST, cess and total;
+- `round_off_paise`, `total_paise`, `refunds` (cash, UPI, card, credit, and `exchange` only on an exchange) and `shop`;
+- `exchange`: the new bill, in bill format v1 plus its `doc_type`, with its own UUID and the note's date. Its payments may include `exchange`, settled by this note.
+
+`DeviceNoteFigureCheck` checks that the note adds up on its own:
+
+- each line's total is its taxable value plus its tax;
+- the lines and round-off make the total;
+- the round-off is within ReturnMath's ₹1;
+- the refunds make the total;
+- a note printed as not reducing GST carries no tax;
+- the tax is split the way the bill's place of supply splits it.
+
+### A2. Posted as printed
+
+A note posts through `CreditNoteStore` and `PostingService::postReturn`, with the device as actor and the printed cashier as `cashier_id`. It runs under the bill's advisory lock (7217) and the returns lock on its invoice, as at the web counter.
+
+- **Stock** comes back at the sale's own cost (ADR 0041 §5). Below zero it fills the hole as any stock coming in does (ADR 0040 §5).
+- **The server's working.** `SalesReturns::returnTax` works the note out from the bill's own tax and the earlier notes, only to compare. Beyond `sync.figures_tolerance_paise` the note still posts as printed, flagged `figures_differ`, with both sets of figures in `device_bill_figures` (now keyed by `credit_note_id` too).
+- **Not applied to a printed note:** the role's return limit and the refund-mode caps. The counter checked them when it printed, and the server can't take them back.
+- **A credit refund** needs the bill's party. Without one, the note is held as `figures_inconsistent`.
+
+### A3. Waits and holds (decision 8)
+
+A note is never refused. Where it can't post, it waits or is held:
+
+| Its bill | The note |
+| --- | --- |
+| Posted, web or counter | Posts |
+| Received but not posted, or not received yet | **Waits**. It posts on its own when its bill posts (`DeviceBillPoster` posts a bill's waiting notes in the bill's savepoint), or by `sync:post-waiting` |
+| Held | Held as `bill_held`. Accept is refused until the bill is decided; after the bill is accepted, the note is accepted on its own decision |
+| Rejected | Held as `bill_rejected`. It can only be rejected |
+| Less is left of a line than the note returns | Held as `return_exceeds_sale`, naming the line and what is left |
+
+A note against an exchange's new bill follows the exchange's entry in the same way.
+
+### A4. GST after the cutoff (decision 9)
+
+Whether a note reduces GST comes only from `CreditNoteCutoff`, on the server, as at the web counter. A note printed as reducing GST after the s.34(2) cutoff still posts:
+
+- its tax goes into its value, its total unchanged;
+- it is stored with `gst_reduced` false and `after_cutoff` true;
+- its voucher carries `gst_not_reduced` and `figures_differ`;
+- its figures row records what printed, line by line, and `gst_reduced`: printed yes, server no.
+
+### A5. An exchange is one entry (decision 7)
+
+The note's entry carries the new bill, and `device_bills` holds one row, the note's, with `exchange_bill_id`. Both numbers are recorded together in one savepoint:
+
+- If the new bill's number is taken, or comes after a handover, neither number is recorded. The entry goes to the quarantine as `number_refused`, with a message naming the new bill.
+- In the quarantine, accept records the new bill's printed number too (`recordCorrected`). Reject cancels both numbers.
+- Once stored, the entry posts as one: the note, then the new bill, then any notes waiting for the new bill. A hold or decision on the entry covers both documents, and rejecting it cancels both numbers by that decision. The new bill's number links to the entry through `document_numbers.document_id = exchange_bill_id`.
+
+### A6. Status and counts
+
+A note's status is derived like a bill's: posted when a credit note has its ID. The Devices page and `PendingCounterBills` count posted invoices and notes, and an exchange once. Notes list and filter by `figures_differ`, and a note's page shows the counter's figures beside the server's.
+
+### A7. Also in S7b-2
+
+- On the Devices page, a held entry's "Sent by" reads "<device> at <counter>", or "<device> (counter CODE)" when the two share a name.
+- The held notice names a credit note as one.
+- `SalesReturns` now exposes `earlier()`, `gstOf()` and `returnTax()`, which the web counter and the poster share.
+- The migration `2027_01_16_100000_add_device_credit_note_posting` is expand-only:
+  - `device_bills.invoice_id` and `exchange_bill_id`;
+  - `device_bill_figures.credit_note_id`, with exactly one of the invoice or the note set;
+  - three hold reasons;
+  - any round-off on a device's credit note.
+
+### Consequences of the amendment
+
+- Counter returns and exchanges reach the books as printed. A refusal never reaches the counter.
+- **Known limit.** A counter note that refunded more than its share by running total can leave the web counter unable to work out the last return of that bill. The web counter then says so in a translated message, and an Admin looks at the bill's notes.
+- A note whose bill never arrives waits for ever, and the books notice counts it as waiting.
+- S7b-3 posts shift closes and cash moves (decisions 10 and 11).

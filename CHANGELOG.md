@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (S7b-2: credit notes and exchanges from the counter app, ADR 0044 amendment)
+
+- **Counter app credit notes are posted as printed**, by the device, with their cashier. Stock comes back at the sale's own cost. The server works each note out again from its bill's own tax and earlier notes; beyond the company's tolerance the note still posts, flagged "Figures differ from the server's", and its page shows both sets of figures.
+- **A note never jumps ahead of its bill.** It waits while its bill hasn't come or hasn't posted, and posts on its own when the bill does. It is held while its bill is held, and if the bill was rejected it can only be rejected. A note that returns more than is left of a line is held too, naming the line.
+- **GST after the cutoff.** A note printed as reducing GST after 30 November following its bill's year (or the annual return, if earlier) posts without reducing it: the tax goes into its value, and it is flagged for review.
+- **Exchanges in one entry.** The note and the new bill it pays part of come together: both numbers are recorded, both documents post, and an Admin's decision covers both. If the new bill's number can't be recorded, the entry goes to the quarantine, where rejecting cancels both numbers.
+- **Credit notes list:** filter by "Figures differ from the server's".
+- **Devices page:** held credit notes and exchanges are named as such, with their reasons. Counts include posted notes, and an exchange counts once.
+- **Staging test device:** scenarios now include returns, exchanges, notes against held, rejected and late bills, and a note after the cutoff (runbook `sync-test-device.md`).
+
+### Fixed (S7b-2)
+
+- On the Devices page, a held entry's "Sent by" no longer repeats a name: it reads "<device> (counter DEV1)" when the device and its counter share a name.
 ### Added (S7b-1: posting the counter app's bills, ADR 0044)
 
 - **Counter app bills are posted as printed.** A bill a counter pushes is stored, numbered, then posted with its printed figures: lines, tax, round-off, total and payments. The device is the actor, and the cashier is the one who billed. Bills that waited since S7a post with `sync:post-waiting`.
