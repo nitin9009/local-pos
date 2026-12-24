@@ -7,6 +7,7 @@ namespace App\Sync\Push;
 use App\Accounting\PostingService;
 use App\Audit\Actor;
 use App\Audit\AuditLogger;
+use App\Business\CompanyDirectors;
 use App\Models\Account;
 use App\Models\ClearedBill;
 use App\Models\Company;
@@ -73,6 +74,7 @@ final readonly class DeviceShiftEntries
         private PettyExpenseAccounts $expenseAccounts,
         private OwnerCash $ownerCash,
         private Notices $notices,
+        private CompanyDirectors $directors,
     ) {}
 
     public function apply(Device $device, SyncEntry $entry, PushEntry $pushed): EntryOutcome
@@ -289,7 +291,9 @@ final readonly class DeviceShiftEntries
 
     /**
      * A pay-out or pay-in the counter app recorded (S7b-3b): posted as
-     * recorded, or stored and held.
+     * recorded, or stored and held. A petty expense names its account
+     * (`account_id`); a company's owner's cash names its director
+     * (`director_id`, S7b-3c), and posts to that director's loan account.
      *
      * @param  array<array-key, mixed>  $data
      * @param  array<string, mixed>  $context
@@ -304,9 +308,13 @@ final readonly class DeviceShiftEntries
         $user = User::query()->findOrFail($createdBy);
         $withoutRight = ! Gate::forUser($user)->allows($right, $counter);
         $day = TaxRates::day($movedAt);
-        // A director's cash: a loan taken or repaid in cash, and the Directors' loan account in debit, as on the move's day (its sections by that day).
+        // A company's owner's cash names its director (ADR 0044 D3): an ID, or held.
+        $byDirectors = ! $petty && $this->ownerCash->byDirectors($company);
+        $namedDirector = $byDirectors && isset($data['director_id']) && is_string($data['director_id']) && $data['director_id'] !== '' ? strtolower($data['director_id']) : null;
+        $director = $this->directors->inUse($company, $namedDirector);
+        // That director's cash: a loan taken or repaid in cash, and their account in debit, as on the move's day (its sections by that day).
         $flags = array_filter([VoucherFlag::WITHOUT_RIGHT => $withoutRight ? $amount : null], fn (?int $paise): bool => $paise !== null)
-            + array_map(fn (array $check): int => $check['paise'], $this->ownerCash->checks($company, $reason, $amount, $day));
+            + array_map(fn (array $check): int => $check['paise'], $this->ownerCash->checks($company, $reason, $amount, $day, $director));
         $held = null;
         $voucher = null;
 
@@ -314,13 +322,17 @@ final readonly class DeviceShiftEntries
             $held = [ShiftCashMoveHold::UNKNOWN_ACCOUNT, (string) __('The expense account it names isn’t in this company’s chart of accounts.')];
         } elseif ($petty && $account->archived_at !== null) {
             $held = [ShiftCashMoveHold::ACCOUNT_ARCHIVED, (string) __('The account “:name” is archived.', ['name' => $account->shownName()])];
-        } elseif (! $petty && $this->ownerAccountArchived($company, $reason)) {
+        } elseif ($byDirectors && $namedDirector === null) {
+            $held = [ShiftCashMoveHold::DIRECTOR_NOT_NAMED, (string) __('It doesn’t name the director whose loan it is.')];
+        } elseif ($byDirectors && $director === null) {
+            $held = [ShiftCashMoveHold::UNKNOWN_DIRECTOR, (string) __('The director it names isn’t one of this company’s directors in use.')];
+        } elseif (! $petty && ! $byDirectors && $this->ownerAccountArchived($company, $reason)) {
             $held = [ShiftCashMoveHold::ACCOUNT_ARCHIVED, (string) __('The account it posts to is archived.')];
         } elseif ($petty && ! $this->expenseAccounts->chosen($company)->contains('id', $account->id)) {
             $held = [ShiftCashMoveHold::ACCOUNT_NOT_CHOSEN, (string) __('“:name” isn’t one of the company’s petty expense accounts.', ['name' => $account->shownName()])];
         } else {
             try {
-                $voucher = $this->posting->postShiftCashMove($shift, $id, ShiftCashReasons::posted($reason), $amount, $account?->id, $this->narration($company, $counter, $reason, $note), $device, $day, $flags);
+                $voucher = $this->posting->postShiftCashMove($shift, $id, ShiftCashReasons::posted($reason), $amount, $petty ? $account->id : $director?->account_id, $this->narration($company, $counter, $reason, $note), $device, $day, $flags);
             } catch (FieldErrors $refused) {
                 // The only refusal left: no financial year open to post it in.
                 $held = [ShiftCashMoveHold::NO_OPEN_YEAR, mb_substr($refused->getMessage(), 0, 500)];
@@ -336,6 +348,7 @@ final readonly class DeviceShiftEntries
             'note' => $note,
             'corrects_id' => null,
             'account_id' => $account?->id,
+            'director_id' => $director?->id,
             'voucher_id' => $voucher?->id,
             'created_by' => $createdBy,
             'moved_at' => $movedAt,
@@ -347,6 +360,8 @@ final readonly class DeviceShiftEntries
                 'move_id' => $move->id,
                 'reason' => $held[0],
                 'recorded_account_id' => $recordedAccountId,
+                // Kept only when it is an ID; it may not be the company's.
+                'recorded_director_id' => $namedDirector !== null && preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/', $namedDirector) === 1 ? $namedDirector : null,
                 'detail' => $held[1],
             ])->save();
 
@@ -368,6 +383,7 @@ final readonly class DeviceShiftEntries
             'amount_paise' => $amount,
             'note' => $note,
             'account_id' => $account?->id,
+            'director_id' => $director?->id,
             'voucher' => $voucher?->number,
             'flags' => array_keys($flags),
             'held' => $held[0] ?? null,
@@ -410,7 +426,7 @@ final readonly class DeviceShiftEntries
 
     private function ownerAccountArchived(Company $company, string $reason): bool
     {
-        $account = Account::query()->where('company_id', $company->id)->where('system_key', $this->ownerCash->accountKey($company, $reason))->first();
+        $account = Account::query()->where('company_id', $company->id)->where('system_key', $this->ownerCash->accountKey($reason))->first();
 
         return $account === null || $account->archived_at !== null;
     }

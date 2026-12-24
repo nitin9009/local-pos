@@ -1,30 +1,40 @@
 {
-    "description": "A director's cash at the counter (S7b-3b), for a company whose constitution is a private, one person or public limited company, with nothing yet on its Directors' loan account: a ₹2,000 float; ₹25,000 in (a loan taken in cash, s.269SS); ₹500 out (nothing to warn about); ₹20,000 out (a loan repaid in cash, s.269T); ₹6,000 out (leaves the Directors' loan account ₹1,500 in debit); then a close counted exactly (₹500). Needs --cashier.",
+    "description": "A director's cash at the counter (S7b-3b, per director from S7b-3c), for a company whose constitution is a private, one person or public limited company, and its director named {{director}} with nothing yet on their loan account: a ₹2,000 float; ₹25,000 in (a loan of ₹20,000 or more taken in cash); ₹500 out (₹25,000 owed: a loan repaid in cash); ₹20,000 out (₹24,500 owed: repaid in cash again); ₹6,000 out (₹4,500 owed: leaves their loan account ₹1,500 in debit, and nothing else); ₹100 out naming no director (held for an Admin to choose one); then a close counted exactly (₹400). Needs --cashier and --var=director=<name>.",
     "entries": [
         { "kind": "shift_open", "float_paise": 200000 },
         {
             "kind": "cash_move",
             "reason": "owner_capital",
             "amount_paise": 2500000,
+            "director": "{{director}}",
             "note": "Loan from director"
         },
         {
             "kind": "cash_move",
             "reason": "owner_drawings",
             "amount_paise": 50000,
+            "director": "{{director}}",
             "note": "Small repayment"
         },
         {
             "kind": "cash_move",
             "reason": "owner_drawings",
             "amount_paise": 2000000,
+            "director": "{{director}}",
             "note": "Repaid in cash"
         },
         {
             "kind": "cash_move",
             "reason": "owner_drawings",
             "amount_paise": 600000,
+            "director": "{{director}}",
             "note": "More than is owed"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "owner_drawings",
+            "amount_paise": 10000,
+            "note": "No director named"
         },
         { "kind": "shift_close" }
     ]

@@ -96,6 +96,7 @@ final class ShiftsPageController extends Controller
             'amount_paise' => ['required', 'integer', 'min:1', 'max:'.CounterShifts::MAX_PAISE],
             'note' => ['required', 'string', 'max:200'],
             'account_id' => ['nullable', 'uuid'],
+            'director_id' => ['nullable', 'uuid'],
             'acknowledge' => ['nullable', 'boolean'],
         ]);
         $found = $this->shift($shift);
@@ -111,6 +112,7 @@ final class ShiftsPageController extends Controller
             (string) $input['note'],
             isset($input['account_id']) ? strtolower((string) $input['account_id']) : null,
             (bool) ($input['acknowledge'] ?? false),
+            isset($input['director_id']) ? strtolower((string) $input['director_id']) : null,
         ));
     }
 
@@ -248,7 +250,8 @@ final class ShiftsPageController extends Controller
             'pay_accounts' => $this->state->payAccounts($branch),
             // A company's owners are directors: their cash is a director's loan (S7b-3b).
             'by_directors' => $this->state->byDirectors($branch),
-            'loan_balance_paise' => $this->state->loanBalance($user, $branch),
+            // ADR 0044 D3, D4, D6: whose loan a director's cash is, and their balances today.
+            ...$this->state->directorsAt($user, $branch),
         ];
     }
 

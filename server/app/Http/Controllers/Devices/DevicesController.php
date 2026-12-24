@@ -14,6 +14,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\CompanyDirector;
 use App\Models\Counter;
 use App\Models\CounterHandover;
 use App\Models\CounterShift;
@@ -31,9 +32,11 @@ use App\Shifts\DeviceShiftSettling;
 use App\Shifts\HeldPayOuts;
 use App\Shifts\OwnerCash;
 use App\Shifts\PettyExpenseAccounts;
+use App\Shifts\ShiftCashReasons;
 use App\Sync\Push\DeviceBillHolds;
 use App\Sync\Push\PushEntry;
 use App\Sync\Push\SyncHeldEntries;
+use App\Tax\TaxRates;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -437,6 +440,7 @@ final class DevicesController extends Controller
         $input = $request->validate([
             'decision' => ['required', 'string', Rule::in(ShiftCashMoveDecision::CHOICES)],
             'account_id' => ['nullable', 'uuid'],
+            'director_id' => ['nullable', 'uuid'],
             'reason' => ['required', 'string', 'max:500'],
         ]);
         $found = ShiftCashMoveHold::query()->findOrFail($hold);
@@ -447,6 +451,7 @@ final class DevicesController extends Controller
             (string) $input['decision'],
             isset($input['account_id']) ? (string) $input['account_id'] : null,
             (string) $input['reason'],
+            isset($input['director_id']) ? strtolower((string) $input['director_id']) : null,
         ), __('Pay-out decided and posted. The reason is in the audit log.'), 'decision');
     }
 
@@ -491,6 +496,7 @@ final class DevicesController extends Controller
         $byId = $devices->keyBy('id');
         $companyModels = Company::query()->whereIn('id', $devices->map(fn (Device $device): string => $device->branch->company_id)->unique()->values()->all())->get()->keyBy('id');
         $companies = [];
+        $balances = [];
         $rows = [];
 
         foreach ($holds as $hold) {
@@ -507,6 +513,12 @@ final class DevicesController extends Controller
                 'accounts' => array_values($this->expenseAccounts->chosen($company)->map(fn (Account $account): array => ['id' => $account->id, 'name' => $account->shownName()])->all()),
             ];
             $recorded = $hold->recorded_account_id === null ? null : $accounts->get($hold->recorded_account_id);
+            // A director's cash (ADR 0044 D6): each director the Admin may
+            // choose, with what the checks say on their balance as on the
+            // move's day, and the shared account's leftover.
+            $owner = $move->reason !== ShiftCashReasons::PETTY_EXPENSE && $companies[$company->id]['by_directors'];
+            $day = TaxRates::day($move->moved_at);
+            $on = $owner ? ($balances[$company->id.'|'.$day] ??= $this->heldPayOuts->balancesOn($company, $day)) : null;
 
             $rows[] = [
                 'id' => $hold->id,
@@ -526,6 +538,13 @@ final class DevicesController extends Controller
                 'held_at' => $hold->created_at?->toIso8601String(),
                 'can_decide' => $mayDecide[$device->branch_id] ?? false,
                 ...$companies[$company->id],
+                'director_id' => $move->director_id,
+                'directors' => $on === null ? [] : array_values($on['directors']->map(fn (CompanyDirector $director): array => [
+                    'id' => $director->id,
+                    'name' => $director->name,
+                    'warnings' => array_column(OwnerCash::checksOn($move->reason, $move->amount_paise, $day, $director->name, $on['owed'][$director->id] ?? 0), 'warning'),
+                ])->all()),
+                'shared_note' => $on === null ? null : OwnerCash::sharedNote($on['shared']),
             ];
         }
 

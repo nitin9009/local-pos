@@ -4,6 +4,35 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (a loan account per director, S7b-3c part 2, ADR 0044 D2 to D6)
+
+- **Each director of a company has their own loan account.**
+  - Directors are added, archived and restored on the Companies page (with an optional DIN), by those holding `companies.manage` at the company.
+  - Each director's account sits in a new built-in group, Directors' loan accounts, under Unsecured Loans, and is named after them.
+  - A director's account archives with them once its balance is nil; until then it stays, so the balance shows.
+  - The chart won't move, archive or restore a director's account, or take new accounts in that group by hand.
+- **A director's cash names the director.**
+  - At the web counter and on the Shifts page, a company's owner's cash has a Director field.
+  - If the company has no director yet, the field is refused. The refusal links to the Companies page for those who may add one, and tells anyone else to ask an Admin.
+  - From a counter app, a move carries `director_id`. Directors are synced to counters (ID, name and archived only). A move that names none, or one not in use, is held (`director_not_named`, `unknown_director`). An Admin decides it by choosing the director.
+- **The warnings test that director's balance**, as on the move's day:
+  - **Taking a loan in cash** counts what is already owed: ₹5,000 in on top of ₹18,000 owed warns.
+  - **Repaying in cash** warns while ₹20,000 or more is owed, whatever the amount: ₹5,000 out against ₹50,000 owed warns.
+  - **A cash out to a director owed nothing** warns only that their account is left in debit.
+  - An Admin deciding a held move sees the same warnings for each director, and the voucher keeps the flags.
+- **The shared Directors' loan account is left as it is.**
+  - While it isn't at nil, every director's-loan warning says so, because the check may be too low.
+  - The Companies page shows its balance, with a link to post the journal that splits it.
+- **The test device** names a director (`"director"` or `"director_id"`); `shift-directors` needs `--var director=<name>`.
+
+### Changed (S7b-3c part 2)
+
+- **The X and Z reports' debit flag** reads "Director's loan account left in debit".
+- **The CA pack**:
+  - question 23 is now about a loan account per director;
+  - question 24 explains the per-director warnings, and the two limits on the debit warning (s.2(22)(e) only for a substantial shareholder and only up to accumulated profits; private companies' exemptions from Companies Act s.185);
+  - new question 27 asks how to split the shared account.
+
 ### Changed (the Income-tax Act by date, S7b-3c part 1, ADR 0044 D1)
 
 - **Warnings cite the section of the Act in force on the transaction's day.** The Income-tax Act, 2025 took effect on 1 April 2026. A director's cash on or after that day cites s.185 (loan taken in cash), s.188 (loan repaid in cash) and its penalty s.453. Before it, the same warnings cite s.269SS, s.269T and s.271E of the 1961 Act. This covers the web counter's and Shifts page's warnings and the X and Z reports' flag labels (by the day each move was recorded).

@@ -74,9 +74,22 @@ type BranchShifts = {
     pay_accounts: { id: string; name: string }[];
     /** A company's owners are directors: their cash is a director's loan (S7b-3b). */
     by_directors: boolean;
-    /** What the company owes its directors today, when the user may record their cash. */
-    loan_balance_paise: number | null;
+    /** ADR 0044 D3, D4, D6: the directors a director's cash names, what each is owed today, and the shared account's leftover. */
+    directors: { id: string; name: string }[];
+    loan_balances_paise: Record<string, number>;
+    shared_loan_paise: number;
+    may_add_directors: boolean;
+    directors_url: string;
 };
+
+type DirectorOptions = Pick<
+    BranchShifts,
+    | 'directors'
+    | 'loan_balances_paise'
+    | 'shared_loan_paise'
+    | 'may_add_directors'
+    | 'directors_url'
+>;
 
 type Props = {
     branches: { id: string; name: string }[];
@@ -268,7 +281,13 @@ function OpenShifts({
                             today={branch.today}
                             accounts={branch.pay_accounts}
                             byDirectors={branch.by_directors}
-                            loanBalance={branch.loan_balance_paise}
+                            directors={{
+                                directors: branch.directors,
+                                loan_balances_paise: branch.loan_balances_paise,
+                                shared_loan_paise: branch.shared_loan_paise,
+                                may_add_directors: branch.may_add_directors,
+                                directors_url: branch.directors_url,
+                            }}
                             formatWhen={formatWhen}
                             formatClock={formatClock}
                             formatDate={formatDate}
@@ -288,7 +307,7 @@ function OpenShiftCard({
     today,
     accounts,
     byDirectors,
-    loanBalance,
+    directors,
     formatWhen,
     formatClock,
     formatDate,
@@ -300,7 +319,7 @@ function OpenShiftCard({
     today: string;
     accounts: { id: string; name: string }[];
     byDirectors: boolean;
-    loanBalance: number | null;
+    directors: DirectorOptions;
     formatWhen: (iso: string) => string;
     formatClock: (iso: string) => string;
     formatDate: (date: string) => string;
@@ -381,7 +400,8 @@ function OpenShiftCard({
                         warn_above_paise: CASH_EXPENSE_WARNING_PAISE,
                         by_directors: byDirectors,
                         loan_warn_from_paise: LOAN_CASH_LIMIT_PAISE,
-                        loan_balance_paise: loanBalance,
+                        ...directors,
+                        today,
                     }}
                     send={(request) => send(payRoute.url(shift.id), request)}
                     apply={apply}

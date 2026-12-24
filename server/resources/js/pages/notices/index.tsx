@@ -666,6 +666,10 @@ function payHoldReason(
             return t('its account is archived');
         case 'no_open_year':
             return t('no financial year covers its date');
+        case 'director_not_named':
+            return t('it names no director');
+        case 'unknown_director':
+            return t('the director it names isn’t on the server');
         default:
             return t('the server couldn’t post it');
     }

@@ -40,6 +40,8 @@ final class ChartOfAccounts
         'bank_od' => ['Bank OD A/c', 'loans_liability', 'liability', 'borrowings', 'Bank overdrafts and cash credit'],
         'secured_loans' => ['Secured Loans', 'loans_liability', 'liability', 'borrowings', 'Loans against property or goods'],
         'unsecured_loans' => ['Unsecured Loans', 'loans_liability', 'liability', 'borrowings', 'Loans from family, friends and others'],
+        // One loan account for each director of a company (ADR 0044 D2).
+        'directors_loans' => ['Directors’ loan accounts', 'unsecured_loans', 'liability', 'borrowings', 'One loan account for each director'],
         'current_liabilities' => ['Current Liabilities', null, 'liability', 'other_current_liabilities', 'What you have to pay soon'],
         'duties_taxes' => ['Duties & Taxes', 'current_liabilities', 'liability', 'other_current_liabilities', 'GST and other taxes'],
         'provisions' => ['Provisions', 'current_liabilities', 'liability', 'provisions', 'Money set aside for coming bills'],

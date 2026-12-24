@@ -29,6 +29,16 @@ const gwalior = {
     has_address: true,
     branches: [{ id: 'br-1', name: 'Gwalior', code: 'GWL' }],
     can_add_branch: true,
+    by_directors: false,
+    directors: [] as {
+        id: string;
+        name: string;
+        din: string | null;
+        archived: boolean;
+    }[],
+    can_manage_directors: true,
+    shared_loan_paise: 0,
+    can_post_journal: true,
 };
 
 const states = [
@@ -149,6 +159,95 @@ describe('companies/index', () => {
             />,
         );
         expect(day()).toBe('2026-04-01');
+    });
+
+    it('lists a company’s directors, the shared account’s leftover with its journal, and the form to add one (S7b-3c)', async () => {
+        renderPage({
+            companies: [
+                {
+                    ...gwalior,
+                    by_directors: true,
+                    shared_loan_paise: -160_000,
+                    directors: [
+                        {
+                            id: 'd-1',
+                            name: 'Vikram Rao',
+                            din: '01234567',
+                            archived: false,
+                        },
+                        {
+                            id: 'd-2',
+                            name: 'Meena Rao',
+                            din: null,
+                            archived: true,
+                        },
+                    ],
+                },
+            ],
+        });
+
+        const section = within(
+            screen
+                .getByRole('heading', { name: 'Directors' })
+                .closest('section') as HTMLElement,
+        );
+        expect(section.getByText('Vikram Rao (DIN 01234567)')).toBeTruthy();
+        expect(section.getByText('1 archived director')).toBeTruthy();
+        expect(
+            section.getByText(
+                /The shared Directors’ loan account still holds ₹1,600 Dr not yet split by director/,
+            ),
+        ).toBeTruthy();
+        expect(
+            section
+                .getByRole('link', { name: 'Post the journal that splits it' })
+                .getAttribute('href'),
+        ).toBe('/journals/create?company=co-1');
+        expect(
+            section.getByRole('button', { name: 'Add director' }),
+        ).toBeTruthy();
+        expect(section.getByLabelText('DIN (optional)')).toBeTruthy();
+        expect(document.getElementById('directors-co-1')).toBe(
+            screen
+                .getByRole('heading', { name: 'Directors' })
+                .closest('section'),
+        );
+
+        const results = await axe.run(document.body, {
+            rules: { 'color-contrast': { enabled: false } },
+        });
+        expect(results.violations.map((violation) => violation.id)).toEqual([]);
+    });
+
+    it('tells someone who may not post journals who does, and offers no director forms without the right', () => {
+        renderPage({
+            companies: [
+                {
+                    ...gwalior,
+                    by_directors: true,
+                    shared_loan_paise: 50_000,
+                    can_manage_directors: false,
+                    can_post_journal: false,
+                },
+            ],
+        });
+
+        expect(screen.getByText('No directors yet.')).toBeTruthy();
+        expect(screen.getByText(/₹500 Cr/)).toBeTruthy();
+        expect(
+            screen.getByText(
+                /An Accountant posts the journal that splits it\./,
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'Add director' }),
+        ).toBeNull();
+    });
+
+    it('shows no directors for a company not owned by directors', () => {
+        renderPage();
+
+        expect(screen.queryByRole('heading', { name: 'Directors' })).toBeNull();
     });
 
     it('says so when there is no company to show', () => {

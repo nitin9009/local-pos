@@ -14,6 +14,7 @@ use App\Models\Brand;
 use App\Models\CashierPin;
 use App\Models\ClearedBill;
 use App\Models\Company;
+use App\Models\CompanyDirector;
 use App\Models\Counter;
 use App\Models\CounterSession;
 use App\Models\CounterShift;
@@ -109,6 +110,7 @@ class AppServiceProvider extends ServiceProvider
             'user' => User::class,
             'tenant' => Tenant::class,
             'company' => Company::class,
+            'company_director' => CompanyDirector::class,
             'branch' => Branch::class,
             'godown' => Godown::class,
             'financial_year' => FinancialYear::class,

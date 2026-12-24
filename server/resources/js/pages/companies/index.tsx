@@ -1,7 +1,8 @@
-import { EmptyState } from '@local-pos/ui';
+import { balanceText, EmptyState } from '@local-pos/ui';
 import { Form, Head, Link } from '@inertiajs/react';
 import { Building2 } from 'lucide-react';
 import { useState } from 'react';
+import { ActionButton, ConfirmAction } from '@/components/confirm-action';
 import DateField from '@/components/date-field';
 import FormErrors from '@/components/form-errors';
 import FormField from '@/components/form-field';
@@ -17,6 +18,12 @@ import {
 } from '@/routes/companies';
 import { index as settingsIndex } from '@/routes/business-settings';
 import { store as storeBranch } from '@/routes/companies/branches';
+import {
+    archive as archiveDirector,
+    restore as restoreDirector,
+    store as storeDirector,
+} from '@/routes/companies/directors';
+import { create as createJournal } from '@/routes/journals';
 
 type Company = {
     id: string;
@@ -29,6 +36,20 @@ type Company = {
     has_address: boolean;
     branches: { id: string; name: string; code: string }[];
     can_add_branch: boolean;
+    /** Its owners are directors: their cash is each director's loan (ADR 0044 D2). */
+    by_directors: boolean;
+    directors: Director[];
+    can_manage_directors: boolean;
+    /** What the shared Directors' loan account still holds (in credit above nil), to split by journal (D6). */
+    shared_loan_paise: number;
+    can_post_journal: boolean;
+};
+
+type Director = {
+    id: string;
+    name: string;
+    din: string | null;
+    archived: boolean;
 };
 
 type State = { code: string; name: string };
@@ -175,7 +196,177 @@ function CompanyCard({ company }: { company: Company }) {
                     )}
                 </dd>
             </dl>
+            {(company.by_directors || company.directors.length > 0) && (
+                <Directors company={company} />
+            )}
         </li>
+    );
+}
+
+/**
+ * A company's directors (ADR 0044 D2): each has their own loan account
+ * under Directors' loan accounts, which a director's cash at a drawer
+ * posts to and is warned about on. While the shared account of S7b-3b
+ * still holds a balance, it says so, with the journal that splits it (D6).
+ */
+function Directors({ company }: { company: Company }) {
+    const { t, tc } = useTrans();
+    const headingId = `directors-${company.id}-heading`;
+    const inUse = company.directors.filter((director) => !director.archived);
+    const archived = company.directors.filter((director) => director.archived);
+
+    return (
+        <section
+            id={`directors-${company.id}`}
+            aria-labelledby={headingId}
+            className="grid gap-3 border-t pt-3"
+        >
+            <h4 id={headingId} className="font-semibold">
+                {t('Directors')}
+            </h4>
+            <p className="text-sm text-muted-foreground">
+                {t(
+                    'Each director has their own loan account under Directors’ loan accounts. Their cash out of or into a drawer posts to it.',
+                )}
+            </p>
+            {company.shared_loan_paise !== 0 && (
+                <p className="rounded-md border border-warning-foreground/40 bg-warning p-3 text-sm text-warning-foreground">
+                    {t(
+                        'The shared Directors’ loan account still holds ₹:amount not yet split by director, so the warnings on a director’s cash may be too low.',
+                        {
+                            amount: balanceText(-company.shared_loan_paise, t),
+                        },
+                    )}{' '}
+                    {company.can_post_journal ? (
+                        <Link
+                            href={createJournal({
+                                query: { company: company.id },
+                            })}
+                            className="underline underline-offset-4"
+                        >
+                            {t('Post the journal that splits it')}
+                        </Link>
+                    ) : (
+                        t('An Accountant posts the journal that splits it.')
+                    )}
+                </p>
+            )}
+            {inUse.length === 0 ? (
+                <p className="text-sm">{t('No directors yet.')}</p>
+            ) : (
+                <ul className="grid gap-2">
+                    {inUse.map((director) => (
+                        <li
+                            key={director.id}
+                            className="flex flex-wrap items-center justify-between gap-2 text-sm"
+                        >
+                            <span id={`director-${director.id}`}>
+                                {director.din === null
+                                    ? director.name
+                                    : t(':name (DIN :din)', {
+                                          name: director.name,
+                                          din: director.din,
+                                      })}
+                            </span>
+                            {company.can_manage_directors && (
+                                <ConfirmAction
+                                    form={archiveDirector.form(director.id)}
+                                    label={t('Archive')}
+                                    describedBy={`director-${director.id}`}
+                                    title={t('Archive “:name”?', {
+                                        name: director.name,
+                                    })}
+                                    description={t(
+                                        'Their cash can no longer be recorded at a drawer. Their loan account is archived too once its balance is nil; until then it stays, so the balance shows.',
+                                    )}
+                                    confirmLabel={t('Archive the director')}
+                                />
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            {archived.length > 0 && (
+                <details className="text-sm">
+                    <summary>
+                        {tc(
+                            '{1} :count archived director|[2,*] :count archived directors',
+                            archived.length,
+                        )}
+                    </summary>
+                    <ul className="mt-2 grid gap-2">
+                        {archived.map((director) => (
+                            <li
+                                key={director.id}
+                                className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                                <span id={`archived-director-${director.id}`}>
+                                    {director.name}
+                                </span>
+                                {company.can_manage_directors && (
+                                    <ActionButton
+                                        form={restoreDirector.form(director.id)}
+                                        label={t('Restore')}
+                                        describedBy={`archived-director-${director.id}`}
+                                    />
+                                )}
+                            </li>
+                        ))}
+                    </ul>
+                </details>
+            )}
+            {company.can_manage_directors && (
+                <Form
+                    noValidate
+                    {...storeDirector.form()}
+                    options={{ preserveScroll: true }}
+                    resetOnSuccess
+                    className="grid gap-3 rounded-md border p-3"
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            <FormErrors />
+                            <input
+                                type="hidden"
+                                name="company_id"
+                                value={company.id}
+                            />
+                            <FormField
+                                id={`director-name-${company.id}`}
+                                label={t('Director’s name')}
+                                error={errors.name}
+                            >
+                                <Input
+                                    id={`director-name-${company.id}`}
+                                    name="name"
+                                    required
+                                    maxLength={100}
+                                />
+                            </FormField>
+                            <FormField
+                                id={`director-din-${company.id}`}
+                                label={t('DIN (optional)')}
+                                error={errors.din}
+                            >
+                                <Input
+                                    id={`director-din-${company.id}`}
+                                    name="din"
+                                    inputMode="numeric"
+                                    maxLength={8}
+                                    autoComplete="off"
+                                    className="font-mono"
+                                />
+                            </FormField>
+                            <div>
+                                <Button type="submit" disabled={processing}>
+                                    {t('Add director')}
+                                </Button>
+                            </div>
+                        </>
+                    )}
+                </Form>
+            )}
+        </section>
     );
 }
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Accounting\ChartOfAccounts;
 use App\Accounting\PostingService;
 use App\Authorization\TenantAccess;
+use App\Business\CompanyDirectors;
 use App\Business\CompanyService;
 use App\Devices\CounterService;
 use App\Items\ItemService;
@@ -153,7 +154,8 @@ function rpLines(object $test, string $number): array
     return rpRun($test, function () use ($number): array {
         $voucher = Voucher::query()->where('number', $number)->sole();
         $lines = VoucherLine::query()->where('voucher_id', $voucher->id)->orderBy('line_no')->get();
-        $keys = Account::query()->whereIn('id', $lines->pluck('account_id'))->pluck('system_key', 'id');
+        // A built-in account by its key; a director's, by its name.
+        $keys = Account::query()->whereIn('id', $lines->pluck('account_id'))->get()->mapWithKeys(fn (Account $account): array => [$account->id => $account->system_key ?? $account->name]);
 
         return array_values($lines->map(fn (VoucherLine $line): array => [(string) $keys[$line->account_id], $line->debit_paise, $line->credit_paise])->all());
     });
@@ -279,79 +281,156 @@ it('posts the owner’s drawings and cash in, counted in the drawer, numbered CP
 });
 
 it('cites the 1961 Act’s sections for a director’s cash of 2025-26 and the 2025 Act’s from 1 April 2026 (ADR 0044 D1)', function () {
-    rpRun($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
-    $warnings = fn (string $reason, int $paise, string $day): array => array_column(rpRun($this, fn () => app(OwnerCash::class)->checks($this->company, $reason, $paise, $day)), 'warning');
+    $warnings = fn (string $reason, int $paise, string $day, int $owed): array => array_column(OwnerCash::checksOn($reason, $paise, $day, 'Vikram Rao', $owed), 'warning');
 
-    expect($warnings('owner_capital', 2_000_000, '2026-03-31'))->toBe(['A loan of ₹20,000 or more isn’t to be taken in cash under s.269SS of the Income-tax Act, 1961: take it by bank transfer or cheque.'])
-        ->and($warnings('owner_capital', 2_000_000, '2026-04-01'))->toBe(['A loan of ₹20,000 or more isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.'])
-        ->and($warnings('owner_drawings', 2_000_000, '2026-03-31'))->toBe([
-            'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.269T of the Income-tax Act, 1961. The penalty under s.271E of the Income-tax Act, 1961 equals the amount: repay it by bank transfer or cheque.',
-            'This leaves the Directors’ loan account in debit by ₹20,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (s.2(22)(e) of the Income-tax Act, 1961).',
+    expect($warnings('owner_capital', 2_000_000, '2026-03-31', 0))->toBe(['A loan of ₹20,000 or more isn’t to be taken in cash under s.269SS of the Income-tax Act, 1961: take it by bank transfer or cheque.'])
+        ->and($warnings('owner_capital', 2_000_000, '2026-04-01', 0))->toBe(['A loan of ₹20,000 or more isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.'])
+        ->and($warnings('owner_drawings', 500_000, '2026-03-31', 5_000_000))->toBe([
+            'The company owes Vikram Rao ₹50,000. Repaying loans or deposits of ₹20,000 or more in cash goes against s.269T of the Income-tax Act, 1961, and the penalty under s.271E of the Income-tax Act, 1961 equals the amount repaid: repay it by bank transfer or cheque.',
         ])
-        ->and($warnings('owner_drawings', 2_000_000, '2026-04-01'))->toBe([
-            'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025. The penalty under s.453 of the Income-tax Act, 2025 equals the amount: repay it by bank transfer or cheque.',
-            'This leaves the Directors’ loan account in debit by ₹20,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).',
+        ->and($warnings('owner_drawings', 500_000, '2026-04-01', 5_000_000))->toBe([
+            'The company owes Vikram Rao ₹50,000. Repaying loans or deposits of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025, and the penalty under s.453 of the Income-tax Act, 2025 equals the amount repaid: repay it by bank transfer or cheque.',
+        ])
+        ->and($warnings('owner_drawings', 2_500_000, '2026-03-31', 0))->toBe([
+            'This leaves Vikram Rao’s loan account in debit by ₹25,000: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (s.2(22)(e) of the Income-tax Act, 1961).',
+        ])
+        ->and($warnings('owner_drawings', 2_500_000, '2026-04-01', 0))->toBe([
+            'This leaves Vikram Rao’s loan account in debit by ₹25,000: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).',
         ]);
 });
 
-it('posts a company’s owner’s cash to the Directors’ loan account, with the second tick for a loan taken or repaid in cash and the account left in debit', function () {
+it('counts what the company already owes the director (S7b-3c)', function () {
+    $flags = fn (string $reason, int $paise, int $owed): array => array_map(fn (array $check): int => $check['paise'], OwnerCash::checksOn($reason, $paise, '2026-12-23', 'Vikram Rao', $owed));
+
+    // ₹5,000 in on top of ₹18,000 owed: ₹23,000 in all.
+    expect(array_column(OwnerCash::checksOn('owner_capital', 500_000, '2026-12-23', 'Vikram Rao', 1_800_000), 'warning'))->toBe([
+        'With the ₹18,000 the company already owes Vikram Rao, this comes to ₹23,000. A loan of ₹20,000 or more, counting what is already owed, isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.',
+    ])
+        ->and($flags('owner_capital', 100_000, 1_800_000))->toBe([])
+        // Owed by the director, nothing counts towards the loan.
+        ->and($flags('owner_capital', 1_999_900, -500_000))->toBe([])
+        // ₹5,000 out against ₹50,000 owed: repaid in cash; owed nothing, only the debit.
+        ->and($flags('owner_drawings', 500_000, 5_000_000))->toBe(['cash_repayment_limit' => 500_000])
+        ->and($flags('owner_drawings', 2_500_000, 0))->toBe(['director_loan_debit' => 2_500_000])
+        ->and($flags('owner_drawings', 2_500_000, 2_000_000))->toBe(['cash_repayment_limit' => 2_500_000, 'director_loan_debit' => 500_000])
+        ->and($flags('owner_drawings', 1_000_000, 1_999_900))->toBe([]);
+});
+
+it('refuses a company’s owner’s cash at the web until it has a director, saying where to add one', function () {
     rpRun($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
     $shift = rpOpen($this, $this->owner);
-    $pay = fn (array $body) => $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), $body);
+
+    $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))
+        ->assertOk()
+        ->assertJsonPath('shift.pay.directors', [])
+        ->assertJsonPath('shift.pay.may_add_directors', true)
+        ->assertJsonPath('shift.pay.directors_url', route('companies.index').'#directors-'.$this->company->id);
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_capital', 100_000, 'Change'))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.director_id', 'No director is recorded for this company yet. Add one on the Companies page, under this company’s directors.');
+
+    expect(rpRun($this, fn () => ShiftCashMove::query()->count()))->toBe(0);
+});
+
+it('posts a director’s cash to their own loan account, with the second tick for a loan taken or repaid in cash and their account left in debit', function () {
+    $director = rpRun($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', '01234567');
+    });
+    $shift = rpOpen($this, $this->owner);
+    $pay = fn (array $body) => $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), [...$body, 'director_id' => $director->id]);
+    $owed = fn (): mixed => $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))->json('shift.pay.loan_balances_paise.'.$director->id);
     // 23 Dec 2026: the Income-tax Act, 2025 (ADR 0044 D1).
-    $s269ss = 'A loan of ₹20,000 or more isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.';
-    $s269t = 'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025. The penalty under s.453 of the Income-tax Act, 2025 equals the amount: repay it by bank transfer or cheque.';
+    $repaid = fn (string $owed): string => "The company owes Vikram Rao ₹{$owed}. Repaying loans or deposits of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025, and the penalty under s.453 of the Income-tax Act, 2025 equals the amount repaid: repay it by bank transfer or cheque.";
 
     $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))
         ->assertOk()
         ->assertJsonPath('shift.pay.by_directors', true)
         ->assertJsonPath('shift.pay.loan_warn_from_paise', 2_000_000)
-        ->assertJsonPath('shift.pay.loan_balance_paise', 0)
+        ->assertJsonPath('shift.pay.directors', [['id' => $director->id, 'name' => 'Vikram Rao']])
+        ->assertJsonPath('shift.pay.loan_balances_paise.'.$director->id, 0)
+        ->assertJsonPath('shift.pay.shared_loan_paise', 0)
         ->assertJsonPath('shift.pay.today', '2026-12-23');
 
-    // s.269SS: a director's cash in of ₹20,000 or more. Below it, no tick.
+    // Naming no director is refused.
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_capital', 100_000, 'Change'))
+        ->assertUnprocessable()->assertJsonPath('errors.director_id', 'Choose the director whose loan this is.');
+    // Below ₹20,000, no tick; then ₹5,000 more makes ₹24,999 taken in cash.
     $pay(rpPay('owner_capital', 1_999_900, 'Change'))->assertOk();
-    $pay(rpPay('owner_capital', 2_000_000, 'Stock money'))->assertUnprocessable()->assertJsonPath('errors.acknowledge', $s269ss);
-    $pay(rpPay('owner_capital', 2_000_000, 'Stock money', acknowledge: true))->assertOk();
-    // Owed ₹39,999 now: ₹500 out warns about nothing.
-    $pay(rpPay('owner_drawings', 50_000, 'For home'))->assertOk();
-    // s.269T: ₹20,000 out, still in credit.
-    $pay(rpPay('owner_drawings', 2_000_000, 'Repaid'))->assertUnprocessable()->assertJsonPath('errors.acknowledge', $s269t);
+    $pay(rpPay('owner_capital', 500_000, 'Stock money'))->assertUnprocessable()
+        ->assertJsonPath('errors.acknowledge', 'With the ₹19,999 the company already owes Vikram Rao, this comes to ₹24,999. A loan of ₹20,000 or more, counting what is already owed, isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.');
+    $pay(rpPay('owner_capital', 500_000, 'Stock money', acknowledge: true))->assertOk();
+    // Owed ₹24,999: even ₹500 out repays a loan of ₹20,000 or more in cash.
+    $pay(rpPay('owner_drawings', 50_000, 'For home'))->assertUnprocessable()->assertJsonPath('errors.acknowledge', $repaid('24,999'));
+    $pay(rpPay('owner_drawings', 50_000, 'For home', acknowledge: true))->assertOk();
     $pay(rpPay('owner_drawings', 2_000_000, 'Repaid', acknowledge: true))->assertOk();
-    // Owed ₹19,499: ₹25,000 out leaves the account ₹5,501 in debit, as well as s.269T.
-    $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))->assertJsonPath('shift.pay.loan_balance_paise', 1_949_900);
+    // Owed ₹4,499: ₹25,000 out leaves his account ₹20,501 in debit, and nothing else.
+    expect($owed())->toBe(449_900);
     $pay(rpPay('owner_drawings', 2_500_000, 'Repaid in full'))->assertUnprocessable()
-        ->assertJsonPath('errors.acknowledge', $s269t.' This leaves the Directors’ loan account in debit by ₹5,501, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).');
+        ->assertJsonPath('errors.acknowledge', 'This leaves Vikram Rao’s loan account in debit by ₹20,501: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).');
     $pay(rpPay('owner_drawings', 2_500_000, 'Repaid in full', acknowledge: true))->assertOk();
 
-    expect(rpLines($this, 'CR/26-27/00001'))->toBe([['cash', 1_999_900, 0], ['directors_loan', 0, 1_999_900]])
-        ->and(rpLines($this, 'CR/26-27/00002'))->toBe([['cash', 2_000_000, 0], ['directors_loan', 0, 2_000_000]])
-        ->and(rpLines($this, 'CP/26-27/00001'))->toBe([['directors_loan', 50_000, 0], ['cash', 0, 50_000]])
-        ->and(rpLines($this, 'CP/26-27/00003'))->toBe([['directors_loan', 2_500_000, 0], ['cash', 0, 2_500_000]])
-        ->and(rpBalance($this, 'directors_loan'))->toBe(550_100);
+    expect(rpLines($this, 'CR/26-27/00001'))->toBe([['cash', 1_999_900, 0], ['Vikram Rao', 0, 1_999_900]])
+        ->and(rpLines($this, 'CP/26-27/00003'))->toBe([['Vikram Rao', 2_500_000, 0], ['cash', 0, 2_500_000]])
+        ->and($owed())->toBe(-2_050_100)
+        ->and(rpBalance($this, 'directors_loan'))->toBe(0);
 
-    rpRun($this, function (): void {
+    rpRun($this, function () use ($director): void {
         $flags = VoucherFlag::query()->join('vouchers', 'vouchers.id', '=', 'voucher_flags.voucher_id')
             ->orderBy('vouchers.number')->orderBy('voucher_flags.flag')
             ->get(['vouchers.number', 'voucher_flags.flag', 'voucher_flags.amount_paise'])
             ->map(fn ($row): array => [$row->number, $row->flag, $row->amount_paise])->all();
 
         expect($flags)->toBe([
+            ['CP/26-27/00001', 'cash_repayment_limit', 50_000],
             ['CP/26-27/00002', 'cash_repayment_limit', 2_000_000],
-            ['CP/26-27/00003', 'cash_repayment_limit', 2_500_000],
-            ['CP/26-27/00003', 'director_loan_debit', 550_100],
-            ['CR/26-27/00002', 'cash_loan_limit', 2_000_000],
+            ['CP/26-27/00003', 'director_loan_debit', 2_050_100],
+            ['CR/26-27/00002', 'cash_loan_limit', 500_000],
         ])
-            ->and(Voucher::query()->where('number', 'CR/26-27/00002')->sole()->narration)->toContain('Director’s loan: cash in');
+            ->and(Voucher::query()->where('number', 'CR/26-27/00002')->sole()->narration)->toContain('Director’s loan: cash in')
+            ->and(ShiftCashMove::query()->whereNotNull('director_id')->count())->toBe(5)
+            ->and(ShiftCashMove::query()->value('director_id'))->toBe($director->id)
+            ->and(Account::query()->findOrFail($director->account_id)->group->system_key)->toBe('directors_loans');
 
         $warned = DB::table('audit_log')->where('action', 'shift.cash_moved')->orderBy('seq')->pluck('new_values')
             ->map(fn (string $values): mixed => json_decode($values, true)['owner_cash_warnings'] ?? null)->all();
-        expect($warned)->toBe([null, ['cash_loan_limit'], null, ['cash_repayment_limit'], ['cash_repayment_limit', 'director_loan_debit']]);
+        expect($warned)->toBe([null, ['cash_loan_limit'], ['cash_repayment_limit'], ['cash_repayment_limit'], ['director_loan_debit']]);
     });
 
     $x = $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk()->json('report');
     expect($x['by_directors'])->toBeTrue()
-        ->and(array_column($x['moves'], 'flags'))->toBe([[], ['cash_loan_limit'], [], ['cash_repayment_limit'], ['cash_repayment_limit', 'director_loan_debit']]);
+        ->and(array_column($x['moves'], 'flags'))->toBe([[], ['cash_loan_limit'], ['cash_repayment_limit'], ['cash_repayment_limit'], ['director_loan_debit']]);
+});
+
+it('adds the shared account’s balance to every director’s-loan warning until a journal splits it (D6)', function () {
+    $director = rpRun($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', null);
+    });
+    $shared = rpRun($this, fn (): string => Account::query()->where('company_id', $this->company->id)->where('system_key', 'directors_loan')->value('id'));
+    $cash = rpRun($this, fn (): string => Account::query()->where('company_id', $this->company->id)->where('system_key', 'cash')->value('id'));
+    // What S7b-3b left there: ₹1,600 Dr.
+    $this->actingAs($this->owner)->from(route('journals.create'))->post(route('journals.store'), [
+        'company_id' => $this->company->id,
+        'entry_id' => (string) Str::uuid7(),
+        'document_date' => '2026-12-01',
+        'narration' => 'Left on the shared account',
+        'lines' => [['account_id' => $shared, 'debit' => '1600'], ['account_id' => $cash, 'credit' => '1600']],
+    ])->assertSessionHasNoErrors();
+    $shift = rpOpen($this, $this->owner);
+
+    $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))->assertJsonPath('shift.pay.shared_loan_paise', -160_000);
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), [...rpPay('owner_drawings', 2_500_000, 'Home'), 'director_id' => $director->id])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.acknowledge', 'This leaves Vikram Rao’s loan account in debit by ₹25,000: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025). The shared Directors’ loan account still holds ₹1,600 Dr not yet split by director, so this check may be too low.');
+
+    // The Companies card says so, with the journal's link for whoever may post it.
+    $this->actingAs($this->owner)->get(route('companies.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('companies.0.shared_loan_paise', -160_000)
+        ->where('companies.0.can_post_journal', true)
+        ->where('companies.0.directors.0.name', 'Vikram Rao'));
 });
 
 it('warns about nothing on a proprietor’s own drawings and capital, however large', function () {
@@ -360,7 +439,7 @@ it('warns about nothing on a proprietor’s own drawings and capital, however la
 
     $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))
         ->assertJsonPath('shift.pay.by_directors', false)
-        ->assertJsonPath('shift.pay.loan_balance_paise', null);
+        ->assertJsonPath('shift.pay.directors', []);
     $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_capital', 5_000_000, 'Capital'))->assertOk();
     $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_drawings', 7_000_000, 'Home'))->assertOk();
 
