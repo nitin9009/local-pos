@@ -1,0 +1,55 @@
+{
+    "about": "Which version of a tax rate is in force on a date (ADR 0026): the latest that took effect on or before it, or none before the first, which billing refuses. The versions are DefaultMasters::TAX_RATES' own (a test keeps them equal), and App\\Tax\\TaxRates::on and the counter's calculator read these cases. A version is [effective from, rate, slab threshold in paise or null, rate above or null].",
+    "rates": {
+        "apparel": [
+            ["2025-09-22", "5", 250000, "18"],
+            ["2017-07-01", "5", 100000, "12"]
+        ],
+        "footwear": [["2025-09-22", "5", 250000, "18"]],
+        "gst_40": [["2025-09-22", "40", null, null]]
+    },
+    "cases": [
+        {
+            "name": "apparel the day before the rate changes: 5% up to ₹1,000, 12% above",
+            "rate": "apparel",
+            "date": "2025-09-21",
+            "version": ["2017-07-01", "5", 100000, "12"]
+        },
+        {
+            "name": "apparel on the day the rates changed: 5% up to ₹2,500, 18% above",
+            "rate": "apparel",
+            "date": "2025-09-22",
+            "version": ["2025-09-22", "5", 250000, "18"]
+        },
+        {
+            "name": "apparel today",
+            "rate": "apparel",
+            "date": "2026-12-24",
+            "version": ["2025-09-22", "5", 250000, "18"]
+        },
+        {
+            "name": "apparel on GST's first day",
+            "rate": "apparel",
+            "date": "2017-07-01",
+            "version": ["2017-07-01", "5", 100000, "12"]
+        },
+        {
+            "name": "apparel before GST: no version, so billing refuses",
+            "rate": "apparel",
+            "date": "2017-06-30",
+            "version": null
+        },
+        {
+            "name": "footwear before its only version: none",
+            "rate": "footwear",
+            "date": "2025-09-21",
+            "version": null
+        },
+        {
+            "name": "GST 40% from 22 Sep 2025",
+            "rate": "gst_40",
+            "date": "2025-09-22",
+            "version": ["2025-09-22", "40", null, null]
+        }
+    ]
+}

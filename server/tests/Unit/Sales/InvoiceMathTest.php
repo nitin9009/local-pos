@@ -114,6 +114,14 @@ it('keeps every case in balance: lines add up, and a price that includes tax kee
         ->and($tax->discountPaise)->toBe(array_sum(array_map(fn (LineTax $line): int => $line->lineDiscountPaise + $line->billDiscountPaise, $tax->lines)));
 })->with(invoiceTaxCases());
 
+it('rounds the bill’s total half up to the step', function (int $paise, string $rounding, int $total) {
+    expect(InvoiceMath::round($paise, $rounding))->toBe($total);
+})->with(function (): array {
+    $file = json_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/invoice-tax.json'), true, flags: JSON_THROW_ON_ERROR);
+
+    return array_map(fn (array $case): array => [$case['paise'], $case['rounding'], $case['total']], $file['rounding']);
+});
+
 it('shares out a discount exactly, by value, the earlier line first on a tie', function () {
     expect(InvoiceMath::allocate(100, [1000, 1000, 1000]))->toBe([34, 33, 33])
         ->and(InvoiceMath::allocate(2, [1, 1, 1]))->toBe([1, 1, 0])

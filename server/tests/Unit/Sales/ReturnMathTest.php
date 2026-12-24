@@ -114,15 +114,17 @@ it('refuses more than is left of a line', function () {
     ReturnMath::calculate([rmInput(['sold' => '2', 'returned_before' => '1.5', 'quantity' => '1', 'tax_kind' => 'exempt', 'includes_tax' => true, 'gross' => 100, 'line_discount' => 0, 'bill_discount' => 0, 'taxable' => 100, 'cgst' => 0, 'sgst' => 0, 'igst' => 0, 'cess' => 0])], 'none', true, 0, 0, false, 100);
 })->throws(InvalidArgumentException::class);
 
-it('reduces GST through 30 November after the invoice’s year, or the annual return’s date if earlier (s.34(2))', function () {
-    // An invoice of 2026-27: its year ends on 31 March 2027.
-    expect(CreditNoteCutoff::lastDay('2027-03-31', null))->toBe('2027-11-30')
-        ->and(CreditNoteCutoff::reducesGst('2027-11-30', '2027-03-31', null))->toBeTrue()
-        ->and(CreditNoteCutoff::reducesGst('2027-12-01', '2027-03-31', null))->toBeFalse()
-        // The annual return filed on 15 September 2027: the day itself still reduces GST.
-        ->and(CreditNoteCutoff::lastDay('2027-03-31', '2027-09-15'))->toBe('2027-09-15')
-        ->and(CreditNoteCutoff::reducesGst('2027-09-15', '2027-03-31', '2027-09-15'))->toBeTrue()
-        ->and(CreditNoteCutoff::reducesGst('2027-09-16', '2027-03-31', '2027-09-15'))->toBeFalse()
-        // Filed after 30 November: the November date stands.
-        ->and(CreditNoteCutoff::lastDay('2027-03-31', '2027-12-20'))->toBe('2027-11-30');
+it('reduces GST through 30 November after the invoice’s year, or the annual return’s date if earlier (s.34(2))', function (array $case) {
+    expect(CreditNoteCutoff::lastDay($case['year_ends_on'], $case['annual_return_filed_on']))->toBe($case['last_day'])
+        ->and(CreditNoteCutoff::reducesGst($case['note_date'], $case['year_ends_on'], $case['annual_return_filed_on']))->toBe($case['reduces']);
+})->with(function (): array {
+    // Shared with the counter's calculator (tests/Fixtures/credit-note-cutoff.json).
+    $file = json_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/credit-note-cutoff.json'), true, flags: JSON_THROW_ON_ERROR);
+    $cases = [];
+
+    foreach ($file['cases'] as $case) {
+        $cases[$case['name']] = [$case];
+    }
+
+    return $cases;
 });
