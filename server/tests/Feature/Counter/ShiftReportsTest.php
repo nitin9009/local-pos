@@ -580,7 +580,7 @@ it('words an undo’s reason by the move’s own label: a director’s cash name
     });
     expect($undo($shift, [...rpPay('owner_capital', 100_000, 'Change'), 'director_id' => $director->id]))
         ->toBe('Undone at Web counter 1: Director’s loan: cash in (Vikram Rao) recorded by mistake')
-        ->and($undo($shift, [...rpPay('owner_drawings', 50_000, 'For home'), 'director_id' => $director->id]))
+        ->and($undo($shift, [...rpPay('owner_drawings', 50_000, 'For home', acknowledge: true), 'director_id' => $director->id]))
         ->toBe('Undone at Web counter 1: Director’s loan: cash out (Vikram Rao) recorded by mistake');
 });
 
