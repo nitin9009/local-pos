@@ -119,6 +119,11 @@ final readonly class CompanyDirectors
 
                 return $director;
             });
+        } catch (FieldErrors $refused) {
+            // The account's own name check comes first; say what it means here.
+            throw isset($refused->errors['name']) && $refused->errors['name'] === (string) __('This company already has one with that name.')
+                ? FieldErrors::of('name', (string) __('This company already has a director or an account with that name.'))
+                : $refused;
         } catch (QueryException $e) {
             if ((string) $e->getCode() === '23505') {
                 throw FieldErrors::of('name', (string) __('This company already has a director or an account with that name.'));

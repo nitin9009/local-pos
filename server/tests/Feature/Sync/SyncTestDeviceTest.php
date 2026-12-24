@@ -326,6 +326,6 @@ it('pushes a director’s cash on their own loan account, flagged by what is owe
     app(TenantContext::class)->run($this->tenant, function () use ($director) {
         expect(VoucherFlag::query()->where('flag', 'director_loan_debit')->value('amount_paise'))->toBe(150_000)
             // Everything posted went to her own account: −25,000 + 500 + 20,000 + 6,000.
-            ->and(app(Ledgers::class)->accountBalances($this->counter->branch->company, [$director->account_id], TaxRates::today()))->toBe([$director->account_id => 150_000]);
+            ->and(app(Ledgers::class)->accountBalances($this->counter->branch->company, [$director->account_id], TaxRates::today()->toDateString()))->toBe([$director->account_id => 150_000]);
     });
 });

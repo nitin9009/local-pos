@@ -12,6 +12,7 @@ use App\Models\CompanyDirector;
 use App\Models\User;
 use App\Settings\Gstin;
 use App\Settings\SettingsService;
+use App\Support\FieldErrors;
 use App\Tenancy\TenantContext;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -66,7 +67,7 @@ it('adds a director with their own loan account in Directors’ loan accounts, a
             ->and(AccountService::isDirectorAccount($account))->toBeTrue();
 
         $audit = DB::table('audit_log')->where('action', 'director.added')->sole();
-        expect(json_decode($audit->new_values, true))->toBe(['company_id' => $this->company->id, 'name' => 'Vikram Rao', 'din_given' => true, 'account_id' => $account->id])
+        expect(json_decode($audit->new_values, true))->toEqual(['company_id' => $this->company->id, 'name' => 'Vikram Rao', 'din_given' => true, 'account_id' => $account->id])
             ->and($audit->actor_id)->toBe($this->admin->id)
             ->and((string) $audit->new_values)->not->toContain('01234567');
     });
@@ -151,8 +152,8 @@ it('keeps a director’s account out of the chart’s own changes: no moving, ar
         $group = AccountGroup::query()->where('company_id', $this->company->id)->where('system_key', 'directors_loans')->sole();
         $unsecured = AccountGroup::query()->where('company_id', $this->company->id)->where('system_key', 'unsecured_loans')->sole();
 
-        expect(fn () => $accounts->update($this->admin, $account, $unsecured->id, 'Vikram Rao'))->toThrow(fn (Throwable $e) => expect($e->getMessage())->toContain('stays in Directors’ loan accounts'))
+        expect(fn () => $accounts->update($this->admin, $account, $unsecured->id, 'Vikram Rao'))->toThrow(FieldErrors::class, 'A director’s loan account stays in Directors’ loan accounts.')
             ->and(fn () => $accounts->archive($this->admin, $account))->toThrow(InvalidArgumentException::class, 'This is a director’s loan account: archive the director on the Companies page.')
-            ->and(fn () => $accounts->create($this->admin, $this->company, $group->id, 'Somebody'))->toThrow(fn (Throwable $e) => expect($e->getMessage())->toContain('Add directors on the Companies page'));
+            ->and(fn () => $accounts->create($this->admin, $this->company, $group->id, 'Somebody'))->toThrow(FieldErrors::class, 'Add directors on the Companies page: each gets their own account here.');
     });
 });

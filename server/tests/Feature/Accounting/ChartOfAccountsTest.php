@@ -64,11 +64,11 @@ function refusedFields(Closure $change): array
     return [];
 }
 
-it('gives each company the 28 groups and the built-in accounts, once, in one audit entry', function () {
+it('gives each company the 29 groups and the built-in accounts, once, in one audit entry', function () {
     $this->context->run($this->tenant, function () {
         $groups = AccountGroup::query()->where('company_id', $this->company->id)->get()->keyBy('system_key');
 
-        expect($groups)->toHaveCount(28)
+        expect($groups)->toHaveCount(29)
             ->and($groups['sundry_debtors']->parent_id)->toBe($groups['current_assets']->id)
             ->and($groups['sundry_debtors']->nature)->toBe('asset')
             ->and(Account::query()->where('company_id', $this->company->id)->pluck('system_key')->all())
@@ -105,7 +105,7 @@ it('gives an existing company what it lacks, and leaves the business’s own cha
 
         app(CompanyBooks::class)->prepareAll();
 
-        expect(AccountGroup::query()->where('company_id', $old->id)->count())->toBe(28)
+        expect(AccountGroup::query()->where('company_id', $old->id)->count())->toBe(29)
             ->and(bookGroup($old, 'fixed_assets')->id)->toBe($group->id)
             // The business already had a "cash".
             ->and(bookAccount($old, 'cash')->name)->toBe('Cash 2');

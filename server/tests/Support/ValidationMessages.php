@@ -36,7 +36,7 @@ final class ValidationMessages
     ];
 
     /** Names that are the same in Hindi. */
-    private const LATIN_NAMES = '/\b(GSTIN|GST|HSN|SAC|MRP|SKU|UQC|UPI)\b/';
+    private const LATIN_NAMES = '/\b(GSTIN|GST|HSN|SAC|MRP|SKU|UQC|UPI|DIN)\b/';
 
     /**
      * Each validated field with its rules, such as
