@@ -129,7 +129,7 @@ The hardware is needed before C0, a practising CA’s confirmation of the provis
 **Answers and reviews**
 
 - [x] Your provisional answers to the CA questions (22 Dec 2026): the cost of sales, stock valuation, books per GSTIN, the apparel band, retention, the late credit note, and the sample receipts' questions 3 to 7.
-- [ ] A practising CA confirms those answers before any real shop bills, and answers the sample receipts' questions 1 and 2 (the particulars, and the choice of document); then a check of sample receipts from A5 before release.
+- [ ] A practising CA goes through `docs/ca/sample-receipts.md` before any real shop bills, in one meeting. It holds 26 questions with a one-page summary: confirming each provisional answer and answering the open ones (1, 2, 9, 13, 14 and parts of 12). Then a check of sample receipts from A5 before release.
 - [ ] The decisions above, payment modes and printers first.
 - [ ] Approval of the crate list C0 produces.
 - [ ] A native speaker’s review of the counter’s Hindi before the release test.
