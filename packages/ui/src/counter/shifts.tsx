@@ -1248,6 +1248,10 @@ function MoveList({
     byDirectors?: boolean;
 }) {
     const { t } = useUiText();
+    // Anchors between an undone move and its correction.
+    const listId = useId().replace(/:/g, '');
+    const anchor = (id: string) => `${listId}-move-${id}`;
+    const byId = new Map(moves.map((move) => [move.id, move]));
     const [confirming, setConfirming] = useState<string | null>(null);
     // One UUID per correction asked for: a retry records it once.
     const correctionIds = useRef(new Map<string, string>());
@@ -1278,70 +1282,115 @@ function MoveList({
             aria-label={t('Cash moves in this shift')}
             className="flex flex-col gap-1"
         >
-            {moves.map((move) => (
-                <li
-                    key={move.id}
-                    className="flex flex-wrap items-center gap-2 text-sm"
-                >
-                    <span>
-                        {t(':what ₹:amount, :when', {
-                            what:
-                                moveReasonLabel(
-                                    move.reason,
-                                    move.direction,
-                                    t,
-                                    byDirectors,
-                                ) +
-                                (move.account === null
-                                    ? ''
-                                    : `: ${move.account}`),
-                            amount: formatRupees(move.amount_paise),
-                            when: formatDateTime(move.moved_at),
-                        })}
-                        {move.note !== null && ` · ${move.note}`}
-                        {move.voucher !== null && ` · ${move.voucher}`}
-                        {move.recorded_by !== null &&
-                            ` · ${t('recorded by :name', { name: move.recorded_by })}`}
-                    </span>
-                    {move.correctable &&
-                        (confirming === move.id ? (
-                            <span className="flex flex-wrap items-center gap-2">
-                                <span>
-                                    {move.voucher === null
-                                        ? t(
-                                              'Record the opposite move to undo it?',
-                                          )
-                                        : t(
-                                              'Reverse its voucher and record the opposite move?',
-                                          )}
-                                </span>
-                                <button
-                                    type="button"
-                                    className={button}
-                                    disabled={busy}
-                                    onClick={() => void correct(move)}
-                                >
-                                    {t('Yes, undo it')}
-                                </button>
-                                <button
-                                    type="button"
-                                    className={button}
-                                    onClick={() => setConfirming(null)}
-                                >
-                                    {t('No')}
-                                </button>
-                            </span>
-                        ) : (
-                            <button
-                                type="button"
-                                className={button}
-                                onClick={() => setConfirming(move.id)}
+            {moves.map((move) => {
+                const undone = move.undone_by ?? null;
+                const original =
+                    move.corrects_id === undefined || move.corrects_id === null
+                        ? undefined
+                        : byId.get(move.corrects_id);
+
+                return (
+                    <li
+                        key={move.id}
+                        id={anchor(move.id)}
+                        className="flex flex-wrap items-center gap-2 text-sm"
+                    >
+                        <span
+                            className={
+                                undone === null
+                                    ? undefined
+                                    : 'text-muted-foreground line-through'
+                            }
+                        >
+                            {t(':what ₹:amount, :when', {
+                                what:
+                                    moveReasonLabel(
+                                        move.reason,
+                                        move.direction,
+                                        t,
+                                        byDirectors,
+                                    ) +
+                                    (move.account === null
+                                        ? ''
+                                        : `: ${move.account}`),
+                                amount: formatRupees(move.amount_paise),
+                                when: formatDateTime(move.moved_at),
+                            })}
+                            {move.note !== null && ` · ${move.note}`}
+                            {move.voucher !== null && ` · ${move.voucher}`}
+                            {move.recorded_by !== null &&
+                                ` · ${t('recorded by :name', { name: move.recorded_by })}`}
+                        </span>
+                        {undone !== null && (
+                            // Not counted twice by eye: the move stands, undone by its correction.
+                            <a
+                                href={`#${anchor(undone.id)}`}
+                                className="rounded-sm border border-border px-1.5 text-xs font-medium underline-offset-4 hover:underline"
                             >
-                                {t('Undo')}
-                            </button>
-                        ))}
-                </li>
-            ))}
+                                {undone.voucher === null
+                                    ? t('Undone')
+                                    : t('Undone · :voucher', {
+                                          voucher: undone.voucher,
+                                      })}
+                            </a>
+                        )}
+                        {original !== undefined && (
+                            <a
+                                href={`#${anchor(original.id)}`}
+                                className="text-xs underline underline-offset-4"
+                            >
+                                {t('Undoes :what ₹:amount of :when', {
+                                    what: moveReasonLabel(
+                                        original.reason,
+                                        original.direction,
+                                        t,
+                                        byDirectors,
+                                    ),
+                                    amount: formatRupees(original.amount_paise),
+                                    when: formatDateTime(original.moved_at),
+                                })}
+                            </a>
+                        )}
+                        {move.correctable &&
+                            (confirming === move.id ? (
+                                <span className="flex flex-wrap items-center gap-2">
+                                    <span>
+                                        {move.voucher === null
+                                            ? t(
+                                                  'Record the opposite move to undo it?',
+                                              )
+                                            : t(
+                                                  'Reverse its voucher and record the opposite move?',
+                                              )}
+                                    </span>
+                                    <button
+                                        type="button"
+                                        className={button}
+                                        disabled={busy}
+                                        onClick={() => void correct(move)}
+                                    >
+                                        {t('Yes, undo it')}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className={button}
+                                        onClick={() => setConfirming(null)}
+                                    >
+                                        {t('No')}
+                                    </button>
+                                </span>
+                            ) : (
+                                <button
+                                    type="button"
+                                    className={button}
+                                    onClick={() => setConfirming(move.id)}
+                                >
+                                    {t('Undo')}
+                                </button>
+                            ))}
+                    </li>
+                );
+            })}
         </ul>
     );
 }

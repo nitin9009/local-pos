@@ -1,4 +1,10 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    within,
+} from '@testing-library/react';
 import axe from 'axe-core';
 import type { ComponentProps, ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -87,6 +93,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
         posted_by: 'Kiran Accountant',
         posted_by_device: null,
         posted_at: '2026-12-01T10:30:00+05:30',
+        flags: [],
         reverses: null,
         reversal: null,
         document: null,
@@ -288,6 +295,118 @@ describe('One voucher', () => {
             screen.getByRole('link', { name: 'RV/26-27/00001' }),
         ).toBeTruthy();
         expect(screen.queryByText('Reverse this voucher')).toBeNull();
+    });
+
+    it('Links a reversal to what it reverses, and the original to its reversal', () => {
+        const { rerender } = render(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    number: 'RV/26-27/00002',
+                    kind: 'reversal',
+                    reverses: { id: 'v-7', number: 'CP/26-27/00007' },
+                }}
+                canReverse={false}
+            />,
+        );
+
+        const reverses = screen.getByText('Reverses')
+            .nextElementSibling as HTMLElement;
+        expect(
+            within(reverses)
+                .getByRole('link', { name: 'CP/26-27/00007' })
+                .getAttribute('href'),
+        ).toBe('/vouchers/v-7');
+
+        rerender(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    number: 'CP/26-27/00007',
+                    kind: 'cash_payment',
+                    reversal: { id: 'v-8', number: 'RV/26-27/00002' },
+                }}
+                canReverse={false}
+            />,
+        );
+
+        const reversed = screen.getByText('Reversed by')
+            .nextElementSibling as HTMLElement;
+        expect(
+            within(reversed)
+                .getByRole('link', { name: 'RV/26-27/00002' })
+                .getAttribute('href'),
+        ).toBe('/vouchers/v-8');
+    });
+
+    it('Lists its flags under “Posted by”, citing the Act of its date', async () => {
+        const { rerender } = render(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    number: 'CR/26-27/00003',
+                    kind: 'cash_receipt',
+                    document_date: '2026-12-24',
+                    flags: ['cash_loan_limit', 'without_right'],
+                }}
+                canReverse={false}
+            />,
+        );
+
+        const flags = screen.getByText('Flags')
+            .nextElementSibling as HTMLElement;
+        expect(
+            within(flags)
+                .getAllByRole('listitem')
+                .map((item) => item.textContent),
+        ).toEqual([
+            'Cash loan of ₹20,000 or more (s.185 of the Income-tax Act, 2025)',
+            'Recorded without the right to',
+        ]);
+        const result = await axe.run(document.body, {
+            rules: {
+                region: { enabled: false },
+                'color-contrast': { enabled: false },
+            },
+        });
+        expect(result.violations.map((violation) => violation.id)).toEqual([]);
+
+        rerender(
+            <VoucherPage
+                {...voucher}
+                voucher={{
+                    ...voucher.voucher,
+                    document_date: '2026-03-31',
+                    flags: [
+                        'cash_repayment_limit',
+                        'director_loan_debit',
+                        'cash_receipt_limit',
+                        'figures_differ',
+                        'gst_not_reduced',
+                    ],
+                }}
+            />,
+        );
+        expect(
+            within(screen.getByText('Flags').nextElementSibling as HTMLElement)
+                .getAllByRole('listitem')
+                .map((item) => item.textContent),
+        ).toEqual([
+            'Loan of ₹20,000 or more repaid in cash (s.269T of the Income-tax Act, 1961)',
+            'Director’s loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: s.2(22)(e) of the Income-tax Act, 1961)',
+            'Cash of ₹2,00,000 or more (s.269ST of the Income-tax Act, 1961)',
+            'Figures differ from the server’s',
+            'Doesn’t reduce GST',
+        ]);
+    });
+
+    it('Shows no flags row when nothing is flagged', () => {
+        render(<VoucherPage {...voucher} />);
+
+        expect(screen.queryByText('Flags')).toBeNull();
     });
 
     it('Names the device, its counter and the cashier when a counter app posted it', () => {

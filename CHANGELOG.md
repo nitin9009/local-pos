@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (from #153's staging test)
+
+- **The voucher page lists a voucher's flags** under "Posted by", in the same words as the X and Z reports.
+  - An Income-tax Act section is cited by the voucher's date.
+  - A missing or corrected cost shows only to those who may see cost.
+  - The wording now lives in one place, `voucherFlagLabel` in `packages/ui`.
+- **An undone cash move is marked in the shift's list** on the web counter and the Shifts page.
+  - The original reads "Undone · RV/…" and links to its correction.
+  - The correction links back to the move it undoes.
+  - So a cashier doesn't count the cash twice by eye.
+- **Reversals were already linked both ways on the voucher page.** A reversal shows "Reverses …" and its original shows "Reversed by …", undoes at a shift included. A test now holds this.
+
 ### Added (a loan account per director, S7b-3c part 2, ADR 0044 D2 to D6)
 
 - **Each director of a company has their own loan account.**

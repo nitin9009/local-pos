@@ -1,3 +1,4 @@
+import { voucherFlagLabel } from '@local-pos/ui';
 import { Form, Head, Link } from '@inertiajs/react';
 import { useId } from 'react';
 import DateField from '@/components/date-field';
@@ -41,6 +42,8 @@ type Voucher = {
         cashier: string | null;
     } | null;
     posted_at: string;
+    /** Its review flags, each once (VoucherFlags). */
+    flags: string[];
     reverses: { id: string; number: string } | null;
     reversal: { id: string; number: string } | null;
     /** The bill or credit note it posts, if the viewer may see it there (S8). */
@@ -142,6 +145,31 @@ export default function VoucherPage({
                             when: formatDateTime(voucher.posted_at, locale),
                         })}
                     </dd>
+                    {voucher.flags.length > 0 && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {t('Flags')}
+                            </dt>
+                            <dd>
+                                <ul className="flex flex-col gap-1">
+                                    {voucher.flags.map((flag) => (
+                                        <li key={flag}>
+                                            <Badge
+                                                variant="outline"
+                                                className="h-auto text-left whitespace-normal"
+                                            >
+                                                {voucherFlagLabel(
+                                                    flag,
+                                                    voucher.document_date,
+                                                    t,
+                                                )}
+                                            </Badge>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </dd>
+                        </>
+                    )}
                     {voucher.adjustment !== null && (
                         <>
                             <dt className="text-muted-foreground">
