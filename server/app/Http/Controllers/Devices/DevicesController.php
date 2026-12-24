@@ -21,11 +21,9 @@ use App\Models\SalesInvoice;
 use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Settings\DocumentNumbering;
-use App\Settings\SeriesFormat;
 use App\Sync\Push\DeviceBillHolds;
 use App\Sync\Push\PushEntry;
 use App\Sync\Push\SyncHeldEntries;
-use App\Tax\TaxRates;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
@@ -313,7 +311,9 @@ final class DevicesController extends Controller
 
     /**
      * The last numbers a replaced counter PC printed, from its receipts, or
-     * "nothing is missing" (ADR 0037). Only an Admin may record them.
+     * "nothing is missing" (ADR 0037). Only an Admin may record them. The
+     * year before's numbers come as earlier.<year>.<field> while that year
+     * is open.
      */
     public function handover(Request $request, #[CurrentUser] User $user, string $device): RedirectResponse
     {
@@ -321,14 +321,31 @@ final class DevicesController extends Controller
             'last_invoice' => ['nullable', 'string', 'max:16'],
             'last_bill_of_supply' => ['nullable', 'string', 'max:16'],
             'last_credit_note' => ['nullable', 'string', 'max:16'],
+            'earlier' => ['nullable', 'array', 'max:1'],
+            'earlier.*.last_invoice' => ['nullable', 'string', 'max:16'],
+            'earlier.*.last_bill_of_supply' => ['nullable', 'string', 'max:16'],
+            'earlier.*.last_credit_note' => ['nullable', 'string', 'max:16'],
             'nothing_missing' => ['boolean'],
         ]);
+        $numbers = fn (array $fields): array => array_map(
+            fn (string $field): ?string => isset($fields[$field]) && is_string($fields[$field]) ? $fields[$field] : null,
+            CounterHandovers::FIELDS,
+        );
+        $earlier = [];
 
-        return $this->attemptChange(fn () => $this->handovers->record($user, $this->device($device), [
-            'sales_invoice' => isset($input['last_invoice']) ? (string) $input['last_invoice'] : null,
-            'bill_of_supply' => isset($input['last_bill_of_supply']) ? (string) $input['last_bill_of_supply'] : null,
-            'credit_note' => isset($input['last_credit_note']) ? (string) $input['last_credit_note'] : null,
-        ], (bool) ($input['nothing_missing'] ?? false)), __('Last numbers recorded. The counter can approve its new device now.'), 'devices');
+        foreach ((array) ($input['earlier'] ?? []) as $year => $fields) {
+            if (is_numeric($year) && is_array($fields)) {
+                $earlier[(int) $year] = $numbers($fields);
+            }
+        }
+
+        return $this->attemptChange(fn () => $this->handovers->record(
+            $user,
+            $this->device($device),
+            $numbers($input),
+            (bool) ($input['nothing_missing'] ?? false),
+            $earlier,
+        ), __('Last numbers recorded. The counter can approve its new device now.'), 'devices');
     }
 
     /**
@@ -439,9 +456,10 @@ final class DevicesController extends Controller
 
     /**
      * What the handover form needs: the first number of each series, as an
-     * example of the format. Null for someone who may not record it.
+     * example of the format, this year and the year before while it is
+     * open. Null for someone who may not record it.
      *
-     * @return array{invoice_example: string, bill_of_supply_example: string, credit_note_example: string}|null
+     * @return array{year: string, invoice_example: string, bill_of_supply_example: string, credit_note_example: string, earlier: list<array{year: int, label: string, invoice_example: string, bill_of_supply_example: string, credit_note_example: string}>}|null
      */
     private function handoverForm(User $user, Device $device): ?array
     {
@@ -452,14 +470,26 @@ final class DevicesController extends Controller
         }
 
         $counter->setRelation('branch', $device->branch);
-        $year = SeriesFormat::yearOf(TaxRates::today());
-        $example = function (string $docType) use ($counter, $year): string {
+        $years = $this->handovers->years($counter);
+        $example = function (string $docType, int $year) use ($counter): string {
             [$prefix, $width] = $this->numbering->prefixFor($counter, $docType, $year);
 
             return $prefix.str_pad('1', $width, '0', STR_PAD_LEFT);
         };
+        $examples = fn (int $year): array => [
+            'invoice_example' => $example('sales_invoice', $year),
+            'bill_of_supply_example' => $example('bill_of_supply', $year),
+            'credit_note_example' => $example('credit_note', $year),
+        ];
 
-        return ['invoice_example' => $example('sales_invoice'), 'bill_of_supply_example' => $example('bill_of_supply'), 'credit_note_example' => $example('credit_note')];
+        return [
+            'year' => CounterHandovers::yearLabel($years[0]),
+            ...$examples($years[0]),
+            'earlier' => array_map(
+                fn (int $year): array => ['year' => $year, 'label' => CounterHandovers::yearLabel($year), ...$examples($year)],
+                array_slice($years, 1),
+            ),
+        ];
     }
 
     /**

@@ -44,7 +44,7 @@ A record is never rewritten once accepted. To change a decision, add a new recor
 | [0034](0034-ci-minutes.md) | Fewer GitHub Actions minutes, the same checks | Accepted |
 | [0035](0035-web-counter.md) | A web counter, online only, in the back office; W1 settles the counter kind, the preview, the key map and the receipt; no billing without a GSTIN, and the document named by its lines (Rules 46, 46A, 49) | Accepted |
 | [0036](0036-sales-invoice-tax.md) | Sales invoices: how tax and totals are worked out | Accepted |
-| [0037](0037-device-issued-numbers.md) | Device-issued invoice numbers: record, quarantine, one device per counter, handover | Accepted |
+| [0037](0037-device-issued-numbers.md) | Device-issued invoice numbers: record, quarantine, one device per counter, handover (amended 24 Dec 2026: a last number in each open year, across a year end) | Accepted |
 | [0038](0038-sync-pull.md) | Sync API: what a counter pulls; the cursor, overlap window, revocations, full resync | Accepted |
 | [0039](0039-sync-push.md) | Sync API: what a counter pushes; bills stored and numbered on receipt, posting behind `BillPoster` (deviation from architecture §8 step 3), the quarantine, where a counter resends from | Accepted |
 | [0040](0040-posting-a-sale.md) | Posting a sale: payments by mode (stored per invoice, adding up exactly), sales by rate and supply, output tax, the cost from Stock at weighted average; never refused for a locked period, a missing cost or a credit limit, only flagged; stock coming in below zero corrects the cost of sales (amends ADR 0032) | Accepted |

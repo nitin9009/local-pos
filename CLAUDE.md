@@ -114,7 +114,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - The server stores only a device's public key (ECDSA P-256; the host has no sodium). Tokens come only from a signed, one-use challenge (`DeviceTokens`) and last an hour.
   - Device API routes go behind `device:<ability>` (`AuthenticateDevice`), never `auth:sanctum`; abilities live in `DeviceAbility`.
   - Before a device proves its key, refuse with the same `DeviceRefused` answer whatever the cause. Never log codes, nonces, signatures or tokens.
-  - A counter has one approved device at a time (ADR 0037). A replacement is approved only after the old one is revoked and an Admin has recorded its last numbers through `CounterHandovers` (`devices.handover`, Admin only).
+  - A counter has one approved device at a time (ADR 0037). A replacement is approved only after the old one is revoked and an Admin has recorded its last numbers through `CounterHandovers` (`devices.handover`, Admin only): one per document type in each open year, this year and the year before.
 - Counter sync (ADR 0038):
   - What a counter pulls is listed in `App\Sync\SyncTables`, and served only by `SyncPull` (`GET /api/v1/sync/pull`, `device:sync`).
   - Each synced table has `sync_seq` and `sync_xid` (set by its `sync_stamp` trigger, never by code), indexes on both, and an entry in `PrivilegeGuard::TRIGGERS`. It is either archive-only (`NEVER_DELETE`) or tombstoned. `SyncTablesTest` enforces this.
