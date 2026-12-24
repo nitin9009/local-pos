@@ -98,6 +98,7 @@ it('pins the privilege matrix', function () {
             'item_barcodes' => ['SELECT', 'INSERT', 'UPDATE'],
             'customer_groups' => ['SELECT', 'INSERT', 'UPDATE'],
             'parties' => ['SELECT', 'INSERT', 'UPDATE'],
+            'company_directors' => ['SELECT', 'INSERT', 'UPDATE'],
             'price_lists' => ['SELECT', 'INSERT', 'UPDATE'],
             'price_list_prices' => ['SELECT', 'INSERT', 'UPDATE'],
         ])

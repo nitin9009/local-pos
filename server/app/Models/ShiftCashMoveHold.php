@@ -21,6 +21,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $move_id
  * @property string $reason one of REASONS
  * @property string|null $recorded_account_id the account the counter recorded, which may not be the company's
+ * @property string|null $recorded_director_id the director the counter recorded, which may not be the company's (ADR 0044 D3)
  * @property string $detail
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
@@ -42,7 +43,13 @@ class ShiftCashMoveHold extends Model
     /** No financial year is open to post it in. */
     public const NO_OPEN_YEAR = 'no_open_year';
 
-    public const REASONS = [self::ACCOUNT_NOT_CHOSEN, self::UNKNOWN_ACCOUNT, self::ACCOUNT_ARCHIVED, self::NO_OPEN_YEAR];
+    /** A company's owner's cash that names no director (ADR 0044 D3). */
+    public const DIRECTOR_NOT_NAMED = 'director_not_named';
+
+    /** A company's owner's cash naming a director not in the company, or archived (ADR 0044 D3). */
+    public const UNKNOWN_DIRECTOR = 'unknown_director';
+
+    public const REASONS = [self::ACCOUNT_NOT_CHOSEN, self::UNKNOWN_ACCOUNT, self::ACCOUNT_ARCHIVED, self::NO_OPEN_YEAR, self::DIRECTOR_NOT_NAMED, self::UNKNOWN_DIRECTOR];
 
     protected $guarded = ['*'];
 

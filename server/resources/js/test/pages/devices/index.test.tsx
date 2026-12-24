@@ -1,4 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import {
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+    within,
+} from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DevicesIndex from '@/pages/devices/index';
@@ -82,6 +88,9 @@ const heldPayOut = {
     can_decide: true,
     by_directors: false,
     accounts: [{ id: 'a-1', name: 'Staff welfare' }],
+    director_id: null,
+    directors: [],
+    shared_note: null,
 };
 
 function renderPage(extra: Partial<Parameters<typeof DevicesIndex>[0]> = {}) {
@@ -431,6 +440,59 @@ describe('devices/index', () => {
         );
         expect(section.getAllByRole('radio')).toHaveLength(1);
         expect(screen.queryByText('Account it named')).toBeNull();
+        // No director yet: where to add one.
+        expect(
+            section
+                .getByRole('link', { name: 'Add one on the Companies page' })
+                .getAttribute('href'),
+        ).toBe('/companies');
+    });
+
+    it('asks which director a held cash move is, and shows the checks on that director’s balance (S7b-3c)', async () => {
+        const debit =
+            'This leaves Vikram Rao’s loan account in debit by ₹3,000: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).';
+        const shared =
+            'The shared Directors’ loan account still holds ₹1,600 Dr not yet split by director, so this check may be too low.';
+        renderPage({
+            heldPayOuts: [
+                {
+                    ...heldPayOut,
+                    what: 'owner_drawings',
+                    reason: 'director_not_named',
+                    detail: 'It doesn’t name the director whose loan it is.',
+                    recorded_account: null,
+                    by_directors: true,
+                    directors: [
+                        { id: 'd-1', name: 'Vikram Rao', warnings: [debit] },
+                        { id: 'd-2', name: 'Meena Rao', warnings: [] },
+                    ],
+                    shared_note: shared,
+                },
+            ],
+        });
+
+        expect(screen.getByText('No director named')).toBeTruthy();
+        const director = screen.getByLabelText('Director') as HTMLSelectElement;
+        expect(director.value).toBe('');
+        expect(screen.queryByRole('status')).toBeNull();
+
+        fireEvent.change(director, { target: { value: 'd-1' } });
+        const status = screen.getByRole('status');
+        expect(status.textContent).toContain(debit);
+        expect(status.textContent).toContain(shared);
+        expect(director.getAttribute('aria-describedby')).toContain(status.id);
+
+        // Nothing to warn about on her balance: no shared line either.
+        fireEvent.change(director, { target: { value: 'd-2' } });
+        expect(screen.queryByRole('status')).toBeNull();
+
+        const results = await axe.run(document.body, {
+            rules: {
+                region: { enabled: false },
+                'color-contrast': { enabled: false },
+            },
+        });
+        expect(results.violations.map((violation) => violation.id)).toEqual([]);
     });
 
     it('waits for an Admin to decide a held pay-out where the user may not', () => {

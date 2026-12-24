@@ -10,6 +10,7 @@ use App\Audit\RequestContext;
 use App\Models\Account;
 use App\Models\AccountGroup;
 use App\Models\Company;
+use App\Models\CompanyDirector;
 use App\Models\User;
 use App\Support\FieldErrors;
 use Closure;
@@ -31,12 +32,18 @@ use InvalidArgumentException;
  *    customer or supplier is a party, named on each voucher line.
  *  - An account moves only between groups of the same nature: an expense
  *    never becomes an asset.
+ *  - Directors' loan accounts (ADR 0044 D2) are opened, archived and
+ *    restored only with their director, through App\Business\CompanyDirectors:
+ *    nothing else is added to or moved into or out of their group.
  */
 final readonly class AccountService
 {
     public const NAME_MAX = 100;
 
     public const GROUP_NAME_MAX = 80;
+
+    /** The built-in group holding one loan account per director (ADR 0044 D2). */
+    public const DIRECTORS_GROUP = 'directors_loans';
 
     public function __construct(
         private AccountingAccess $access,
@@ -73,6 +80,10 @@ final readonly class AccountService
         $name = $this->validName($name, self::NAME_MAX);
 
         if ($groupId !== $account->group_id) {
+            if (self::isDirectorAccount($account)) {
+                throw FieldErrors::of('account_group_id', (string) __('A director’s loan account stays in Directors’ loan accounts.'));
+            }
+
             if (ChartOfAccounts::isRequired($account->system_key)) {
                 throw FieldErrors::of('account_group_id', (string) __('This account stays in its group: bills and purchases post to it.'));
             }
@@ -108,6 +119,10 @@ final readonly class AccountService
             throw new InvalidArgumentException((string) __('This account can’t be archived: bills and purchases post to it.'));
         }
 
+        if (self::isDirectorAccount($account)) {
+            throw new InvalidArgumentException((string) __('This is a director’s loan account: archive the director on the Companies page.'));
+        }
+
         return $this->saving(function () use ($actor, $account): Account {
             // Locked, so nothing is posted to it between the check and the archive.
             Account::query()->whereKey($account->id)->lockForUpdate()->first();
@@ -133,6 +148,10 @@ final readonly class AccountService
 
         if (! $account->isArchived()) {
             throw new InvalidArgumentException((string) __('This account is in use.'));
+        }
+
+        if (self::isDirectorAccount($account)) {
+            throw new InvalidArgumentException((string) __('This is a director’s loan account: restore the director on the Companies page.'));
         }
 
         if ($account->group->isArchived()) {
@@ -237,6 +256,74 @@ final readonly class AccountService
         });
     }
 
+    /**
+     * Opens a director's loan account in Directors' loan accounts, inside
+     * CompanyDirectors' transaction. The caller has checked
+     * companies.manage at the company; this checks nothing else.
+     *
+     * @throws FieldErrors when the company already has an account of that name
+     */
+    public function openDirectorAccount(User $actor, Company $company, string $name): Account
+    {
+        $group = AccountGroup::query()->where('company_id', $company->id)->where('system_key', self::DIRECTORS_GROUP)->first();
+
+        if (! $group instanceof AccountGroup) {
+            throw new \LogicException('Every company has the Directors’ loan accounts group (permissions:sync).');
+        }
+
+        $name = $this->validName($name, self::NAME_MAX);
+
+        return $this->saving(function () use ($actor, $company, $group, $name): Account {
+            $account = new Account(['company_id' => $company->id, 'group_id' => $group->id, 'name' => $name]);
+            $account->save();
+            $this->record('account.created', $account, $actor, ['company_id' => $company->id, 'group_id' => $group->id, 'name' => $name]);
+
+            return $account;
+        });
+    }
+
+    /**
+     * Archives a director's loan account with its director, only when its
+     * balance is nil (D2); otherwise it stays open, so the balance shows.
+     * Whether it was archived.
+     */
+    public function closeDirectorAccount(User $actor, Account $account): bool
+    {
+        if ($account->isArchived()) {
+            return true;
+        }
+
+        Account::query()->whereKey($account->id)->lockForUpdate()->first();
+
+        if (PostingService::balanceOf($account) !== 0) {
+            return false;
+        }
+
+        $account->archived_at = now();
+        $account->save();
+        $this->recordChange('account.archived', $account, $actor);
+
+        return true;
+    }
+
+    /** Restores a director's loan account with its director. */
+    public function reopenDirectorAccount(User $actor, Account $account): void
+    {
+        if (! $account->isArchived()) {
+            return;
+        }
+
+        $account->archived_at = null;
+        $account->save();
+        $this->recordChange('account.restored', $account, $actor);
+    }
+
+    /** Whether $account is a director's loan account. */
+    public static function isDirectorAccount(Account $account): bool
+    {
+        return CompanyDirector::query()->where('company_id', $account->company_id)->where('account_id', $account->id)->exists();
+    }
+
     /** A group in use in $company that accounts and groups may be added to. */
     private function groupForAccounts(Company $company, string $groupId, string $field = 'account_group_id'): AccountGroup
     {
@@ -248,6 +335,10 @@ final readonly class AccountService
 
         if (in_array($group->system_key, ChartOfAccounts::PARTY_GROUPS, true)) {
             throw FieldErrors::of($field, (string) __('Add customers and suppliers under Customers and suppliers. Each gets its own ledger.'));
+        }
+
+        if ($group->system_key === self::DIRECTORS_GROUP) {
+            throw FieldErrors::of($field, (string) __('Add directors on the Companies page: each gets their own account here.'));
         }
 
         return $group;

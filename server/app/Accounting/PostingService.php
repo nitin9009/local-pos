@@ -10,6 +10,7 @@ use App\Audit\RequestContext;
 use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
+use App\Models\CompanyDirector;
 use App\Models\Counter;
 use App\Models\CounterShift;
 use App\Models\Device;
@@ -836,10 +837,10 @@ final readonly class PostingService
      * Posts a pay-out or pay-in from a shift's drawer (ADR 0042 amendment,
      * S5-2), keyed by the move's UUID: the owner's drawings (Dr Owner's
      * drawings, Cr Cash), the owner's cash in (Dr Cash, Cr Owner's
-     * capital), or a petty expense (Dr $expenseAccountId, Cr Cash, at the
+     * capital), or a petty expense (Dr $accountId, Cr Cash, at the
      * amount paid: no input tax is claimed). For a company whose owners are
-     * directors, the owner's moves post to the Directors' loan account
-     * (OwnerCash, S7b-3b). Numbered in the company's CP (out) or CR (in)
+     * directors, the owner's moves post to the director's own loan account,
+     * $accountId (OwnerCash; ADR 0044 D2), which must be a director's. Numbered in the company's CP (out) or CR (in)
      * series, dated $documentDate (today unless a counter app recorded the
      * move on another day); a locked day posts on the first open day,
      * reported late. Called in the transaction that records the move, by
@@ -852,7 +853,7 @@ final readonly class PostingService
      *
      * @throws AuthorizationException|FieldErrors with a translated reason
      */
-    public function postShiftCashMove(CounterShift $shift, string $moveId, string $reason, int $amountPaise, ?string $expenseAccountId, string $narration, User|Device $by, ?string $documentDate = null, array $flags = []): Voucher
+    public function postShiftCashMove(CounterShift $shift, string $moveId, string $reason, int $amountPaise, ?string $accountId, string $narration, User|Device $by, ?string $documentDate = null, array $flags = []): Voucher
     {
         if ($this->db->connection()->transactionLevel() === 0) {
             throw new LogicException('A pay-out is posted inside the transaction that records it.');
@@ -872,7 +873,7 @@ final readonly class PostingService
         $user = $by instanceof User ? $by : null;
         $actor = $by instanceof User ? Actor::user($by->id) : Actor::device($by->id);
 
-        $result = $this->db->connection()->transaction(function () use ($shift, $moveId, $reason, $amountPaise, $expenseAccountId, $narration, $user, $actor, $company, $documentDate, $flags): Voucher|PostingConflict {
+        $result = $this->db->connection()->transaction(function () use ($shift, $moveId, $reason, $amountPaise, $accountId, $narration, $user, $actor, $company, $documentDate, $flags): Voucher|PostingConflict {
             $locked = $this->shareLock($company);
             $existing = $this->existing($locked, 'shift_cash_move', $moveId, 'post');
 
@@ -880,10 +881,16 @@ final readonly class PostingService
                 return $existing;
             }
 
-            $other = match ($reason) {
-                'owner_drawings', 'owner_capital' => Account::query()->where('company_id', $locked->id)->where('system_key', $this->ownerCash->accountKey($locked, $reason))->first(),
-                default => Account::query()->where('company_id', $locked->id)->find($expenseAccountId),
-            };
+            $owner = in_array($reason, ['owner_drawings', 'owner_capital'], true);
+
+            if ($owner && $this->ownerCash->byDirectors($locked)
+                && ($accountId === null || ! CompanyDirector::query()->where('company_id', $locked->id)->where('account_id', $accountId)->exists())) {
+                throw FieldErrors::of('director_id', (string) __('Choose the director whose loan this is.'));
+            }
+
+            $other = $owner && ! $this->ownerCash->byDirectors($locked)
+                ? Account::query()->where('company_id', $locked->id)->where('system_key', $this->ownerCash->accountKey($reason))->first()
+                : Account::query()->where('company_id', $locked->id)->find($accountId);
 
             if (! $other instanceof Account || $other->archived_at !== null) {
                 throw FieldErrors::of('reason', $other instanceof Account

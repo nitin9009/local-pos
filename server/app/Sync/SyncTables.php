@@ -74,12 +74,17 @@ final class SyncTables
             'customer_group_id' => 's', 'phone' => 's', 'credit_limit_paise' => 'i', 'credit_days' => 'i',
             'anonymised_at' => 't', 'archived_at' => 't',
         ]],
+        // A company's directors, for the owner's cash (ADR 0044 D3): never the DIN.
+        'company_directors' => ['table' => 'company_directors', 'columns' => [
+            'company_id' => 's', 'name' => 's', 'archived_at' => 't',
+        ]],
     ];
 
     /** Rows are archived, never deleted: guard_delete refuses a delete. */
     public const ARCHIVE_ONLY = [
         'units', 'unit_conversions', 'tax_rates', 'tax_rate_versions', 'item_categories', 'brands', 'items',
         'item_variants', 'item_packs', 'item_barcodes', 'price_lists', 'price_list_prices', 'customer_groups', 'parties',
+        'company_directors',
     ];
 
     /**

@@ -62,7 +62,7 @@ function flagLabel(flag: string, day: string, t: Translate): string {
             });
         case 'director_loan_debit':
             return t(
-                'Directors’ loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: :act)',
+                'Director’s loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: :act)',
                 { act: citeIncomeTax('deemed_dividend', day, t) },
             );
         case 'account_not_chosen':

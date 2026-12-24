@@ -133,6 +133,8 @@ class PrivilegeGuard
         // Customers and suppliers: archived or anonymised, never deleted (ADR 0029).
         'customer_groups' => ['SELECT', 'INSERT', 'UPDATE'],
         'parties' => ['SELECT', 'INSERT', 'UPDATE'],
+        // A company's directors: archived, never deleted (ADR 0044 D2).
+        'company_directors' => ['SELECT', 'INSERT', 'UPDATE'],
         // Price lists and their prices: archived, never deleted (ADR 0030).
         'price_lists' => ['SELECT', 'INSERT', 'UPDATE'],
         'price_list_prices' => ['SELECT', 'INSERT', 'UPDATE'],

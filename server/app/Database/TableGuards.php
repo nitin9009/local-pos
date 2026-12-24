@@ -116,6 +116,8 @@ final class TableGuards
         'device_shift_settlements',
         'shift_cash_move_holds',
         'shift_cash_move_decisions',
+        // A company's directors (ADR 0044 D2): archived, never deleted.
+        'company_directors',
     ];
 
     /**

@@ -22,6 +22,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $hold_id
  * @property string $decision one of DECISIONS
  * @property string|null $account_id
+ * @property string|null $director_id the director an Admin chose (ADR 0044 D3)
  * @property string|null $voucher_id
  * @property string|null $reason
  * @property string|null $decided_by

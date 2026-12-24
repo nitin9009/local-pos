@@ -654,6 +654,10 @@ export function PayForm({
     const [accountId, setAccountId] = useState<string>(
         options.accounts.length === 1 ? (options.accounts[0]?.id ?? '') : '',
     );
+    const directors = options.directors ?? [];
+    const [directorId, setDirectorId] = useState<string>(
+        directors.length === 1 ? (directors[0]?.id ?? '') : '',
+    );
     const [amountText, setAmountText] = useState('');
     const [note, setNote] = useState('');
     const [acknowledged, setAcknowledged] = useState(false);
@@ -664,52 +668,92 @@ export function PayForm({
     const byDirectors = options.by_directors === true;
     const warnExpense =
         petty && typeof typed === 'number' && typed > options.warn_above_paise;
-    // A director's cash is a loan (S7b-3b): taken in cash, repaid in
-    // cash, and the Directors' loan account in debit. Warned, never
-    // refused. The server says the same; its answer is shown if this
-    // page's balance was out of date. The sections cited follow today's
-    // date (ADR 0044 D1).
+    // A director's cash is that director's loan (ADR 0044 D3, D4): taken
+    // in cash with what is already owed, repaid in cash while ₹20,000 or
+    // more is owed, and their account left in debit, on their balance
+    // today. Warned, never refused; while the shared account isn't split,
+    // each warning says the check may be too low (D6). The server says
+    // the same; its answer is shown if this page's balances were out of
+    // date. The sections cited follow today's date (D1).
     const day = options.today ?? indiaToday();
     const loanLimit = options.loan_warn_from_paise ?? LOAN_CASH_LIMIT_PAISE;
     const amount = typeof typed === 'number' ? typed : 0;
-    const debit =
+    const owner =
         byDirectors &&
-        reason === 'owner_drawings' &&
-        typeof options.loan_balance_paise === 'number'
-            ? amount - options.loan_balance_paise
+        (reason === 'owner_drawings' || reason === 'owner_capital');
+    const director = owner
+        ? directors.find((each) => each.id === directorId)
+        : undefined;
+    const owed =
+        director === undefined
+            ? 0
+            : (options.loan_balances_paise?.[director.id] ?? 0);
+    const takenTotal = Math.max(owed, 0) + amount;
+    const debit =
+        director !== undefined && reason === 'owner_drawings'
+            ? amount - owed
             : 0;
+    const sharedNote =
+        (options.shared_loan_paise ?? 0) !== 0
+            ? t(
+                  'The shared Directors’ loan account still holds ₹:amount not yet split by director, so this check may be too low.',
+                  {
+                      amount: `${formatRupees(Math.abs(options.shared_loan_paise ?? 0))} ${(options.shared_loan_paise ?? 0) < 0 ? t('Dr') : t('Cr')}`,
+                  },
+              )
+            : null;
     const warnings = [
         warnExpense &&
             t(
                 'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense under :act.',
                 { act: citeIncomeTax('cash_expense', day, t) },
             ),
-        byDirectors &&
+        director !== undefined &&
             reason === 'owner_capital' &&
-            amount >= loanLimit &&
-            t(
-                'A loan of ₹20,000 or more isn’t to be taken in cash under :act: take it by bank transfer or cheque.',
-                { act: citeIncomeTax('loan_taken_in_cash', day, t) },
-            ),
-        byDirectors &&
+            takenTotal >= loanLimit &&
+            (owed > 0
+                ? t(
+                      'With the ₹:owed the company already owes :director, this comes to ₹:total. A loan of ₹20,000 or more, counting what is already owed, isn’t to be taken in cash under :act: take it by bank transfer or cheque.',
+                      {
+                          owed: formatRupees(owed),
+                          director: director.name,
+                          total: formatRupees(takenTotal),
+                          act: citeIncomeTax('loan_taken_in_cash', day, t),
+                      },
+                  )
+                : t(
+                      'A loan of ₹20,000 or more isn’t to be taken in cash under :act: take it by bank transfer or cheque.',
+                      { act: citeIncomeTax('loan_taken_in_cash', day, t) },
+                  )),
+        director !== undefined &&
             reason === 'owner_drawings' &&
-            amount >= loanLimit &&
+            amount > 0 &&
+            owed >= loanLimit &&
             t(
-                'Repaying a loan or deposit of ₹20,000 or more in cash goes against :act. The penalty under :penalty equals the amount: repay it by bank transfer or cheque.',
+                'The company owes :director ₹:owed. Repaying loans or deposits of ₹20,000 or more in cash goes against :act, and the penalty under :penalty equals the amount repaid: repay it by bank transfer or cheque.',
                 {
+                    director: director.name,
+                    owed: formatRupees(owed),
                     act: citeIncomeTax('loan_repaid_in_cash', day, t),
                     penalty: citeIncomeTax('penalty_loan_repaid', day, t),
                 },
             ),
-        debit > 0 &&
+        director !== undefined &&
+            debit > 0 &&
             t(
-                'This leaves the Directors’ loan account in debit by ₹:amount, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (:act).',
+                'This leaves :director’s loan account in debit by ₹:amount: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (:act).',
                 {
+                    director: director.name,
                     amount: formatRupees(debit),
                     act: citeIncomeTax('deemed_dividend', day, t),
                 },
             ),
     ].filter((warning): warning is string => typeof warning === 'string');
+    const loanWarned =
+        director !== undefined &&
+        warnings.length > (warnExpense ? 1 : 0) &&
+        sharedNote !== null;
+    const shown = loanWarned ? [...warnings, sharedNote] : warnings;
     const warn = warnings.length > 0 || errors.acknowledge !== undefined;
     const labels: Record<string, string> = {
         petty_expense: t('Petty expense'),
@@ -727,10 +771,10 @@ export function PayForm({
                   'Out of the drawer, posted to the expense account.',
               ),
               owner_drawings: t(
-                  'Out of the drawer, posted to the Directors’ loan account.',
+                  'Out of the drawer, posted to the director’s own loan account.',
               ),
               owner_capital: t(
-                  'Into the drawer, posted to the Directors’ loan account.',
+                  'Into the drawer, posted to the director’s own loan account.',
               ),
           }
         : {
@@ -745,6 +789,7 @@ export function PayForm({
     const order = [
         'reason',
         'account_id',
+        'director_id',
         'amount_paise',
         'note',
         'acknowledge',
@@ -767,6 +812,18 @@ export function PayForm({
                     : t('Choose one of the petty expense accounts.');
         }
 
+        if (owner && directors.length === 0) {
+            found.director_id = options.may_add_directors
+                ? t(
+                      'No director is recorded for this company yet. Add one on the Companies page, under this company’s directors.',
+                  )
+                : t(
+                      'No director is recorded for this company yet. Ask an Admin to add one on the Companies page.',
+                  );
+        } else if (owner && director === undefined) {
+            found.director_id = t('Choose the director whose loan this is.');
+        }
+
         if (typed === undefined || typed === null || typed < 1) {
             found.amount_paise = t('Type an amount above nil.');
         }
@@ -776,7 +833,7 @@ export function PayForm({
         }
 
         if (warnings.length > 0 && !acknowledged) {
-            found.acknowledge = warnings.join(' ');
+            found.acknowledge = shown.join(' ');
         }
 
         if (Object.keys(found).length > 0) {
@@ -799,6 +856,7 @@ export function PayForm({
                     amount_paise: typed as number,
                     note: note.trim(),
                     account_id: petty ? accountId : null,
+                    director_id: owner ? directorId : null,
                     acknowledge: acknowledged,
                 }),
             );
@@ -900,6 +958,72 @@ export function PayForm({
                     )}
                 </div>
             )}
+            {owner && (
+                <div className="flex max-w-md flex-col gap-1">
+                    {directors.length === 0 ? (
+                        <p className="text-sm font-medium">{t('Director')}</p>
+                    ) : (
+                        <label
+                            htmlFor={`${ids}-director_id`}
+                            className="text-sm font-medium"
+                        >
+                            {t('Director')}
+                        </label>
+                    )}
+                    {directors.length === 0 ? (
+                        <p
+                            id={`${ids}-director_id-error`}
+                            className="text-sm"
+                            data-field="director_id"
+                        >
+                            {options.may_add_directors ? (
+                                <>
+                                    {t(
+                                        'No director is recorded for this company yet.',
+                                    )}{' '}
+                                    <a
+                                        href={options.directors_url}
+                                        className="underline underline-offset-4"
+                                    >
+                                        {t('Add one on the Companies page')}
+                                    </a>
+                                </>
+                            ) : (
+                                t(
+                                    'No director is recorded for this company yet. Ask an Admin to add one on the Companies page.',
+                                )
+                            )}
+                        </p>
+                    ) : (
+                        <>
+                            <select
+                                id={`${ids}-director_id`}
+                                className={field}
+                                value={directorId}
+                                aria-invalid={errors.director_id !== undefined}
+                                aria-describedby={describedBy('director_id')}
+                                onChange={(event) => {
+                                    setDirectorId(event.target.value);
+                                    setAcknowledged(false);
+                                }}
+                            >
+                                <option value="">
+                                    {t('Choose the director')}
+                                </option>
+                                {directors.map((each) => (
+                                    <option key={each.id} value={each.id}>
+                                        {each.name}
+                                    </option>
+                                ))}
+                            </select>
+                            <FieldError
+                                id={`${ids}-director_id-error`}
+                                text={errors.director_id}
+                            />
+                        </>
+                    )}
+                </div>
+            )}
             <div className="flex flex-wrap items-start gap-3">
                 <div className="flex flex-col gap-1">
                     <label
@@ -953,7 +1077,7 @@ export function PayForm({
                         id={`${ids}-warning`}
                         className="flex flex-col gap-1 text-sm font-medium"
                     >
-                        {warnings.map((warning) => (
+                        {shown.map((warning) => (
                             <p key={warning}>{warning}</p>
                         ))}
                     </div>

@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Counter;
 
+use App\Business\CompanyDirectors;
 use App\Models\Account;
 use App\Models\Branch;
+use App\Models\Company;
+use App\Models\CompanyDirector;
 use App\Models\Counter;
 use App\Models\CounterShift;
 use App\Models\DeviceShiftSettlement;
@@ -38,6 +41,7 @@ final readonly class ShiftState
         private PettyExpenseAccounts $expenseAccounts,
         private DeviceShiftSettling $settling,
         private OwnerCash $ownerCash,
+        private CompanyDirectors $directors,
     ) {}
 
     /** @return array<string, mixed> */
@@ -57,7 +61,7 @@ final readonly class ShiftState
             'today' => TaxRates::today()->toDateString(),
             'open' => $open === null ? null : $this->open($user, $open, $blind, $reasons),
             'awaiting' => $mayApprove ? $this->awaiting($user, $counter->branch, $counter) : [],
-            'pay' => $this->pay($counter, $reasons),
+            'pay' => $this->pay($user, $counter, $reasons),
         ];
     }
 
@@ -153,12 +157,14 @@ final readonly class ShiftState
      * petty expense accounts.
      *
      * @param  list<string>  $reasons
-     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int, by_directors: bool, loan_warn_from_paise: int, loan_balance_paise: int|null, today: string}
+     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int, by_directors: bool, loan_warn_from_paise: int, directors: list<array{id: string, name: string}>, loan_balances_paise: array<string, int>, shared_loan_paise: int, may_add_directors: bool, directors_url: string, today: string}
      */
-    private function pay(Counter $counter, array $reasons): array
+    private function pay(User $user, Counter $counter, array $reasons): array
     {
         $company = $counter->branch->company ?? throw new \LogicException('A branch belongs to a company.');
         $byDirectors = $this->ownerCash->byDirectors($company);
+        $today = TaxRates::today()->toDateString();
+        $owner = $byDirectors && array_intersect([ShiftCashReasons::OWNER_DRAWINGS, ShiftCashReasons::OWNER_CAPITAL], $reasons) !== [];
 
         $accounts = in_array(ShiftCashReasons::PETTY_EXPENSE, $reasons, true)
             ? $this->expenseAccounts->chosen($counter->branch->company ?? throw new \LogicException('A branch belongs to a company.'))
@@ -171,12 +177,12 @@ final readonly class ShiftState
             // A company's owners are directors: their cash is a loan (S7b-3b).
             'by_directors' => $byDirectors,
             'loan_warn_from_paise' => OwnerCash::LOAN_CASH_LIMIT_PAISE,
-            // What the company owes its directors today, only to those who may record their cash out.
-            'loan_balance_paise' => $byDirectors && in_array(ShiftCashReasons::OWNER_DRAWINGS, $reasons, true)
-                ? $this->ownerCash->loanBalance($company, TaxRates::today()->toDateString())
-                : null,
+            // ADR 0044 D3, D4, D6: the directors to name, what the company owes
+            // each today, and the shared account's leftover, only to those who
+            // may record a director's cash.
+            ...$this->directorOptions($user, $company, $owner, $today),
             // The shop's day: the Income-tax Act a warning cites (ADR 0044 D1).
-            'today' => TaxRates::today()->toDateString(),
+            'today' => $today,
         ];
     }
 
@@ -208,19 +214,34 @@ final readonly class ShiftState
     }
 
     /**
-     * What the branch's company owes its directors today, for the second
-     * tick on a cash out that would leave it in debit (S7b-3b). Null
-     * unless its owners are directors and $user may record their cash.
+     * The branch's directors for the Shifts page's pay form (ADR 0044 D3,
+     * D4, D6), when its company's owners are directors and $user may
+     * record their cash there; empty otherwise.
+     *
+     * @return array{directors: list<array{id: string, name: string}>, loan_balances_paise: array<string, int>, shared_loan_paise: int, may_add_directors: bool, directors_url: string}
      */
-    public function loanBalance(User $user, Branch $branch): ?int
+    public function directorsAt(User $user, Branch $branch): array
     {
         $company = $branch->company ?? throw new \LogicException('A branch belongs to a company.');
+        $owner = $this->ownerCash->byDirectors($company) && Gate::forUser($user)->allows(ShiftCashReasons::POSTED[ShiftCashReasons::OWNER_DRAWINGS][1], $branch);
 
-        if (! $this->ownerCash->byDirectors($company) || ! Gate::forUser($user)->allows(ShiftCashReasons::POSTED[ShiftCashReasons::OWNER_DRAWINGS][1], $branch)) {
-            return null;
-        }
+        return $this->directorOptions($user, $company, $owner, TaxRates::today()->toDateString());
+    }
 
-        return $this->ownerCash->loanBalance($company, TaxRates::today()->toDateString());
+    /**
+     * @return array{directors: list<array{id: string, name: string}>, loan_balances_paise: array<string, int>, shared_loan_paise: int, may_add_directors: bool, directors_url: string}
+     */
+    private function directorOptions(User $user, Company $company, bool $owner, string $today): array
+    {
+        $directors = $owner ? $this->directors->of($company) : collect();
+
+        return [
+            'directors' => array_values($directors->map(fn (CompanyDirector $director): array => ['id' => $director->id, 'name' => $director->name])->all()),
+            'loan_balances_paise' => $owner ? $this->ownerCash->owedToEach($company, $directors, $today) : [],
+            'shared_loan_paise' => $owner ? $this->ownerCash->sharedBalance($company, $today) : 0,
+            'may_add_directors' => $owner && $this->directors->mayManage($user, $company),
+            'directors_url' => route('companies.index').'#directors-'.$company->id,
+        ];
     }
 
     /**

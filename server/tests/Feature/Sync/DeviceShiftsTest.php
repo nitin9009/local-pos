@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Accounting\FinancialYears;
+use App\Accounting\PostingService;
+use App\Business\CompanyDirectors;
 use App\Business\CompanyService;
 use App\Devices\CounterService;
 use App\Items\ItemService;
@@ -497,7 +499,8 @@ function dshLines(object $test, string $voucherId): array
 {
     return dshIn($test, function () use ($voucherId): array {
         $lines = VoucherLine::query()->where('voucher_id', $voucherId)->orderBy('line_no')->get();
-        $keys = Account::query()->whereIn('id', $lines->pluck('account_id'))->pluck('system_key', 'id');
+        // A built-in account by its key; a director's, by its name.
+        $keys = Account::query()->whereIn('id', $lines->pluck('account_id'))->get()->mapWithKeys(fn (Account $account): array => [$account->id => $account->system_key ?? $account->name]);
 
         return array_values($lines->map(fn (VoucherLine $line): array => [(string) $keys[$line->account_id], $line->debit_paise, $line->credit_paise])->all());
     });
@@ -543,26 +546,85 @@ it('posts a counter app’s pay-outs and pay-ins by the device, dated the day re
     });
 });
 
-it('posts a company director’s cash to the Directors’ loan account, flagging s.269SS, s.269T and the account left in debit, as on the move’s day', function () {
-    dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
-    $capital = dshMove($this, 'owner_capital', 2_000_000);
-    $drawings = dshMove($this, 'owner_drawings', 50_000);
-    // Owed ₹19,500 by then: ₹25,000 out is s.269T and leaves the account ₹5,500 in debit.
-    $repaid = dshMove($this, 'owner_drawings', 2_500_000);
+it('posts a company director’s cash to that director’s loan account, flagged by what was owed to them on the move’s day (S7b-3c)', function () {
+    $director = dshIn($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', null);
+    });
+    $named = ['director_id' => $director->id];
+    $capital = dshMove($this, 'owner_capital', 2_000_000, $named);
+    // Owed ₹20,000: even ₹500 out repays a loan of ₹20,000 or more in cash.
+    $drawings = dshMove($this, 'owner_drawings', 50_000, $named);
+    // Owed ₹19,500 by then: ₹25,000 out leaves his account ₹5,500 in debit, and nothing else.
+    $repaid = dshMove($this, 'owner_drawings', 2_500_000, $named);
 
     expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $capital], ['cash_move', $drawings], ['cash_move', $repaid]])))->toBe(array_fill(0, 4, 'stored'));
 
     $vouchers = dshIn($this, fn () => Voucher::query()->where('source_type', 'shift_cash_move')->get()->keyBy('source_id'));
     $debit = dshIn($this, fn () => VoucherFlag::query()->where('flag', 'director_loan_debit')->sole());
 
-    expect(dshLines($this, $vouchers[$capital['move_id']]->id))->toBe([['cash', 2_000_000, 0], ['directors_loan', 0, 2_000_000]])
-        ->and(dshLines($this, $vouchers[$drawings['move_id']]->id))->toBe([['directors_loan', 50_000, 0], ['cash', 0, 50_000]])
+    expect(dshLines($this, $vouchers[$capital['move_id']]->id))->toBe([['cash', 2_000_000, 0], ['Vikram Rao', 0, 2_000_000]])
+        ->and(dshLines($this, $vouchers[$drawings['move_id']]->id))->toBe([['Vikram Rao', 50_000, 0], ['cash', 0, 50_000]])
         ->and(dshFlags($this, $vouchers[$capital['move_id']]->id))->toBe(['cash_loan_limit', 'without_right'])
-        ->and(dshFlags($this, $vouchers[$drawings['move_id']]->id))->toBe(['without_right'])
-        ->and(dshFlags($this, $vouchers[$repaid['move_id']]->id))->toBe(['cash_repayment_limit', 'director_loan_debit', 'without_right'])
+        ->and(dshFlags($this, $vouchers[$drawings['move_id']]->id))->toBe(['cash_repayment_limit', 'without_right'])
+        ->and(dshFlags($this, $vouchers[$repaid['move_id']]->id))->toBe(['director_loan_debit', 'without_right'])
         ->and($debit->only(['voucher_id', 'amount_paise']))->toBe(['voucher_id' => $vouchers[$repaid['move_id']]->id, 'amount_paise' => 550_000])
-        ->and($vouchers[$capital['move_id']]->narration)->toStartWith('Director’s loan: cash in from the drawer at Counter 1');
+        ->and($vouchers[$capital['move_id']]->narration)->toStartWith('Director’s loan: cash in from the drawer at Counter 1')
+        ->and(dshIn($this, fn () => ShiftCashMove::query()->whereKey($capital['move_id'])->sole()->director_id))->toBe($director->id)
+        ->and(dshIn($this, fn () => PostingService::balanceOf(Account::query()->where('system_key', 'directors_loan')->where('company_id', $this->company->id)->sole())))->toBe(0);
 });
+
+it('holds a director’s cash that names no director or one not in use, and an Admin posts it on the director chosen, with that director’s checks', function () {
+    $director = dshIn($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', null);
+    });
+    $capital = dshMove($this, 'owner_capital', 500_000, ['director_id' => $director->id]);
+    $unnamed = dshMove($this, 'owner_drawings', 800_000, ['note' => 'For home']);
+    $unknown = dshMove($this, 'owner_drawings', 100_000, ['director_id' => (string) Str::uuid7(), 'note' => 'Petrol']);
+
+    expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $capital], ['cash_move', $unnamed], ['cash_move', $unknown]])))->toBe(array_fill(0, 4, 'stored'));
+
+    $holds = dshIn($this, fn () => ShiftCashMoveHold::query()->get()->keyBy('move_id'));
+
+    expect($holds->map(fn (ShiftCashMoveHold $hold): string => $hold->reason)->all())->toEqual([
+        $unnamed['move_id'] => 'director_not_named', $unknown['move_id'] => 'unknown_director',
+    ])
+        ->and($holds[$unknown['move_id']]->recorded_director_id)->toBe($unknown['director_id'])
+        ->and(dshIn($this, fn () => ShiftCashMove::query()->whereKey($unknown['move_id'])->sole()->director_id))->toBeNull();
+
+    // Owed ₹5,000 on the day: ₹8,000 out would leave his account ₹3,000 in debit.
+    $this->actingAs($this->owner)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('heldPayOuts', 2)
+        ->where('heldPayOuts.0.by_directors', true)
+        ->where('heldPayOuts.0.reason', 'director_not_named')
+        ->where('heldPayOuts.0.director_id', null)
+        ->where('heldPayOuts.0.shared_note', null)
+        ->where('heldPayOuts.0.directors', [[
+            'id' => $director->id,
+            'name' => 'Vikram Rao',
+            'warnings' => ['This leaves Vikram Rao’s loan account in debit by ₹3,000: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).'],
+        ]]));
+
+    $decide = fn (string $moveId, array $body) => $this->actingAs($this->owner)->post(route('devices.pay-outs.decide', $holds[$moveId]->id), $body);
+
+    $decide($unknown['move_id'], ['decision' => 'as_recorded', 'reason' => 'Vikram took it'])->assertSessionHasErrors(['director_id' => 'Choose the director whose loan this is.']);
+    $decide($unnamed['move_id'], ['decision' => 'as_recorded', 'director_id' => $director->id, 'reason' => 'Vikram took it home'])->assertSessionHasNoErrors();
+    // Owed −₹3,000 now: ₹1,000 more leaves ₹4,000 in debit.
+    $decide($unknown['move_id'], ['decision' => 'as_recorded', 'director_id' => $director->id, 'reason' => 'Vikram, petrol'])->assertSessionHasNoErrors();
+
+    $decisions = dshIn($this, fn () => ShiftCashMoveDecision::query()->get()->keyBy('hold_id'));
+    $voucherOf = fn (string $moveId): Voucher => dshIn($this, fn () => Voucher::query()->findOrFail($decisions[$holds[$moveId]->id]->voucher_id));
+
+    expect($decisions[$holds[$unnamed['move_id']]->id]->director_id)->toBe($director->id)
+        ->and(dshLines($this, $voucherOf($unnamed['move_id'])->id))->toBe([['Vikram Rao', 800_000, 0], ['cash', 0, 800_000]])
+        ->and(dshFlags($this, $voucherOf($unnamed['move_id'])->id))->toBe(['director_loan_debit', 'without_right'])
+        ->and(dshIn($this, fn () => VoucherFlag::query()->where('voucher_id', $voucherOf($unknown['move_id'])->id)->where('flag', 'director_loan_debit')->value('amount_paise')))->toBe(400_000)
+        ->and(dshIn($this, fn () => DB::table('audit_log')->where('action', 'shift.pay_decided')->count()))->toBe(2);
+});
+
 it('holds a petty expense to an account it may not post to, and an Admin posts it as recorded, to another account or to Cash short or over', function () {
     $stationery = dshAccount($this, 'stationery');
     $rent = dshAccount($this, 'rent');

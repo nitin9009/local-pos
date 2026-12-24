@@ -8,6 +8,7 @@ use App\Accounting\PostingService;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
 use App\Authorization\PermissionHolders;
+use App\Business\CompanyDirectors;
 use App\Counter\WebCounters;
 use App\Models\Branch;
 use App\Models\ClearedBill;
@@ -89,6 +90,7 @@ final readonly class CounterShifts
         private PettyExpenseAccounts $expenseAccounts,
         private DeviceShiftSettling $settling,
         private OwnerCash $ownerCash,
+        private CompanyDirectors $directors,
     ) {}
 
     /** Whether $user may open, take over, move cash in and close shifts at $counter. */
@@ -640,10 +642,13 @@ final readonly class CounterShifts
      * records it, at the counter or on the Shifts page; the holder sees who.
      * $id is the UUID the browser made: sent again, the same move comes
      * back. A petty expense above ₹10,000 needs $acknowledged (IncomeTaxSections::CASH_EXPENSE).
+     * A company's owner's cash names one of its directors, $directorId, and
+     * posts to that director's loan account (ADR 0044 D3); with no director
+     * recorded yet it is refused here, saying where to add one.
      *
      * @throws AuthorizationException|FieldErrors with translated reasons
      */
-    public function pay(User $user, CounterShift $shift, string $id, string $reason, int $amountPaise, string $note, ?string $accountId, bool $acknowledged): ShiftCashMove
+    public function pay(User $user, CounterShift $shift, string $id, string $reason, int $amountPaise, string $note, ?string $accountId, bool $acknowledged, ?string $directorId = null): ShiftCashMove
     {
         $counter = $shift->counter;
         $counter->loadMissing('branch.company');
@@ -684,19 +689,38 @@ final readonly class CounterShifts
             $accountId = null;
         }
 
-        // A director's cash (S7b-3b): a loan taken or repaid in cash, and the
-        // Directors' loan account in debit. Warned, with the second tick; never refused.
+        // A director's cash (ADR 0044 D3, D4): named, then a loan taken or
+        // repaid in cash, and that director's account in debit, on their
+        // balance today. Warned, with the second tick; never refused.
         $company = $counter->branch->company ?? throw new LogicException('A branch belongs to a company.');
-        $checks = $amountPaise < 1 ? [] : $this->ownerCash->checks($company, $reason, $amountPaise, TaxRates::today()->toDateString());
+        $director = null;
+
+        if ($reason !== ShiftCashReasons::PETTY_EXPENSE && $this->ownerCash->byDirectors($company)) {
+            if ($this->directors->of($company)->isEmpty()) {
+                $refusals->add('director_id', $this->directors->mayManage($user, $company)
+                    ? (string) __('No director is recorded for this company yet. Add one on the Companies page, under this company’s directors.')
+                    : (string) __('No director is recorded for this company yet. Ask an Admin to add one on the Companies page.'));
+            } else {
+                $director = $this->directors->inUse($company, $directorId);
+
+                if ($director === null) {
+                    $refusals->add('director_id', (string) __('Choose the director whose loan this is.'));
+                }
+            }
+        }
+
+        $today = TaxRates::today()->toDateString();
+        $checks = $amountPaise < 1 ? [] : $this->ownerCash->checks($company, $reason, $amountPaise, $today, $director);
 
         if ($checks !== [] && ! $acknowledged) {
-            $refusals->add('acknowledge', implode(' ', array_column($checks, 'warning')));
+            $shared = OwnerCash::sharedNote($this->ownerCash->sharedBalance($company, $today));
+            $refusals->add('acknowledge', implode(' ', [...array_column($checks, 'warning'), ...($shared === null ? [] : [$shared])]));
         }
 
         $refusals->throwIfAny();
         [$direction] = ShiftCashReasons::POSTED[$reason];
 
-        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $company, $id, $reason, $direction, $amountPaise, $note, $accountId, $acknowledged, $checks): ShiftCashMove {
+        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $company, $id, $reason, $direction, $amountPaise, $note, $accountId, $acknowledged, $checks, $director): ShiftCashMove {
             $this->lock($counter);
             $same = ShiftCashMove::query()->find($id);
 
@@ -713,7 +737,7 @@ final readonly class CounterShifts
                 'counter' => $counter->name,
                 'note' => $note,
             ]);
-            $voucher = $this->posting->postShiftCashMove($shift, $id, ShiftCashReasons::posted($reason), $amountPaise, $accountId, $narration, $user, null, array_map(fn (array $check): int => $check['paise'], $checks));
+            $voucher = $this->posting->postShiftCashMove($shift, $id, ShiftCashReasons::posted($reason), $amountPaise, $director->account_id ?? $accountId, $narration, $user, null, array_map(fn (array $check): int => $check['paise'], $checks));
 
             $move = (new ShiftCashMove)->forceFill([
                 'id' => $id,
@@ -724,6 +748,7 @@ final readonly class CounterShifts
                 'note' => $note,
                 'corrects_id' => null,
                 'account_id' => $accountId,
+                'director_id' => $director?->id,
                 'voucher_id' => $voucher->id,
                 'created_by' => $user->id,
                 'moved_at' => CarbonImmutable::now(),
@@ -738,6 +763,7 @@ final readonly class CounterShifts
                 'amount_paise' => $amountPaise,
                 'note' => $note,
                 'account_id' => $accountId,
+                'director_id' => $director?->id,
                 'voucher' => $voucher->number,
                 'cash_expense_acknowledged' => $reason === ShiftCashReasons::PETTY_EXPENSE && $amountPaise > self::CASH_EXPENSE_WARNING_PAISE ? $acknowledged : null,
                 'owner_cash_warnings' => $checks === [] ? null : array_keys($checks),

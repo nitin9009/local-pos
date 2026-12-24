@@ -27,6 +27,7 @@ import {
     reject as rejectBill,
 } from '@/routes/devices/bills';
 import { decide as decidePayOut } from '@/routes/devices/pay-outs';
+import { index as companiesIndex } from '@/routes/companies';
 import { index as billsIndex } from '@/routes/bills';
 import {
     archive as archiveCounter,
@@ -166,6 +167,12 @@ type HeldPayOut = {
     by_directors: boolean;
     /** The company's petty expense accounts. */
     accounts: { id: string; name: string }[];
+    /** The director the counter named, when it is one in use (ADR 0044 D3). */
+    director_id: string | null;
+    /** A company's owner's cash: each director the Admin may choose, with the checks on their balance as on the move's day (D6). */
+    directors: { id: string; name: string; warnings: string[] }[];
+    /** While the shared Directors' loan account isn't split: the line each warning adds. */
+    shared_note: string | null;
 };
 
 type Props = {
@@ -1014,6 +1021,23 @@ function HeldPayOutItem({ payOut }: { payOut: HeldPayOut }) {
     const { t, locale } = useTrans();
     const petty = payOut.what === 'petty_expense';
     const [decision, setDecision] = useState(petty ? '' : 'as_recorded');
+    const ownerOfCompany = !petty && payOut.by_directors;
+    const [directorId, setDirectorId] = useState(
+        payOut.director_id ??
+            (payOut.directors.length === 1
+                ? (payOut.directors[0]?.id ?? '')
+                : ''),
+    );
+    const chosen = payOut.directors.find(
+        (director) => director.id === directorId,
+    );
+    const directorWarnings =
+        chosen === undefined || chosen.warnings.length === 0
+            ? []
+            : [
+                  ...chosen.warnings,
+                  ...(payOut.shared_note === null ? [] : [payOut.shared_note]),
+              ];
     const id = `pay-out-${payOut.id}`;
     const what = moveReasonLabel(
         payOut.what,
@@ -1122,6 +1146,85 @@ function HeldPayOutItem({ payOut }: { payOut: HeldPayOut }) {
                                     message={errors.decision}
                                 />
                             </fieldset>
+                            {ownerOfCompany && (
+                                <div className="grid gap-1">
+                                    <Label htmlFor={`${id}-director`}>
+                                        {t('Director')}
+                                    </Label>
+                                    {payOut.directors.length === 0 ? (
+                                        <p className="text-sm text-muted-foreground">
+                                            {t(
+                                                'No director is recorded for this company yet.',
+                                            )}{' '}
+                                            <Link
+                                                href={companiesIndex()}
+                                                className="underline underline-offset-4"
+                                            >
+                                                {t(
+                                                    'Add one on the Companies page',
+                                                )}
+                                            </Link>
+                                        </p>
+                                    ) : (
+                                        <select
+                                            id={`${id}-director`}
+                                            name="director_id"
+                                            className={selectClass}
+                                            value={directorId}
+                                            onChange={(event) =>
+                                                setDirectorId(
+                                                    event.target.value,
+                                                )
+                                            }
+                                            aria-invalid={
+                                                errors.director_id !== undefined
+                                            }
+                                            aria-describedby={cnIds(
+                                                errors.director_id
+                                                    ? `${id}-director-error`
+                                                    : undefined,
+                                                directorWarnings.length > 0
+                                                    ? `${id}-director-warnings`
+                                                    : undefined,
+                                            )}
+                                        >
+                                            <option value="">
+                                                {t('Choose the director')}
+                                            </option>
+                                            {payOut.directors.map(
+                                                (director) => (
+                                                    <option
+                                                        key={director.id}
+                                                        value={director.id}
+                                                    >
+                                                        {director.name}
+                                                    </option>
+                                                ),
+                                            )}
+                                        </select>
+                                    )}
+                                    <InputError
+                                        id={`${id}-director-error`}
+                                        message={errors.director_id}
+                                    />
+                                    {directorWarnings.length > 0 && (
+                                        <div
+                                            id={`${id}-director-warnings`}
+                                            role="status"
+                                            className="grid gap-1 rounded-md border border-warning-foreground/40 bg-warning p-3 text-sm text-warning-foreground"
+                                        >
+                                            <p className="font-medium">
+                                                {t(
+                                                    'Posted on this director’s balance as on the day it was recorded, it is flagged:',
+                                                )}
+                                            </p>
+                                            {directorWarnings.map((warning) => (
+                                                <p key={warning}>{warning}</p>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             {decision === 'other_account' && (
                                 <div className="grid gap-1">
                                     <Label htmlFor={`${id}-account`}>
@@ -1205,6 +1308,13 @@ function HeldPayOutItem({ payOut }: { payOut: HeldPayOut }) {
     );
 }
 
+/** Space-separated IDs for aria-describedby, or undefined when none. */
+function cnIds(...ids: (string | undefined)[]): string | undefined {
+    const shown = ids.filter((each): each is string => each !== undefined);
+
+    return shown.length === 0 ? undefined : shown.join(' ');
+}
+
 function payOutHoldReason(
     reason: string,
     t: ReturnType<typeof useTrans>['t'],
@@ -1218,6 +1328,10 @@ function payOutHoldReason(
             return t('Account archived');
         case 'no_open_year':
             return t('No financial year for its date');
+        case 'director_not_named':
+            return t('No director named');
+        case 'unknown_director':
+            return t('Director not on the server');
         default:
             return t('Couldn’t be posted');
     }

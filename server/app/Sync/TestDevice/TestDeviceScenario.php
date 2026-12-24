@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Sync\TestDevice;
 
 use App\Models\Account;
+use App\Models\CompanyDirector;
 use App\Models\Counter;
 use App\Models\DeviceBill;
 use App\Models\FinancialYear;
@@ -732,6 +733,8 @@ final readonly class TestDeviceScenario
                 'amount_paise' => $amount,
                 // A petty expense names its account (S7b-3b): by ID, or here by its name.
                 'account_id' => $reason === 'petty_expense' ? $this->expenseAccount($counter, $entry) : null,
+                // A company's owner's cash names its director (ADR 0044 D3): by ID, or here by name; left out, it is held.
+                'director_id' => in_array($reason, ['owner_drawings', 'owner_capital'], true) ? $this->director($counter, $entry) : null,
                 'note' => isset($entry['note']) ? (string) $entry['note'] : null,
                 'corrects_id' => $correctsId,
                 'membership_id' => $shift['cashier'],
@@ -774,6 +777,32 @@ final readonly class TestDeviceScenario
         $shift = null;
 
         return $data;
+    }
+
+    /**
+     * A director's cash names its director: director_id as given (any
+     * UUID, to test one the server doesn't know), else the company's
+     * director in use named `director`; neither, and none is sent.
+     *
+     * @param  array<array-key, mixed>  $entry
+     */
+    private function director(Counter $counter, array $entry): ?string
+    {
+        if (isset($entry['director_id'])) {
+            return (string) $entry['director_id'];
+        }
+
+        $name = mb_strtolower(trim((string) ($entry['director'] ?? '')));
+
+        if ($name === '') {
+            return null;
+        }
+
+        $counter->loadMissing('branch');
+        $director = CompanyDirector::query()->where('company_id', $counter->branch->company_id)->whereNull('archived_at')->get()
+            ->first(fn (CompanyDirector $each): bool => mb_strtolower($each->name) === $name);
+
+        return $director->id ?? throw new InvalidArgumentException("No director in use is named \"{$name}\" in this company.");
     }
 
     /**

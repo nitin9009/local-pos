@@ -173,6 +173,8 @@ return [
         'flag' => 'जाँच',
         'float_paise' => 'ओपनिंग कैश',
         'account_id' => 'खाता',
+        'director_id' => 'डायरेक्टर',
+        'din' => 'DIN',
         'line_count' => 'लाइनों की संख्या',
         'mode' => 'भुगतान का तरीका',
         'notes' => 'नोट',

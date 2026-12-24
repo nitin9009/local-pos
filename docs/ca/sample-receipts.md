@@ -27,15 +27,16 @@ The software is built on the answers below. Until a practising CA confirms them,
 | 17 | Posting a credit note after the cutoff | Confirm |
 | **Income tax: cash** | | |
 | 12 | s.269ST (cash received) and s.40A(3) (cash expenses), and the 2025 Act's numbers by date | Open in part |
-| 24 | A director's cash: s.269SS / s.185, s.269T / s.188, and the loan account in debit (Companies Act s.185, s.2(22)(e)) | Confirm |
+| 24 | A director's cash, on their own balance: s.269SS / s.185, s.269T / s.188, and their account in debit (Companies Act s.185, s.2(22)(e)) | Confirm |
 | 25 | No such warnings on a proprietor's or partner's own cash | Confirm |
 | **Accounts and stock** | | |
 | 19 | Separate books per GSTIN; transfers removed in the combined report | Confirm |
 | 20 | Purchases to Stock; each sale's cost to Cost of goods sold | Confirm |
 | 21 | Weighted average by default, FIFO as an option, never LIFO | Confirm |
 | 22 | How long books, audit logs and contact details are kept | Confirm |
-| 23 | The owner's cash by the business's constitution: one Directors' loan account | Confirm |
+| 23 | The owner's cash by the business's constitution: a loan account per director | Confirm |
 | 26 | A petty expense the counter paid to an account it may not use: three ways to post it | Confirm |
+| 27 | Splitting what the shared Directors' loan account still holds between directors | Open |
 
 What we need from the meeting:
 
@@ -342,15 +343,19 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
 
 **24. Warnings on a director's cash** (confirm)
 
-- *As built:* for a company's directors (question 23), three warnings. At the web counter and on the Shifts page each needs a second tick. From a counter app it is a flag on the voucher. None is ever refused.
-  - **s.269SS (s.185 of the 2025 Act):** cash in of ₹20,000 or more, a loan taken in cash. Flag: `cash_loan_limit`.
-  - **s.269T (s.188 of the 2025 Act):** cash out of ₹20,000 or more, a loan or deposit repaid in cash. The penalty under s.271E (s.453) equals the amount. Flag: `cash_repayment_limit`.
-  - **The account left in debit:** a cash out that would leave the Directors' loan account in debit, as on the move's day, means the company is lending to its directors. Section 185 of the Companies Act, 2013 restricts such loans, and income tax can treat them as a deemed dividend (s.2(22)(e) of the 1961 Act; the 2025 Act's number is in question 12). Flag: `director_loan_debit`, with the debit. The account is shared by every director, so the warning speaks of the account as a whole.
-- *Where:* ADR 0044 (amendment of 24 Dec 2026, C4); `App\Shifts\OwnerCash::checks()`.
+- *As built:* for a company's directors (question 23), three warnings. Each is tested on that director's own loan account, as on the day the cash moved and before the move. At the web counter and on the Shifts page each needs a second tick. From a counter app it is a flag on the voucher. None is ever refused. Interest counts only once it is posted to the director's account; the software doesn't work it out.
+  - **s.269SS (s.185 of the 2025 Act), a loan taken in cash:** the cash in, plus what the company already owes that director, comes to ₹20,000 or more. A ₹5,000 cash in from a director already owed ₹18,000 is warned about. Flag: `cash_loan_limit`.
+  - **s.269T (s.188 of the 2025 Act), a loan repaid in cash:** the company owes that director ₹20,000 or more before the repayment, whatever the amount repaid. A ₹5,000 cash out against a ₹50,000 loan is warned about. The penalty under s.271E (s.453) equals the amount repaid. Flag: `cash_repayment_limit`.
+  - **The account left in debit:** the cash out is more than the company owes that director, so the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (s.2(22)(e) of the 1961 Act; the 2025 Act's number is in question 12). Flag: `director_loan_debit`, with the debit. A cash out to a director who is owed nothing gets only this warning, not s.269T.
+  - **While the shared account isn't split** (question 27), every one of these warnings adds that the shared Directors' loan account still holds an amount not yet split by director, so the check may be too low.
+- *Two points we know limit the debit warning*, which is why it says "can":
+  - s.2(22)(e) applies only where the director is a shareholder with a substantial holding, and only to the extent of the company's accumulated profits. The software knows neither.
+  - Private companies may be exempt from parts of Companies Act s.185 (for example by notification, with conditions).
+- *Where:* ADR 0044 (amendment D, D4 and D6); `App\Shifts\OwnerCash::checksOn()`.
 - *Questions:*
   - Are these three warnings, never refusals, right?
-  - We test s.269SS and s.269T on the one movement's amount. Both sections also count the loan's aggregate or outstanding balance, so a cash repayment of ₹5,000 on a loan of ₹50,000 isn't warned about. Should the warning look at the balance as well?
-  - Should the debit warning wait for a debit balance on a single director's account, which needs one account per director (question 23)?
+  - Is counting what is already owed right, for s.269SS on the total and for s.269T on the balance before the repayment?
+  - Is a warning that "can" apply right for the debit, given the two points above, or should a business be able to record that s.2(22)(e) or s.185 doesn't apply to it?
 
 **25. A proprietor's or partner's own cash** (confirm)
 
@@ -394,11 +399,11 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
 **23. The owner's cash by the business's constitution** (confirm)
 
 - *As built:* each company records its constitution.
-  - **A private, one person or public limited company:** the owner's cash taken from or put in the drawer is a director's loan. It posts both ways to one Directors' loan account, under Unsecured Loans, shared by every director.
+  - **A private, one person or public limited company:** the owner's cash taken from or put in the drawer is a director's loan. Each director has their own loan account, named after them, in the group Directors' loan accounts (under Unsecured Loans). The account is used both ways. Directors are added on the Companies page, with an optional DIN. The cash must name the director: the web refuses it until the company has one, and a counter app's move that names none is held for an Admin to choose the director.
   - **A sole proprietorship, partnership, LLP, HUF, any other, or not recorded:** it is owner's drawings or capital.
-- *Where:* ADR 0044 (C4); the setting `business.constitution`, `App\Shifts\OwnerCash`, the account `directors_loan`.
+- *Where:* ADR 0044 (C4, and amendment D, D2 and D3); the setting `business.constitution`, `App\Shifts\OwnerCash`, `App\Business\CompanyDirectors`.
 - *Questions:*
-  - Is one Directors' loan account for all directors, used both ways, acceptable, or does each director need their own?
+  - Is one loan account per director, used both ways, right?
   - Is drawings and capital right for an LLP's partners?
 
 **26. A petty expense the counter paid to an account it may not use** (confirm)
@@ -411,3 +416,12 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
 - *Questions:*
   - Are these three ways right?
   - For an amount to be recovered from the cashier, is Cash short or over the right account, or should it be a receivable from the employee?
+
+**27. Splitting the shared Directors' loan account** (open)
+
+- *As built:* before each director had their own account, a company's directors' cash posted to one shared Directors' loan account. Nothing new posts to it now. Whatever it still holds stays there until a journal moves it to each director's account. Until then, the Companies page shows the amount with a link to post that journal, and every director's-loan warning says its check may be too low.
+- *Where:* ADR 0044 (amendment D, D2, D5 and D6); the account `directors_loan`.
+- *Questions:*
+  - How should the shared balance be split between directors: by each director's own movements, if they can be traced, or another way?
+  - Is one journal per company, Dr or Cr the shared account and the opposite to each director's account, dated the day it is posted, right?
+  - Should the moves already posted to the shared account be checked again against each director's balance, or left as they are?

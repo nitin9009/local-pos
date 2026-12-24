@@ -28,6 +28,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string|null $note
  * @property string|null $corrects_id
  * @property string|null $account_id a petty expense's account
+ * @property string|null $director_id whose loan an owner's move is, for a company (ADR 0044 D3)
  * @property string|null $voucher_id what posted it, if anything
  * @property string $created_by
  * @property CarbonImmutable $moved_at

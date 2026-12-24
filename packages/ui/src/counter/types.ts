@@ -487,8 +487,15 @@ export type ShiftPayOptions = {
     by_directors?: boolean;
     /** A director's loan in cash from this much needs a second tick (`loan_taken_in_cash`). */
     loan_warn_from_paise?: number;
-    /** What the company owes its directors today; a cash out beyond it leaves the account in debit. Null unless the user may record it. */
-    loan_balance_paise?: number | null;
+    /** The company's directors in use, one of whom a director's cash names (ADR 0044 D3). */
+    directors?: { id: string; name: string }[];
+    /** What the company owes each director today, by director ID (below nil: in debit). Empty unless the user may record their cash. */
+    loan_balances_paise?: Record<string, number>;
+    /** What the shared Directors' loan account still holds (in credit above nil), not yet split by director (D6). */
+    shared_loan_paise?: number;
+    /** Whether the user may add directors, on the Companies page at directors_url. */
+    may_add_directors?: boolean;
+    directors_url?: string;
     /** The shop's calendar day, which decides the Income-tax Act a warning cites (ADR 0044 D1). */
     today?: string;
 };
@@ -500,6 +507,8 @@ export type ShiftPayRequest = {
     amount_paise: number;
     note: string;
     account_id: string | null;
+    /** A company's owner's cash: whose loan it is (ADR 0044 D3). */
+    director_id?: string | null;
     acknowledge: boolean;
 };
 

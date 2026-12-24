@@ -53,6 +53,33 @@ final class Ledgers
     }
 
     /**
+     * Each account's balance through $to (debits less credits, so what is
+     * owed to a lender is below nil), by account ID, in one query (`IN`).
+     * Accounts with no lines are left out.
+     *
+     * @param  list<string>  $accountIds
+     * @return array<string, int>
+     */
+    public function accountBalances(Company $company, array $accountIds, string $to): array
+    {
+        if ($accountIds === []) {
+            return [];
+        }
+
+        return VoucherLine::query()
+            ->toBase()
+            ->where('company_id', $company->id)
+            ->whereIn('account_id', $accountIds)
+            ->where('posting_date', '<=', $to)
+            ->groupBy('account_id')
+            ->select('account_id')
+            ->selectRaw('sum(debit_paise - credit_paise) AS balance')
+            ->get()
+            ->mapWithKeys(fn (object $row): array => [(string) $row->account_id => (int) $row->balance])
+            ->all();
+    }
+
+    /**
      * The figures around a page of a party's lines, in one query. A party
      * is in the balance sheet, so everything before $from counts.
      *

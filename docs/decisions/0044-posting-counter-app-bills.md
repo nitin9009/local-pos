@@ -475,7 +475,7 @@ Status: **accepted** by Nitin on 24 Dec 2026, with D6; provisional until the CA 
 
 The Income-tax Act, 2025 took effect on 1 April 2026. Income from that day (tax year 2026-27) falls under it; earlier years stay under the 1961 Act (s.536, repeal and savings).
 
-- **One table:** `App\Tax\IncomeTaxSections`, mirrored in `packages/ui/src/calc`. Both read the shared fixture `income-tax-sections.json`, listed in `SharedFixturesTest`. No section number is written anywhere else in code or in a translation; a sentence takes it as `:section`.
+- **One table:** `App\Tax\IncomeTaxSections`, mirrored in `packages/ui/src/calc`. Both read the shared fixture `income-tax-sections.json`, listed in `SharedFixturesTest`. No section number is written anywhere else in code or in a translation; a sentence takes it as `:act`.
 - **By the transaction's day in India:** a bill's or note's document date, or the day a cash move was recorded (not the day it posted, if that was later because the books were locked). Before 1 April 2026 the 1961 Act, from it the 2025 Act.
 
 | What | 1961 Act | 2025 Act |
@@ -495,7 +495,7 @@ The Income-tax Act, 2025 took effect on 1 April 2026. Income from that day (tax 
 
 ### D2. A loan account per director
 
-- **Directors** are recorded per company in `company_directors`, a tenant table with name, an optional DIN and the director's own account. They are changed only through `App\Companies\CompanyDirectors`, with `companies.manage` (as the constitution is). Adding a director creates their account through `AccountService`, in the same transaction, audited. A director is archived, never deleted, and their account is archived with them only when its balance is nil.
+- **Directors** are recorded per company in `company_directors`, a tenant table with name, an optional DIN and the director's own account. They are changed only through `App\Business\CompanyDirectors`, with `companies.manage` (as the constitution is). Adding a director creates their account through `AccountService`, in the same transaction, audited. A director is archived, never deleted, and their account is archived with them only when its balance is nil.
 - **Their accounts sit together:** a new built-in group, **Directors' loan accounts** (`directors_loans`, under Unsecured Loans), installed by `permissions:sync`. Each director's account is named after them, inside it. A group is used because the chart has no accounts under accounts, and party lines are only for customers and suppliers.
 - **The shared account stays.** `directors_loan` keeps its key, group and postings. Nothing new posts to it once a company has a director. Its balance is split by a journal when the CA has answered question 27 (D5).
 
@@ -510,7 +510,7 @@ The Income-tax Act, 2025 took effect on 1 April 2026. Income from that day (tax 
 
 ### D4. The warnings test that director's balance
 
-The balance is what the company owes that director on their own account, as on the move's day, before the move (`Ledgers::accountTotals`; in credit is above nil). Interest counts only once it is posted to their account: the software doesn't work it out.
+The balance is what the company owes that director on their own account, as on the move's day, before the move (`Ledgers::accountBalances`; in credit is above nil). Interest counts only once it is posted to their account: the software doesn't work it out.
 
 - **Taking it in cash** (s.269SS / s.185): the amount, plus what is already owed (if any), is ₹20,000 or more. A ₹5,000 cash in from a director already owed ₹18,000 warns. Flag: `cash_loan_limit`.
 - **Repaying it in cash** (s.269T / s.188): what is owed before the repayment is ₹20,000 or more, whatever the amount repaid. A ₹5,000 cash out against a ₹50,000 loan warns. Flag: `cash_repayment_limit`.
@@ -535,3 +535,16 @@ The web sends each director's balance as of today (`loan_balances_paise`, by dir
 
 1. **The sections by date (D1).** This needs no migration. Tests: a 2025-26 move cites s.269SS / s.269T / s.271E and a 2026-27 move s.185 / s.188 / s.453, on the server, in Vitest and in the report's labels. The fixture's boundary cases are 31 March and 1 April 2026. The CA pack's questions 12, 23 and 24 get the 2025 Act's numbers.
 2. **A loan account per director (D2 to D5).** This adds an expand-only migration (`company_directors` with sync stamps, two hold reasons), the Companies page section, the web and device director field, the test device's `shift-directors` scenario naming a director, the leftover balance's line and notice (D6), and the CA pack's question 27 and D6 points.
+
+### Consequences of the amendment
+
+- **Directors and their accounts.** `company_directors` is archive-only (`TableGuards::NEVER_DELETE`; SELECT, INSERT and UPDATE for the runtime user), with a unique name per company among directors in use and a DIN of 8 digits when given. Its sync payload is ID, company, name and archived only. `App\Business\CompanyDirectors` adds, archives and restores them on the Companies page (`companies.directors.store`, `.archive`, `.restore`, behind `can:companies.manage`), checked at the company. Each change is audited as `director.added`, `director.archived` or `director.restored`, which record whether a DIN was given but never the DIN itself.
+- **The chart keeps a director's account in line.** `AccountService` opens, archives and reopens a director's account only for `CompanyDirectors` (`openDirectorAccount`, `closeDirectorAccount`, `reopenDirectorAccount`). It refuses to move one out of Directors' loan accounts, to archive or restore one on the chart page, or to add an account to that group by hand.
+- **Moves and holds record the director.**
+  - `shift_cash_moves.director_id` is set only on a company's owner's cash.
+  - A hold keeps the ID the counter sent in `recorded_director_id`, even when no such director exists.
+  - `shift_cash_move_decisions.director_id` names the director the Admin chose.
+  - The holds' reason check gains `director_not_named` and `unknown_director`.
+- **One rule, three places.** `OwnerCash::checksOn()` works out the warnings from a balance already known. The web counter and the Shifts page (through `ShiftState`), a device's push (`DeviceShiftEntries`) and an Admin's decision (`HeldPayOuts`, with the decide form's warnings per director in `DevicesController`) all use it. The balances are read by `Ledgers::accountBalances()` in one query. `OwnerCash::sharedNote()` adds D6's line. The X and Z reports' debit label becomes "Director's loan account left in debit".
+- **The test device** names a director by name (`"director"`) or ID (`"director_id"`). `shift-directors` takes `--var director=<name>` and ends with a move naming no director, which is held as `director_not_named`.
+- **Staging data.** QA Cutoff Co's shared account still holds what S7b-3b posted (₹1,600 Dr). It shows D6's notice until a journal splits it.

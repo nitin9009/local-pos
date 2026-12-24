@@ -217,6 +217,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('companies', [CompaniesController::class, 'index'])->middleware('can:companies.view')->name('companies.index');
         Route::post('companies', [CompaniesController::class, 'store'])->middleware(['can:companies.manage', 'throttle:30,1'])->name('companies.store');
         Route::post('companies/branches', [CompaniesController::class, 'storeBranch'])->middleware(['can:branches.manage', 'throttle:30,1'])->name('companies.branches.store');
+        // A company's directors (ADR 0044 D2): companies.manage at the company, in CompanyDirectors.
+        Route::post('companies/directors', [CompaniesController::class, 'storeDirector'])->middleware(['can:companies.manage', 'throttle:30,1'])->name('companies.directors.store');
+        Route::post('companies/directors/{director}/archive', [CompaniesController::class, 'archiveDirector'])->whereUuid('director')->middleware(['can:companies.manage', 'throttle:30,1'])->name('companies.directors.archive');
+        Route::post('companies/directors/{director}/restore', [CompaniesController::class, 'restoreDirector'])->whereUuid('director')->middleware(['can:companies.manage', 'throttle:30,1'])->name('companies.directors.restore');
 
         // Units and tax rates (ADR 0026): see with the view key; change with
         // the manage key, then a role for the whole business (MasterAccess).

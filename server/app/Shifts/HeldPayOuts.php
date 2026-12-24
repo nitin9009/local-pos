@@ -7,9 +7,11 @@ namespace App\Shifts;
 use App\Accounting\PostingService;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
+use App\Business\CompanyDirectors;
 use App\Devices\CounterHandovers;
 use App\Models\Account;
 use App\Models\Company;
+use App\Models\CompanyDirector;
 use App\Models\Counter;
 use App\Models\CounterShift;
 use App\Models\Device;
@@ -24,6 +26,7 @@ use App\Tax\TaxRates;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -40,6 +43,12 @@ use Illuminate\Support\Facades\Gate;
  *  - Cash short or over: a petty expense posted there, to be recovered
  *    from the cashier.
  *
+ * A company's owner's cash posts to a director's own loan account: the one
+ * the counter named, or the one the Admin chooses when it named none or an
+ * unknown one (ADR 0044 D3, D6). The checks on that director's balance as
+ * on the move's day are shown in the decide form and flag the voucher;
+ * never a refusal.
+ *
  * It posts dated the day the counter recorded it (the first open day, if
  * that is locked), by the Admin, flagged `without_right` when the cashier
  * lacked the right. A move the counter corrected first needs no decision.
@@ -53,7 +62,26 @@ final readonly class HeldPayOuts
         private OwnerCash $ownerCash,
         private AuditLogger $audit,
         private CounterHandovers $handovers,
+        private CompanyDirectors $directors,
     ) {}
+
+    /**
+     * A company's directors in use, what the company owes each, and what
+     * the shared account holds, as on $day: what the decide form warns
+     * with. Three queries.
+     *
+     * @return array{directors: Collection<int, CompanyDirector>, owed: array<string, int>, shared: int}
+     */
+    public function balancesOn(Company $company, string $day): array
+    {
+        $directors = $this->directors->of($company);
+
+        return [
+            'directors' => $directors,
+            'owed' => $this->ownerCash->owedToEach($company, $directors, $day),
+            'shared' => $this->ownerCash->sharedBalance($company, $day),
+        ];
+    }
 
     /** Whether $user may decide the held pay-outs of $counter. */
     public function mayDecide(User $user, Counter $counter): bool
@@ -64,7 +92,7 @@ final readonly class HeldPayOuts
     /**
      * @throws AuthorizationException|FieldErrors with translated reasons
      */
-    public function decide(User $user, ShiftCashMoveHold $hold, string $decision, ?string $accountId, string $reason): ShiftCashMoveDecision
+    public function decide(User $user, ShiftCashMoveHold $hold, string $decision, ?string $accountId, string $reason, ?string $directorId = null): ShiftCashMoveDecision
     {
         /** @var ShiftCashMove $move */
         $move = ShiftCashMove::query()->findOrFail($hold->move_id);
@@ -93,13 +121,24 @@ final readonly class HeldPayOuts
             $refusals->add('account_id', (string) __('Choose one of the petty expense accounts.'));
         }
 
+        // A company's owner's cash: the director the counter named, or the one chosen.
+        $director = null;
+
+        if (! $petty && $this->ownerCash->byDirectors($company)) {
+            $director = $this->directors->inUse($company, $directorId ?? $move->director_id);
+
+            if ($director === null) {
+                $refusals->add('director_id', (string) __('Choose the director whose loan this is.'));
+            }
+        }
+
         if ($reason === '') {
             $refusals->add('reason', (string) __('Give a reason; it is recorded in the audit log.'));
         }
 
         $refusals->throwIfAny();
 
-        return $this->db->connection()->transaction(function () use ($user, $hold, $move, $shift, $counter, $company, $decision, $accountId, $reason, $petty): ShiftCashMoveDecision {
+        return $this->db->connection()->transaction(function () use ($user, $hold, $move, $shift, $counter, $company, $decision, $accountId, $reason, $petty, $director): ShiftCashMoveDecision {
             $this->db->connection()->select('SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(?))', [CounterShifts::LOCK_CLASS, $counter->id]);
 
             $done = ShiftCashMoveDecision::query()->where('hold_id', $hold->id)->first();
@@ -111,7 +150,7 @@ final readonly class HeldPayOuts
             }
 
             $account = match ($decision) {
-                ShiftCashMoveDecision::AS_RECORDED => $petty ? $move->account_id : null,
+                ShiftCashMoveDecision::AS_RECORDED => $petty ? $move->account_id : $director?->account_id,
                 ShiftCashMoveDecision::OTHER_ACCOUNT => $accountId,
                 default => Account::query()->where('company_id', $company->id)->where('system_key', 'cash_short_over')->value('id'),
             };
@@ -122,7 +161,7 @@ final readonly class HeldPayOuts
             $flags = array_filter([
                 VoucherFlag::WITHOUT_RIGHT => $withoutRight ? $move->amount_paise : null,
                 VoucherFlag::ACCOUNT_NOT_CHOSEN => $notChosen ? $move->amount_paise : null,
-            ], fn (?int $paise): bool => $paise !== null) + array_map(fn (array $check): int => $check['paise'], $this->ownerCash->checks($company, $move->reason, $move->amount_paise, TaxRates::day($move->moved_at)));
+            ], fn (?int $paise): bool => $paise !== null) + array_map(fn (array $check): int => $check['paise'], $this->ownerCash->checks($company, $move->reason, $move->amount_paise, TaxRates::day($move->moved_at), $director));
 
             try {
                 $voucher = $this->posting->postShiftCashMove(
@@ -144,6 +183,7 @@ final readonly class HeldPayOuts
                 'hold_id' => $hold->id,
                 'decision' => $decision,
                 'account_id' => $voucher->lines()->where('account_id', '!=', $this->cashAccount($company))->value('account_id'),
+                'director_id' => $director?->id,
                 'voucher_id' => $voucher->id,
                 'reason' => $reason,
                 'decided_by' => $user->id,
@@ -161,6 +201,7 @@ final readonly class HeldPayOuts
                 'held' => $hold->reason,
                 'decision' => $decision,
                 'account_id' => $decided->account_id,
+                'director_id' => $director?->id,
                 'reason' => $reason,
                 'voucher' => $voucher->number,
                 'flags' => array_keys($flags),

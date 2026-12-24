@@ -635,6 +635,7 @@ describe('pay-outs and reports (S5-2)', () => {
             amount_paise: 1_000_100,
             note: 'Shelves',
             account_id: 'a-1',
+            director_id: null,
             acknowledge: true,
         });
         expect(
@@ -648,11 +649,24 @@ describe('pay-outs and reports (S5-2)', () => {
         warn_above_paise: 1_000_000,
         by_directors: true,
         loan_warn_from_paise: 2_000_000,
-        loan_balance_paise: 1_000_000,
+        directors: [
+            { id: 'd-1', name: 'Vikram Rao' },
+            { id: 'd-2', name: 'Meena Rao' },
+            { id: 'd-3', name: 'Asha Verma' },
+        ],
+        // Owed ₹50,000, ₹18,000 and nothing.
+        loan_balances_paise: { 'd-1': 5_000_000, 'd-2': 1_800_000, 'd-3': 0 },
+        shared_loan_paise: 0,
+        may_add_directors: true,
+        directors_url: '/companies#directors-co-1',
         today: '2026-12-23',
     };
+    const chooseDirector = (id: string) =>
+        fireEvent.change(screen.getByLabelText('Director'), {
+            target: { value: id },
+        });
 
-    it('warns about a director’s cash repaid in cash and a Directors’ loan account left in debit, with one tick', async () => {
+    it('warns on a director’s cash by what the company owes that director, with one tick (S7b-3c)', async () => {
         const payTool = vi.fn(() =>
             Promise.resolve(answer(shift({ pay: directors }))),
         );
@@ -667,12 +681,50 @@ describe('pay-outs and reports (S5-2)', () => {
         );
         expect(
             screen.getByText(
-                'Out of the drawer, posted to the Directors’ loan account.',
+                'Out of the drawer, posted to the director’s own loan account.',
             ),
         ).toBeTruthy();
-        // ₹5,000 out of the ₹10,000 owed: nothing to warn about.
         fireEvent.change(screen.getByLabelText('Amount (₹)'), {
             target: { value: '5,000' },
+        });
+        fireEvent.change(screen.getByLabelText('What was it for?'), {
+            target: { value: 'Part repayment' },
+        });
+
+        // No director chosen: refused by its field.
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+        expect(payTool).not.toHaveBeenCalled();
+        expect(
+            screen.getByText('Choose the director whose loan this is.'),
+        ).toBeTruthy();
+
+        // ₹5,000 out against ₹50,000 owed: a loan repaid in cash.
+        chooseDirector('d-1');
+        expect(
+            screen.getByText(
+                'The company owes Vikram Rao ₹50,000. Repaying loans or deposits of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025, and the penalty under s.453 of the Income-tax Act, 2025 equals the amount repaid: repay it by bank transfer or cheque.',
+            ),
+        ).toBeTruthy();
+        expect(screen.queryByText(/in debit by/)).toBeNull();
+
+        // ₹5,000 in on top of ₹18,000 owed: ₹23,000 taken in cash.
+        fireEvent.click(
+            screen.getByRole('radio', { name: 'Director’s loan: cash in' }),
+        );
+        chooseDirector('d-2');
+        expect(
+            screen.getByText(
+                'With the ₹18,000 the company already owes Meena Rao, this comes to ₹23,000. A loan of ₹20,000 or more, counting what is already owed, isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.',
+            ),
+        ).toBeTruthy();
+        expect(await violations()).toEqual([]);
+
+        // ₹1,000 makes ₹19,000: nothing to warn about.
+        fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+            target: { value: '1,000' },
         });
         expect(
             screen.queryByRole('checkbox', {
@@ -681,29 +733,8 @@ describe('pay-outs and reports (S5-2)', () => {
         ).toBeNull();
 
         fireEvent.change(screen.getByLabelText('Amount (₹)'), {
-            target: { value: '25,000' },
+            target: { value: '5,000' },
         });
-        fireEvent.change(screen.getByLabelText('What was it for?'), {
-            target: { value: 'Repaid to Asha' },
-        });
-        expect(
-            screen.getByText(
-                'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025. The penalty under s.453 of the Income-tax Act, 2025 equals the amount: repay it by bank transfer or cheque.',
-            ),
-        ).toBeTruthy();
-        expect(
-            screen.getByText(
-                'This leaves the Directors’ loan account in debit by ₹15,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).',
-            ),
-        ).toBeTruthy();
-        expect(await violations()).toEqual([]);
-
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Record and post' }),
-        );
-        await settle();
-        expect(payTool).not.toHaveBeenCalled();
-
         fireEvent.click(
             screen.getByRole('checkbox', {
                 name: 'I understand: record it anyway',
@@ -715,12 +746,90 @@ describe('pay-outs and reports (S5-2)', () => {
         await settle();
         expect(payTool).toHaveBeenCalledWith(openShift().id, {
             id: expect.any(String),
-            reason: 'owner_drawings',
-            amount_paise: 2_500_000,
-            note: 'Repaid to Asha',
+            reason: 'owner_capital',
+            amount_paise: 500_000,
+            note: 'Part repayment',
             account_id: null,
+            director_id: 'd-2',
             acknowledge: true,
         });
+    });
+
+    it('warns only that the account is left in debit when the director is owed nothing, adding the shared account’s leftover (D4, D6)', () => {
+        const pay = { ...directors, shared_loan_paise: -160_000 };
+        gate(shift({ open: openShift(), pay }), tools());
+
+        fireEvent.click(screen.getByRole('button', { name: 'Pay out or in' }));
+        fireEvent.click(
+            screen.getByRole('radio', { name: 'Director’s loan: cash out' }),
+        );
+        chooseDirector('d-3');
+        fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+            target: { value: '25,000' },
+        });
+
+        expect(
+            screen.getByText(
+                'This leaves Asha Verma’s loan account in debit by ₹25,000: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'The shared Directors’ loan account still holds ₹1,600 Dr not yet split by director, so this check may be too low.',
+            ),
+        ).toBeTruthy();
+        expect(screen.queryByText(/Repaying loans/)).toBeNull();
+    });
+
+    it('says where to add a director when the company has none, or to ask an Admin', async () => {
+        const payTool = vi.fn();
+        const none = {
+            ...directors,
+            directors: [],
+            loan_balances_paise: {},
+        };
+        gate(shift({ open: openShift(), pay: none }), tools({ pay: payTool }));
+
+        fireEvent.click(screen.getByRole('button', { name: 'Pay out or in' }));
+        fireEvent.click(
+            screen.getByRole('radio', { name: 'Director’s loan: cash in' }),
+        );
+        expect(
+            screen
+                .getByRole('link', { name: 'Add one on the Companies page' })
+                .getAttribute('href'),
+        ).toBe('/companies#directors-co-1');
+        expect(await violations()).toEqual([]);
+        fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+            target: { value: '500' },
+        });
+        fireEvent.change(screen.getByLabelText('What was it for?'), {
+            target: { value: 'Change' },
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+        expect(payTool).not.toHaveBeenCalled();
+
+        cleanup();
+        gate(
+            shift({
+                open: openShift(),
+                pay: { ...none, may_add_directors: false },
+            }),
+            tools(),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Pay out or in' }));
+        fireEvent.click(
+            screen.getByRole('radio', { name: 'Director’s loan: cash in' }),
+        );
+        expect(
+            screen.getByText(
+                'No director is recorded for this company yet. Ask an Admin to add one on the Companies page.',
+            ),
+        ).toBeTruthy();
+        expect(screen.queryByRole('link')).toBeNull();
     });
 
     // ADR 0044 D1: the Income-tax Act, 2025 from 1 April 2026, the 1961 Act before.
@@ -741,7 +850,7 @@ describe('pay-outs and reports (S5-2)', () => {
         },
     ])(
         'cites the sections of the Act in force on $today',
-        async ({ today, taken, repaid, penalty, dividend }) => {
+        ({ today, taken, repaid, penalty, dividend }) => {
             const pay = { ...directors, today };
             gate(shift({ open: openShift(), pay }), tools());
 
@@ -751,6 +860,7 @@ describe('pay-outs and reports (S5-2)', () => {
             fireEvent.click(
                 screen.getByRole('radio', { name: 'Director’s loan: cash in' }),
             );
+            chooseDirector('d-3');
             fireEvent.change(screen.getByLabelText('Amount (₹)'), {
                 target: { value: '20,000' },
             });
@@ -770,12 +880,14 @@ describe('pay-outs and reports (S5-2)', () => {
             });
             expect(
                 screen.getByText(
-                    `Repaying a loan or deposit of ₹20,000 or more in cash goes against ${repaid}. The penalty under ${penalty} equals the amount: repay it by bank transfer or cheque.`,
+                    `This leaves Asha Verma’s loan account in debit by ₹25,000: the company would be lending to a director. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (${dividend}).`,
                 ),
             ).toBeTruthy();
+
+            chooseDirector('d-1');
             expect(
                 screen.getByText(
-                    `This leaves the Directors’ loan account in debit by ₹15,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (${dividend}).`,
+                    `The company owes Vikram Rao ₹50,000. Repaying loans or deposits of ₹20,000 or more in cash goes against ${repaid}, and the penalty under ${penalty} equals the amount repaid: repay it by bank transfer or cheque.`,
                 ),
             ).toBeTruthy();
         },
@@ -829,12 +941,12 @@ describe('pay-outs and reports (S5-2)', () => {
         ).toBeTruthy();
         expect(
             within(shown).getByText(
-                'Directors’ loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: s.2(22)(e) of the Income-tax Act, 1961)',
+                'Director’s loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: s.2(22)(e) of the Income-tax Act, 1961)',
             ),
         ).toBeTruthy();
         expect(
             within(shown).getByText(
-                'Directors’ loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: the Income-tax Act, 2025)',
+                'Director’s loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: the Income-tax Act, 2025)',
             ),
         ).toBeTruthy();
     });

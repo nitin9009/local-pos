@@ -178,6 +178,8 @@ return [
         'flag' => 'review',
         'float_paise' => 'float',
         'account_id' => 'account',
+        'director_id' => 'director',
+        'din' => 'DIN',
         'line_count' => 'number of lines',
         'mode' => 'payment mode',
         'notes' => 'notes',
