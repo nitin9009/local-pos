@@ -1388,6 +1388,8 @@
     "Line :line: its tax isn’t split as the place of supply needs.": "लाइन :line: उसका टैक्स प्लेस ऑफ़ सप्लाई के हिसाब से बँटा नहीं है।",
     "Line :line: its total isn’t its taxable value and tax.": "लाइन :line: उसका कुल, टैक्स योग्य मूल्य और टैक्स का जोड़ नहीं है।",
     "Line :line: its value after discounts isn’t its gross less its discounts.": "लाइन :line: छूट के बाद का मूल्य, कुल मूल्य में से छूट घटाकर नहीं आता।",
+    "Line :lines carries tax, but the goods were sold without GST.|Lines :lines carry tax, but the goods were sold without GST.": "लाइन :lines में टैक्स है, पर सामान बिना GST के बिका था।|लाइनें :lines में टैक्स है, पर सामान बिना GST के बिका था।",
+    "Line :lines doesn’t name a line of the bill, once.|Lines :lines don’t name lines of the bill, once each.": "लाइन :lines बिल की किसी लाइन को एक बार नहीं बताती।|लाइनें :lines बिल की लाइनों को एक-एक बार नहीं बतातीं।",
     "Line :lines names an item or pack this server doesn’t have.|Lines :lines name items or packs this server doesn’t have.": "लाइन :lines में ऐसा आइटम या पैक है जो इस सर्वर पर नहीं है।|लाइनें :lines में ऐसे आइटम या पैक हैं जो इस सर्वर पर नहीं हैं।",
     "Line :lines: the item’s tax rate has no rate in force on the bill’s date.|Lines :lines: the items’ tax rates have no rate in force on the bill’s date.": "लाइन :lines: आइटम के टैक्स रेट का बिल की तारीख़ पर कोई रेट लागू नहीं है।|लाइनें :lines: आइटमों के टैक्स रेट का बिल की तारीख़ पर कोई रेट लागू नहीं है।",
     "Line :number": "लाइन :number",

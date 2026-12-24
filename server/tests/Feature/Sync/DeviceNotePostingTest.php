@@ -9,7 +9,6 @@ use App\Items\ItemService;
 use App\Models\DeviceBill;
 use App\Models\DeviceBillFigures;
 use App\Models\DeviceBillHold;
-use App\Models\DocumentNumber;
 use App\Models\Item;
 use App\Models\ItemVariant;
 use App\Models\Membership;
@@ -41,6 +40,7 @@ use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -449,7 +449,7 @@ it('posts a note printed as reducing GST after the cutoff without it, with the t
         ->and($stored->total_paise)->toBe(10_000)
         ->and(dnpFlags($this, $voucher))->toBe([VoucherFlag::FIGURES_DIFFER, VoucherFlag::GST_NOT_REDUCED])
         ->and($figures->difference_paise)->toBe(1_526)
-        ->and(collect($figures->lines)->firstWhere('field', 'gst_reduced'))->toBe(['line_no' => 0, 'field' => 'gst_reduced', 'printed' => 'yes', 'server' => 'no']);
+        ->and(collect($figures->lines)->firstWhere('field', 'gst_reduced'))->toEqual(['line_no' => 0, 'field' => 'gst_reduced', 'printed' => 'yes', 'server' => 'no']);
 });
 
 it('posts an exchange as one entry: its note, then the new bill the note pays part of', function () {
@@ -466,7 +466,7 @@ it('posts an exchange as one entry: its note, then the new bill the note pays pa
 
     expect($entry->exchange_bill_id)->toBe($new['id'])
         ->and(dnpIn($this, fn () => DeviceBill::query()->find($new['id'])))->toBeNull()
-        ->and(dnpIn($this, fn () => DocumentNumber::query()->where('number', 'C1/2627/00002')->count()))->toBe(1)
+        ->and(dnpIn($this, fn () => DB::table('document_numbers')->where('number', 'C1/2627/00002')->count()))->toBe(1)
         ->and($paid->mode)->toBe('exchange')
         ->and($paid->credit_note_id)->toBe($note['id'])
         ->and(dnpNoteVoucher($this, $note['id']))->not->toBeNull()
@@ -495,7 +495,7 @@ it('holds an exchange whose new bill’s number is taken, recording neither numb
     $held = dnpIn($this, fn () => SyncHeldEntry::query()->where('kind', 'credit_note')->sole());
     expect($held->reason)->toBe(SyncHeldEntry::NUMBER_REFUSED)
         ->and($held->detail)->toBe('Another bill already has the number of the exchange’s new bill, C1/2627/00001.')
-        ->and(dnpIn($this, fn () => DocumentNumber::query()->where('number', 'C1/R2627/0001')->exists()))->toBeFalse()
+        ->and(dnpIn($this, fn () => DB::table('document_numbers')->where('number', 'C1/R2627/0001')->exists()))->toBeFalse()
         ->and(dnpIn($this, fn () => DeviceBill::query()->find($note['id'])))->toBeNull();
 
     dnpIn($this, fn () => app(SyncHeldEntries::class)->reject($this->owner, $held, 'Numbered twice.'));

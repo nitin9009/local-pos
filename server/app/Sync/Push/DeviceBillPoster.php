@@ -443,6 +443,8 @@ final readonly class DeviceBillPoster implements BillPoster
                 $payment->amountPaise,
                 // What the books can't hold of a printed tender is left out.
                 $payment->mode === 'cash' && $payment->tenderedPaise !== null && $payment->tenderedPaise >= $payment->amountPaise ? $payment->tenderedPaise : null,
+                // An exchange's new bill: the part its credit note pays.
+                $payment->creditNoteId,
             ), $data->payments),
             issuedAt: $data->issuedAt ?? $bill->created_at ?? $bill->document_date,
             cashierId: $data->cashierMembershipId === null ? null : self::stringOrNull(Membership::query()->whereKey($data->cashierMembershipId)->value('user_id')),
