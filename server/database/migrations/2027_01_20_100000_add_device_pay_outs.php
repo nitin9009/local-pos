@@ -21,8 +21,10 @@ use Illuminate\Support\Facades\DB;
  *   recorded (flagged), to another allowed account, to Cash short or over,
  *   each with an Admin's reason; or settled by the counter's correction.
  * - voucher_flags: without_right (the cashier lacked the right), and
- *   cash_loan_limit (a director's loan of ₹20,000 or more in cash,
- *   s.269SS), and account_not_chosen (posted as recorded to an account
+ *   cash_loan_limit and cash_repayment_limit (a director's loan of
+ *   ₹20,000 or more taken or repaid in cash, s.269SS and s.269T),
+ *   director_loan_debit (a director's cash out that left the Directors'
+ *   loan account in debit, by how much), and account_not_chosen (posted as recorded to an account
  *   not allowed for petty expenses), each with an amount.
  *
  * Expand only: wider checks and new tables. The previous release writes
@@ -47,10 +49,10 @@ return new class extends Migration
         DB::statement(<<<'SQL'
             ALTER TABLE public.voucher_flags
                 DROP CONSTRAINT voucher_flags_flag_check,
-                ADD CONSTRAINT voucher_flags_flag_check CHECK (flag IN ('sold_without_cost', 'cost_corrected', 'over_credit_limit', 'gst_not_reduced', 'itc_reversal_pending', 'figures_differ', 'cash_receipt_limit', 'without_right', 'cash_loan_limit', 'account_not_chosen')),
+                ADD CONSTRAINT voucher_flags_flag_check CHECK (flag IN ('sold_without_cost', 'cost_corrected', 'over_credit_limit', 'gst_not_reduced', 'itc_reversal_pending', 'figures_differ', 'cash_receipt_limit', 'without_right', 'cash_loan_limit', 'cash_repayment_limit', 'director_loan_debit', 'account_not_chosen')),
                 DROP CONSTRAINT voucher_flags_where_check,
                 ADD CONSTRAINT voucher_flags_where_check CHECK (
-                    (flag IN ('over_credit_limit', 'figures_differ', 'cash_receipt_limit', 'without_right', 'cash_loan_limit', 'account_not_chosen') AND variant_id IS NULL AND branch_id IS NULL AND amount_paise > 0)
+                    (flag IN ('over_credit_limit', 'figures_differ', 'cash_receipt_limit', 'without_right', 'cash_loan_limit', 'cash_repayment_limit', 'director_loan_debit', 'account_not_chosen') AND variant_id IS NULL AND branch_id IS NULL AND amount_paise > 0)
                     OR (flag = 'sold_without_cost' AND variant_id IS NOT NULL AND branch_id IS NOT NULL AND amount_paise IS NULL)
                     OR (flag = 'cost_corrected' AND variant_id IS NOT NULL AND branch_id IS NOT NULL AND amount_paise <> 0)
                     OR (flag IN ('gst_not_reduced', 'itc_reversal_pending') AND variant_id IS NULL AND branch_id IS NULL AND amount_paise IS NULL)

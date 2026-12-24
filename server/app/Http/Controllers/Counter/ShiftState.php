@@ -21,6 +21,7 @@ use App\Shifts\PettyExpenseAccounts;
 use App\Shifts\ShiftCashReasons;
 use App\Shifts\ShiftTotals;
 use App\Tax\TaxRates;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * What the web counter shows of a counter's shift (ADR 0042, S5-1): only
@@ -152,10 +153,13 @@ final readonly class ShiftState
      * petty expense accounts.
      *
      * @param  list<string>  $reasons
-     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int, by_directors: bool, loan_warn_from_paise: int}
+     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int, by_directors: bool, loan_warn_from_paise: int, loan_balance_paise: int|null}
      */
     private function pay(Counter $counter, array $reasons): array
     {
+        $company = $counter->branch->company ?? throw new \LogicException('A branch belongs to a company.');
+        $byDirectors = $this->ownerCash->byDirectors($company);
+
         $accounts = in_array(ShiftCashReasons::PETTY_EXPENSE, $reasons, true)
             ? $this->expenseAccounts->chosen($counter->branch->company ?? throw new \LogicException('A branch belongs to a company.'))
             : collect();
@@ -165,8 +169,12 @@ final readonly class ShiftState
             'accounts' => array_values($accounts->map(fn (Account $account): array => ['id' => $account->id, 'name' => $account->shownName()])->all()),
             'warn_above_paise' => CounterShifts::CASH_EXPENSE_WARNING_PAISE,
             // A company's owners are directors: their cash is a loan (S7b-3b).
-            'by_directors' => $this->ownerCash->byDirectors($counter->branch->company ?? throw new \LogicException('A branch belongs to a company.')),
+            'by_directors' => $byDirectors,
             'loan_warn_from_paise' => OwnerCash::LOAN_CASH_LIMIT_PAISE,
+            // What the company owes its directors today, only to those who may record their cash out.
+            'loan_balance_paise' => $byDirectors && in_array(ShiftCashReasons::OWNER_DRAWINGS, $reasons, true)
+                ? $this->ownerCash->loanBalance($company, TaxRates::today()->toDateString())
+                : null,
         ];
     }
 
@@ -195,6 +203,22 @@ final readonly class ShiftState
     public function byDirectors(Branch $branch): bool
     {
         return $this->ownerCash->byDirectors($branch->company ?? throw new \LogicException('A branch belongs to a company.'));
+    }
+
+    /**
+     * What the branch's company owes its directors today, for the second
+     * tick on a cash out that would leave it in debit (S7b-3b). Null
+     * unless its owners are directors and $user may record their cash.
+     */
+    public function loanBalance(User $user, Branch $branch): ?int
+    {
+        $company = $branch->company ?? throw new \LogicException('A branch belongs to a company.');
+
+        if (! $this->ownerCash->byDirectors($company) || ! Gate::forUser($user)->allows(ShiftCashReasons::POSTED[ShiftCashReasons::OWNER_DRAWINGS][1], $branch)) {
+            return null;
+        }
+
+        return $this->ownerCash->loanBalance($company, TaxRates::today()->toDateString());
     }
 
     /**

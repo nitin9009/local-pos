@@ -121,9 +121,8 @@ final readonly class HeldPayOuts
             $withoutRight = $createdBy === null || ! Gate::forUser($createdBy)->allows(ShiftCashReasons::POSTED[$move->reason][1] ?? '', $counter);
             $flags = array_filter([
                 VoucherFlag::WITHOUT_RIGHT => $withoutRight ? $move->amount_paise : null,
-                VoucherFlag::CASH_LOAN_LIMIT => $this->ownerCash->isCashLoan($company, $move->reason, $move->amount_paise) ? $move->amount_paise : null,
                 VoucherFlag::ACCOUNT_NOT_CHOSEN => $notChosen ? $move->amount_paise : null,
-            ], fn (?int $paise): bool => $paise !== null);
+            ], fn (?int $paise): bool => $paise !== null) + array_map(fn (array $check): int => $check['paise'], $this->ownerCash->checks($company, $move->reason, $move->amount_paise, TaxRates::day($move->moved_at)));
 
             try {
                 $voucher = $this->posting->postShiftCashMove(

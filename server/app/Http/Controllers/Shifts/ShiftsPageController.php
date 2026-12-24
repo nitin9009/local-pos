@@ -248,6 +248,7 @@ final class ShiftsPageController extends Controller
             'pay_accounts' => $this->state->payAccounts($branch),
             // A company's owners are directors: their cash is a director's loan (S7b-3b).
             'by_directors' => $this->state->byDirectors($branch),
+            'loan_balance_paise' => $this->state->loanBalance($user, $branch),
         ];
     }
 

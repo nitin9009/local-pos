@@ -53,6 +53,12 @@ function flagLabel(flag: string, t: Translate): string {
             return t('Recorded without the right to');
         case 'cash_loan_limit':
             return t('Cash loan of ₹20,000 or more (s.269SS)');
+        case 'cash_repayment_limit':
+            return t('Loan of ₹20,000 or more repaid in cash (s.269T)');
+        case 'director_loan_debit':
+            return t(
+                'Directors’ loan account left in debit (s.185, s.2(22)(e))',
+            );
         case 'account_not_chosen':
             return t('Not one of the petty expense accounts');
         default:

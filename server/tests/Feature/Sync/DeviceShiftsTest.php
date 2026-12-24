@@ -543,21 +543,26 @@ it('posts a counter app’s pay-outs and pay-ins by the device, dated the day re
     });
 });
 
-it('posts a company director’s cash to the Directors’ loan account, flagging a cash loan of ₹20,000 or more (s.269SS)', function () {
+it('posts a company director’s cash to the Directors’ loan account, flagging s.269SS, s.269T and the account left in debit, as on the move’s day', function () {
     dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
-    $drawings = dshMove($this, 'owner_drawings', 50_000);
     $capital = dshMove($this, 'owner_capital', 2_000_000);
+    $drawings = dshMove($this, 'owner_drawings', 50_000);
+    // Owed ₹19,500 by then: ₹25,000 out is s.269T and leaves the account ₹5,500 in debit.
+    $repaid = dshMove($this, 'owner_drawings', 2_500_000);
 
-    expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $drawings], ['cash_move', $capital]])))->toBe(['stored', 'stored', 'stored']);
+    expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $capital], ['cash_move', $drawings], ['cash_move', $repaid]])))->toBe(array_fill(0, 4, 'stored'));
 
     $vouchers = dshIn($this, fn () => Voucher::query()->where('source_type', 'shift_cash_move')->get()->keyBy('source_id'));
+    $debit = dshIn($this, fn () => VoucherFlag::query()->where('flag', 'director_loan_debit')->sole());
 
-    expect(dshLines($this, $vouchers[$drawings['move_id']]->id))->toBe([['directors_loan', 50_000, 0], ['cash', 0, 50_000]])
-        ->and(dshLines($this, $vouchers[$capital['move_id']]->id))->toBe([['cash', 2_000_000, 0], ['directors_loan', 0, 2_000_000]])
+    expect(dshLines($this, $vouchers[$capital['move_id']]->id))->toBe([['cash', 2_000_000, 0], ['directors_loan', 0, 2_000_000]])
+        ->and(dshLines($this, $vouchers[$drawings['move_id']]->id))->toBe([['directors_loan', 50_000, 0], ['cash', 0, 50_000]])
         ->and(dshFlags($this, $vouchers[$capital['move_id']]->id))->toBe(['cash_loan_limit', 'without_right'])
+        ->and(dshFlags($this, $vouchers[$drawings['move_id']]->id))->toBe(['without_right'])
+        ->and(dshFlags($this, $vouchers[$repaid['move_id']]->id))->toBe(['cash_repayment_limit', 'director_loan_debit', 'without_right'])
+        ->and($debit->only(['voucher_id', 'amount_paise']))->toBe(['voucher_id' => $vouchers[$repaid['move_id']]->id, 'amount_paise' => 550_000])
         ->and($vouchers[$capital['move_id']]->narration)->toStartWith('Director’s loan: cash in from the drawer at Counter 1');
 });
-
 it('holds a petty expense to an account it may not post to, and an Admin posts it as recorded, to another account or to Cash short or over', function () {
     $stationery = dshAccount($this, 'stationery');
     $rent = dshAccount($this, 'rent');

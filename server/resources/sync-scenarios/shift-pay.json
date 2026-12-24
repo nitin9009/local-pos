@@ -1,5 +1,5 @@
 {
-    "description": "Pay-outs and pay-ins from the counter (S7b-3b): a shift opened with a ₹2,000 float; a ₹300 petty expense to Printing and stationery (posts if it is one of the company's petty expense accounts); a ₹400 petty expense to Rent (held unless Rent is one too); the owner's ₹500 out and ₹25,000 in; then a close counted exactly. Needs --cashier. In a company owned by directors the owner's cash posts to the Directors' loan account, and the ₹25,000 in is flagged cash_loan_limit (s.269SS).",
+    "description": "Pay-outs and pay-ins from the counter (S7b-3b), for a company not owned by directors: a ₹2,000 float; a ₹300 petty expense to Printing and stationery (posts when it is one of the company's petty expense accounts); petty expenses of ₹400, ₹150 and ₹50 to Rent (held unless Rent is one too: one for each of an Admin's three choices); the owner's ₹500 out and ₹25,000 in (drawings and capital, no warnings); then a close counted exactly (₹25,600). Needs --cashier.",
     "entries": [
         { "kind": "shift_open", "float_paise": 200000 },
         {
@@ -15,6 +15,20 @@
             "amount_paise": 40000,
             "account": "Rent",
             "note": "Shop rent part"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "petty_expense",
+            "amount_paise": 15000,
+            "account": "Rent",
+            "note": "Paper bags"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "petty_expense",
+            "amount_paise": 5000,
+            "account": "Rent",
+            "note": "No receipt"
         },
         {
             "kind": "cash_move",

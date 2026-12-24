@@ -660,20 +660,42 @@ export function PayForm({
     const byDirectors = options.by_directors === true;
     const warnExpense =
         petty && typeof typed === 'number' && typed > options.warn_above_paise;
-    // A director's cash in is a loan: s.269SS (S7b-3b). Warned, never refused.
-    const warnLoan =
+    // A director's cash is a loan (S7b-3b): s.269SS in, s.269T out, and
+    // the Directors' loan account in debit. Warned, never refused. The
+    // server says the same; its answer is shown if this page's balance
+    // was out of date.
+    const loanLimit = options.loan_warn_from_paise ?? LOAN_CASH_LIMIT_PAISE;
+    const amount = typeof typed === 'number' ? typed : 0;
+    const debit =
         byDirectors &&
-        reason === 'owner_capital' &&
-        typeof typed === 'number' &&
-        typed >= (options.loan_warn_from_paise ?? LOAN_CASH_LIMIT_PAISE);
-    const warn = warnExpense || warnLoan;
-    const warning = warnLoan
-        ? t(
-              'A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.',
-          )
-        : t(
-              'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
-          );
+        reason === 'owner_drawings' &&
+        typeof options.loan_balance_paise === 'number'
+            ? amount - options.loan_balance_paise
+            : 0;
+    const warnings = [
+        warnExpense &&
+            t(
+                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+            ),
+        byDirectors &&
+            reason === 'owner_capital' &&
+            amount >= loanLimit &&
+            t(
+                'A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.',
+            ),
+        byDirectors &&
+            reason === 'owner_drawings' &&
+            amount >= loanLimit &&
+            t(
+                's.269T: repaying a loan or deposit of ₹20,000 or more in cash. Under income tax the penalty (s.271E) equals the amount: repay it by bank transfer or cheque.',
+            ),
+        debit > 0 &&
+            t(
+                'This leaves the Directors’ loan account in debit by ₹:amount, for the account as a whole (every director shares it): the company would be lending to its directors. Companies Act s.185 restricts loans to directors, and income tax s.2(22)(e) can treat them as a deemed dividend.',
+                { amount: formatRupees(debit) },
+            ),
+    ].filter((warning): warning is string => typeof warning === 'string');
+    const warn = warnings.length > 0 || errors.acknowledge !== undefined;
     const labels: Record<string, string> = {
         petty_expense: t('Petty expense'),
         owner_drawings: moveReasonLabel(
@@ -738,8 +760,8 @@ export function PayForm({
             found.note = t('Say what it was for.');
         }
 
-        if (warn && !acknowledged) {
-            found.acknowledge = warning;
+        if (warnings.length > 0 && !acknowledged) {
+            found.acknowledge = warnings.join(' ');
         }
 
         if (Object.keys(found).length > 0) {
@@ -912,9 +934,14 @@ export function PayForm({
             </div>
             {warn && (
                 <div className="flex flex-col gap-1 rounded-md border border-border p-3">
-                    <p id={`${ids}-warning`} className="text-sm font-medium">
-                        {warning}
-                    </p>
+                    <div
+                        id={`${ids}-warning`}
+                        className="flex flex-col gap-1 text-sm font-medium"
+                    >
+                        {warnings.map((warning) => (
+                            <p key={warning}>{warning}</p>
+                        ))}
+                    </div>
                     <label className="flex items-center gap-2 text-sm">
                         <input
                             id={`${ids}-acknowledge`}

@@ -385,7 +385,9 @@ Nothing is refused. An entry that can't be read, or that names no account for a 
 The voucher carries a flag in `voucher_flags`:
 
 - **`without_right`** when the cashier didn't hold the right at the counter: `shifts.pay_expenses` for a petty expense, `shifts.owner_cash` for the owner's cash. Cashiers normally hold neither, so a counter app's pay-outs usually carry it.
-- **`cash_loan_limit`** on a director's cash in of ₹20,000 or more (C4).
+- **`cash_loan_limit`** on a director's cash in of ₹20,000 or more (s.269SS, C4).
+- **`cash_repayment_limit`** on a director's cash out of ₹20,000 or more (s.269T, C4).
+- **`director_loan_debit`** on a director's cash out that leaves the Directors' loan account in debit, with the debit as its amount (C4).
 - **`account_not_chosen`** on a held petty expense an Admin posts as recorded to an account that isn't one of the company's petty expense accounts (C3).
 
 ### C3. Held pay-outs and the three decisions (B4)
@@ -418,14 +420,21 @@ The setting `business.constitution` records the constitution, per company. It is
 - **A company** (private, one person, public): the owner's cash out and in is a director's loan. It posts both ways to a new built-in account, **Directors' loan account** (`directors_loan`, under Unsecured Loans). The labels read "Director's loan: cash out" and "Director's loan: cash in". The stored reasons don't change.
 - **Anyone else, or not recorded:** owner's drawings and Owner's capital, as before.
 
-**s.269SS.** A director's cash in of ₹20,000 or more is a loan taken in cash:
+**Warnings on a director's cash.** `OwnerCash::checks()` decides three warnings, on Nitin's answers of 24 Dec 2026:
 
-- at the web counter and on the Shifts page, it needs a second tick (`acknowledge`), like s.40A(3), and is never refused;
-- from a counter app, it posts flagged `cash_loan_limit`.
+- **s.269SS:** a director's cash in of ₹20,000 or more is a loan taken in cash. Flag: `cash_loan_limit`.
+- **s.269T:** a director's cash out of ₹20,000 or more is a loan or deposit repaid in cash. The penalty under s.271E equals the amount. Flag: `cash_repayment_limit`.
+- **Account in debit:** a director's cash out that would leave the Directors' loan account in debit means the company is lending to its directors. Companies Act s.185 restricts such loans, and income tax s.2(22)(e) can treat them as a deemed dividend. Flag: `director_loan_debit`, with the debit as its amount.
+  - The balance is the company's, as on the move's day (`Ledgers::accountTotals`), before the move.
+  - Every director shares the one account, so the warning says it is the account as a whole that would go into debit.
 
-A proprietor's or partner's own capital is not a loan and is never warned about.
+Each warning is handled the same way:
 
-**Not done, for the CA:** s.269T, repaying a loan of ₹20,000 or more in cash, would apply to a director's cash out. It is neither warned about nor flagged.
+- **At the web counter and on the Shifts page**, it needs the second tick (`acknowledge`), like s.40A(3). One tick covers every warning shown, and the voucher still carries the flags. The page gets today's balance (`loan_balance_paise`) only for users who may record the owner's cash, so it can warn before saving. The server checks again.
+- **From a counter app**, the voucher is flagged, and so is an Admin's decision on a held one.
+- It is never refused.
+
+A proprietor's or partner's own capital and drawings are not loans, so they never get these warnings.
 
 ### C5. Corrections
 
@@ -451,4 +460,4 @@ It is one fixed query over the shift's documents. A move's line on the report sh
   - it widens the checks on `shift_cash_moves` (a held move has no voucher) and on `voucher_flags`;
   - it adds `shift_cash_move_holds` and `shift_cash_move_decisions`, both insert-only, in the privilege matrix and both table guards.
 - `permissions:sync` installs the Directors' loan account in every company, by `system_key`.
-- The test device sends pay-outs; a petty expense names its account by name (`"account"`). New scenario: `shift-pay`.
+- The test device sends pay-outs; a petty expense names its account by name (`"account"`). New scenarios: `shift-pay` and `shift-directors`.

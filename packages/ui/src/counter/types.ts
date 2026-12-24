@@ -487,6 +487,8 @@ export type ShiftPayOptions = {
     by_directors?: boolean;
     /** A director's loan in cash from this much needs a second tick (old IT Act s.269SS). */
     loan_warn_from_paise?: number;
+    /** What the company owes its directors today; a cash out beyond it leaves the account in debit. Null unless the user may record it. */
+    loan_balance_paise?: number | null;
 };
 
 /** A pay-out or pay-in asked for. */

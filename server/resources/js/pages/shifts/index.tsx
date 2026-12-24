@@ -74,6 +74,8 @@ type BranchShifts = {
     pay_accounts: { id: string; name: string }[];
     /** A company's owners are directors: their cash is a director's loan (S7b-3b). */
     by_directors: boolean;
+    /** What the company owes its directors today, when the user may record their cash. */
+    loan_balance_paise: number | null;
 };
 
 type Props = {
@@ -266,6 +268,7 @@ function OpenShifts({
                             today={branch.today}
                             accounts={branch.pay_accounts}
                             byDirectors={branch.by_directors}
+                            loanBalance={branch.loan_balance_paise}
                             formatWhen={formatWhen}
                             formatClock={formatClock}
                             formatDate={formatDate}
@@ -285,6 +288,7 @@ function OpenShiftCard({
     today,
     accounts,
     byDirectors,
+    loanBalance,
     formatWhen,
     formatClock,
     formatDate,
@@ -296,6 +300,7 @@ function OpenShiftCard({
     today: string;
     accounts: { id: string; name: string }[];
     byDirectors: boolean;
+    loanBalance: number | null;
     formatWhen: (iso: string) => string;
     formatClock: (iso: string) => string;
     formatDate: (date: string) => string;
@@ -376,6 +381,7 @@ function OpenShiftCard({
                         warn_above_paise: CASH_EXPENSE_WARNING_PAISE,
                         by_directors: byDirectors,
                         loan_warn_from_paise: LOAN_CASH_LIMIT_PAISE,
+                        loan_balance_paise: loanBalance,
                     }}
                     send={(request) => send(payRoute.url(shift.id), request)}
                     apply={apply}

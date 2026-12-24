@@ -303,11 +303,10 @@ final readonly class DeviceShiftEntries
         $account = $recordedAccountId === null ? null : Account::query()->where('company_id', $company->id)->find($recordedAccountId);
         $user = User::query()->findOrFail($createdBy);
         $withoutRight = ! Gate::forUser($user)->allows($right, $counter);
-        $flags = array_filter([
-            VoucherFlag::WITHOUT_RIGHT => $withoutRight ? $amount : null,
-            VoucherFlag::CASH_LOAN_LIMIT => $this->ownerCash->isCashLoan($company, $reason, $amount) ? $amount : null,
-        ], fn (?int $paise): bool => $paise !== null);
         $day = TaxRates::day($movedAt);
+        // A director's cash: s.269SS, s.269T and the Directors' loan account in debit, as on the move's day.
+        $flags = array_filter([VoucherFlag::WITHOUT_RIGHT => $withoutRight ? $amount : null], fn (?int $paise): bool => $paise !== null)
+            + array_map(fn (array $check): int => $check['paise'], $this->ownerCash->checks($company, $reason, $amount, $day));
         $held = null;
         $voucher = null;
 

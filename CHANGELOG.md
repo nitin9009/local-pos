@@ -14,9 +14,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
   A correction from the counter undoes a posted pay-out (its voucher is reversed) or settles a held one (nothing posts).
 - **Constitution of the business** (a company setting, provisional until the CA confirms). For a private, one person or public limited company, the owner's cash out and in is a director's loan, posted both ways to the new **Directors' loan account** (under Unsecured Loans) and labelled "Director's loan: cash out" and "Director's loan: cash in". For anyone else, or when not recorded, it stays drawings and capital.
-- **s.269SS warning**: a director's cash in of ₹20,000 or more is a loan taken in cash. The web counter and the Shifts page ask for a second tick, and a counter app's pay-in is flagged. Never refused.
+- **Warnings on a director's cash** (provisional until the CA confirms). The web counter and the Shifts page ask for a second tick, and a counter app's move is flagged. None is ever refused:
+  - s.269SS: cash in of ₹20,000 or more, a loan taken in cash;
+  - s.269T: cash out of ₹20,000 or more, a loan or deposit repaid in cash (the penalty under s.271E equals the amount);
+  - a cash out that would leave the Directors' loan account in debit, as a whole, on the move's day: the company lending to its directors (Companies Act s.185; a deemed dividend under s.2(22)(e)).
+
+  A proprietor's or partner's own capital and drawings get none of these.
 - **The X and Z reports show the shift by cashier**: bills, credit notes, cash taken less refunded, and cash moved in and out. Each cash move shows whether it is held and how its voucher is flagged.
-- **Staging test device:** pay-outs (a petty expense names its account by name) and the scenario `shift-pay`.
+- **Staging test device:** pay-outs (a petty expense names its account by name) and the scenarios `shift-pay` and `shift-directors`.
 
 ### Fixed (from #146's staging test)
 
