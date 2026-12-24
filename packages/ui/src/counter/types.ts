@@ -481,14 +481,16 @@ export type ShiftPayOptions = {
     /** owner_drawings, owner_capital, petty_expense */
     reasons: string[];
     accounts: { id: string; name: string }[];
-    /** A petty expense above this needs a second tick (old IT Act s.40A(3)). */
+    /** A petty expense above this needs a second tick (`cash_expense`). */
     warn_above_paise: number;
     /** A company's owners are directors: their cash is a director's loan (S7b-3b). */
     by_directors?: boolean;
-    /** A director's loan in cash from this much needs a second tick (old IT Act s.269SS). */
+    /** A director's loan in cash from this much needs a second tick (`loan_taken_in_cash`). */
     loan_warn_from_paise?: number;
     /** What the company owes its directors today; a cash out beyond it leaves the account in debit. Null unless the user may record it. */
     loan_balance_paise?: number | null;
+    /** The shop's calendar day, which decides the Income-tax Act a warning cites (ADR 0044 D1). */
+    today?: string;
 };
 
 /** A pay-out or pay-in asked for. */
@@ -600,6 +602,8 @@ export type ShiftReportData = {
         corrects_id: string | null;
         /** A counter app's pay-out the server holds for an Admin: the hold's reason (S7b-3b). */
         held?: string | null;
+        /** The day in India it was recorded, which decides the Act its flags cite (ADR 0044 D1). */
+        day?: string;
         /** Its voucher's flags: without_right, cash_loan_limit, account_not_chosen. */
         flags?: string[];
     }[];

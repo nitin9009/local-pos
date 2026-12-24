@@ -153,7 +153,7 @@ final readonly class ShiftState
      * petty expense accounts.
      *
      * @param  list<string>  $reasons
-     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int, by_directors: bool, loan_warn_from_paise: int, loan_balance_paise: int|null}
+     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int, by_directors: bool, loan_warn_from_paise: int, loan_balance_paise: int|null, today: string}
      */
     private function pay(Counter $counter, array $reasons): array
     {
@@ -175,6 +175,8 @@ final readonly class ShiftState
             'loan_balance_paise' => $byDirectors && in_array(ShiftCashReasons::OWNER_DRAWINGS, $reasons, true)
                 ? $this->ownerCash->loanBalance($company, TaxRates::today()->toDateString())
                 : null,
+            // The shop's day: the Income-tax Act a warning cites (ADR 0044 D1).
+            'today' => TaxRates::today()->toDateString(),
         ];
     }
 

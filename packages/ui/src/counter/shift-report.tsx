@@ -4,6 +4,7 @@ import { cn } from '../cn';
 import { formatRupees } from '../money';
 import { useUiText } from '../text';
 import type { TextReplacements } from '../text';
+import { citeIncomeTax, indiaDay } from './cash-limits';
 import type { ShiftReportData } from './types';
 
 const button =
@@ -46,18 +47,23 @@ export function moveReasonLabel(
     }
 }
 
-/** A flag on a pay-out's voucher (S7b-3b). */
-function flagLabel(flag: string, t: Translate): string {
+/** A flag on a pay-out's voucher (S7b-3b), citing the Act of the move's day (ADR 0044 D1). */
+function flagLabel(flag: string, day: string, t: Translate): string {
     switch (flag) {
         case 'without_right':
             return t('Recorded without the right to');
         case 'cash_loan_limit':
-            return t('Cash loan of ₹20,000 or more (s.269SS)');
+            return t('Cash loan of ₹20,000 or more (:act)', {
+                act: citeIncomeTax('loan_taken_in_cash', day, t),
+            });
         case 'cash_repayment_limit':
-            return t('Loan of ₹20,000 or more repaid in cash (s.269T)');
+            return t('Loan of ₹20,000 or more repaid in cash (:act)', {
+                act: citeIncomeTax('loan_repaid_in_cash', day, t),
+            });
         case 'director_loan_debit':
             return t(
-                'Directors’ loan account left in debit (s.185, s.2(22)(e))',
+                'Directors’ loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: :act)',
+                { act: citeIncomeTax('deemed_dividend', day, t) },
             );
         case 'account_not_chosen':
             return t('Not one of the petty expense accounts');
@@ -542,7 +548,11 @@ function ShiftReportBody({
                                 )}
                                 {(move.flags ?? []).map((flag) => (
                                     <p key={flag} className="font-semibold">
-                                        {flagLabel(flag, t)}
+                                        {flagLabel(
+                                            flag,
+                                            move.day ?? indiaDay(move.at),
+                                            t,
+                                        )}
                                     </p>
                                 ))}
                             </li>

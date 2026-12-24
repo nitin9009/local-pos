@@ -158,10 +158,10 @@ Nitin approved the S5-2 plan on 23 Dec 2026, with the proposals for its four dec
 
 ### 14. Cash limits from the Income-tax Act
 
-Code and this record cite the Income-tax Act, 1961. The Income-tax Act, 2025 replaces it. Sources disagree on which of its sections correspond, so `docs/ca/sample-receipts.md` question 12 asks the CA to confirm them.
+This record cites the Income-tax Act, 1961. The Income-tax Act, 2025 replaces it from 1 April 2026. Since ADR 0044's amendment D1, the software cites the section of the Act in force on the transaction's day, from one table (`App\Tax\IncomeTaxSections`). Under the 2025 Act, s.269ST is s.186 and s.271DA is s.451. s.40A(3)'s number is still to be confirmed (`docs/ca/sample-receipts.md` question 12), so until then the warning names the 2025 Act without a number.
 
 - **Cash payments above ₹10,000: a warning (s.40A(3)).** A business expense paid in cash above ₹10,000 to one person in a day is disallowed.
-  - A petty expense above ₹10,000 shows that warning and needs a second tick: "Cash payments above ₹10,000 to one person in a day aren't allowed as a business expense for income tax."
+  - A petty expense above ₹10,000 shows that warning and needs a second tick: "Cash payments above ₹10,000 to one person in a day aren't allowed as a business expense under *the Act*."
   - It is never refused. The tick is recorded in the audit entry (`cash_expense_acknowledged`).
   - The software doesn't know the payee, so payments to one person in a day aren't added up.
 - **Cash receipts of ₹2,00,000 or more: a refusal (s.269ST; the penalty under s.271DA equals the amount).** The web counter refuses cash of ₹2,00,000 or more on one bill, including a split's cash rows, and on an exchange balance the customer pays: "Cash of ₹2,00,000 or more can't be taken from one person. Take the rest by UPI or card."

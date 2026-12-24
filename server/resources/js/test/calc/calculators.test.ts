@@ -8,6 +8,9 @@ import {
     creditNoteLastDay,
     creditNoteReducesGst,
     documentKind,
+    INCOME_TAX_SECTIONS,
+    incomeTaxAct,
+    incomeTaxSection,
     isFromList,
     percentDiscount,
     pieceValue,
@@ -19,6 +22,7 @@ import {
 import type {
     Discount,
     DocumentKind,
+    IncomeTaxProvision,
     InvoiceTax,
     LineTax,
     PriceSource,
@@ -518,5 +522,28 @@ describe('Tax rate versions (tax-rate-versions.json, as App\\Tax\\TaxRates::on)'
 
         expect(bill('2025-09-21').lines[0]?.rate).toBe('12');
         expect(bill('2025-09-22').lines[0]?.rate).toBe('5');
+    });
+});
+
+describe('Income-tax sections by date (income-tax-sections.json, as App\\Tax\\IncomeTaxSections)', () => {
+    const fx = fixture<{
+        from_2025_act: string;
+        sections: Record<string, [string, string | null]>;
+        cases: {
+            name: string;
+            provision: IncomeTaxProvision;
+            day: string;
+            act: number;
+            number: string | null;
+        }[];
+    }>('income-tax-sections.json');
+
+    it('holds the same table as the fixture', () => {
+        expect(INCOME_TAX_SECTIONS).toEqual(fx.sections);
+    });
+
+    it.each(fx.cases)('$name', (c) => {
+        expect(incomeTaxAct(c.day)).toBe(c.act);
+        expect(incomeTaxSection(c.provision, c.day)).toBe(c.number);
     });
 });

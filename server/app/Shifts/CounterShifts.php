@@ -25,6 +25,7 @@ use App\Notices\Notices;
 use App\Settings\Settings;
 use App\Support\FieldErrors;
 use App\Support\Refusals;
+use App\Tax\IncomeTaxSections;
 use App\Tax\TaxRates;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -71,8 +72,8 @@ final readonly class CounterShifts
     public const MAX_PAISE = 100_000_000_000;
 
     /**
-     * Income-tax Act 1961 s.40A(3): a business expense paid in cash above
-     * ₹10,000 to one person in a day isn't allowed for income tax. A petty
+     * A business expense paid in cash above ₹10,000 to one person in a day
+     * isn't allowed for income tax (IncomeTaxSections::CASH_EXPENSE). A petty
      * expense above it is warned about and needs a tick; never refused.
      */
     public const CASH_EXPENSE_WARNING_PAISE = 1_000_000;
@@ -638,7 +639,7 @@ final readonly class CounterShifts
      * company's chosen accounts. Whoever holds the right at the counter
      * records it, at the counter or on the Shifts page; the holder sees who.
      * $id is the UUID the browser made: sent again, the same move comes
-     * back. A petty expense above ₹10,000 needs $acknowledged (s.40A(3)).
+     * back. A petty expense above ₹10,000 needs $acknowledged (IncomeTaxSections::CASH_EXPENSE).
      *
      * @throws AuthorizationException|FieldErrors with translated reasons
      */
@@ -677,14 +678,14 @@ final readonly class CounterShifts
             }
 
             if ($amountPaise > self::CASH_EXPENSE_WARNING_PAISE && ! $acknowledged) {
-                $refusals->add('acknowledge', (string) __('Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.'));
+                $refusals->add('acknowledge', (string) __('Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense under :act.', ['act' => IncomeTaxSections::cite(IncomeTaxSections::CASH_EXPENSE, TaxRates::today()->toDateString())]));
             }
         } else {
             $accountId = null;
         }
 
-        // A director's cash (S7b-3b): s.269SS, s.269T and the Directors'
-        // loan account in debit. Warned, with the second tick; never refused.
+        // A director's cash (S7b-3b): a loan taken or repaid in cash, and the
+        // Directors' loan account in debit. Warned, with the second tick; never refused.
         $company = $counter->branch->company ?? throw new LogicException('A branch belongs to a company.');
         $checks = $amountPaise < 1 ? [] : $this->ownerCash->checks($company, $reason, $amountPaise, TaxRates::today()->toDateString());
 

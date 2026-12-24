@@ -73,7 +73,7 @@ final class WebCounterSales
                 InvoiceStore::checkPayments($payments, $draft->tax->totalPaise, $draft->party !== null);
                 $this->builder->requireBuyerDetails($draft);
                 $this->checkCreditLimit($draft, $payments);
-                // s.269ST of the Income-tax Act 1961: never ₹2,00,000 in cash from one person.
+                // IncomeTaxSections::CASH_RECEIVED: never ₹2,00,000 in cash from one person.
                 CashReceiptLimit::check($payments);
                 // In the user's open shift, or refused (ADR 0042 §2).
                 $shift = $this->shifts->shiftFor($user, $request->counter);
