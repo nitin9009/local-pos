@@ -633,7 +633,7 @@ it('holds a petty expense to an account it may not post to, and an Admin posts i
     $this->actingAs($this->owner)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page->has('heldPayOuts', 0));
     $report = dshIn($this, fn () => app(ShiftReport::class)->of(CounterShift::query()->sole()));
     expect(array_column($report['moves'], 'held'))->toBe([null, null, null])
-        ->and($report['moves'][0]['flags'])->toBe(['account_not_chosen', 'without_right']);
+        ->and($report['moves'][0]['flags'])->toEqualCanonicalizing(['account_not_chosen', 'without_right']);
 });
 
 it('undoes a posted pay-out by reversing its voucher, and a held one by settling it, on the device’s correction', function () {

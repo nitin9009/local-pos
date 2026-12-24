@@ -158,7 +158,7 @@ final readonly class ShiftReport
                 'corrects_id' => $move->corrects_id,
                 // S7b-3b: a counter app's pay-out the server holds, and the voucher's flags.
                 'held' => ($hold = $holds->get($move->id)) !== null && ! $decisions->has($hold->id) ? $hold->reason : null,
-                'flags' => array_map(fn (array $flag): string => $flag['flag'], $moveFlags[$moveVoucher($move) ?? ''] ?? []),
+                'flags' => self::flagNames($moveFlags[$moveVoucher($move) ?? ''] ?? []),
             ])->all()),
             // A company's owners are directors: their cash is a loan (S7b-3b).
             'by_directors' => $this->ownerCash->byDirectors($company),
@@ -210,6 +210,20 @@ final readonly class ShiftReport
                 ],
             ],
         ];
+    }
+
+    /**
+     * A voucher's flag names, in a fixed order.
+     *
+     * @param  list<array{flag: string}>  $flags
+     * @return list<string>
+     */
+    private static function flagNames(array $flags): array
+    {
+        $names = array_map(fn (array $flag): string => $flag['flag'], $flags);
+        sort($names);
+
+        return $names;
     }
 
     /**
