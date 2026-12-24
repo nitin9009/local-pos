@@ -32,8 +32,10 @@ final class CreditNoteStore
 
     /**
      * @param  list<Refund>  $refunds  already checked (SalesReturns::checkRefunds)
+     * @param  string|null  $cashierId  a device's cashier (ADR 0044); a user is their own
+     * @param  array{shop_name: string, shop_legal_name: string, shop_address: string, signatory_name: string}|null  $shop  as a device printed them
      */
-    public function insert(CreditNoteDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $refunds, ?string $shiftId = null): SalesCreditNote
+    public function insert(CreditNoteDraft $draft, string $number, ?User $user, ?Device $device, CarbonImmutable $issuedAt, array $refunds, ?string $shiftId = null, ?string $cashierId = null, ?array $shop = null): SalesCreditNote
     {
         if (DB::transactionLevel() === 0) {
             throw new LogicException('A credit note is saved inside the transaction that numbers and posts it.');
@@ -52,9 +54,9 @@ final class CreditNoteStore
         SalesCreditNote::query()->insert([
             ...self::noteRow($draft, $number, $user, $device, $issuedAt),
             'shift_id' => $shiftId,
-            // Who billed (ADR 0044): the signed-in user; a device's cashier from S7b-2.
-            'cashier_id' => $user?->id,
-            ...$this->shop->columns($draft->company, $draft->branch),
+            // Who issued it (ADR 0044): the signed-in user, or a device's cashier.
+            'cashier_id' => $cashierId ?? $user?->id,
+            ...($shop ?? $this->shop->columns($draft->company, $draft->branch)),
             'created_at' => $now,
             'updated_at' => $now,
         ]);

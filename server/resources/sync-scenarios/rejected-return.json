@@ -1,0 +1,11 @@
+{
+    "description": "A credit note against the bill held-returns sent, after an Admin rejected that bill: held at once, and it can only be rejected.",
+    "entries": [
+        {
+            "kind": "return",
+            "bill": { "ref": "held-bill" },
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "refunds": [{ "mode": "cash" }]
+        }
+    ]
+}

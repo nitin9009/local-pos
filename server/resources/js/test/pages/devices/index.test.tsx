@@ -53,7 +53,9 @@ const heldBill = {
     id: 'h-1',
     device: 'Till PC',
     counter: 'Till 1',
+    counter_code: 'T1',
     kind: 'sales_invoice',
+    exchange: false,
     number: 'T1/2627/0009',
     date: '2026-12-22',
     reason: 'figures_inconsistent',
@@ -164,6 +166,45 @@ describe('devices/index', () => {
         ).toBeNull();
         expect(
             screen.getByRole('button', { name: 'Reject bill T1/2627/0009' }),
+        ).toBeTruthy();
+    });
+
+    it('names the sender once when the device and its counter share a name', () => {
+        renderPage({
+            heldBills: [
+                { ...heldBill, device: 'Till 1' },
+                { ...heldBill, id: 'h-2', number: 'T1/2627/0010' },
+            ],
+        });
+
+        expect(screen.getByText('Till 1 (counter T1)')).toBeTruthy();
+        expect(screen.getByText('Till PC at Till 1')).toBeTruthy();
+    });
+
+    it('lists an exchange’s credit note, and offers only rejection when its bill was rejected (S7b-2)', () => {
+        renderPage({
+            heldBills: [
+                {
+                    ...heldBill,
+                    kind: 'credit_note',
+                    number: 'T1/R2627/0002',
+                    exchange: true,
+                    reason: 'bill_rejected',
+                },
+            ],
+        });
+
+        expect(
+            screen.getByText('Exchange: credit note T1/R2627/0002'),
+        ).toBeTruthy();
+        expect(screen.getByText('Its bill was rejected')).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: /Accept and post/ }),
+        ).toBeNull();
+        expect(
+            screen.getByRole('button', {
+                name: 'Reject credit note T1/R2627/0002',
+            }),
         ).toBeTruthy();
     });
 

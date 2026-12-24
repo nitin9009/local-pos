@@ -5,20 +5,32 @@ declare(strict_types=1);
 namespace App\Sync\TestDevice;
 
 use App\Models\Counter;
+use App\Models\DeviceBill;
+use App\Models\FinancialYear;
 use App\Models\Item;
 use App\Models\ItemVariant;
 use App\Models\Party;
+use App\Models\SalesInvoice;
+use App\Models\SalesInvoiceLine;
+use App\Models\SyncEntry;
+use App\Models\SyncHeldEntry;
 use App\Models\TaxRate;
+use App\Sales\CreditNoteCutoff;
 use App\Sales\Discount;
+use App\Sales\DocumentKind;
 use App\Sales\InvoiceLineInput;
 use App\Sales\InvoiceMath;
+use App\Sales\ReturnLineTax;
+use App\Sales\SalesReturns;
 use App\Sales\ShopDetails;
 use App\Sales\TaxTerms;
 use App\Settings\DocumentNumbering;
 use App\Settings\SeriesFormat;
 use App\Settings\Settings;
+use App\Stock\Quantity;
 use App\Tax\TaxRates;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -35,6 +47,15 @@ use LogicException;
  * Items are found by exact name (and a variant by one of its option
  * values); customers by GSTIN; never by a partial match. Run inside the
  * test device's tenant.
+ *
+ * A return (S7b-2) is a credit note against a bill: one this run built
+ * (by ref), one an earlier run built (by ref, kept in the device's
+ * state), or one on the server by number (a web bill, or a counter's,
+ * posted or not). Its figures are ReturnMath's, as the counter app works
+ * them out: the bill's own tax, shares by running total over earlier
+ * notes, unless the scenario says the counter knew of none (`stale`) or
+ * printed GST as reduced whatever the cutoff (`print_gst_reduced`). An
+ * exchange's new bill comes in the same entry, paid first by the note.
  */
 final readonly class TestDeviceScenario
 {
@@ -43,17 +64,19 @@ final readonly class TestDeviceScenario
         private DocumentNumbering $numbering,
         private Settings $settings,
         private ShopDetails $shop,
+        private SalesReturns $returns,
     ) {}
 
     /**
      * @param  array<array-key, mixed>  $scenario
      * @param  array<string, int>  $running  the last running number by prefix, moved on as bills are numbered
      * @param  array<string, array{id: string, gstin: string|null, state_code: string|null}>  $customers  by ref, with those added
+     * @param  array<string, string>  $bills  bill IDs by ref, with those added
      * @return list<array{kind: string, data: array<string, mixed>, hold_back: bool}>
      *
      * @throws InvalidArgumentException naming what the scenario lacks
      */
-    public function entries(Counter $counter, array $scenario, array &$running, array &$customers, ?string $cashierMembershipId): array
+    public function entries(Counter $counter, array $scenario, array &$running, array &$customers, ?string $cashierMembershipId, array &$bills = []): array
     {
         $entries = $scenario['entries'] ?? null;
 
@@ -62,6 +85,8 @@ final readonly class TestDeviceScenario
         }
 
         $built = [];
+        // The bills this run built, by ref: not on the server yet.
+        $fresh = [];
 
         foreach ($entries as $index => $entry) {
             if (! is_array($entry)) {
@@ -72,8 +97,14 @@ final readonly class TestDeviceScenario
             $data = match ($kind) {
                 'customer' => $this->customer($entry, $customers),
                 'bill' => $this->bill($counter, $entry, $running, $customers, $cashierMembershipId),
-                default => throw new InvalidArgumentException("Entry {$index}: unknown kind \"{$kind}\" (customer or bill)."),
+                'return' => $this->returnNote($counter, $entry, $running, $customers, $cashierMembershipId, $fresh, $bills),
+                default => throw new InvalidArgumentException("Entry {$index}: unknown kind \"{$kind}\" (customer, bill or return)."),
             };
+
+            if (isset($entry['ref']) && $kind !== 'customer') {
+                $fresh[(string) $entry['ref']] = $data;
+                $bills[(string) $entry['ref']] = (string) $data['id'];
+            }
 
             $built[] = [
                 'kind' => $kind === 'customer' ? 'customer' : (string) $data['_doc_type'],
@@ -218,7 +249,7 @@ final readonly class TestDeviceScenario
             ], array_keys($inputs)),
             'round_off_paise' => $tax->roundOffPaise,
             'total_paise' => $total,
-            'payments' => self::payments($entry['payments'] ?? [['mode' => 'cash']], $total),
+            'payments' => self::payments($entry['payments'] ?? [['mode' => 'cash']], $total, (int) ($entry['_exchange_paise'] ?? 0)),
             'copy' => $docType === 'bill_of_supply' ? null : 'original',
             'shop' => [
                 'name' => $shop['shop_name'],
@@ -301,18 +332,19 @@ final readonly class TestDeviceScenario
 
     /**
      * Payments as the scenario lists them; one without an amount pays what
-     * is left.
+     * is left, and none is added for nothing. An exchange's new bill is
+     * paid first by its credit note ($exchangePaise).
      *
      * @return list<array{mode: string, amount_paise: int, tendered_paise: null}>
      */
-    private static function payments(mixed $payments, int $total): array
+    private static function payments(mixed $payments, int $total, int $exchangePaise = 0): array
     {
         if (! is_array($payments) || $payments === []) {
             throw new InvalidArgumentException('A bill’s payments are a list.');
         }
 
-        $left = $total;
-        $paid = [];
+        $paid = $exchangePaise > 0 ? [['mode' => 'exchange', 'amount_paise' => $exchangePaise, 'tendered_paise' => null]] : [];
+        $left = $total - $exchangePaise;
 
         foreach ($payments as $payment) {
             if (! is_array($payment) || ! isset($payment['mode'])) {
@@ -320,10 +352,266 @@ final readonly class TestDeviceScenario
             }
 
             $amount = isset($payment['amount_paise']) ? (int) $payment['amount_paise'] : $left;
+
+            if ($amount <= 0) {
+                continue;
+            }
+
             $left -= $amount;
             $paid[] = ['mode' => (string) $payment['mode'], 'amount_paise' => $amount, 'tendered_paise' => null];
         }
 
         return $paid;
+    }
+
+    /**
+     * A credit note against a bill, as the counter app prints it (credit
+     * note format v1), with an exchange's new bill if the scenario has one.
+     *
+     * @param  array<array-key, mixed>  $entry
+     * @param  array<string, int>  $running
+     * @param  array<string, array{id: string, gstin: string|null, state_code: string|null}>  $customers
+     * @param  array<string, array<string, mixed>>  $fresh  bills this run built, by ref
+     * @param  array<string, string>  $bills  bill IDs by ref, from earlier runs
+     * @return array<string, mixed>
+     */
+    private function returnNote(Counter $counter, array $entry, array &$running, array $customers, ?string $cashierMembershipId, array $fresh, array $bills): array
+    {
+        $counter->loadMissing('branch.company');
+        $branch = $counter->branch;
+        $company = $branch->company ?? throw new LogicException('A branch belongs to a company.');
+        $date = self::date((string) ($entry['date'] ?? 'today'));
+        $day = $date->toDateString();
+        $invoice = $this->sold($entry['bill'] ?? null, $company->id, $fresh, $bills);
+
+        $lines = $entry['lines'] ?? null;
+
+        if (! is_array($lines) || $lines === []) {
+            throw new InvalidArgumentException('A return needs its lines.');
+        }
+
+        $asked = [];
+
+        foreach ($lines as $line) {
+            if (! is_array($line) || ! isset($line['quantity']) || (! isset($line['line']) && ! isset($line['item']))) {
+                throw new InvalidArgumentException('Each returned line needs the bill’s line (line, or item and variant) and a quantity.');
+            }
+
+            $asked[] = [$this->soldLine($invoice, $line), Quantity::toMilli((string) $line['quantity'])];
+        }
+
+        // A counter that knew of no earlier return: what is left is the whole bill.
+        $earlier = ($entry['stale'] ?? false) === true
+            ? ['ids' => [], 'returned' => [], 'lines_paise' => 0, 'total_paise' => 0]
+            : $this->returns->earlier($invoice);
+        $reduces = $this->reducesGst($invoice, $company->id, $day);
+        $printedReduced = isset($entry['print_gst_reduced']) ? $entry['print_gst_reduced'] === true : $reduces;
+        $tax = SalesReturns::returnTax($invoice, $asked, $earlier, $printedReduced);
+        [$prefix, $width] = $this->numbering->prefixFor($counter, 'credit_note', SeriesFormat::yearOf($date));
+        $running[$prefix] ??= $this->lastNumber($company->id, 'credit_note', SeriesFormat::yearOf($date), $prefix);
+        $number = ++$running[$prefix];
+        $id = (string) Str::uuid7();
+        $exchange = null;
+        $set = 0;
+
+        if (is_array($entry['exchange'] ?? null)) {
+            $new = $entry['exchange'];
+            // The new bill's total decides what the note settles; work it out first.
+            $probe = $running;
+            $draft = $this->bill($counter, ['lines' => $new['lines'] ?? null, 'customer' => $new['customer'] ?? null, 'date' => $day, 'payments' => [['mode' => 'cash']]], $probe, $customers, $cashierMembershipId);
+            $set = min($tax->totalPaise, (int) $draft['total_paise']);
+            $exchange = $this->bill($counter, ['lines' => $new['lines'] ?? null, 'customer' => $new['customer'] ?? null, 'date' => $day, 'payments' => $new['payments'] ?? [['mode' => 'cash']], '_exchange_paise' => $set], $running, $customers, $cashierMembershipId);
+            $exchange['doc_type'] = $exchange['_doc_type'];
+            unset($exchange['_doc_type']);
+        }
+
+        $refunds = array_map(fn (array $refund): array => ['mode' => $refund['mode'], 'amount_paise' => $refund['amount_paise']], self::payments($entry['refunds'] ?? [['mode' => 'cash']], $tax->totalPaise, $set));
+        $shop = $this->shop->columns($company, $branch);
+
+        return array_filter([
+            '_doc_type' => 'credit_note',
+            'v' => 1,
+            'id' => $id,
+            'number' => $prefix.str_pad((string) $number, $width, '0', STR_PAD_LEFT),
+            'prefix' => $prefix,
+            'running_number' => $number,
+            'date' => $day,
+            'invoice_id' => $invoice->id,
+            'issued_at' => $date->setTimeFrom(CarbonImmutable::now('Asia/Kolkata'))->toIso8601String(),
+            'cashier_membership_id' => $cashierMembershipId,
+            'shift_id' => null,
+            'gst_reduced' => $printedReduced,
+            'lines' => array_map(fn (ReturnLineTax $line, int $index): array => [
+                'invoice_line_no' => $asked[$index][0]->line_no,
+                'quantity' => $line->quantity,
+                'gross_paise' => $line->grossPaise,
+                'line_discount_paise' => $line->lineDiscountPaise,
+                'bill_discount_paise' => $line->billDiscountPaise,
+                'taxable_paise' => $line->taxablePaise,
+                'cgst_paise' => $line->cgstPaise,
+                'sgst_paise' => $line->sgstPaise,
+                'igst_paise' => $line->igstPaise,
+                'cess_paise' => $line->cessPaise,
+                'total_paise' => $line->totalPaise,
+            ], $tax->lines, array_keys($tax->lines)),
+            'round_off_paise' => $tax->roundOffPaise,
+            'total_paise' => $tax->totalPaise,
+            'refunds' => $refunds,
+            'shop' => [
+                'name' => $shop['shop_name'],
+                'legal_name' => $shop['shop_legal_name'],
+                'address' => $shop['shop_address'],
+                'signatory' => $shop['signatory_name'],
+            ],
+            'exchange' => $exchange,
+        ], fn (mixed $value): bool => $value !== null);
+    }
+
+    /**
+     * The bill a return is against, with its lines: on the server (an
+     * invoice, or a counter's bill not posted, read from what it sent),
+     * or built earlier in this run.
+     *
+     * @param  array<string, array<string, mixed>>  $fresh
+     * @param  array<string, string>  $bills
+     */
+    private function sold(mixed $bill, string $companyId, array $fresh, array $bills): SalesInvoice
+    {
+        if (is_array($bill) && isset($bill['ref'])) {
+            $ref = (string) $bill['ref'];
+
+            if (isset($fresh[$ref])) {
+                return self::unposted($fresh[$ref], $companyId);
+            }
+
+            $id = $bills[$ref] ?? throw new InvalidArgumentException("No bill has the ref \"{$ref}\".");
+            $invoice = SalesInvoice::query()->with('lines')->find($id);
+
+            return $invoice ?? self::unposted($this->sent(DeviceBill::query()->findOrFail($id)), $companyId);
+        }
+
+        if (is_array($bill) && isset($bill['number'])) {
+            $number = (string) $bill['number'];
+            $invoice = SalesInvoice::query()->with('lines')->where('company_id', $companyId)->where('number', $number)->first();
+
+            if ($invoice !== null) {
+                return $invoice;
+            }
+
+            $sent = DeviceBill::query()->where('company_id', $companyId)->where('number', $number)->where('doc_type', '!=', 'credit_note')->first()
+                ?? throw new InvalidArgumentException("No bill has the number {$number}.");
+
+            return self::unposted($this->sent($sent), $companyId);
+        }
+
+        throw new InvalidArgumentException('A return’s bill is {"ref": …} or {"number": …}.');
+    }
+
+    /**
+     * What a counter sent for a bill the server holds but hasn't posted.
+     *
+     * @return array<string, mixed>
+     */
+    private function sent(DeviceBill $bill): array
+    {
+        $payload = $bill->sync_entry_id !== null
+            ? SyncEntry::query()->whereKey($bill->sync_entry_id)->value('payload')
+            : SyncHeldEntry::query()->whereKey($bill->held_entry_id)->value('payload');
+        $entry = is_string($payload) ? json_decode($payload, true, 32) : null;
+
+        if (! is_array($entry) || ! is_array($entry['data'] ?? null)) {
+            throw new InvalidArgumentException("What the counter sent for {$bill->number} can't be read.");
+        }
+
+        return array_combine(array_map('strval', array_keys($entry['data'])), array_values($entry['data']));
+    }
+
+    /**
+     * A bill as a counter printed it, shaped as an invoice for ReturnMath:
+     * never saved.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private static function unposted(array $data, string $companyId): SalesInvoice
+    {
+        $id = (string) ($data['id'] ?? '');
+        $printed = is_array($data['lines'] ?? null) ? array_values($data['lines']) : [];
+        $lines = [];
+
+        foreach ($printed as $index => $line) {
+            if (! is_array($line)) {
+                continue;
+            }
+
+            $lines[] = (new SalesInvoiceLine)->forceFill([
+                'id' => "{$id}:".($index + 1),
+                'line_no' => $index + 1,
+                'variant_id' => (string) ($line['variant_id'] ?? ''),
+                'quantity' => (string) ($line['quantity'] ?? '0'),
+                'factor' => (string) ($line['factor'] ?? '1'),
+                'tax_kind' => (string) ($line['tax_kind'] ?? 'taxable'),
+                'prices_include_tax' => ($data['prices_include_tax'] ?? false) === true,
+                'gross_paise' => (int) ($line['gross_paise'] ?? 0),
+                'line_discount_paise' => (int) ($line['line_discount_paise'] ?? 0),
+                'bill_discount_paise' => (int) ($line['bill_discount_paise'] ?? 0),
+                'taxable_paise' => (int) ($line['taxable_paise'] ?? 0),
+                'cgst_paise' => (int) ($line['cgst_paise'] ?? 0),
+                'sgst_paise' => (int) ($line['sgst_paise'] ?? 0),
+                'igst_paise' => (int) ($line['igst_paise'] ?? 0),
+                'cess_paise' => (int) ($line['cess_paise'] ?? 0),
+                'total_paise' => (int) ($line['total_paise'] ?? 0),
+            ]);
+        }
+
+        $invoice = (new SalesInvoice)->forceFill([
+            'id' => $id,
+            'company_id' => $companyId,
+            'document_date' => (string) ($data['date'] ?? ''),
+            'rounding' => (string) ($data['rounding'] ?? '1.00'),
+            'total_paise' => (int) ($data['total_paise'] ?? 0),
+        ]);
+        $invoice->setRelation('lines', new Collection($lines));
+
+        return $invoice;
+    }
+
+    /**
+     * The bill's line a returned line names: by its number, or by item
+     * (and variant).
+     *
+     * @param  array<array-key, mixed>  $line
+     */
+    private function soldLine(SalesInvoice $invoice, array $line): SalesInvoiceLine
+    {
+        if (isset($line['line'])) {
+            return $invoice->lines->firstWhere('line_no', (int) $line['line'])
+                ?? throw new InvalidArgumentException("The bill has no line {$line['line']}.");
+        }
+
+        $item = Item::query()->where('name', (string) $line['item'])->whereNull('archived_at')->first()
+            ?? throw new InvalidArgumentException("No item is named \"{$line['item']}\".");
+        $variant = $this->variant($item, isset($line['variant']) ? (string) $line['variant'] : null);
+
+        return $invoice->lines->firstWhere('variant_id', $variant->id)
+            ?? throw new InvalidArgumentException("The bill has no line of \"{$item->name}\".");
+    }
+
+    /**
+     * Whether a note dated $day reduces GST on the bill (ADR 0041 §4), as
+     * the server decides it: never on a bill of supply, and only up to the
+     * s.34(2) cutoff of the bill's year.
+     */
+    private function reducesGst(SalesInvoice $invoice, string $companyId, string $day): bool
+    {
+        $kinds = array_values(array_map(fn (SalesInvoiceLine $line): string => $line->tax_kind, $invoice->lines->all()));
+
+        if ($kinds === [] || DocumentKind::of($kinds) === DocumentKind::BILL_OF_SUPPLY) {
+            return false;
+        }
+
+        $sold = $invoice->document_date->toDateString();
+        $year = FinancialYear::query()->where('company_id', $companyId)->where('starts_on', '<=', $sold)->where('ends_on', '>=', $sold)->first();
+
+        return $year !== null && CreditNoteCutoff::reducesGst($day, $year->ends_on->toDateString(), $year->annual_return_filed_on?->toDateString());
     }
 }

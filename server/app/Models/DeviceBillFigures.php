@@ -12,14 +12,16 @@ use LogicException;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 
 /**
- * Where a counter's bill and the server's working of it part (ADR 0044):
+ * Where a counter's bill or credit note and the server's working of it
+ * part (ADR 0044):
  * the bill posts as printed, and this keeps the server's figures for the
  * bill's page. Written before the bill is posted; the voucher's
  * figures_differ flag carries the difference.
  *
  * @property string $id
  * @property string $tenant_id
- * @property string $invoice_id
+ * @property string|null $invoice_id a bill's, or
+ * @property string|null $credit_note_id a credit note's (S7b-2): exactly one is set
  * @property int $printed_total_paise
  * @property int|null $server_total_paise
  * @property int $difference_paise

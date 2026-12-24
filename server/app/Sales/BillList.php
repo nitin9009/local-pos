@@ -37,7 +37,10 @@ final readonly class BillList
     /** Review flags on bills; a ₹0 cost only for those who may see costs. */
     public const INVOICE_FLAGS = ['any', 'reported_late', VoucherFlag::OVER_CREDIT_LIMIT, VoucherFlag::FIGURES_DIFFER, VoucherFlag::CASH_RECEIPT_LIMIT, VoucherFlag::SOLD_WITHOUT_COST];
 
-    public const NOTE_FLAGS = ['any', 'reported_late', VoucherFlag::ITC_REVERSAL_PENDING];
+    public const NOTE_FLAGS = ['any', 'reported_late', VoucherFlag::ITC_REVERSAL_PENDING, VoucherFlag::FIGURES_DIFFER];
+
+    /** The flags a credit note's voucher may carry for review: a counter app's figures (ADR 0044). */
+    public const NOTE_VOUCHER_FLAGS = [VoucherFlag::FIGURES_DIFFER];
 
     public function __construct(private VoucherFlags $flags) {}
 
@@ -130,7 +133,7 @@ final readonly class BillList
         $rows = array_map(function (array $row) use ($refunds, $originals, $settled, $vouchers, $flags, $cashiers): array {
             $voucher = $vouchers[$row['id']] ?? null;
             $bill = $settled->get($row['id']);
-            $reviewFlags = self::reviewFlags($voucher, $flags, []);
+            $reviewFlags = self::reviewFlags($voucher, $flags, self::NOTE_VOUCHER_FLAGS);
 
             if ($row['awaits_recipient_reversal']) {
                 $reviewFlags[] = ['flag' => VoucherFlag::ITC_REVERSAL_PENDING, 'corrected_on' => null];
@@ -235,7 +238,7 @@ final readonly class BillList
                 ->whereColumn('r.tenant_id', 'cn.tenant_id')->whereColumn('r.credit_note_id', 'cn.id')->where('r.mode', $filters->mode));
         }
 
-        $this->flagged($query, 'cn', 'sales_credit_note', $filters->flag, [], 'cn.awaits_recipient_reversal');
+        $this->flagged($query, 'cn', 'sales_credit_note', $filters->flag, self::NOTE_VOUCHER_FLAGS, 'cn.awaits_recipient_reversal');
 
         return $query;
     }

@@ -1,6 +1,6 @@
 # The staging test device (ADR 0044 §9)
 
-There is no counter app yet, so counter bills are tested on staging with a test device run from the server: `php artisan sync:test-device`. It enrols through the real device API, signs every batch with its own P-256 key, and pushes bills built from scenario files in `server/resources/sync-scenarios/`.
+There is no counter app yet, so counter bills are tested on staging with a test device run from the server: `php artisan sync:test-device`. It enrols through the real device API, signs every batch with its own P-256 key, and pushes bills, credit notes and exchanges built from scenario files in `server/resources/sync-scenarios/`.
 
 Staging only, on a test business only (ADR 0001). The command refuses to run in production, or without `SYNC_TEST_DEVICE=true`.
 
@@ -48,7 +48,14 @@ Keep the device ID: every later command takes it.
 | `figures-differ` | A shirt printed at 12% (its rate is 5%), and dal whose printed total is ₹1 more than its line | The shirt posted as printed, flagged "Figures differ from the server's". The dal held as "figures don't add up", with an Admin notice. Accept it (the ₹1 goes to Round-off) or reject it on the Devices page |
 | `locked-day` | Dal dated 1 Dec 2026 | With the books locked through 1 Dec (Financial years page), it posts on the first open day, reported late, with a notice. Without the lock it posts on 1 Dec |
 | `jump` | Two dal bills, the first held back on the device | The second posts. `accepted_through` stays below it |
-| `fill` | Sends what `jump` held back | It posts, and `accepted_through` catches up |
+| `fill` | Sends what `jump` (or `waiting-return`) held back | It posts, and `accepted_through` catches up |
+| `returns` | The shirt of `DEV1/2627/00001` back for cash; 1 kg of dal back against a web bill of supply; an exchange, the shirt of `DEV1/2627/00002` for 5 kg of dal with ₹99 back in cash; and the shirt of `DEV1/2627/00001` again, as if the counter had missed the first return. Needs `--var web_bill=<the web bill's number>` | The first three post (the exchange as a note and a new bill). The fourth is held as "Returns more than is left" |
+| `held-returns` | Dal printed ₹1 over its line, and a note returning it | The bill held as "figures don't add up", the note as "Its bill is held". Accept on the note is refused. Reject the bill, then the note (accept now says it can only be rejected) |
+| `rejected-return` | Another note against that rejected bill | Held at once as "Its bill was rejected" |
+| `waiting-return` | Dal held back on the device, and a note returning it | The note waits (Devices: waiting 1). Push `fill`: the bill posts, then the note |
+| `after-cutoff` | For the cutoff company (§6): a shirt sold on 20 Mar 2026, returned today, printed as reducing GST | The note posts without GST, flagged "Figures differ" and GST not reduced |
+
+A return names its bill by number (`{"number": …}`, a web bill or a counter's, posted or not), or by the `ref` a scenario gave it, in this run or an earlier one (the device's state keeps refs). Its figures are worked out as the counter app does, from the bill's own tax and earlier returns. `"stale": true` ignores earlier returns, and `"print_gst_reduced"` sets what the note printed.
 
 `--replay` sends the last batch again, byte for byte:
 
@@ -60,11 +67,13 @@ Nothing new is stored or posted, and the answer is the same.
 
 ## 4. Revoke and hand over
 
-To test a replacement:
+To test a replacement, or to test again after a device was forgotten:
 
-1. Revoke the device on the Devices page.
-2. Record its last numbers through **Hand over** (Admin only).
-3. Enrol a new test device with a new code.
+1. Revoke the device on the Devices page (if it isn't already).
+2. Record its last numbers through **Hand over** (Admin only): the last invoice, bill of supply and credit note it printed. Leave a type blank, and tick that nothing is missing, if it printed none of that type.
+3. Create a new sign-up code for the same counter, enrol a new test device with it (§2), and approve it.
+
+The new device numbers on from the old one's last numbers, in the same series.
 
 A revoked device can still push by its signature for 90 days. Everything it sends goes to the quarantine for an Admin to accept or reject.
 
@@ -81,3 +90,15 @@ This deletes the key and the device's state. Then:
 3. Run `/usr/local/bin/php artisan config:cache`.
 
 The bills it pushed stay: they are posted documents.
+
+## 6. A company for the cutoff test
+
+A credit note reduces GST only until 30 November after its bill's financial year (or the annual return, if filed earlier). Today's staging books began after that day for their oldest year, and the day the books begin is fixed once anything is posted. So the cutoff is tested on a second company, set up once:
+
+1. **Companies:** add "QA Cutoff Co" with a test GSTIN in the staging company's state.
+2. **Financial years:** for that company, set the books to begin on **1 Apr 2025**, before anything is posted. Years 2025-26 and 2026-27 are open.
+3. **Branch and counter:** add a branch, and a device counter at it with code **`DEV2`**.
+4. **Tax rate:** the shirt's rate must have a version in force on 20 Mar 2026. If it starts later, extend its history back on the Tax rates page; that changes nothing already billed.
+5. **Test device:** enrol a second test device with a sign-up code for `DEV2`, approve it, then push `after-cutoff` to it.
+
+Its bill is numbered in `DEV2`'s 2025-26 series, and its note in the 2026-27 credit note series.

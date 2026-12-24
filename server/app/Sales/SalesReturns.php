@@ -119,6 +119,108 @@ final readonly class SalesReturns
     }
 
     /**
+     * What earlier credit notes took back of $invoice: each line's
+     * quantity in thousandths of its unit, their lines' value and their
+     * totals. Two queries.
+     *
+     * @return array{ids: list<string>, returned: array<string, int>, lines_paise: int, total_paise: int}
+     */
+    public function earlier(SalesInvoice $invoice): array
+    {
+        $notes = SalesCreditNote::query()->where('invoice_id', $invoice->id)->get(['id', 'total_paise']);
+        $lines = $notes->isEmpty() ? collect() : SalesCreditNoteLine::query()
+            ->whereIn('credit_note_id', $notes->pluck('id')->all())
+            ->get(['invoice_line_id', 'quantity', 'total_paise']);
+        $returned = [];
+
+        foreach ($lines as $line) {
+            $returned[$line->invoice_line_id] = ($returned[$line->invoice_line_id] ?? 0) + Quantity::toMilli($line->quantity);
+        }
+
+        return [
+            'ids' => array_values(array_map(fn (SalesCreditNote $note): string => $note->id, $notes->all())),
+            'returned' => $returned,
+            'lines_paise' => (int) $lines->sum('total_paise'),
+            'total_paise' => (int) $notes->sum('total_paise'),
+        ];
+    }
+
+    /**
+     * Whether a credit note dated $date reduces GST on $invoice (ADR 0041
+     * §4), and whether it is after the s.34(2) cutoff. A bill of supply's
+     * return does neither. One query.
+     *
+     * @return array{0: bool, 1: bool} reduces GST, after the cutoff
+     */
+    public function gstOf(SalesInvoice $invoice, string $date): array
+    {
+        $kind = DocumentKind::of(array_values(array_map(fn (SalesInvoiceLine $line): string => $line->tax_kind, $invoice->lines->all())));
+
+        if ($kind === DocumentKind::BILL_OF_SUPPLY) {
+            return [false, false];
+        }
+
+        $year = FinancialYear::query()->findOrFail($invoice->financial_year_id);
+        $reduces = CreditNoteCutoff::reducesGst($date, $year->ends_on->toDateString(), $year->annual_return_filed_on?->toDateString());
+
+        return [$reduces, ! $reduces];
+    }
+
+    /**
+     * The note's amounts by ReturnMath: each line's share of what was sold,
+     * by running total over every note of the bill, rounded by the bill's
+     * rule. Pure, given what earlier() found.
+     *
+     * @param  list<array{0: SalesInvoiceLine, 1: int}>  $asked  each line and what comes back, in thousandths
+     * @param  array{ids: list<string>, returned: array<string, int>, lines_paise: int, total_paise: int}  $earlier
+     *
+     * @throws LogicException when earlier notes refunded more than their share
+     */
+    public static function returnTax(SalesInvoice $invoice, array $asked, array $earlier, bool $reducesGst): ReturnTax
+    {
+        $returned = $earlier['returned'];
+        $inputs = [];
+
+        foreach ($asked as [$line, $milli]) {
+            $inputs[] = new ReturnLineInput(
+                soldQuantity: Decimal::trim($line->quantity),
+                returnedBefore: Quantity::fromMilli($returned[$line->id] ?? 0),
+                quantity: Quantity::fromMilli($milli),
+                taxKind: $line->tax_kind,
+                pricesIncludeTax: $line->prices_include_tax,
+                grossPaise: $line->gross_paise,
+                lineDiscountPaise: $line->line_discount_paise,
+                billDiscountPaise: $line->bill_discount_paise,
+                taxablePaise: $line->taxable_paise,
+                cgstPaise: $line->cgst_paise,
+                sgstPaise: $line->sgst_paise,
+                igstPaise: $line->igst_paise,
+                cessPaise: $line->cess_paise,
+            );
+        }
+
+        $completes = true;
+
+        foreach ($invoice->lines as $line) {
+            $back = ($returned[$line->id] ?? 0) + (self::askedMilli($asked, $line->id) ?? 0);
+
+            if ($back < Quantity::toMilli($line->quantity)) {
+                $completes = false;
+            }
+        }
+
+        return ReturnMath::calculate(
+            $inputs,
+            $invoice->rounding,
+            $reducesGst,
+            $earlier['lines_paise'],
+            $earlier['total_paise'],
+            $completes,
+            $invoice->total_paise,
+        );
+    }
+
+    /**
      * @throws FieldErrors
      */
     private function draft(ReturnRequest $request, ReturnLimits $limits, bool $lock): CreditNoteDraft
@@ -154,61 +256,18 @@ final readonly class SalesReturns
             ->where('ends_on', '>=', $date)
             ->first() ?? throw FieldErrors::of('document_date', (string) __('No financial year of this company covers the credit note’s date.'));
 
-        $earlier = SalesCreditNote::query()->where('invoice_id', $invoice->id)->get(['id', 'total_paise']);
-        $earlierLines = $earlier->isEmpty() ? collect() : SalesCreditNoteLine::query()
-            ->whereIn('credit_note_id', $earlier->pluck('id')->all())
-            ->get(['invoice_line_id', 'quantity', 'total_paise']);
-        $returned = [];
-
-        foreach ($earlierLines as $line) {
-            $returned[$line->invoice_line_id] = ($returned[$line->invoice_line_id] ?? 0) + Quantity::toMilli($line->quantity);
-        }
-
+        $earlier = $this->earlier($invoice);
+        $returned = $earlier['returned'];
         $asked = $this->askedLines($request, $invoice, $returned);
-        $kind = DocumentKind::of(array_values(array_map(fn (SalesInvoiceLine $line): string => $line->tax_kind, $invoice->lines->all())));
-        $invoiceYear = FinancialYear::query()->findOrFail($invoice->financial_year_id);
-        $reducesGst = $kind !== DocumentKind::BILL_OF_SUPPLY
-            && CreditNoteCutoff::reducesGst($date, $invoiceYear->ends_on->toDateString(), $invoiceYear->annual_return_filed_on?->toDateString());
+        [$reducesGst, $afterCutoff] = $this->gstOf($invoice, $date);
 
-        $inputs = [];
-
-        foreach ($asked as [$line, $milli]) {
-            $inputs[] = new ReturnLineInput(
-                soldQuantity: Decimal::trim($line->quantity),
-                returnedBefore: Quantity::fromMilli($returned[$line->id] ?? 0),
-                quantity: Quantity::fromMilli($milli),
-                taxKind: $line->tax_kind,
-                pricesIncludeTax: $line->prices_include_tax,
-                grossPaise: $line->gross_paise,
-                lineDiscountPaise: $line->line_discount_paise,
-                billDiscountPaise: $line->bill_discount_paise,
-                taxablePaise: $line->taxable_paise,
-                cgstPaise: $line->cgst_paise,
-                sgstPaise: $line->sgst_paise,
-                igstPaise: $line->igst_paise,
-                cessPaise: $line->cess_paise,
-            );
+        try {
+            $tax = self::returnTax($invoice, $asked, $earlier, $reducesGst);
+        } catch (LogicException) {
+            // Earlier notes (a counter app's, posted as printed) refunded more
+            // than their share: what is left can't be worked out by the rule.
+            throw FieldErrors::of('lines', (string) __('This bill’s earlier credit notes refunded more than their share, so the rest can’t be worked out here. Ask an Admin to look at its credit notes.'));
         }
-
-        $completes = true;
-
-        foreach ($invoice->lines as $line) {
-            $back = ($returned[$line->id] ?? 0) + (self::askedMilli($asked, $line->id) ?? 0);
-
-            if ($back < Quantity::toMilli($line->quantity)) {
-                $completes = false;
-            }
-        }
-
-        $tax = ReturnMath::calculate(
-            $inputs,
-            $invoice->rounding,
-            $reducesGst,
-            (int) $earlierLines->sum('total_paise'),
-            (int) $earlier->sum('total_paise'),
-            $completes,
-            $invoice->total_paise,
-        );
 
         if ($tax->totalPaise > $limits->maxReturnPaise) {
             throw FieldErrors::of('lines', (string) __('This return is above your limit of ₹:limit. Ask someone with a higher return limit.', [
@@ -227,14 +286,14 @@ final readonly class SalesReturns
             financialYearId: $year->id,
             documentDate: $date,
             gstReduced: $reducesGst,
-            afterCutoff: $kind !== DocumentKind::BILL_OF_SUPPLY && ! $reducesGst,
+            afterCutoff: $afterCutoff,
             // s.34(2) proviso: only a note that reduces tax has input tax
             // credit for the buyer to reverse (ADR 0041, amended for S8).
             awaitsRecipientReversal: $reducesGst && $invoice->buyer_gstin !== null
                 && $tax->cgstPaise + $tax->sgstPaise + $tax->igstPaise + $tax->cessPaise > 0,
             tax: $tax,
             lines: $lines,
-            refundable: $this->refundable($invoice, array_values(array_map(fn (SalesCreditNote $note): string => $note->id, $earlier->all()))),
+            refundable: $this->refundable($invoice, $earlier['ids']),
         );
     }
 
@@ -430,7 +489,7 @@ final readonly class SalesReturns
      * @param  list<ReturnLineTax>  $taxed
      * @return list<CreditNoteDraftLine>
      */
-    private function withCost(SalesInvoice $invoice, array $asked, array $returned, array $taxed): array
+    public function withCost(SalesInvoice $invoice, array $asked, array $returned, array $taxed): array
     {
         $sale = Voucher::query()
             ->where('company_id', $invoice->company_id)

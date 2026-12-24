@@ -15,7 +15,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 /**
  * A bill or credit note a counter printed, received and numbered (ADR
  * 0039): the saved document for the numbering rule. It waits here until
- * the BillPoster posts it (S3).
+ * the BillPoster posts it (ADR 0044). An exchange is one row, its credit
+ * note's, naming the new bill it settles (exchange_bill_id).
  *
  * @property string $id
  * @property string $tenant_id
@@ -28,6 +29,8 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property string $document_number_id
  * @property string|null $sync_entry_id
  * @property string|null $held_entry_id
+ * @property string|null $invoice_id the bill a credit note returns (ADR 0044 amendment)
+ * @property string|null $exchange_bill_id the new bill an exchange's credit note settles, sent in the same entry
  * @property CarbonImmutable|null $created_at
  * @property CarbonImmutable|null $updated_at
  * @property-read Device $device

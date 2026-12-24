@@ -335,13 +335,21 @@ function NoticeText({ notice }: { notice: Notice }) {
     if (notice.kind === 'sync.bill_held') {
         return (
             <p className="text-sm">
-                {t(
-                    'Bill :number from :device at :counter is recorded but couldn’t be posted: :reason. It waits for an Admin to accept or reject it.',
-                    {
-                        ...numbers,
-                        reason: billHoldReason(notice.data.reason, t),
-                    },
-                )}{' '}
+                {notice.data.kind === 'credit_note'
+                    ? t(
+                          'Credit note :number from :device at :counter is recorded but couldn’t be posted: :reason. It waits for an Admin to accept or reject it.',
+                          {
+                              ...numbers,
+                              reason: billHoldReason(notice.data.reason, t),
+                          },
+                      )
+                    : t(
+                          'Bill :number from :device at :counter is recorded but couldn’t be posted: :reason. It waits for an Admin to accept or reject it.',
+                          {
+                              ...numbers,
+                              reason: billHoldReason(notice.data.reason, t),
+                          },
+                      )}{' '}
                 <Link
                     href={devicesIndex()}
                     className="underline underline-offset-4"
@@ -617,6 +625,12 @@ function billHoldReason(
     switch (reason) {
         case 'figures_inconsistent':
             return t('its figures don’t add up');
+        case 'bill_held':
+            return t('the bill it returns is held');
+        case 'bill_rejected':
+            return t('the bill it returns was rejected');
+        case 'return_exceeds_sale':
+            return t('it returns more than is left on its bill');
         case 'unknown_item':
             return t('an item on it isn’t on the server');
         case 'no_open_year':

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Sync\Push;
 
+use App\Models\SalesInvoicePayment;
 use App\Pricing\PriceSource;
 use App\Sales\Buyer;
 use App\Sales\Payment;
@@ -99,11 +100,12 @@ final readonly class DeviceBillData
 
     /**
      * @param  array<array-key, mixed>  $data
+     * @param  string|null  $exchangeNoteId  for an exchange's new bill: the credit note it is settled by, which its "exchange" payment names
      *
      * @throws OldBillFormat when the bill predates version 1 (S7a)
      * @throws InvalidArgumentException with a translated reason
      */
-    public static function from(array $data): self
+    public static function from(array $data, ?string $exchangeNoteId = null): self
     {
         $bill = BillData::from($data);
 
@@ -185,7 +187,7 @@ final readonly class DeviceBillData
             lines: array_map(fn (mixed $line, int $index): DeviceBillLine => self::line($line, $index + 1), $lines, array_keys($lines)),
             roundOffPaise: self::paise($data, 'round_off_paise', true),
             totalPaise: self::paise($data, 'total_paise'),
-            payments: array_map(fn (mixed $payment): Payment => self::payment($payment), $payments),
+            payments: array_map(fn (mixed $payment): Payment => self::payment($payment, $exchangeNoteId), $payments),
             copy: $copy,
             shop: self::shop($data['shop'] ?? null),
         );
@@ -238,23 +240,25 @@ final readonly class DeviceBillData
         }
     }
 
-    private static function payment(mixed $payment): Payment
+    private static function payment(mixed $payment, ?string $exchangeNoteId): Payment
     {
         $mode = is_array($payment) ? ($payment['mode'] ?? null) : null;
         $amount = is_array($payment) ? ($payment['amount_paise'] ?? null) : null;
         $tendered = is_array($payment) ? ($payment['tendered_paise'] ?? null) : null;
+        // Only an exchange's new bill is paid partly by its credit note.
+        $modes = $exchangeNoteId === null ? self::MODES : [...self::MODES, SalesInvoicePayment::EXCHANGE];
 
-        if (! is_string($mode) || ! in_array($mode, self::MODES, true) || ! is_int($amount) || $amount <= 0 || ($tendered !== null && ! is_int($tendered))) {
+        if (! is_string($mode) || ! in_array($mode, $modes, true) || ! is_int($amount) || $amount <= 0 || ($tendered !== null && ! is_int($tendered))) {
             throw new InvalidArgumentException((string) __('Each payment on the bill needs a mode (cash, UPI, card or credit) and an amount above zero.'));
         }
 
-        return new Payment($mode, $amount, $tendered);
+        return new Payment($mode, $amount, $mode === 'cash' ? $tendered : null, $mode === SalesInvoicePayment::EXCHANGE ? $exchangeNoteId : null);
     }
 
     /**
      * @return array{shop_name: string, shop_legal_name: string, shop_address: string, signatory_name: string}|null
      */
-    private static function shop(mixed $shop): ?array
+    public static function shop(mixed $shop): ?array
     {
         if ($shop === null) {
             return null;
@@ -291,7 +295,7 @@ final readonly class DeviceBillData
     /**
      * @param  array<array-key, mixed>  $data
      */
-    private static function uuid(array $data, string $key): ?string
+    public static function uuid(array $data, string $key): ?string
     {
         $value = $data[$key] ?? null;
 
@@ -329,7 +333,7 @@ final readonly class DeviceBillData
     /**
      * @param  array<array-key, mixed>  $data
      */
-    private static function paise(array $data, string $key, bool $signed = false): int
+    public static function paise(array $data, string $key, bool $signed = false): int
     {
         $value = $data[$key] ?? null;
 
@@ -358,7 +362,7 @@ final readonly class DeviceBillData
         return $value;
     }
 
-    private static function time(mixed $value): ?CarbonImmutable
+    public static function time(mixed $value): ?CarbonImmutable
     {
         if (! is_string($value) || $value === '') {
             return null;

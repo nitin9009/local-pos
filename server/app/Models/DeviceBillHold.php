@@ -48,7 +48,16 @@ class DeviceBillHold extends Model
     /** Sent before the bill format was fixed (S7a): no lines to post. */
     public const OLD_FORMAT = 'old_format';
 
-    public const REASONS = [self::FIGURES_INCONSISTENT, self::UNKNOWN_ITEM, self::NO_OPEN_YEAR, self::CUSTOMER_REFUSED, self::OLD_FORMAT];
+    /** A credit note whose bill is held: decided once the bill is (S7b-2). */
+    public const BILL_HELD = 'bill_held';
+
+    /** A credit note whose bill an Admin rejected: it can only be rejected too. */
+    public const BILL_REJECTED = 'bill_rejected';
+
+    /** A credit note returning more of a line than is left of it. */
+    public const RETURN_EXCEEDS_SALE = 'return_exceeds_sale';
+
+    public const REASONS = [self::FIGURES_INCONSISTENT, self::UNKNOWN_ITEM, self::NO_OPEN_YEAR, self::CUSTOMER_REFUSED, self::OLD_FORMAT, self::BILL_HELD, self::BILL_REJECTED, self::RETURN_EXCEEDS_SALE];
 
     protected $guarded = ['*'];
 

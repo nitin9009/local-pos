@@ -58,6 +58,7 @@ export default function CreditNotesPage({ branches, list }: Props) {
                                 'any',
                                 'reported_late',
                                 'itc_reversal_pending',
+                                'figures_differ',
                             ]}
                             noun={t('Credit notes')}
                         />

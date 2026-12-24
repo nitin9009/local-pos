@@ -95,7 +95,10 @@ type HeldEntry = {
     id: string;
     device: string;
     counter: string | null;
+    counter_code: string | null;
     kind: string;
+    /** An exchange's new bill, sent in the same entry (ADR 0044). */
+    exchange_number: string | null;
     seq: number;
     reason: string;
     detail: string | null;
@@ -112,7 +115,10 @@ type HeldBill = {
     id: string;
     device: string;
     counter: string | null;
+    counter_code: string | null;
     kind: string;
+    /** A credit note that settles a new bill sent with it. */
+    exchange: boolean;
     number: string;
     date: string;
     reason: string;
@@ -771,20 +777,17 @@ function HeldBillItem({ bill }: { bill: HeldBill }) {
         <li className="grid gap-3 rounded-xl border p-4">
             <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-base font-semibold">
-                    {heldKind({ kind: bill.kind, number: bill.number }, t)}
+                    {bill.exchange
+                        ? t('Exchange: credit note :number', {
+                              number: bill.number,
+                          })
+                        : heldKind({ kind: bill.kind, number: bill.number }, t)}
                 </h3>
                 <Badge variant="secondary">{holdReason(bill.reason, t)}</Badge>
             </div>
             <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-muted-foreground">{t('Sent by')}</dt>
-                <dd>
-                    {bill.counter
-                        ? t(':device at :counter', {
-                              device: bill.device,
-                              counter: bill.counter,
-                          })
-                        : bill.device}
-                </dd>
+                <dd>{sentBy(bill, t)}</dd>
                 <dt className="text-muted-foreground">{t('Bill date')}</dt>
                 <dd>{formatDate(bill.date, locale)}</dd>
                 <dt className="text-muted-foreground">{t('Held')}</dt>
@@ -804,65 +807,110 @@ function HeldBillItem({ bill }: { bill: HeldBill }) {
                 </p>
             ) : (
                 <div className="grid gap-4 md:grid-cols-2">
-                    {bill.reason !== 'old_format' && (
-                        <Form
-                            noValidate
-                            {...acceptBill.form(bill.id)}
-                            options={{ preserveScroll: true }}
-                            className="grid gap-2"
-                        >
-                            {({ processing, errors }) => (
-                                <fieldset className="grid gap-2">
-                                    <legend className="text-sm font-medium">
-                                        {t('Accept')}
-                                    </legend>
-                                    <FormErrors />
-                                    <Label htmlFor={id}>
-                                        {t(
-                                            'Reason (needed when the figures are more than ₹1 apart)',
-                                        )}
-                                    </Label>
-                                    <Input
-                                        id={id}
-                                        name="reason"
-                                        maxLength={500}
-                                    />
-                                    <InputError
-                                        id={`${id}-error`}
-                                        message={errors.reason}
-                                    />
-                                    <InputError
-                                        id={`${id}-hold-error`}
-                                        message={errors.hold}
-                                    />
-                                    <div>
-                                        <Button
-                                            type="submit"
-                                            size="sm"
-                                            disabled={processing}
-                                        >
-                                            {t('Accept and post bill :number', {
-                                                number: bill.number,
-                                            })}
-                                        </Button>
-                                    </div>
-                                </fieldset>
-                            )}
-                        </Form>
-                    )}
+                    {/* A note whose bill was rejected can only be rejected too. */}
+                    {bill.reason !== 'old_format' &&
+                        bill.reason !== 'bill_rejected' && (
+                            <Form
+                                noValidate
+                                {...acceptBill.form(bill.id)}
+                                options={{ preserveScroll: true }}
+                                className="grid gap-2"
+                            >
+                                {({ processing, errors }) => (
+                                    <fieldset className="grid gap-2">
+                                        <legend className="text-sm font-medium">
+                                            {t('Accept')}
+                                        </legend>
+                                        <FormErrors />
+                                        <Label htmlFor={id}>
+                                            {t(
+                                                'Reason (needed when the figures are more than ₹1 apart)',
+                                            )}
+                                        </Label>
+                                        <Input
+                                            id={id}
+                                            name="reason"
+                                            maxLength={500}
+                                        />
+                                        <InputError
+                                            id={`${id}-error`}
+                                            message={errors.reason}
+                                        />
+                                        <InputError
+                                            id={`${id}-hold-error`}
+                                            message={errors.hold}
+                                        />
+                                        <div>
+                                            <Button
+                                                type="submit"
+                                                size="sm"
+                                                disabled={processing}
+                                            >
+                                                {bill.kind === 'credit_note'
+                                                    ? t(
+                                                          'Accept and post credit note :number',
+                                                          {
+                                                              number: bill.number,
+                                                          },
+                                                      )
+                                                    : t(
+                                                          'Accept and post bill :number',
+                                                          {
+                                                              number: bill.number,
+                                                          },
+                                                      )}
+                                            </Button>
+                                        </div>
+                                    </fieldset>
+                                )}
+                            </Form>
+                        )}
                     <ReasonForm
                         action={rejectBill.form(bill.id)}
                         id={`reject-bill-${bill.id}`}
                         legend={t('Reject')}
-                        submit={t('Reject bill :number', {
-                            number: bill.number,
-                        })}
+                        submit={
+                            bill.kind === 'credit_note'
+                                ? t('Reject credit note :number', {
+                                      number: bill.number,
+                                  })
+                                : t('Reject bill :number', {
+                                      number: bill.number,
+                                  })
+                        }
                         destructive
                     />
                 </div>
             )}
         </li>
     );
+}
+
+/**
+ * Who sent a held entry: the device and its counter, or the device with
+ * the counter's code when the two share a name.
+ */
+function sentBy(
+    from: Pick<HeldBill, 'device' | 'counter' | 'counter_code'>,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    if (!from.counter) {
+        return from.device;
+    }
+
+    if (from.counter !== from.device) {
+        return t(':device at :counter', {
+            device: from.device,
+            counter: from.counter,
+        });
+    }
+
+    return from.counter_code
+        ? t(':device (counter :code)', {
+              device: from.device,
+              code: from.counter_code,
+          })
+        : from.device;
 }
 
 function holdReason(
@@ -872,6 +920,12 @@ function holdReason(
     switch (reason) {
         case 'figures_inconsistent':
             return t('Figures don’t add up');
+        case 'bill_held':
+            return t('Its bill is held');
+        case 'bill_rejected':
+            return t('Its bill was rejected');
+        case 'return_exceeds_sale':
+            return t('Returns more than is left');
         case 'unknown_item':
             return t('Item not on the server');
         case 'no_open_year':
@@ -947,14 +1001,15 @@ function HeldItem({ entry }: { entry: HeldEntry }) {
             </div>
             <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 <dt className="text-muted-foreground">{t('Sent by')}</dt>
-                <dd>
-                    {entry.counter
-                        ? t(':device at :counter', {
-                              device: entry.device,
-                              counter: entry.counter,
-                          })
-                        : entry.device}
-                </dd>
+                <dd>{sentBy(entry, t)}</dd>
+                {entry.exchange_number && (
+                    <>
+                        <dt className="text-muted-foreground">
+                            {t('New bill')}
+                        </dt>
+                        <dd>{entry.exchange_number}</dd>
+                    </>
+                )}
                 <dt className="text-muted-foreground">{t('Entry')}</dt>
                 <dd>
                     {t('No. :seq in the PC’s sequence', { seq: entry.seq })}

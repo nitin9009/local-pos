@@ -89,19 +89,22 @@ final class DevicesController extends Controller
         // the held bills. Five queries, however many devices.
         $deviceIds = $devices->modelKeys();
         $billCounts = $deviceIds === [] ? collect() : DB::table('device_bills as b')
+            // A credit note posts with its own ID, an exchange's new bill
+            // with the entry's exchange_bill_id; either may differ.
             ->leftJoin('sales_invoices as i', 'i.id', '=', 'b.id')
+            ->leftJoin('sales_credit_notes as n', 'n.id', '=', 'b.id')
             ->leftJoin('device_bill_holds as h', 'h.device_bill_id', '=', 'b.id')
             ->leftJoin('device_bill_hold_decisions as d', 'd.hold_id', '=', 'h.id')
-            ->leftJoin('device_bill_figures as f', 'f.invoice_id', '=', 'i.id')
+            ->leftJoin('device_bill_figures as f', fn ($join) => $join->on('f.invoice_id', '=', 'i.id')->orOn('f.credit_note_id', '=', 'n.id')->orOn('f.invoice_id', '=', 'b.exchange_bill_id'))
             ->whereIn('b.device_id', $deviceIds)
             ->groupBy('b.device_id')
-            ->selectRaw('b.device_id, count(i.id) AS posted, count(*) FILTER (WHERE i.id IS NULL AND h.id IS NULL) AS waiting, count(h.id) FILTER (WHERE i.id IS NULL AND d.id IS NULL) AS held, count(f.id) AS figures_differ')
+            ->selectRaw('b.device_id, count(DISTINCT b.id) FILTER (WHERE i.id IS NOT NULL OR n.id IS NOT NULL) AS posted, count(DISTINCT b.id) FILTER (WHERE i.id IS NULL AND n.id IS NULL AND h.id IS NULL) AS waiting, count(DISTINCT b.id) FILTER (WHERE i.id IS NULL AND n.id IS NULL AND d.id IS NULL AND h.id IS NOT NULL) AS held, count(DISTINCT b.id) FILTER (WHERE f.id IS NOT NULL) AS figures_differ')
             ->get()
             ->keyBy('device_id');
         $heldBills = $deviceIds === [] ? collect() : DeviceBillHold::query()
             ->whereDoesntHave('decision')
             ->whereHas('deviceBill', fn ($query) => $query->whereIn('device_id', $deviceIds))
-            ->with('deviceBill:id,tenant_id,device_id,counter_id,doc_type,number,document_date')
+            ->with('deviceBill:id,tenant_id,device_id,counter_id,doc_type,number,document_date,exchange_bill_id')
             ->orderBy('created_at')
             ->limit(self::HELD_SHOWN)
             ->get();
@@ -174,7 +177,9 @@ final class DevicesController extends Controller
                     'id' => $entry->id,
                     'device' => $device->name,
                     'counter' => $device->counter?->name,
+                    'counter_code' => $device->counter?->code,
                     'kind' => $entry->kind,
+                    'exchange_number' => $bill?->exchange?->number,
                     'seq' => $entry->seq,
                     'reason' => $entry->reason,
                     'detail' => $entry->detail,
@@ -194,7 +199,9 @@ final class DevicesController extends Controller
                     'id' => $hold->id,
                     'device' => $device->name,
                     'counter' => $device->counter?->name,
+                    'counter_code' => $device->counter?->code,
                     'kind' => $hold->deviceBill->doc_type,
+                    'exchange' => $hold->deviceBill->exchange_bill_id !== null,
                     'number' => $hold->deviceBill->number,
                     'date' => $hold->deviceBill->document_date->toDateString(),
                     'reason' => $hold->reason,

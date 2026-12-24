@@ -1,0 +1,52 @@
+{
+    "description": "Credit notes from the counter app (S7b-2): the shirt of DEV1/2627/00001 back for cash; 1 kg of dal back against a web bill of supply (--var web_bill=<its number>); an exchange, the shirt of DEV1/2627/00002 for 5 kg of dal, ₹99 back in cash; and the shirt of DEV1/2627/00001 again, from a counter that missed the first return: held, as it returns more than is left.",
+    "entries": [
+        {
+            "kind": "return",
+            "bill": { "number": "DEV1/2627/00001" },
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "refunds": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "return",
+            "bill": { "number": "{{web_bill}}" },
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "refunds": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "return",
+            "bill": { "number": "DEV1/2627/00002" },
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "exchange": {
+                "lines": [{ "item": "QA Import Toor dal", "quantity": "5" }],
+                "payments": [{ "mode": "cash" }]
+            },
+            "refunds": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "return",
+            "bill": { "number": "DEV1/2627/00001" },
+            "stale": true,
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "refunds": [{ "mode": "cash" }]
+        }
+    ]
+}

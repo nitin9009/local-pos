@@ -1,0 +1,31 @@
+{
+    "description": "For a company whose books began on 1 Apr 2025, on its own device counter: a shirt sold on 20 Mar 2026, and returned today, printed as reducing GST. The cutoff for 2025-26 was 30 Nov 2026, so it posts without GST, flagged.",
+    "entries": [
+        {
+            "kind": "bill",
+            "ref": "old-bill",
+            "date": "2026-03-20",
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "payments": [{ "mode": "cash" }]
+        },
+        {
+            "kind": "return",
+            "bill": { "ref": "old-bill" },
+            "print_gst_reduced": true,
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "refunds": [{ "mode": "cash" }]
+        }
+    ]
+}
