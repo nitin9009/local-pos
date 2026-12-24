@@ -71,6 +71,8 @@ final class SetupController extends Controller
             'states' => GstState::query()
                 ->where('place_of_supply_only', false)
                 ->where(fn ($query) => $query->where('legacy', false)->when($currentState !== null, fn ($legacy) => $legacy->orWhere('code', $currentState)))
+                // Not Other Territory for the first company (ADR 0045).
+                ->when($currentState === null, fn ($query) => $query->whereNotIn('code', CompanyService::NOT_FOR_NEW_COMPANIES))
                 ->orderBy('code')
                 ->get(['code', 'name'])
                 ->map(fn (GstState $state): array => ['code' => $state->code, 'name' => $state->name])

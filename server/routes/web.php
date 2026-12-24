@@ -31,6 +31,7 @@ use App\Http\Controllers\Platform\SupportController;
 use App\Http\Controllers\Platform\TenantsController;
 use App\Http\Controllers\Sales\BillsController;
 use App\Http\Controllers\Settings\BusinessSettingsController;
+use App\Http\Controllers\Settings\CompaniesController;
 use App\Http\Controllers\Settings\SetupController;
 use App\Http\Controllers\Shifts\ShiftsPageController;
 use App\Http\Controllers\Stock\OpeningStockController;
@@ -207,6 +208,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // The business profile: companies.manage at the company too, in CompanyService.
             Route::put('business-settings/profile/{company}', [BusinessSettingsController::class, 'profile'])->whereUuid('company')->name('business-settings.profile');
         });
+
+        // Companies and branches (ADR 0045): see with companies.view; add a
+        // company with companies.manage for the whole business, a branch
+        // with branches.manage at its company (CompanyService checks both).
+        Route::get('companies', [CompaniesController::class, 'index'])->middleware('can:companies.view')->name('companies.index');
+        Route::post('companies', [CompaniesController::class, 'store'])->middleware(['can:companies.manage', 'throttle:30,1'])->name('companies.store');
+        Route::post('companies/branches', [CompaniesController::class, 'storeBranch'])->middleware(['can:branches.manage', 'throttle:30,1'])->name('companies.branches.store');
 
         // Units and tax rates (ADR 0026): see with the view key; change with
         // the manage key, then a role for the whole business (MasterAccess).
