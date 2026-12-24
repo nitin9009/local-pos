@@ -16,6 +16,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Fixed (S7b-2)
 
+- `spomky-labs/pki-framework` (used by passkeys through `web-auth`) moves from 1.6.4 to 1.6.5 for advisory GHSA-p4fv-3wh4-fgcj, a slow check of crafted certificate chains (medium). Only the lockfile changes.
 - On the Devices page, a held entry's "Sent by" no longer repeats a name: it reads "<device> (counter DEV1)" when the device and its counter share a name.
 ### Added (S7b-1: posting the counter app's bills, ADR 0044)
 
