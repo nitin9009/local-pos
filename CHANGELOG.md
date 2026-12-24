@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter's calculators, A4a, ADR 0035 §16)
+
+- **The server's pricing and tax rules in TypeScript**, for the counter app, in `packages/ui/src/calc`: invoice tax and totals, credit notes, prices from price lists, the document's kind, the s.34(2) cutoff, and the tax rate version in force on a date. They pass every case of the server's own fixtures in Vitest. Pest and Vitest read the same files, so neither side can change a rule alone. Nothing in the app uses them yet.
+- **New shared cases**:
+  - apparel's version before 22 Sep 2025 (5% up to ₹1,000, 12% above) at its boundaries, and a ₹1,999 shirt under both versions;
+  - rounding on its own;
+  - a partly returned bill;
+  - the s.34(2) cutoff;
+  - which tax rate version is in force on a date, checked against the database too.
+
 ### Fixed (from #148's staging test)
 
 - **"Posted after the close" listed a counter app's own bills and pay-outs** from the close's push, compared with the device's close time, and showed a sale at its voucher's total (with the cost of goods), ₹250 for a ₹140 bill. A counter app's shift now counts from the server's settlement, so only what posted later appears (a held pay-out an Admin decided, say), and each line shows its document's own amount.

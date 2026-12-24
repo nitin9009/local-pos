@@ -30,6 +30,16 @@
             "name": "nil-rated then taxable lines",
             "kinds": ["nil_rated", "taxable", "taxable"],
             "kind": "invoice_cum_bill_of_supply"
+        },
+        {
+            "name": "one non-GST line",
+            "kinds": ["non_gst"],
+            "kind": "bill_of_supply"
+        },
+        {
+            "name": "exempt, nil-rated and non-GST lines with one taxable last",
+            "kinds": ["exempt", "nil_rated", "non_gst", "taxable"],
+            "kind": "invoice_cum_bill_of_supply"
         }
     ]
 }

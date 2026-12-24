@@ -47,6 +47,8 @@ From S3 on (Nitin, 22 Dec 2026):
 2. W2a: saving and printing at the web counter.
 3. S4 (returns and credit notes), then W2b (returns at the web counter), then S5, S8 and S7b.
 
+After S7b (Nitin, 24 Dec 2026): **A4a**, the counter's calculators in TypeScript, pulled ahead of A4 while C0 waits for the hardware; the CA question pack beside it; then the backlog (#102, #121, #122). C0 starts when the hardware arrives.
+
 ### Status
 
 | PR | Status |
@@ -68,8 +70,9 @@ From S3 on (Nitin, 22 Dec 2026):
 | S7 | In two parts (ADR 0039). S7a done (#111): signed batches, the per-device sequence, bills stored and numbered on receipt, the quarantine, PIN events, counter-created customers and the Devices page; then `accepted_through` on every push and pull, and the trial balance's notice of counter bills not yet posted. S7b in three PRs (ADR 0044): S7b-1 done (#139): counter bills posted as printed, figures that differ flagged against a company tolerance, holds an Admin accepts or rejects, `cashier_id` on documents, and the staging test device; S7b-2 done: credit notes and exchanges posted as printed, waiting for and held with their bill, GST not reduced after the cutoff, an exchange as one entry; S7b-3 done in two parts: S7b-3a (#146, #147) shift closes settled once their bills post, S7b-3b (#148, with #149's staging fixes) pay-outs from the counter app, held ones decided by an Admin, the owner's cash by the business's constitution with the s.269SS, s.269T and Directors' loan account warnings (provisional until the CA confirms). The server track S0–S8 is complete |
 | W1 | Done: #113 (ADR 0035 §8), with the fixes from the staging tests in a second PR (ADR 0035 §9) |
 | W2b | In two parts. W2b-1 done (#132, ADR 0041 amendment of 23 Dec 2026): find the bill by number, choose what comes back, a preview that writes nothing, refund by mode with each cap and the return limit shown, ticks for UPI and card refunds, the credit note printed at 80 and 58 mm and in A4 and A5. W2b-2 done (#133, ADR 0041 amendment): exchanges with one balance panel, one save and one print job, and the W2b-1 fixes |
+| A4a | In review (ADR 0035 §16): InvoiceMath, ReturnMath, PriceResolver, DocumentKind, the s.34(2) cutoff and the tax rate version by date in `packages/ui/src/calc`, passing the server's own fixtures in Vitest |
 | C0 | Waiting for the hardware |
-| A1–A9 | Not started |
+| A1–A9 | Not started (A4's calculators are A4a) |
 
 | PR | Scope | Exit criteria | Needs first |
 | --- | --- | --- | --- |
@@ -89,7 +92,8 @@ From S3 on (Nitin, 22 Dec 2026):
 | **A1** Counter shell | `/counter`: Tauri 2, React, `packages/ui` tokens, Hindi and English, a signed updater. The Windows build runs only by hand or on a tag, to spare CI minutes. | The installer builds in CI and opens on the reference PC | C0, approval |
 | **A2** Sign-up and sign-in | Device sign-up and approval, signed tokens, the lease, PIN sign-in online and offline under ADR 0023’s rules, wiping on revoke. | Each ADR 0023 offline rule tested, lockouts on the monotonic clock included | A1 |
 | **A3** Local data | Encrypted SQLite, applying pulls, an FTS5 index of names, SKUs and barcodes, the settings map. Pulled rows are applied without enforcing parent-before-child order: a child can arrive a pull before its parent (ADR 0038 §7). | Lookup under 50 ms with 20,000 variants on the reference PC; the file is unreadable without the device key | A2, S6 |
-| **A4** Billing screen | W1’s billing components from packages/ui, on the local database: scan or search, quantity, packs, discounts within limit, the TypeScript price and tax calculator, hold and recall, and the shared key map. | A keyboard- and scanner-only sale; fixture parity with the server; axe checks | A3, W1 |
+| **A4** Billing screen | W1’s billing components from packages/ui, on the local database: scan or search, quantity, packs, discounts within limit, hold and recall, and the shared key map, on A4a's calculators. | A keyboard- and scanner-only sale; axe checks | A3, W1, A4a |
+| **A4a** The counter's calculators (pulled ahead, 24 Dec 2026) | The server's pure rules in TypeScript in `packages/ui/src/calc`: InvoiceMath (rounding, slab rates after discount, both apparel versions), ReturnMath (returns on a partly returned bill), PriceResolver, DocumentKind (tax invoice, bill of supply, invoice-cum-bill of supply), CreditNoteCutoff (s.34(2)) and the tax rate version in force on a date. No UI. | Every case of the server's own fixtures (`server/tests/Fixtures`) passes in Vitest; Pest and Vitest read the same files, and `SharedFixturesTest` fails if either side stops reading one | S1, S3, S4 |
 | **A5** Pay, number and print | Split payments; bill, lines and outbox in one local transaction; the counter’s own invoice number; the ESC/POS receipt; A4 or A5 through the Windows print dialog; the cash drawer. | Save and print under 1 s on the reference PC; numbers consecutive across restarts | A4, S2 |
 | **A6** Outbox and offline | A background push of signed batches, retries, the count of bills waiting, behaviour when the lease expires or the device is revoked. **Required:** whenever a push or pull answer’s `accepted_through` is below the last sequence number sent, the counter resends automatically from the next one (after a server restore, or entries lost on the way), and it keeps sent entries for at least 30 days (ADR 0039 §11). | The NFR-1 test passes, including killing the app mid-push and a power cut; after a server restore, the counter resends from `accepted_through` and every bill is posted once | A5, S7 |
 | **A7** Returns at the counter | Find the original bill (local, or online for another counter’s), a partial return, refund by mode, an exchange, the printed credit note. | A credit note printed, synced once and posted; limits held offline | A6, S4 |

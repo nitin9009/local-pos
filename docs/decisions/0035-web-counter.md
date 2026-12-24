@@ -267,6 +267,20 @@ Nitin answered the sample receipts' questions 3 to 7 (`docs/ca/sample-receipts.m
   - The customer's Remove button is named "Remove the customer".
   - The buyer's refusals use ’ in English, as the Hindi keys do.
 
+### 16. The counter's calculators pulled ahead (Nitin, 24 Dec 2026)
+
+§8 moved the TypeScript calculator to A4. With the server track done and C0 waiting for the hardware, it comes first as **A4a**, without any UI:
+
+- **What.** `packages/ui/src/calc` ports `InvoiceMath`, `ReturnMath`, `PriceResolver`, `DocumentKind`, `CreditNoteCutoff` and the choice `TaxRates::on` makes in SQL (`versionOn`). They are pure, like the server's, and work in bigint, so a product beyond 2^53 stays exact. Where the server's 64-bit arithmetic would overflow, they answer as it does.
+- **One fixture set.** The cases stay in `server/tests/Fixtures`, and Vitest reads those same files (`resources/js/test/calc/calculators.test.ts`). CI runs both suites on any change outside `docs/`, so a rule changed on one side alone fails the other's. `SharedFixturesTest` lists the shared files and fails if either suite stops reading one.
+- **New cases.** The fixtures add:
+  - the pre-22 Sep 2025 apparel version (5% up to ₹1,000, 12% above) at its boundaries, and the same ₹1,999 shirt under both versions;
+  - the bill total's rounding on its own;
+  - a partly returned bill with a second line;
+  - the s.34(2) cutoff (`credit-note-cutoff.json`, which the server's test now reads too);
+  - the version of a tax rate in force on a date (`tax-rate-versions.json`). `TaxRates::on` is tested against it in SQL, and its versions are kept equal to `DefaultMasters`.
+- **Not changed.** The web counter still takes every figure from the server. Nothing calls the TypeScript calculators until A4.
+
 ## Consequences
 
 - **Easier.**

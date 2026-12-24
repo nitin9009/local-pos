@@ -1,0 +1,53 @@
+/**
+ * The counter's calculators (A4, pulled ahead on 24 Dec 2026): the
+ * server's pure rules in TypeScript, passing the same fixtures in
+ * server/tests/Fixtures. Change a rule on both sides with its cases.
+ */
+export {
+    allocate,
+    amountDiscount,
+    calculateInvoice,
+    discountOf,
+    percentDiscount,
+    pieceValue,
+    rateFor,
+    roundTotal,
+    TAX_KINDS,
+    taxTerms,
+} from './invoice-math';
+export type {
+    Discount,
+    InvoiceLineInput,
+    InvoiceTax,
+    LineTax,
+    Rounding,
+    TaxKind,
+    TaxTerms,
+} from './invoice-math';
+export {
+    calculateReturn,
+    MAX_RETURN_ROUND_OFF,
+    returnShare,
+} from './return-math';
+export type {
+    ReturnContext,
+    ReturnLineAmounts,
+    ReturnLineTax,
+    ReturnTax,
+} from './return-math';
+export { isFromList, PRICE_PAISE_MAX, resolvePrice } from './price-resolver';
+export type {
+    ListPrices,
+    PackPrice,
+    PriceSource,
+    ResolvedPrice,
+    VariantPrice,
+} from './price-resolver';
+export {
+    creditNoteLastDay,
+    creditNoteReducesGst,
+    documentKind,
+    versionOn,
+} from './documents';
+export type { TaxRateVersion } from './documents';
+export { halfUp, parseDecimal, scaled, trimDecimal } from './numbers';

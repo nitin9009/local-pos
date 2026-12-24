@@ -1,0 +1,53 @@
+{
+    "about": "The last day a credit note may reduce GST on an invoice (CGST s.34(2), ADR 0041 §4): 30 November after the end of the invoice's financial year, or the day that year's annual return was filed, if earlier. App\\Sales\\CreditNoteCutoff and the counter's calculator read these cases. Dates are YYYY-MM-DD; \"reduces\" is for a note dated note_date.",
+    "cases": [
+        {
+            "name": "an invoice of 2026-27, no annual return yet: through 30 November 2027",
+            "year_ends_on": "2027-03-31",
+            "annual_return_filed_on": null,
+            "last_day": "2027-11-30",
+            "note_date": "2027-11-30",
+            "reduces": true
+        },
+        {
+            "name": "an invoice of 2026-27, a note on 1 December 2027: no longer",
+            "year_ends_on": "2027-03-31",
+            "annual_return_filed_on": null,
+            "last_day": "2027-11-30",
+            "note_date": "2027-12-01",
+            "reduces": false
+        },
+        {
+            "name": "the annual return filed on 15 September 2027: the day itself still reduces GST",
+            "year_ends_on": "2027-03-31",
+            "annual_return_filed_on": "2027-09-15",
+            "last_day": "2027-09-15",
+            "note_date": "2027-09-15",
+            "reduces": true
+        },
+        {
+            "name": "the annual return filed on 15 September 2027: the day after, no longer",
+            "year_ends_on": "2027-03-31",
+            "annual_return_filed_on": "2027-09-15",
+            "last_day": "2027-09-15",
+            "note_date": "2027-09-16",
+            "reduces": false
+        },
+        {
+            "name": "the annual return filed after 30 November: the November date stands",
+            "year_ends_on": "2027-03-31",
+            "annual_return_filed_on": "2027-12-20",
+            "last_day": "2027-11-30",
+            "note_date": "2027-12-01",
+            "reduces": false
+        },
+        {
+            "name": "an invoice of 2025-26, a note on 24 December 2026: after 30 November 2026, no longer",
+            "year_ends_on": "2026-03-31",
+            "annual_return_filed_on": null,
+            "last_day": "2026-11-30",
+            "note_date": "2026-12-24",
+            "reduces": false
+        }
+    ]
+}
