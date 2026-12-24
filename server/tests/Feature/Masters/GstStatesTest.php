@@ -64,12 +64,12 @@ it('makes the database refuse a company in a state that does not exist', functio
     });
 });
 
-it('refuses legacy states and 96 for a new company', function (string $code) {
+it('refuses legacy states, 96 and 97 for a new company', function (string $code) {
     $this->context->run($this->tenant, function () use ($code) {
         expect(fn () => app(CompanyService::class)->create($this->admin, ['name' => 'New shop', 'state_code' => $code]))
             ->toThrow(InvalidArgumentException::class, 'Choose the company’s state.');
     });
-})->with(['25', '28', '96', '99']);
+})->with(['25', '28', '96', '97', '99']);
 
 it('lets a company keep its legacy state, but not move to one', function () {
     $this->context->run($this->tenant, function () {
@@ -87,16 +87,16 @@ it('lets a company keep its legacy state, but not move to one', function () {
     });
 });
 
-it('offers the setup wizard the states in code order, without legacy codes or 96', function () {
+it('offers the setup wizard the states in code order, without legacy codes, 96 or 97', function () {
     $this->actingAs($this->admin)->get(route('setup.show'))->assertOk()->assertInertia(fn (Assert $page) => $page
         ->component('setup/index')
         ->where('states', function ($states) {
             $codes = collect($states)->pluck('code')->all();
 
             return $codes[0] === '01'
-                && end($codes) === '97'
-                && count($codes) === 37
-                && array_intersect($codes, ['25', '28', '96']) === []
+                && end($codes) === '38'
+                && count($codes) === 36
+                && array_intersect($codes, ['25', '28', '96', '97']) === []
                 && collect($states)->firstWhere('code', '27')['name'] === 'Maharashtra';
         }));
 });

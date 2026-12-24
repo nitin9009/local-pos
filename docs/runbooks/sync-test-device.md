@@ -40,7 +40,7 @@ Keep the device ID: every later command takes it.
 /usr/local/bin/php artisan sync:test-device push <device ID> <scenario> --cashier=<cashier's email> [--var name=value]
 ```
 
-`--cashier` names the member of the business the bills say billed them: the bills list shows that member under the counter. Each bill is numbered next in the counter's series, priced at the item's price and taxed at the rate in force on its date, unless the scenario says the counter printed otherwise. The command prints the server's answer, including `accepted_through`.
+`--cashier` names the member of the business the bills say billed them: the bills list shows that member under the counter. Each bill is numbered next in the counter's series, priced at the item's price and taxed at the rate in force on its date, unless the scenario says the counter printed otherwise. The command prints the server's answer, including `accepted_through`. Then it prints one line per document, with its number and what became of it, for example `Credit note DEV1/R2627/0010: stored, held (Returns more than is left)`. The other outcomes are `stored, posted`, `stored, waiting to post`, and `held for review (<reason>)` for an entry in the quarantine. An exchange line also names its new bill.
 
 | Scenario | What it pushes | What to check |
 | --- | --- | --- |
@@ -104,9 +104,9 @@ The bills it pushed stay: they are posted documents.
 
 A credit note reduces GST only until 30 November after its bill's financial year (or the annual return, if filed earlier). Today's staging books began after that day for their oldest year, and the day the books begin is fixed once anything is posted. So the cutoff is tested on a second company, set up once:
 
-1. **Companies:** add "QA Cutoff Co" with a test GSTIN in the staging company's state.
-2. **Financial years:** for that company, set the books to begin on **1 Apr 2025**, before anything is posted. Years 2025-26 and 2026-27 are open.
-3. **Branch and counter:** add a branch, and a device counter at it with code **`DEV2`**.
+1. **Companies and branches** page: add "QA Cutoff Co" with the test GSTIN `27AAACQ9999Q1Z3` (Maharashtra, from the GSTIN), its books beginning on **1 Apr 2025**.
+2. **Financial years:** check that the company's books begin on 1 Apr 2025, and that years 2025-26 and 2026-27 are open. If not, set the day there, before anything is posted.
+3. **Branch and counter:** add a branch on the Companies and branches page, then a device counter at it on the Devices page, with code **`DEV2`**.
 4. **Tax rate:** the shirt's rate must have a version in force on 20 Mar 2026. If it starts later, extend its history back on the Tax rates page; that changes nothing already billed.
 5. **Test device:** enrol a second test device with a sign-up code for `DEV2`, approve it, then push `after-cutoff` to it.
 

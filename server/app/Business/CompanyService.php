@@ -45,16 +45,34 @@ final readonly class CompanyService
         private Godowns $godowns,
     ) {}
 
+    /** A state no new company may have, besides place of supply only (Foreign Country, 96). */
+    public const NOT_FOR_NEW_COMPANIES = ['97'];
+
     /**
+     * Whether the user may add companies: companies.manage for the whole business.
+     */
+    public function canCreate(User $actor): bool
+    {
+        return array_filter(
+            $this->access->assignmentsHolding($actor, 'companies.manage'),
+            fn (MembershipRole $assignment): bool => $assignment->isTenantWide(),
+        ) !== [];
+    }
+
+    /**
+     * A GSTIN decides the state: give state_code '' with it, and the state
+     * is the GSTIN's first two digits. A new company is never in Other
+     * Territory (97) or a foreign country (96).
+     *
      * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
-     * @param  string|null  $booksBeginOn  1 April of this financial year if left out
+     * @param  string|null  $booksBeginOn  the first day of this financial year if left out
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
      */
     public function create(User $actor, array $data, ?string $booksBeginOn = null): Company
     {
         $this->assertTenantWide($actor, 'companies.manage');
-        $data = $this->valid($data);
+        $data = $this->valid($data, null, null);
 
         return $this->saving(function () use ($actor, $data, $booksBeginOn): Company {
             $company = new Company($data);
@@ -77,7 +95,7 @@ final readonly class CompanyService
     public function update(User $actor, Company $company, array $data): Company
     {
         $this->assertAt($actor, 'companies.manage', $company);
-        $data = $this->valid($data, $company->state_code);
+        $data = $this->valid($data, $company->state_code, $company->id);
 
         return $this->saving(function () use ($actor, $company, $data): Company {
             // Saved again unchanged (the profile form saves every field):
@@ -143,13 +161,20 @@ final readonly class CompanyService
         $name = trim($name);
         $code = strtoupper(trim($code));
 
+        // Every problem at once, by the field (the setup wizard's names).
+        $refusals = new Refusals;
+
         if ($name === '' || mb_strlen($name) > 150) {
-            throw new InvalidArgumentException((string) __('Give the branch a name of up to 150 characters.'));
+            $refusals->add('branch_name', (string) __('Give the branch a name of up to 150 characters.'));
         }
 
-        if (strlen($code) > 10 || ! SeriesFormat::codeFits($code)) {
-            throw new InvalidArgumentException((string) __('A branch code is up to 10 letters, digits, "-" or "/".'));
+        if ($code === '' || strlen($code) > 10 || ! SeriesFormat::codeFits($code)) {
+            $refusals->add('branch_code', (string) __('A branch code is up to 10 letters, digits, "-" or "/".'));
+        } elseif (Branch::query()->where('company_id', $company->id)->where('code', $code)->exists()) {
+            $refusals->add('branch_code', (string) __('Another branch of this company already has the code :code.', ['code' => $code]));
         }
+
+        $refusals->throwIfAny();
 
         return $this->saving(function () use ($actor, $company, $name, $code): Branch {
             $branch = new Branch(['company_id' => $company->id, 'name' => $name, 'code' => $code]);
@@ -165,15 +190,20 @@ final readonly class CompanyService
 
     /**
      * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
-     * @param  string|null  $currentState  the company's state now: a legacy state (25, 28) is kept if unchanged (ADR 0026 §1)
+     * @param  string|null  $currentState  the company's state now: a legacy state (25, 28) is kept if unchanged (ADR 0026 §1); null for a new company
+     * @param  string|null  $companyId  the company being changed, which may keep its own GSTIN
      * @return array{name: string, legal_name: string|null, gstin: string|null, state_code: string}
      */
-    private function valid(array $data, ?string $currentState = null): array
+    private function valid(array $data, ?string $currentState, ?string $companyId): array
     {
         $name = trim($data['name']);
         $legal = trim((string) ($data['legal_name'] ?? ''));
         $gstin = strtoupper(trim((string) ($data['gstin'] ?? '')));
         $state = trim($data['state_code']);
+        // The GSTIN decides the state; a refused state is then the GSTIN's problem.
+        $fromGstin = $state === '' && $gstin !== '';
+        $state = $fromGstin ? substr($gstin, 0, 2) : $state;
+        $stateField = $fromGstin ? 'gstin' : 'state_code';
 
         // Every problem at once, by its field (a FieldErrors is still an
         // InvalidArgumentException for callers that show one message).
@@ -187,10 +217,19 @@ final readonly class CompanyService
             $refusals->add('legal_name', (string) __('Keep the legal name to 200 characters.'));
         }
 
-        if (! GstState::allowedForCompany($state, $currentState)) {
-            $refusals->add('state_code', (string) __('Choose the company’s state.'));
+        if (! GstState::allowedForCompany($state, $currentState)
+            || ($currentState === null && in_array($state, self::NOT_FOR_NEW_COMPANIES, true))) {
+            $refusals->add($stateField, $fromGstin
+                ? (string) __('A company’s GSTIN begins with the code of an Indian state or union territory.')
+                : (string) __('Choose the company’s state.'));
         } elseif ($gstin !== '') {
             $refusals->check('gstin', fn () => Gstin::assertValid($gstin, $state));
+        }
+
+        // One company per GSTIN in a business (companies_tenant_id_gstin_unique, archived ones too).
+        if ($gstin !== '' && ! $refusals->has('gstin')
+            && Company::query()->where('gstin', $gstin)->when($companyId !== null, fn ($query) => $query->whereKeyNot($companyId))->exists()) {
+            $refusals->add('gstin', (string) __('Another company in this business already has the GSTIN :gstin.', ['gstin' => $gstin]));
         }
 
         $refusals->throwIfAny();

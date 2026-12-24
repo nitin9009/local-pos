@@ -6,10 +6,15 @@ namespace App\Console\Commands;
 
 use App\Devices\DeviceTokens;
 use App\Models\Device;
+use App\Models\DeviceBillHold;
 use App\Models\Membership;
+use App\Models\SalesCreditNote;
+use App\Models\SalesInvoice;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Sync\Push\EntryOutcome;
 use App\Sync\Push\PushBatch;
+use App\Sync\Push\PushEntry;
 use App\Sync\TestDevice\TestDeviceKey;
 use App\Sync\TestDevice\TestDeviceScenario;
 use App\Tenancy\TenantContext;
@@ -131,7 +136,7 @@ final class SyncTestDeviceCommand extends Command
         if ($this->option('replay')) {
             $body = $state['last_batch'] ?? throw new InvalidArgumentException('Nothing was pushed yet, so there is nothing to replay.');
 
-            return $this->send($kernel, $key, $token, (string) $body);
+            return $this->send($kernel, $key, $token, (string) $body, $tenants);
         }
 
         $name = (string) $this->argument('scenario');
@@ -198,7 +203,7 @@ final class SyncTestDeviceCommand extends Command
 
         $this->line(sprintf('Pushing %d entries%s.', count($entries), $heldBack === [] ? '' : sprintf(', holding back %d', count($heldBack))));
 
-        return $this->send($kernel, $key, $token, $body);
+        return $this->send($kernel, $key, $token, $body, $tenants);
     }
 
     /**
@@ -286,7 +291,7 @@ final class SyncTestDeviceCommand extends Command
         return $issued['token'];
     }
 
-    private function send(Kernel $kernel, TestDeviceKey $key, string $token, string $body): int
+    private function send(Kernel $kernel, TestDeviceKey $key, string $token, string $body, TenantContext $tenants): int
     {
         [$status, $answer] = $this->api($kernel, 'POST', '/api/v1/sync/push', null, [
             'HTTP_AUTHORIZATION' => 'Bearer '.$token,
@@ -297,7 +302,91 @@ final class SyncTestDeviceCommand extends Command
         // The answer names entries by ID, sequence and outcome: never a customer.
         $this->line((string) json_encode($answer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
 
+        if ($status === 200) {
+            foreach ($this->documents($body, $answer, $tenants) as $line) {
+                $this->line($line);
+            }
+        }
+
         return $status === 200 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** What the Devices page calls each hold reason (DeviceBillHold::REASONS). */
+    private const HOLD_REASONS = [
+        DeviceBillHold::FIGURES_INCONSISTENT => 'Figures don’t add up',
+        DeviceBillHold::UNKNOWN_ITEM => 'Item not on the server',
+        DeviceBillHold::NO_OPEN_YEAR => 'No financial year for its date',
+        DeviceBillHold::CUSTOMER_REFUSED => 'Customer not found',
+        DeviceBillHold::OLD_FORMAT => 'Sent in an old format',
+        DeviceBillHold::BILL_HELD => 'Its bill is held',
+        DeviceBillHold::BILL_REJECTED => 'Its bill was rejected',
+        DeviceBillHold::RETURN_EXCEEDS_SALE => 'Returns more than is left',
+    ];
+
+    /**
+     * Each document the batch carried, by its number, with what became of
+     * it: "Credit note DEV1/R2627/0010: stored, held (Returns more than is
+     * left)". Two queries per document; a test batch carries a handful.
+     *
+     * @param  array<array-key, mixed>  $answer
+     * @return list<string>
+     */
+    private function documents(string $body, array $answer, TenantContext $tenants): array
+    {
+        $batch = json_decode($body, true, 64, JSON_THROW_ON_ERROR);
+        $entries = is_array($batch) && is_array($batch['entries'] ?? null) ? $batch['entries'] : [];
+        $results = collect(is_array($answer['results'] ?? null) ? $answer['results'] : [])->keyBy('id');
+        $tenant = Tenant::query()->findOrFail((string) ($batch['tenant_id'] ?? ''));
+
+        return $tenants->run($tenant, function () use ($entries, $results): array {
+            $lines = [];
+
+            foreach ($entries as $entry) {
+                $kind = (string) ($entry['kind'] ?? '');
+                $data = is_array($entry['data'] ?? null) ? $entry['data'] : [];
+
+                if (! in_array($kind, PushEntry::BILLS, true) || ! isset($data['id'], $data['number'])) {
+                    continue;
+                }
+
+                $result = $results->get($entry['id'] ?? null);
+                $name = match ($kind) {
+                    PushEntry::CREDIT_NOTE => 'Credit note',
+                    PushEntry::BILL_OF_SUPPLY => 'Bill of supply',
+                    default => 'Invoice',
+                };
+                $exchange = is_array($data['exchange'] ?? null) && isset($data['exchange']['number'])
+                    ? sprintf(' (exchange, new bill %s)', $data['exchange']['number'])
+                    : '';
+                $lines[] = sprintf('%s %s%s: %s', $name, $data['number'], $exchange, $this->becameOf($kind, (string) $data['id'], is_array($result) ? $result : []));
+            }
+
+            return $lines;
+        });
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $result  the entry's line of the answer
+     */
+    private function becameOf(string $kind, string $id, array $result): string
+    {
+        if (($result['result'] ?? null) === EntryOutcome::HELD) {
+            return sprintf('held for review (%s)', (string) ($result['reason'] ?? ''));
+        }
+
+        $posted = $kind === PushEntry::CREDIT_NOTE
+            ? SalesCreditNote::query()->whereKey($id)->exists()
+            : SalesInvoice::query()->whereKey($id)->exists();
+
+        if ($posted) {
+            return 'stored, posted';
+        }
+
+        $hold = DeviceBillHold::query()->where('device_bill_id', $id)->value('reason');
+
+        return is_string($hold)
+            ? sprintf('stored, held (%s)', self::HOLD_REASONS[$hold] ?? $hold)
+            : 'stored, waiting to post';
     }
 
     /**

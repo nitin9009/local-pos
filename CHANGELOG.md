@@ -4,6 +4,21 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (companies and branches, ADR 0045)
+
+- **Companies and branches page** (Business → Companies and branches). It lists each company with its GSTIN, state, the day its books begin and its branches. An Accountant sees only their own company.
+- **Add a company** (Admin: `companies.manage` for the whole business). It gets its own chart of accounts and financial years. Its books begin on the first day of the current financial year unless you choose another day.
+  - A GSTIN decides the state, and its check character must be right. One company per GSTIN in a business.
+  - Without a GSTIN, choose the state from real states and union territories. A new company is never in "Foreign Country" (96) or "Other Territory" (97).
+  - A new company uses the whole business's settings until it sets its own. Company-only settings, such as petty expense accounts, start empty. Its counters number from 00001 in their own series.
+- **Add a branch** (`branches.manage` at the company), with its main godown. A code the company already has is refused under the code.
+- Existing Admins already hold both rights; nothing needs adding to roles.
+- **Runbook:** `sync-test-device.md` §6 now sets up the cutoff company on this page.
+
+### Changed (from #142's staging test)
+
+- **Staging test device:** `sync:test-device push` now prints each document it sent, with its number and what became of it: posted, waiting to post, held with the Devices page's reason, or held for review.
+
 ### Fixed (from #141's staging test)
 
 - **Staging test device:** the new scenario `over-return` sends a credit note returning more than is left of any bill (`--var bill=<number>`), as a counter that missed an earlier return would. The server holds it as "Returns more than is left", with Reject only. Running `returns` a second time sends nothing, because its first notes are refused on the device. The runbook now says so.

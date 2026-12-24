@@ -44,7 +44,7 @@ it('walks an Admin through setup, from no company to done', function () {
 
     // A refused branch leaves no company behind.
     $this->actingAs($this->admin)->post(route('setup.business'), ['name' => 'Asha Stores', 'state_code' => '07', 'branch_name' => 'Main Road', 'branch_code' => 'MAIN ROAD'])
-        ->assertSessionHasErrors('setup');
+        ->assertSessionHasErrors('branch_code');
     expect($this->context->run($this->tenant, fn () => Company::query()->count()))->toBe(0);
 
     $this->actingAs($this->admin)->post(route('setup.business'), ['name' => 'Asha Stores', 'state_code' => '07', 'gstin' => '', 'branch_name' => 'Main Road', 'branch_code' => 'mr1'])
