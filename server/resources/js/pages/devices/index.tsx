@@ -1,4 +1,4 @@
-import { EmptyState } from '@local-pos/ui';
+import { EmptyState, moveReasonLabel } from '@local-pos/ui';
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import { Monitor } from 'lucide-react';
 import FormErrors from '@/components/form-errors';
@@ -26,6 +26,7 @@ import {
     accept as acceptBill,
     reject as rejectBill,
 } from '@/routes/devices/bills';
+import { decide as decidePayOut } from '@/routes/devices/pay-outs';
 import { index as billsIndex } from '@/routes/bills';
 import {
     archive as archiveCounter,
@@ -34,6 +35,8 @@ import {
 } from '@/routes/devices/counters';
 import { formatDate, formatDateTime, formatTime } from '@/lib/dates';
 import { selectClass } from '@/lib/select';
+import { formatRupees } from '@/lib/money';
+import { useState } from 'react';
 
 type Branch = { id: string; name: string };
 
@@ -141,6 +144,30 @@ type HeldBill = {
     can_decide: boolean;
 };
 
+/** A counter app's pay-out the server couldn't post (S7b-3b). */
+type HeldPayOut = {
+    id: string;
+    device: string;
+    counter: string | null;
+    counter_code: string | null;
+    /** petty_expense, owner_drawings or owner_capital */
+    what: string;
+    direction: 'in' | 'out';
+    amount_paise: number;
+    note: string | null;
+    /** Null when the account it named isn't in the company's chart. */
+    recorded_account: string | null;
+    cashier: string;
+    moved_at: string;
+    reason: string;
+    detail: string;
+    held_at: string | null;
+    can_decide: boolean;
+    by_directors: boolean;
+    /** The company's petty expense accounts. */
+    accounts: { id: string; name: string }[];
+};
+
 type Props = {
     branches: Branch[];
     counters: Counter[];
@@ -148,6 +175,7 @@ type Props = {
     held: HeldEntry[];
     heldTotal: number;
     heldBills: HeldBill[];
+    heldPayOuts: HeldPayOut[];
     canViewBills: boolean;
     confirmLength: number;
 };
@@ -172,6 +200,7 @@ export default function DevicesIndex({
     held,
     heldTotal,
     heldBills,
+    heldPayOuts,
     confirmLength,
 }: Props) {
     const { t } = useTrans();
@@ -261,6 +290,10 @@ export default function DevicesIndex({
 
                         {heldBills.length > 0 && (
                             <HeldBillsSection bills={heldBills} />
+                        )}
+
+                        {heldPayOuts.length > 0 && (
+                            <HeldPayOutsSection payOuts={heldPayOuts} />
                         )}
 
                         {held.length > 0 && (
@@ -948,6 +981,246 @@ function HeldBillItem({ bill }: { bill: HeldBill }) {
             )}
         </li>
     );
+}
+
+/**
+ * A counter app's pay-outs the server couldn't post (S7b-3b). The cash has
+ * left the drawer, so an Admin never simply rejects one: it posts as
+ * recorded, to another petty expense account, or to Cash short or over.
+ */
+function HeldPayOutsSection({ payOuts }: { payOuts: HeldPayOut[] }) {
+    const { t } = useTrans();
+
+    return (
+        <section aria-labelledby="held-pay-outs-heading" className="grid gap-4">
+            <h2 id="held-pay-outs-heading" className="text-lg font-semibold">
+                {t('Pay-outs held before posting')}
+            </h2>
+            <p className="text-sm text-muted-foreground">
+                {t(
+                    'A counter paid these out of or into its drawer, but they couldn’t be posted. The cash has moved, so each is posted: as recorded, to another petty expense account, or to Cash short or over to be recovered from the cashier.',
+                )}
+            </p>
+            <ul className="grid gap-4">
+                {payOuts.map((payOut) => (
+                    <HeldPayOutItem key={payOut.id} payOut={payOut} />
+                ))}
+            </ul>
+        </section>
+    );
+}
+
+function HeldPayOutItem({ payOut }: { payOut: HeldPayOut }) {
+    const { t, locale } = useTrans();
+    const petty = payOut.what === 'petty_expense';
+    const [decision, setDecision] = useState(petty ? '' : 'as_recorded');
+    const id = `pay-out-${payOut.id}`;
+    const what = moveReasonLabel(
+        payOut.what,
+        payOut.direction,
+        t,
+        payOut.by_directors,
+    );
+    const choices: [string, string][] = petty
+        ? [
+              ['as_recorded', t('Post it as recorded')],
+              ['other_account', t('Post it to another petty expense account')],
+              [
+                  'short_over',
+                  t(
+                      'Post it to Cash short or over, to be recovered from the cashier',
+                  ),
+              ],
+          ]
+        : [['as_recorded', t('Post it as recorded')]];
+
+    return (
+        <li className="grid gap-3 rounded-xl border p-4">
+            <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-base font-semibold">
+                    {t(':what ₹:amount', {
+                        what,
+                        amount: formatRupees(payOut.amount_paise),
+                    })}
+                </h3>
+                <Badge variant="secondary">
+                    {payOutHoldReason(payOut.reason, t)}
+                </Badge>
+            </div>
+            <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+                <dt className="text-muted-foreground">{t('Sent by')}</dt>
+                <dd>{sentBy(payOut, t)}</dd>
+                <dt className="text-muted-foreground">{t('Cashier')}</dt>
+                <dd>{payOut.cashier}</dd>
+                <dt className="text-muted-foreground">{t('Recorded')}</dt>
+                <dd>{formatDateTime(payOut.moved_at, locale)}</dd>
+                {petty && (
+                    <>
+                        <dt className="text-muted-foreground">
+                            {t('Account it named')}
+                        </dt>
+                        <dd>
+                            {payOut.recorded_account ??
+                                t('Not in this company’s chart of accounts')}
+                        </dd>
+                    </>
+                )}
+                {payOut.note !== null && (
+                    <>
+                        <dt className="text-muted-foreground">
+                            {t('What it was for')}
+                        </dt>
+                        <dd>{payOut.note}</dd>
+                    </>
+                )}
+                <dt className="text-muted-foreground">{t('Why')}</dt>
+                <dd>{payOut.detail}</dd>
+            </dl>
+            {!payOut.can_decide ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('Waiting for an Admin to decide it.')}
+                </p>
+            ) : (
+                <Form
+                    noValidate
+                    {...decidePayOut.form(payOut.id)}
+                    errorBag={id}
+                    options={{ preserveScroll: true }}
+                    className="grid max-w-xl gap-3"
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            <FormErrors />
+                            <fieldset
+                                className="grid gap-1"
+                                aria-describedby={
+                                    errors.decision
+                                        ? `${id}-decision-error`
+                                        : undefined
+                                }
+                            >
+                                <legend className="text-sm font-medium">
+                                    {t('Post it')}
+                                </legend>
+                                {choices.map(([value, label]) => (
+                                    <label
+                                        key={value}
+                                        className="flex items-center gap-2 text-sm"
+                                    >
+                                        <input
+                                            type="radio"
+                                            name="decision"
+                                            value={value}
+                                            checked={decision === value}
+                                            onChange={() => setDecision(value)}
+                                        />
+                                        {label}
+                                    </label>
+                                ))}
+                                <InputError
+                                    id={`${id}-decision-error`}
+                                    message={errors.decision}
+                                />
+                            </fieldset>
+                            {decision === 'other_account' && (
+                                <div className="grid gap-1">
+                                    <Label htmlFor={`${id}-account`}>
+                                        {t('Petty expense account')}
+                                    </Label>
+                                    {payOut.accounts.length === 0 ? (
+                                        <p className="text-sm text-muted-foreground">
+                                            {t(
+                                                'No petty expense accounts are chosen for this company. An Admin chooses them in Settings, under Shifts.',
+                                            )}
+                                        </p>
+                                    ) : (
+                                        <select
+                                            id={`${id}-account`}
+                                            name="account_id"
+                                            className={selectClass}
+                                            defaultValue=""
+                                            aria-invalid={
+                                                errors.account_id !== undefined
+                                            }
+                                            aria-describedby={
+                                                errors.account_id
+                                                    ? `${id}-account-error`
+                                                    : undefined
+                                            }
+                                        >
+                                            <option value="">
+                                                {t('Choose an account')}
+                                            </option>
+                                            {payOut.accounts.map((account) => (
+                                                <option
+                                                    key={account.id}
+                                                    value={account.id}
+                                                >
+                                                    {account.name}
+                                                </option>
+                                            ))}
+                                        </select>
+                                    )}
+                                    <InputError
+                                        id={`${id}-account-error`}
+                                        message={errors.account_id}
+                                    />
+                                </div>
+                            )}
+                            <div className="grid gap-1">
+                                <Label htmlFor={`${id}-reason`}>
+                                    {t('Reason (kept in the audit log)')}
+                                </Label>
+                                <Input
+                                    id={`${id}-reason`}
+                                    name="reason"
+                                    required
+                                    maxLength={500}
+                                    aria-invalid={errors.reason !== undefined}
+                                    aria-describedby={
+                                        errors.reason
+                                            ? `${id}-reason-error`
+                                            : undefined
+                                    }
+                                />
+                                <InputError
+                                    id={`${id}-reason-error`}
+                                    message={errors.reason}
+                                />
+                            </div>
+                            <div>
+                                <Button
+                                    type="submit"
+                                    size="sm"
+                                    disabled={processing}
+                                >
+                                    {t('Decide and post')}
+                                </Button>
+                            </div>
+                        </>
+                    )}
+                </Form>
+            )}
+        </li>
+    );
+}
+
+function payOutHoldReason(
+    reason: string,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    switch (reason) {
+        case 'account_not_chosen':
+            return t('Not a petty expense account');
+        case 'unknown_account':
+            return t('Account not on the server');
+        case 'account_archived':
+            return t('Account archived');
+        case 'no_open_year':
+            return t('No financial year for its date');
+        default:
+            return t('Couldn’t be posted');
+    }
 }
 
 /**

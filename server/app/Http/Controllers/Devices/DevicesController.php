@@ -11,7 +11,9 @@ use App\Devices\DeviceEnrolments;
 use App\Devices\DeviceService;
 use App\Http\Controllers\Concerns\AttemptsChanges;
 use App\Http\Controllers\Controller;
+use App\Models\Account;
 use App\Models\Branch;
+use App\Models\Company;
 use App\Models\Counter;
 use App\Models\CounterHandover;
 use App\Models\CounterShift;
@@ -19,16 +21,23 @@ use App\Models\Device;
 use App\Models\DeviceBillHold;
 use App\Models\DeviceBillHoldDecision;
 use App\Models\SalesInvoice;
+use App\Models\ShiftCashMove;
+use App\Models\ShiftCashMoveDecision;
+use App\Models\ShiftCashMoveHold;
 use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Settings\DocumentNumbering;
 use App\Shifts\DeviceShiftSettling;
+use App\Shifts\HeldPayOuts;
+use App\Shifts\OwnerCash;
+use App\Shifts\PettyExpenseAccounts;
 use App\Sync\Push\DeviceBillHolds;
 use App\Sync\Push\PushEntry;
 use App\Sync\Push\SyncHeldEntries;
 use Closure;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -58,6 +67,9 @@ final class DevicesController extends Controller
         private readonly DocumentNumbering $numbering,
         private readonly SyncHeldEntries $heldEntries,
         private readonly DeviceBillHolds $billHolds,
+        private readonly HeldPayOuts $heldPayOuts,
+        private readonly OwnerCash $ownerCash,
+        private readonly PettyExpenseAccounts $expenseAccounts,
     ) {}
 
     /** The most held entries the page lists at once; the oldest first. */
@@ -235,6 +247,7 @@ final class DevicesController extends Controller
                     'can_decide' => $mayDecide[$device->branch_id] ?? false,
                 ];
             })->values()->all(),
+            'heldPayOuts' => $this->heldPayOutRows($devices, $mayDecide),
             // The link to a counter's bills (S8), for those who may see bills.
             'canViewBills' => $user->can('sales.view'),
             'confirmLength' => DeviceService::CONFIRM_LENGTH,
@@ -412,6 +425,111 @@ final class DevicesController extends Controller
         $done = $found->deviceBill->doc_type === PushEntry::CREDIT_NOTE ? __('Credit note rejected. The reason is in the audit log.') : __('Bill rejected. The reason is in the audit log.');
 
         return $this->attemptChange(fn () => $this->billHolds->reject($user, $found, $reason), $done, 'devices');
+    }
+
+    /**
+     * Decides a counter app's held pay-out (S7b-3b): posted as recorded, to
+     * another petty expense account, or to Cash short or over, with a
+     * reason. Only an Admin may.
+     */
+    public function decidePayOut(Request $request, #[CurrentUser] User $user, string $hold): RedirectResponse
+    {
+        $input = $request->validate([
+            'decision' => ['required', 'string', Rule::in(ShiftCashMoveDecision::CHOICES)],
+            'account_id' => ['nullable', 'uuid'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+        $found = ShiftCashMoveHold::query()->findOrFail($hold);
+
+        return $this->attemptChange(fn () => $this->heldPayOuts->decide(
+            $user,
+            $found,
+            (string) $input['decision'],
+            isset($input['account_id']) ? (string) $input['account_id'] : null,
+            (string) $input['reason'],
+        ), __('Pay-out decided and posted. The reason is in the audit log.'), 'decision');
+    }
+
+    /**
+     * A counter app's pay-outs the server holds (S7b-3b), oldest first.
+     * Never a customer: a move names none. Six queries, plus the settings and
+     * petty expense accounts of each company.
+     *
+     * @param  EloquentCollection<int, Device>  $devices
+     * @param  array<string, bool>  $mayDecide  branch ID => may decide
+     * @return list<array<string, mixed>>
+     */
+    private function heldPayOutRows(EloquentCollection $devices, array $mayDecide): array
+    {
+        $deviceIds = $devices->modelKeys();
+
+        if ($deviceIds === []) {
+            return [];
+        }
+
+        $holds = ShiftCashMoveHold::query()
+            ->whereNotExists(fn ($query) => $query->selectRaw('1')->from('shift_cash_move_decisions')->whereColumn('shift_cash_move_decisions.hold_id', 'shift_cash_move_holds.id'))
+            ->whereExists(fn ($query) => $query->selectRaw('1')->from('shift_cash_moves')
+                ->join('counter_shifts', 'counter_shifts.id', '=', 'shift_cash_moves.shift_id')
+                ->whereColumn('shift_cash_moves.id', 'shift_cash_move_holds.move_id')
+                ->whereIn('counter_shifts.device_id', $deviceIds))
+            // A batch's holds share a time: then in the order the counter recorded them.
+            ->orderBy('created_at')
+            ->orderBy('move_id')
+            ->limit(self::HELD_SHOWN)
+            ->get();
+
+        if ($holds->isEmpty()) {
+            return [];
+        }
+
+        $moves = ShiftCashMove::query()->whereIn('id', $holds->pluck('move_id')->all())->get()->keyBy('id');
+        $shifts = CounterShift::query()->whereIn('id', $moves->pluck('shift_id')->unique()->values()->all())->get(['id', 'tenant_id', 'device_id', 'counter_id'])->keyBy('id');
+        $accountIds = $holds->pluck('recorded_account_id')->filter()->unique()->values()->all();
+        $accounts = $accountIds === [] ? collect() : Account::query()->whereIn('id', $accountIds)->get()->keyBy('id');
+        $names = User::query()->whereIn('id', $moves->pluck('created_by')->unique()->values()->all())->pluck('name', 'id');
+        $byId = $devices->keyBy('id');
+        $companyModels = Company::query()->whereIn('id', $devices->map(fn (Device $device): string => $device->branch->company_id)->unique()->values()->all())->get()->keyBy('id');
+        $companies = [];
+        $rows = [];
+
+        foreach ($holds as $hold) {
+            /** @var ShiftCashMove $move */
+            $move = $moves[$hold->move_id];
+            /** @var CounterShift $shift */
+            $shift = $shifts[$move->shift_id];
+            /** @var Device $device */
+            $device = $byId[$shift->device_id];
+            /** @var Company $company */
+            $company = $companyModels[$device->branch->company_id];
+            $companies[$company->id] ??= [
+                'by_directors' => $this->ownerCash->byDirectors($company),
+                'accounts' => array_values($this->expenseAccounts->chosen($company)->map(fn (Account $account): array => ['id' => $account->id, 'name' => $account->shownName()])->all()),
+            ];
+            $recorded = $hold->recorded_account_id === null ? null : $accounts->get($hold->recorded_account_id);
+
+            $rows[] = [
+                'id' => $hold->id,
+                'device' => $device->name,
+                'counter' => $device->counter?->name,
+                'counter_code' => $device->counter?->code,
+                'what' => $move->reason,
+                'direction' => $move->direction,
+                'amount_paise' => $move->amount_paise,
+                'note' => $move->note,
+                // Null when the account it named isn't in the company's chart.
+                'recorded_account' => $recorded?->shownName(),
+                'cashier' => (string) ($names[$move->created_by] ?? ''),
+                'moved_at' => $move->moved_at->toIso8601String(),
+                'reason' => $hold->reason,
+                'detail' => $hold->detail,
+                'held_at' => $hold->created_at?->toIso8601String(),
+                'can_decide' => $mayDecide[$device->branch_id] ?? false,
+                ...$companies[$company->id],
+            ];
+        }
+
+        return $rows;
     }
 
     /**

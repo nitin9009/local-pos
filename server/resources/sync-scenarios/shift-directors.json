@@ -1,0 +1,31 @@
+{
+    "description": "A director's cash at the counter (S7b-3b), for a company whose constitution is a private, one person or public limited company, with nothing yet on its Directors' loan account: a ₹2,000 float; ₹25,000 in (a loan taken in cash, s.269SS); ₹500 out (nothing to warn about); ₹20,000 out (a loan repaid in cash, s.269T); ₹6,000 out (leaves the Directors' loan account ₹1,500 in debit); then a close counted exactly (₹500). Needs --cashier.",
+    "entries": [
+        { "kind": "shift_open", "float_paise": 200000 },
+        {
+            "kind": "cash_move",
+            "reason": "owner_capital",
+            "amount_paise": 2500000,
+            "note": "Loan from director"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "owner_drawings",
+            "amount_paise": 50000,
+            "note": "Small repayment"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "owner_drawings",
+            "amount_paise": 2000000,
+            "note": "Repaid in cash"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "owner_drawings",
+            "amount_paise": 600000,
+            "note": "More than is owed"
+        },
+        { "kind": "shift_close" }
+    ]
+}

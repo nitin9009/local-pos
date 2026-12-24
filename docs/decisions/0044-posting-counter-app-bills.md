@@ -365,3 +365,99 @@ A held bill keeps its shift waiting until an Admin decides it. There is no timeo
 - A device's shifts reach the Shifts page and the books without blocking the counter. A close never waits for a person unless its difference needs approval.
 - A close can wait indefinitely on a held bill. That is deliberate: the Admin's decision is the only way to settle it.
 - The migration `2027_01_19_100000_add_device_shifts` is expand-only: `device_bills.shift_id`, the `device_shift_settlements` table (insert-only, in the privilege matrix and both table guards), and the per-device one-open rule.
+
+## Amendment, 24 Dec 2026: pay-outs and pay-ins from the counter app (S7b-3b)
+
+This carries out B4 and decision 11. It replaces B1's last paragraph: a pay-out or pay-in from the counter app is now received, not held in the quarantine. Everything marked provisional in B4 stays provisional until the CA confirms it.
+
+### C1. The pay-out entry
+
+A `cash_move` may now carry the reasons `owner_drawings`, `owner_capital` and `petty_expense`. A petty expense also names its account, `account_id`. `DeviceShiftEntries` posts each one at once, under the shift lock, with the device as actor:
+
+- through `PostingService::postShiftCashMove`, keyed by the move's UUID;
+- as `cash_payment` or `cash_receipt` in the company's `CP` and `CR` series, as at the web counter (ADR 0042, S5-2);
+- dated the day the device recorded it (`moved_at` in India). If that day is locked by then, it posts on the first open day, reported late.
+
+Nothing is refused. An entry that can't be read, or that names no account for a petty expense, is held as `invalid_entry`, as in B1.
+
+### C2. Flags (decision 11)
+
+The voucher carries a flag in `voucher_flags`:
+
+- **`without_right`** when the cashier didn't hold the right at the counter: `shifts.pay_expenses` for a petty expense, `shifts.owner_cash` for the owner's cash. Cashiers normally hold neither, so a counter app's pay-outs usually carry it.
+- **`cash_loan_limit`** on a director's cash in of ₹20,000 or more (s.269SS, C4).
+- **`cash_repayment_limit`** on a director's cash out of ₹20,000 or more (s.269T, C4).
+- **`director_loan_debit`** on a director's cash out that leaves the Directors' loan account in debit, with the debit as its amount (C4).
+- **`account_not_chosen`** on a held petty expense an Admin posts as recorded to an account that isn't one of the company's petty expense accounts (C3).
+
+### C3. Held pay-outs and the three decisions (B4)
+
+A pay-out the server can't post is still stored in `shift_cash_moves`: the cash left the drawer, and the shift's expected cash counts it. It is held with one row in `shift_cash_move_holds`, for one of these reasons:
+
+- `account_not_chosen`: a petty expense to an account that isn't one of the company's petty expense accounts;
+- `unknown_account`: an account that isn't in the company's chart. The move keeps no account; the hold keeps the ID as recorded;
+- `account_archived`: the account is archived (for the owner's cash, its own built-in account);
+- `no_open_year`: no financial year is open to post it in.
+
+The Admins get the notice `shifts.pay_held`. The Devices page lists held pay-outs under "Pay-outs held before posting".
+
+An Admin (`devices.handover` at the counter's branch) decides each one once, through `App\Shifts\HeldPayOuts` (`POST /devices/pay-outs/{hold}/decide`). Every choice needs a reason, kept in the audit log (`shift.pay_decided`):
+
+- **(a) as recorded:** to the account the counter named, flagged `account_not_chosen` when it isn't a petty expense account. This isn't offered when the account isn't in the chart. It is the only choice for the owner's cash, once its account can post.
+- **(b) another account:** one of the company's petty expense accounts.
+- **(c) Cash short or over:** to be recovered from the cashier, as the narration says.
+
+The decision posts by the Admin, dated the day the counter recorded the move. It carries `without_right` as the push would have. It is one insert-only row in `shift_cash_move_decisions`, with the account and the voucher. `shift_cash_moves` stays insert-only, so the voucher of a decided move is found through its decision.
+
+A shift's close does not wait for a held pay-out. Its cash already counts in the expected figures, so only its posting is outstanding.
+
+### C4. The owner's cash follows the constitution (B4)
+
+The setting `business.constitution` records the constitution, per company. It is one of: not recorded, sole proprietorship, partnership, LLP, HUF, private, one person or public limited company, or other.
+
+`App\Shifts\OwnerCash` maps the owner's cash by it:
+
+- **A company** (private, one person, public): the owner's cash out and in is a director's loan. It posts both ways to a new built-in account, **Directors' loan account** (`directors_loan`, under Unsecured Loans). The labels read "Director's loan: cash out" and "Director's loan: cash in". The stored reasons don't change.
+- **Anyone else, or not recorded:** owner's drawings and Owner's capital, as before.
+
+**Warnings on a director's cash.** `OwnerCash::checks()` decides three warnings, on Nitin's answers of 24 Dec 2026:
+
+- **s.269SS:** a director's cash in of ₹20,000 or more is a loan taken in cash. Flag: `cash_loan_limit`.
+- **s.269T:** a director's cash out of ₹20,000 or more is a loan or deposit repaid in cash. The penalty under s.271E equals the amount. Flag: `cash_repayment_limit`.
+- **Account in debit:** a director's cash out that would leave the Directors' loan account in debit means the company is lending to its directors. Companies Act s.185 restricts such loans, and income tax s.2(22)(e) can treat them as a deemed dividend. Flag: `director_loan_debit`, with the debit as its amount.
+  - The balance is the company's, as on the move's day (`Ledgers::accountTotals`), before the move.
+  - Every director shares the one account, so the warning says it is the account as a whole that would go into debit.
+
+Each warning is handled the same way:
+
+- **At the web counter and on the Shifts page**, it needs the second tick (`acknowledge`), like s.40A(3). One tick covers every warning shown, and the voucher still carries the flags. The page gets today's balance (`loan_balance_paise`) only for users who may record the owner's cash, so it can warn before saving. The server checks again.
+- **From a counter app**, the voucher is flagged, and so is an Admin's decision on a held one.
+- It is never refused.
+
+A proprietor's or partner's own capital and drawings are not loans, so they never get these warnings.
+
+### C5. Corrections
+
+A counter app's correction of a pay-out undoes it:
+
+- **A posted move:** its voucher (its own, or its decision's) is reversed by the device, and the correction carries the reversal.
+- **A move still held:** the correction settles it with a `corrected` decision, and nothing posts. An Admin's later decision is refused.
+
+### C6. The shift by cashier (decision 6)
+
+The X and Z reports add "By cashier". For each person who billed or moved cash in the shift (`cashier_id`, else whoever saved the document), they show:
+
+- posted bills and credit notes, with their totals;
+- the cash taken, less the cash refunded;
+- the cash they moved in and out.
+
+It is one fixed query over the shift's documents. A move's line on the report shows whether it is held and what its voucher is flagged.
+
+### Consequences of the amendment
+
+- Every pay-out a counter prints reaches the books. A cashier without the right, or an account no longer allowed, is visible to the Admin, never a refusal.
+- The migration `2027_01_20_100000_add_device_pay_outs` is expand-only:
+  - it widens the checks on `shift_cash_moves` (a held move has no voucher) and on `voucher_flags`;
+  - it adds `shift_cash_move_holds` and `shift_cash_move_decisions`, both insert-only, in the privilege matrix and both table guards.
+- `permissions:sync` installs the Directors' loan account in every company, by `system_key`.
+- The test device sends pay-outs; a petty expense names its account by name (`"account"`). New scenarios: `shift-pay` and `shift-directors`.

@@ -59,6 +59,21 @@ class VoucherFlag extends Model
     /** Cash of ₹2,00,000 or more on one counter bill (Income-tax Act s.269ST; ADR 0044). */
     public const CASH_RECEIPT_LIMIT = 'cash_receipt_limit';
 
+    /** A counter app's pay-out recorded by a cashier without the right to it (S7b-3b). */
+    public const WITHOUT_RIGHT = 'without_right';
+
+    /** A director's loan of ₹20,000 or more taken in cash (Income-tax Act s.269SS; S7b-3b). */
+    public const CASH_LOAN_LIMIT = 'cash_loan_limit';
+
+    /** A director's loan of ₹20,000 or more repaid in cash (Income-tax Act s.269T; S7b-3b). */
+    public const CASH_REPAYMENT_LIMIT = 'cash_repayment_limit';
+
+    /** A director's cash out that left the Directors' loan account in debit, by how much (Companies Act s.185; S7b-3b). */
+    public const DIRECTOR_LOAN_DEBIT = 'director_loan_debit';
+
+    /** A held petty expense posted as recorded, to an account not allowed for petty expenses (S7b-3b). */
+    public const ACCOUNT_NOT_CHOSEN = 'account_not_chosen';
+
     protected $guarded = ['*'];
 
     protected function performUpdate(Builder $query): never

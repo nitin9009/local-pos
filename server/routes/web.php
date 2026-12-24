@@ -179,6 +179,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             // Held counter bills (ADR 0044): devices.handover at the device's branch, in DeviceBillHolds.
             Route::post('devices/bills/{hold}/accept', [DevicesController::class, 'acceptBill'])->whereUuid('hold')->middleware('throttle:30,1')->name('bills.accept');
             Route::post('devices/bills/{hold}/reject', [DevicesController::class, 'rejectBill'])->whereUuid('hold')->middleware('throttle:30,1')->name('bills.reject');
+            // Held counter pay-outs (S7b-3b): devices.handover at the counter's branch, in HeldPayOuts.
+            Route::post('devices/pay-outs/{hold}/decide', [DevicesController::class, 'decidePayOut'])->whereUuid('hold')->middleware('throttle:30,1')->name('pay-outs.decide');
         });
 
         // The member's own notices (ADR 0023 amendment): self-service.

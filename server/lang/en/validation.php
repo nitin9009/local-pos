@@ -198,6 +198,7 @@ return [
         'date' => 'date',
         'customer_group_id' => 'customer group',
         'decimals' => 'decimal places in a quantity',
+        'decision' => 'what to do with it',
         'device_id' => 'device',
         'discount' => 'discount percentage',
         'document_date' => 'date',

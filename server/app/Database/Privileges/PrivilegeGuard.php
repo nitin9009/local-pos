@@ -107,6 +107,8 @@ class PrivilegeGuard
         'device_bill_hold_decisions' => ['SELECT', 'INSERT'],
         'device_bill_figures' => ['SELECT', 'INSERT'],
         'device_shift_settlements' => ['SELECT', 'INSERT'],
+        'shift_cash_move_holds' => ['SELECT', 'INSERT'],
+        'shift_cash_move_decisions' => ['SELECT', 'INSERT'],
         // Platform masters, changed only by migration (ADR 0026).
         'gst_states' => ['SELECT'],
         'uqc_codes' => ['SELECT'],

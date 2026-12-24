@@ -114,6 +114,8 @@ final class TableGuards
         'device_bill_hold_decisions',
         'device_bill_figures',
         'device_shift_settlements',
+        'shift_cash_move_holds',
+        'shift_cash_move_decisions',
     ];
 
     /**
@@ -163,6 +165,8 @@ final class TableGuards
         'device_bill_hold_decisions',
         'device_bill_figures',
         'device_shift_settlements',
+        'shift_cash_move_holds',
+        'shift_cash_move_decisions',
     ];
 
     /** Tables with guard_delete (a table may be in both lists). */

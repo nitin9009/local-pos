@@ -112,6 +112,9 @@ final class Notices
      */
     public const SHIFT_PAY_REPORTED_LATE = 'shifts.pay_reported_late';
 
+    /** A counter app's pay-out couldn't post: it waits for an Admin (S7b-3b). */
+    public const SHIFT_PAY_HELD = 'shifts.pay_held';
+
     public const KINDS = [
         self::CASHIER_LOCKOUTS,
         self::SUPPORT_REQUESTED,
@@ -136,6 +139,7 @@ final class Notices
         self::SHIFT_OPEN_LONG,
         self::SHIFT_DIFFERENCE_REPORTED_LATE,
         self::SHIFT_PAY_REPORTED_LATE,
+        self::SHIFT_PAY_HELD,
     ];
 
     /**

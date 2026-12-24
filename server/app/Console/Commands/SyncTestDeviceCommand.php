@@ -11,10 +11,14 @@ use App\Models\DeviceShiftSettlement;
 use App\Models\Membership;
 use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
+use App\Models\ShiftCashMove;
+use App\Models\ShiftCashMoveDecision;
+use App\Models\ShiftCashMoveHold;
 use App\Models\ShiftClose;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Models\VoucherFlag;
 use App\Shifts\DeviceShiftSettling;
 use App\Sync\Push\DeviceShiftEntries;
 use App\Sync\Push\EntryOutcome;
@@ -401,6 +405,10 @@ final class SyncTestDeviceCommand extends Command
             return sprintf('%s: held for review (%s)', $name, (string) ($result['reason'] ?? ''));
         }
 
+        if ($kind === PushEntry::CASH_MOVE) {
+            return $this->payLine($name, (string) ($data['move_id'] ?? ''));
+        }
+
         if ($kind !== PushEntry::SHIFT_CLOSE) {
             return "{$name}: stored";
         }
@@ -424,6 +432,36 @@ final class SyncTestDeviceCommand extends Command
             ShiftClose::query()->where('shift_id', $shiftId)->value('needs_approval') === true => sprintf('%s: stored, settled; waits for approval%s', $name, $differs),
             default => sprintf('%s: stored, settled; nothing to post%s', $name, $differs),
         };
+    }
+
+    /**
+     * A cash move and what became of it (S7b-3b): "Cash move petty_expense
+     * ₹300.00: stored, posted as CP/2627/0001 (without_right)", or held for
+     * an Admin with the hold's reason. A move to or from the safe posts
+     * nothing.
+     */
+    private function payLine(string $name, string $moveId): string
+    {
+        $move = ShiftCashMove::query()->find($moveId);
+
+        if (! $move instanceof ShiftCashMove) {
+            return "{$name}: stored";
+        }
+
+        $hold = ShiftCashMoveHold::query()->where('move_id', $move->id)->first();
+        $voucherId = $move->voucher_id ?? ($hold === null ? null : ShiftCashMoveDecision::query()->where('hold_id', $hold->id)->value('voucher_id'));
+
+        if ($hold !== null && $voucherId === null) {
+            return sprintf('%s: stored, held for an Admin (%s)', $name, $hold->reason);
+        }
+
+        if (! is_string($voucherId)) {
+            return "{$name}: stored";
+        }
+
+        $flags = VoucherFlag::query()->where('voucher_id', $voucherId)->orderBy('flag')->pluck('flag')->all();
+
+        return sprintf('%s: stored, posted as %s%s', $name, (string) Voucher::query()->whereKey($voucherId)->value('number'), $flags === [] ? '' : ' ('.implode(', ', $flags).')');
     }
 
     /**

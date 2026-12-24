@@ -193,6 +193,7 @@ return [
         'date' => 'तारीख़',
         'customer_group_id' => 'ग्राहक ग्रुप',
         'decimals' => 'मात्रा में दशमलव के बाद अंक',
+        'decision' => 'इसके साथ क्या करना है',
         'device_id' => 'डिवाइस',
         'discount' => 'छूट का प्रतिशत',
         'document_date' => 'तारीख़',

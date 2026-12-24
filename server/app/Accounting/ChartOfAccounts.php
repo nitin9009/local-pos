@@ -88,6 +88,8 @@ final class ChartOfAccounts
         'exchange_clearing' => ['Exchange adjustments', 'current_liabilities'],
         // A shift's cash counted short or over what was expected (ADR 0042).
         'cash_short_over' => ['Cash short or over', 'indirect_expenses'],
+        // A company's cash taken out or put in by a director at a drawer (S7b-3b).
+        'directors_loan' => ['Directors’ loan account', 'unsecured_loans'],
         'output_cgst' => ['Output CGST', 'duties_taxes'],
         'output_sgst' => ['Output SGST', 'duties_taxes'],
         'output_igst' => ['Output IGST', 'duties_taxes'],

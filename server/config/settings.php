@@ -49,6 +49,31 @@ return [
             'rules' => ['max:60'],
         ],
 
+        // Who owns the company (ADR 0044 amendment, S7b-3b; provisional until
+        // the CA confirms): a company's cash taken out or put in by a director
+        // is a director's loan, never drawings or capital. Not recorded, the
+        // owner's drawings and capital are used, as before.
+        'business.constitution' => [
+            'label' => 'Constitution of the business',
+            'group' => 'business',
+            'type' => 'enum',
+            'options' => [
+                'not_recorded' => 'Not recorded',
+                'proprietorship' => 'Sole proprietorship',
+                'partnership' => 'Partnership firm',
+                'llp' => 'Limited liability partnership (LLP)',
+                'huf' => 'Hindu undivided family (HUF)',
+                'private_company' => 'Private limited company',
+                'one_person_company' => 'One person company',
+                'public_company' => 'Public limited company',
+                'other' => 'Other (trust, society and others)',
+            ],
+            'default' => 'not_recorded',
+            'scopes' => ['company'],
+            'permission' => 'settings.manage',
+            'rules' => [],
+        ],
+
         // CGST Rule 46(a): the supplier's address on every tax invoice. A
         // branch sets its own where it differs from the company's.
         'business.address' => [

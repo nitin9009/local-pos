@@ -7,6 +7,7 @@ use App\Console\Commands\SyncTestDeviceCommand;
 use App\Devices\CounterService;
 use App\Devices\DeviceEnrolments;
 use App\Items\ItemService;
+use App\Models\Account;
 use App\Models\CounterShift;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
@@ -19,6 +20,7 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Models\VoucherFlag;
 use App\Settings\Gstin;
+use App\Settings\SettingsService;
 use App\Sync\Push\DeviceBillHolds;
 use App\Tenancy\TenantContext;
 use Illuminate\Support\Facades\Artisan;
@@ -259,4 +261,57 @@ it('pushes a shift: its open, cash moves, cleared bill and close, with the bills
         expect(DeviceShiftSettlement::query()->count())->toBe(2)
             ->and(DeviceShiftSettlement::query()->where('expected_differs', true)->sole()->server_expected_cash_paise)->toBe(100_000);
     });
+});
+
+/**
+ * Pushes $scenario and returns its document lines, voucher numbers
+ * written as "<CP>" or "<CR>": they follow the real date's year.
+ *
+ * @return list<string>
+ */
+function stdShiftLines(object $test, Device $device, string $scenario): array
+{
+    $status = Artisan::call('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => $scenario, '--cashier' => $test->owner->email]);
+    $output = Artisan::output();
+    expect($status)->toBe(0, $output);
+
+    $lines = array_values(array_filter(explode("\n", $output), fn (string $line): bool => str_starts_with($line, 'Shift ') || str_starts_with($line, 'Cash move ')));
+
+    return array_map(fn (string $line): string => (string) preg_replace('~\b(CP|CR)/\d{2}-\d{2}/\d{5}\b~', '<$1>', rtrim($line)), $lines);
+}
+
+it('pushes pay-outs, printing each one’s voucher, flags or hold (S7b-3b)', function () {
+    $device = stdEnrolled($this);
+    app(TenantContext::class)->run($this->tenant, function () {
+        $company = $this->counter->branch->company;
+        $stationery = Account::query()->where('company_id', $company->id)->where('system_key', 'stationery')->value('id');
+        app(SettingsService::class)->set($this->owner, 'shifts.petty_expense_accounts', $company, [$stationery]);
+    });
+
+    expect(stdShiftLines($this, $device, 'shift-pay'))->toBe([
+        'Shift open (float ₹2,000.00): stored',
+        'Cash move petty_expense ₹300.00: stored, posted as <CP>',
+        'Cash move petty_expense ₹400.00: stored, held for an Admin (account_not_chosen)',
+        'Cash move petty_expense ₹150.00: stored, held for an Admin (account_not_chosen)',
+        'Cash move petty_expense ₹50.00: stored, held for an Admin (account_not_chosen)',
+        'Cash move owner_drawings ₹500.00: stored, posted as <CP>',
+        'Cash move owner_capital ₹25,000.00: stored, posted as <CR>',
+        'Shift close (counted ₹26,399.00, the device expected ₹26,399.00): stored, settled; nothing to post',
+    ]);
+});
+
+it('pushes a director’s cash, flagged s.269SS, s.269T and the Directors’ loan account in debit (S7b-3b)', function () {
+    $device = stdEnrolled($this);
+    app(TenantContext::class)->run($this->tenant, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->counter->branch->company, 'private_company'));
+
+    expect(stdShiftLines($this, $device, 'shift-directors'))->toBe([
+        'Shift open (float ₹2,000.00): stored',
+        'Cash move owner_capital ₹25,000.00: stored, posted as <CR> (cash_loan_limit)',
+        'Cash move owner_drawings ₹500.00: stored, posted as <CP>',
+        'Cash move owner_drawings ₹20,000.00: stored, posted as <CP> (cash_repayment_limit)',
+        'Cash move owner_drawings ₹6,000.00: stored, posted as <CP> (director_loan_debit)',
+        'Shift close (counted ₹500.00, the device expected ₹500.00): stored, settled; nothing to post',
+    ]);
+
+    expect(app(TenantContext::class)->run($this->tenant, fn () => VoucherFlag::query()->where('flag', 'director_loan_debit')->value('amount_paise')))->toBe(150_000);
 });

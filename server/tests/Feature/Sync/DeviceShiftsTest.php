@@ -6,6 +6,7 @@ use App\Accounting\FinancialYears;
 use App\Business\CompanyService;
 use App\Devices\CounterService;
 use App\Items\ItemService;
+use App\Models\Account;
 use App\Models\ClearedBill;
 use App\Models\CounterShift;
 use App\Models\DeviceBill;
@@ -17,6 +18,8 @@ use App\Models\Membership;
 use App\Models\Notice;
 use App\Models\ShiftApproval;
 use App\Models\ShiftCashMove;
+use App\Models\ShiftCashMoveDecision;
+use App\Models\ShiftCashMoveHold;
 use App\Models\ShiftClose;
 use App\Models\ShiftCount;
 use App\Models\SyncHeldEntry;
@@ -24,6 +27,8 @@ use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Models\VoucherFlag;
+use App\Models\VoucherLine;
 use App\Notices\Notices;
 use App\Sales\InvoiceLineInput;
 use App\Sales\InvoiceMath;
@@ -31,12 +36,14 @@ use App\Sales\TaxTerms;
 use App\Settings\Gstin;
 use App\Settings\SettingsService;
 use App\Shifts\CounterShifts;
+use App\Shifts\HeldPayOuts;
 use App\Shifts\ShiftReport;
 use App\Support\FieldErrors;
 use App\Sync\Push\PushBatch;
 use App\Tax\TaxRates;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -399,7 +406,7 @@ it('holds a shift entry that can’t be read or contradicts the device’s shift
         ['shift_open', dshOpen($this)],
         // A second open while the first is open.
         ['shift_open', dshOpen($this, 100_000, ['shift_id' => (string) Str::uuid7()])],
-        // A pay-out: received from S7b-3b.
+        // A petty expense that names no account.
         ['cash_move', dshMove($this, 'petty_expense', 5_000)],
         // A shift the server doesn't have.
         ['cash_move', dshMove($this, 'safe_drop', 5_000, ['shift_id' => (string) Str::uuid7()])],
@@ -414,7 +421,7 @@ it('holds a shift entry that can’t be read or contradicts the device’s shift
 
         expect($held->pluck('reason')->unique()->all())->toBe([SyncHeldEntry::INVALID_ENTRY])
             ->and($held[0]->detail)->toStartWith('This device’s shift opened ')
-            ->and($held[1]->detail)->toBe('Pay-outs and pay-ins from the counter app aren’t received yet.')
+            ->and($held[1]->detail)->toBe('A petty expense names its expense account by ID.')
             ->and($held[2]->detail)->toContain('its open was held or hasn’t arrived')
             ->and($held[3]->detail)->toContain('doesn’t know the cashier')
             ->and(CounterShift::query()->count())->toBe(1)
@@ -473,4 +480,194 @@ it('reads a shift entry’s time with its offset, as a bill’s is: a close at 2
             ->and($voucher->posting_date->toDateString())->toBe('2026-12-10')
             ->and($voucher->total_paise)->toBe(500);
     });
+});
+
+/** The company's account with $key. */
+function dshAccount(object $test, string $key): string
+{
+    return dshIn($test, fn (): string => Account::query()->where('company_id', $test->company->id)->where('system_key', $key)->sole()->id);
+}
+
+/**
+ * A voucher's lines as [account key, debit, credit].
+ *
+ * @return list<array{0: string, 1: int, 2: int}>
+ */
+function dshLines(object $test, string $voucherId): array
+{
+    return dshIn($test, function () use ($voucherId): array {
+        $lines = VoucherLine::query()->where('voucher_id', $voucherId)->orderBy('line_no')->get();
+        $keys = Account::query()->whereIn('id', $lines->pluck('account_id'))->pluck('system_key', 'id');
+
+        return array_values($lines->map(fn (VoucherLine $line): array => [(string) $keys[$line->account_id], $line->debit_paise, $line->credit_paise])->all());
+    });
+}
+
+/** @return list<string> the voucher's flags */
+function dshFlags(object $test, ?string $voucherId): array
+{
+    return dshIn($test, fn (): array => VoucherFlag::query()->where('voucher_id', $voucherId)->orderBy('flag')->pluck('flag')->all());
+}
+
+it('posts a counter app’s pay-outs and pay-ins by the device, dated the day recorded, flagged when the cashier lacked the right (S7b-3b)', function () {
+    $stationery = dshAccount($this, 'stationery');
+    dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'shifts.petty_expense_accounts', $this->company, [$stationery]));
+    $petty = dshMove($this, 'petty_expense', 30_000, ['account_id' => $stationery, 'note' => 'Till rolls']);
+    $drawings = dshMove($this, 'owner_drawings', 50_000, ['note' => 'For home']);
+    $capital = dshMove($this, 'owner_capital', 2_500_000, ['note' => 'Change for the week']);
+    // 2,000 − 300 − 500 + 25,000.
+    $close = dshClose($this, 2_620_000, 2_620_000);
+
+    $response = dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $petty], ['cash_move', $drawings], ['cash_move', $capital], ['shift_close', $close]])->assertOk();
+
+    expect(dshResults($response))->toBe(array_fill(0, 5, 'stored'));
+
+    $moves = dshIn($this, fn () => ShiftCashMove::query()->get()->keyBy('id'));
+    $vouchers = dshIn($this, fn () => Voucher::query()->where('source_type', 'shift_cash_move')->get()->keyBy('source_id'));
+
+    expect($vouchers)->toHaveCount(3)
+        ->and($vouchers->every(fn (Voucher $voucher): bool => $voucher->posted_by === null && $voucher->document_date->toDateString() === '2026-12-10'))->toBeTrue()
+        ->and($moves[$petty['move_id']]->only(['direction', 'account_id', 'voucher_id']))->toBe(['direction' => 'out', 'account_id' => $stationery, 'voucher_id' => $vouchers[$petty['move_id']]->id])
+        ->and(dshLines($this, $vouchers[$petty['move_id']]->id))->toBe([['stationery', 30_000, 0], ['cash', 0, 30_000]])
+        ->and(dshLines($this, $vouchers[$drawings['move_id']]->id))->toBe([['drawings', 50_000, 0], ['cash', 0, 50_000]])
+        ->and(dshLines($this, $vouchers[$capital['move_id']]->id))->toBe([['cash', 2_500_000, 0], ['capital', 0, 2_500_000]])
+        // A Cashier holds neither shifts.pay_expenses nor shifts.owner_cash. Not a company: no loan.
+        ->and(dshFlags($this, $vouchers[$petty['move_id']]->id))->toBe(['without_right'])
+        ->and(dshFlags($this, $vouchers[$capital['move_id']]->id))->toBe(['without_right']);
+
+    dshIn($this, function () {
+        expect(DeviceShiftSettlement::query()->sole()->only(['server_expected_cash_paise', 'expected_differs', 'voucher_id']))
+            ->toBe(['server_expected_cash_paise' => 2_620_000, 'expected_differs' => false, 'voucher_id' => null])
+            ->and(DB::table('audit_log')->where('action', 'shift.cash_moved')->pluck('actor_type')->unique()->all())->toBe(['device'])
+            ->and(ShiftCashMoveHold::query()->count())->toBe(0);
+    });
+});
+
+it('posts a company director’s cash to the Directors’ loan account, flagging s.269SS, s.269T and the account left in debit, as on the move’s day', function () {
+    dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
+    $capital = dshMove($this, 'owner_capital', 2_000_000);
+    $drawings = dshMove($this, 'owner_drawings', 50_000);
+    // Owed ₹19,500 by then: ₹25,000 out is s.269T and leaves the account ₹5,500 in debit.
+    $repaid = dshMove($this, 'owner_drawings', 2_500_000);
+
+    expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $capital], ['cash_move', $drawings], ['cash_move', $repaid]])))->toBe(array_fill(0, 4, 'stored'));
+
+    $vouchers = dshIn($this, fn () => Voucher::query()->where('source_type', 'shift_cash_move')->get()->keyBy('source_id'));
+    $debit = dshIn($this, fn () => VoucherFlag::query()->where('flag', 'director_loan_debit')->sole());
+
+    expect(dshLines($this, $vouchers[$capital['move_id']]->id))->toBe([['cash', 2_000_000, 0], ['directors_loan', 0, 2_000_000]])
+        ->and(dshLines($this, $vouchers[$drawings['move_id']]->id))->toBe([['directors_loan', 50_000, 0], ['cash', 0, 50_000]])
+        ->and(dshFlags($this, $vouchers[$capital['move_id']]->id))->toBe(['cash_loan_limit', 'without_right'])
+        ->and(dshFlags($this, $vouchers[$drawings['move_id']]->id))->toBe(['without_right'])
+        ->and(dshFlags($this, $vouchers[$repaid['move_id']]->id))->toBe(['cash_repayment_limit', 'director_loan_debit', 'without_right'])
+        ->and($debit->only(['voucher_id', 'amount_paise']))->toBe(['voucher_id' => $vouchers[$repaid['move_id']]->id, 'amount_paise' => 550_000])
+        ->and($vouchers[$capital['move_id']]->narration)->toStartWith('Director’s loan: cash in from the drawer at Counter 1');
+});
+it('holds a petty expense to an account it may not post to, and an Admin posts it as recorded, to another account or to Cash short or over', function () {
+    $stationery = dshAccount($this, 'stationery');
+    $rent = dshAccount($this, 'rent');
+    dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'shifts.petty_expense_accounts', $this->company, [$stationery]));
+    $notChosen = dshMove($this, 'petty_expense', 40_000, ['account_id' => $rent, 'note' => 'Rent part']);
+    $unknown = dshMove($this, 'petty_expense', 10_000, ['account_id' => (string) Str::uuid7(), 'note' => 'Tea']);
+    $missing = dshMove($this, 'petty_expense', 5_000, ['account_id' => $rent, 'note' => 'Cleaner']);
+
+    expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['sales_invoice', dshBill($this)], ['cash_move', $notChosen], ['cash_move', $unknown], ['cash_move', $missing]])))
+        ->toBe(array_fill(0, 5, 'stored'));
+
+    $holds = dshIn($this, fn () => ShiftCashMoveHold::query()->get()->keyBy('move_id'));
+
+    expect($holds->map(fn (ShiftCashMoveHold $hold): string => $hold->reason)->all())->toEqual([
+        $notChosen['move_id'] => 'account_not_chosen', $unknown['move_id'] => 'unknown_account', $missing['move_id'] => 'account_not_chosen',
+    ])
+        ->and($holds[$notChosen['move_id']]->detail)->toBe('“Rent” isn’t one of the company’s petty expense accounts.')
+        ->and(dshIn($this, fn () => Voucher::query()->where('source_type', 'shift_cash_move')->count()))->toBe(0)
+        ->and(dshIn($this, fn () => ShiftCashMove::query()->whereKey($unknown['move_id'])->sole()->account_id))->toBeNull()
+        ->and(dshIn($this, fn () => Notice::query()->where('kind', Notices::SHIFT_PAY_HELD)->get()->pluck('data')->firstWhere('amount_paise', 40_000)))
+        ->toEqual(['counter' => 'Counter 1', 'device' => $this->device->name, 'reason' => 'account_not_chosen', 'what' => 'petty_expense', 'by_directors' => false, 'amount_paise' => 40_000]);
+
+    // The report shows them held, and the shift by cashier: the bill and the cash moved out.
+    $report = dshIn($this, fn () => app(ShiftReport::class)->of(CounterShift::query()->sole()));
+    expect(array_column($report['moves'], 'held'))->toBe(['account_not_chosen', 'unknown_account', 'account_not_chosen'])
+        ->and($report['cashiers'])->toBe([['name' => 'Ravi Cashier', 'bills' => 1, 'bills_paise' => 10_000, 'notes' => 0, 'notes_paise' => 0, 'cash_paise' => 10_000, 'moved_in_paise' => 0, 'moved_out_paise' => 55_000]]);
+
+    // The Devices page lists them for an Admin to decide.
+    $this->actingAs($this->owner)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->has('heldPayOuts', 3)
+        ->where('heldPayOuts.0.what', 'petty_expense')
+        ->where('heldPayOuts.0.amount_paise', 40_000)
+        ->where('heldPayOuts.0.recorded_account', 'Rent')
+        ->where('heldPayOuts.0.cashier', 'Ravi Cashier')
+        ->where('heldPayOuts.0.reason', 'account_not_chosen')
+        ->where('heldPayOuts.0.can_decide', true)
+        ->where('heldPayOuts.0.by_directors', false)
+        ->where('heldPayOuts.0.accounts', [['id' => $stationery, 'name' => 'Printing and stationery']])
+        ->where('heldPayOuts.1.recorded_account', null));
+
+    // Only an Admin decides.
+    expect(fn () => dshIn($this, fn () => app(HeldPayOuts::class)->decide($this->manager, $holds[$notChosen['move_id']], 'as_recorded', null, 'Rent is fine')))
+        ->toThrow(AuthorizationException::class);
+
+    $decide = fn (string $moveId, array $body) => $this->actingAs($this->owner)->post(route('devices.pay-outs.decide', $holds[$moveId]->id), $body);
+
+    // (a) As recorded: to Rent, flagged as not a petty expense account.
+    $decide($notChosen['move_id'], ['decision' => 'as_recorded'])->assertSessionHasErrors('reason');
+    $decide($notChosen['move_id'], ['decision' => 'as_recorded', 'reason' => 'Rent paid from the drawer, agreed'])->assertSessionHasNoErrors();
+    // (b) Another account: only one of the petty expense accounts; not as recorded when the account isn't the company's.
+    $decide($unknown['move_id'], ['decision' => 'as_recorded', 'reason' => 'Tea'])->assertSessionHasErrors(['decision' => 'The account it recorded isn’t in this company’s chart. Post it to another account, or to Cash short or over.']);
+    $decide($unknown['move_id'], ['decision' => 'other_account', 'account_id' => $rent, 'reason' => 'Tea'])->assertSessionHasErrors(['account_id' => 'Choose one of the petty expense accounts.']);
+    $decide($unknown['move_id'], ['decision' => 'other_account', 'account_id' => $stationery, 'reason' => 'It was paper, not tea'])->assertSessionHasNoErrors();
+    // (c) Cash short or over, to be recovered from the cashier.
+    $decide($missing['move_id'], ['decision' => 'short_over', 'reason' => 'No receipt; Ravi repays'])->assertSessionHasNoErrors();
+    $decide($missing['move_id'], ['decision' => 'short_over', 'reason' => 'Again'])->assertSessionHasErrors(['decision' => 'This pay-out was already decided.']);
+
+    $decisions = dshIn($this, fn () => ShiftCashMoveDecision::query()->get()->keyBy('hold_id'));
+    $voucherOf = fn (string $moveId): Voucher => dshIn($this, fn () => Voucher::query()->findOrFail($decisions[$holds[$moveId]->id]->voucher_id));
+
+    expect($decisions->map(fn (ShiftCashMoveDecision $decision): array => [$decision->decision, $decision->decided_by])->values()->all())
+        ->toEqualCanonicalizing([['as_recorded', $this->owner->id], ['other_account', $this->owner->id], ['short_over', $this->owner->id]])
+        ->and($decisions[$holds[$notChosen['move_id']]->id]->account_id)->toBe($rent)
+        ->and(dshLines($this, $voucherOf($notChosen['move_id'])->id))->toBe([['rent', 40_000, 0], ['cash', 0, 40_000]])
+        ->and(dshFlags($this, $voucherOf($notChosen['move_id'])->id))->toBe(['account_not_chosen', 'without_right'])
+        ->and(dshLines($this, $voucherOf($unknown['move_id'])->id))->toBe([['stationery', 10_000, 0], ['cash', 0, 10_000]])
+        ->and(dshLines($this, $voucherOf($missing['move_id'])->id))->toBe([['cash_short_over', 5_000, 0], ['cash', 0, 5_000]])
+        ->and($voucherOf($missing['move_id'])->narration)->toContain('to be recovered from the cashier')
+        ->and($voucherOf($missing['move_id'])->posted_by)->toBe($this->owner->id)
+        ->and($voucherOf($missing['move_id'])->document_date->toDateString())->toBe('2026-12-10')
+        ->and(dshIn($this, fn () => DB::table('audit_log')->where('action', 'shift.pay_decided')->count()))->toBe(3);
+
+    $this->actingAs($this->owner)->get(route('devices.index'))->assertOk()->assertInertia(fn (Assert $page) => $page->has('heldPayOuts', 0));
+    $report = dshIn($this, fn () => app(ShiftReport::class)->of(CounterShift::query()->sole()));
+    expect(array_column($report['moves'], 'held'))->toBe([null, null, null])
+        ->and($report['moves'][0]['flags'])->toEqualCanonicalizing(['account_not_chosen', 'without_right']);
+});
+
+it('undoes a posted pay-out by reversing its voucher, and a held one by settling it, on the device’s correction', function () {
+    $stationery = dshAccount($this, 'stationery');
+    dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'shifts.petty_expense_accounts', $this->company, [$stationery]));
+    $posted = dshMove($this, 'petty_expense', 30_000, ['account_id' => $stationery]);
+    $held = dshMove($this, 'petty_expense', 40_000, ['account_id' => dshAccount($this, 'rent')]);
+
+    expect(dshResults(dshPush($this, [
+        ['shift_open', dshOpen($this)], ['cash_move', $posted], ['cash_move', $held],
+        ['cash_move', dshMove($this, 'correction', 1, ['corrects_id' => $posted['move_id']])],
+        ['cash_move', dshMove($this, 'correction', 1, ['corrects_id' => $held['move_id']])],
+    ])))->toBe(array_fill(0, 5, 'stored'));
+
+    dshIn($this, function () use ($posted, $held) {
+        $original = Voucher::query()->where('source_type', 'shift_cash_move')->where('kind', 'cash_payment')->sole();
+        $reversal = Voucher::query()->where('kind', 'reversal')->sole();
+        $hold = ShiftCashMoveHold::query()->where('move_id', $held['move_id'])->sole();
+
+        expect($original->source_id)->toBe($posted['move_id'])
+            ->and($reversal->reverses_voucher_id)->toBe($original->id)
+            ->and($reversal->posted_by)->toBeNull()
+            ->and(ShiftCashMove::query()->where('corrects_id', $posted['move_id'])->sole()->voucher_id)->toBe($reversal->id)
+            ->and(ShiftCashMoveDecision::query()->where('hold_id', $hold->id)->sole()->only(['decision', 'voucher_id', 'decided_by']))
+            ->toBe(['decision' => 'corrected', 'voucher_id' => null, 'decided_by' => null])
+            ->and(Voucher::query()->count())->toBe(2);
+    });
+
+    $hold = dshIn($this, fn () => ShiftCashMoveHold::query()->sole());
+    $this->actingAs($this->owner)->post(route('devices.pay-outs.decide', $hold->id), ['decision' => 'short_over', 'reason' => 'Late'])
+        ->assertSessionHasErrors(['decision' => 'The counter corrected this pay-out: nothing is posted.']);
 });

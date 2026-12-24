@@ -641,6 +641,85 @@ describe('pay-outs and reports (S5-2)', () => {
         ).toBeNull();
     });
 
+    it('warns about a director’s cash out under s.269T and a Directors’ loan account left in debit, with one tick', async () => {
+        const directors = {
+            reasons: ['owner_drawings', 'owner_capital'],
+            accounts: [],
+            warn_above_paise: 1_000_000,
+            by_directors: true,
+            loan_warn_from_paise: 2_000_000,
+            loan_balance_paise: 1_000_000,
+        };
+        const payTool = vi.fn(() =>
+            Promise.resolve(answer(shift({ pay: directors }))),
+        );
+        gate(
+            shift({ open: openShift(), pay: directors }),
+            tools({ pay: payTool }),
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Pay out or in' }));
+        fireEvent.click(
+            screen.getByRole('radio', { name: 'Director’s loan: cash out' }),
+        );
+        expect(
+            screen.getByText(
+                'Out of the drawer, posted to the Directors’ loan account.',
+            ),
+        ).toBeTruthy();
+        // ₹5,000 out of the ₹10,000 owed: nothing to warn about.
+        fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+            target: { value: '5,000' },
+        });
+        expect(
+            screen.queryByRole('checkbox', {
+                name: 'I understand: record it anyway',
+            }),
+        ).toBeNull();
+
+        fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+            target: { value: '25,000' },
+        });
+        fireEvent.change(screen.getByLabelText('What was it for?'), {
+            target: { value: 'Repaid to Asha' },
+        });
+        expect(
+            screen.getByText(
+                's.269T: repaying a loan or deposit of ₹20,000 or more in cash. Under income tax the penalty (s.271E) equals the amount: repay it by bank transfer or cheque.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'This leaves the Directors’ loan account in debit by ₹15,000, for the account as a whole (every director shares it): the company would be lending to its directors. Companies Act s.185 restricts loans to directors, and income tax s.2(22)(e) can treat them as a deemed dividend.',
+            ),
+        ).toBeTruthy();
+        expect(await violations()).toEqual([]);
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+        expect(payTool).not.toHaveBeenCalled();
+
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'I understand: record it anyway',
+            }),
+        );
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Record and post' }),
+        );
+        await settle();
+        expect(payTool).toHaveBeenCalledWith(openShift().id, {
+            id: expect.any(String),
+            reason: 'owner_drawings',
+            amount_paise: 2_500_000,
+            note: 'Repaid to Asha',
+            account_id: null,
+            acknowledge: true,
+        });
+    });
+
     it('asks for a reason and a note before posting anything', async () => {
         const payTool = vi.fn(() => Promise.resolve(answer(shift({ pay }))));
         gate(shift({ open: openShift(), pay }), tools({ pay: payTool }));

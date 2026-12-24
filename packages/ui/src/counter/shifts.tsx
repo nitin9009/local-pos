@@ -5,6 +5,7 @@ import { formatRupees, rupeesToPaise } from '../money';
 import { useUiText } from '../text';
 import { uuid7 } from '../uuid';
 import { moveReasonLabel, ShiftReportView } from './shift-report';
+import { LOAN_CASH_LIMIT_PAISE } from './cash-limits';
 import type {
     AwaitingClose,
     ClosedShift,
@@ -612,6 +613,7 @@ function ShiftBar({
                     tools={tools}
                     formatDateTime={formatDateTime}
                     apply={apply}
+                    byDirectors={pay.by_directors === true}
                 />
             )}
         </section>
@@ -655,18 +657,76 @@ export function PayForm({
     const [busy, setBusy] = useState(false);
     const typed = typedPaise(amountText);
     const petty = reason === 'petty_expense';
-    const warn =
+    const byDirectors = options.by_directors === true;
+    const warnExpense =
         petty && typeof typed === 'number' && typed > options.warn_above_paise;
+    // A director's cash is a loan (S7b-3b): s.269SS in, s.269T out, and
+    // the Directors' loan account in debit. Warned, never refused. The
+    // server says the same; its answer is shown if this page's balance
+    // was out of date.
+    const loanLimit = options.loan_warn_from_paise ?? LOAN_CASH_LIMIT_PAISE;
+    const amount = typeof typed === 'number' ? typed : 0;
+    const debit =
+        byDirectors &&
+        reason === 'owner_drawings' &&
+        typeof options.loan_balance_paise === 'number'
+            ? amount - options.loan_balance_paise
+            : 0;
+    const warnings = [
+        warnExpense &&
+            t(
+                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+            ),
+        byDirectors &&
+            reason === 'owner_capital' &&
+            amount >= loanLimit &&
+            t(
+                'A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.',
+            ),
+        byDirectors &&
+            reason === 'owner_drawings' &&
+            amount >= loanLimit &&
+            t(
+                's.269T: repaying a loan or deposit of ₹20,000 or more in cash. Under income tax the penalty (s.271E) equals the amount: repay it by bank transfer or cheque.',
+            ),
+        debit > 0 &&
+            t(
+                'This leaves the Directors’ loan account in debit by ₹:amount, for the account as a whole (every director shares it): the company would be lending to its directors. Companies Act s.185 restricts loans to directors, and income tax s.2(22)(e) can treat them as a deemed dividend.',
+                { amount: formatRupees(debit) },
+            ),
+    ].filter((warning): warning is string => typeof warning === 'string');
+    const warn = warnings.length > 0 || errors.acknowledge !== undefined;
     const labels: Record<string, string> = {
         petty_expense: t('Petty expense'),
-        owner_drawings: t('Owner’s drawings'),
-        owner_capital: t('Owner’s cash in'),
+        owner_drawings: moveReasonLabel(
+            'owner_drawings',
+            'out',
+            t,
+            byDirectors,
+        ),
+        owner_capital: moveReasonLabel('owner_capital', 'in', t, byDirectors),
     };
-    const hints: Record<string, string> = {
-        petty_expense: t('Out of the drawer, posted to the expense account.'),
-        owner_drawings: t('Out of the drawer, posted to Owner’s drawings.'),
-        owner_capital: t('Into the drawer, posted to Owner’s capital.'),
-    };
+    const hints: Record<string, string> = byDirectors
+        ? {
+              petty_expense: t(
+                  'Out of the drawer, posted to the expense account.',
+              ),
+              owner_drawings: t(
+                  'Out of the drawer, posted to the Directors’ loan account.',
+              ),
+              owner_capital: t(
+                  'Into the drawer, posted to the Directors’ loan account.',
+              ),
+          }
+        : {
+              petty_expense: t(
+                  'Out of the drawer, posted to the expense account.',
+              ),
+              owner_drawings: t(
+                  'Out of the drawer, posted to Owner’s drawings.',
+              ),
+              owner_capital: t('Into the drawer, posted to Owner’s capital.'),
+          };
     const order = [
         'reason',
         'account_id',
@@ -700,10 +760,8 @@ export function PayForm({
             found.note = t('Say what it was for.');
         }
 
-        if (warn && !acknowledged) {
-            found.acknowledge = t(
-                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
-            );
+        if (warnings.length > 0 && !acknowledged) {
+            found.acknowledge = warnings.join(' ');
         }
 
         if (Object.keys(found).length > 0) {
@@ -770,7 +828,10 @@ export function PayForm({
                                 id={index === 0 ? `${ids}-reason` : undefined}
                                 value={key}
                                 checked={reason === key}
-                                onChange={() => setReason(key)}
+                                onChange={() => {
+                                    setReason(key);
+                                    setAcknowledged(false);
+                                }}
                             />
                             {labels[key] ?? key}
                         </label>
@@ -873,11 +934,14 @@ export function PayForm({
             </div>
             {warn && (
                 <div className="flex flex-col gap-1 rounded-md border border-border p-3">
-                    <p id={`${ids}-warning`} className="text-sm font-medium">
-                        {t(
-                            'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
-                        )}
-                    </p>
+                    <div
+                        id={`${ids}-warning`}
+                        className="flex flex-col gap-1 text-sm font-medium"
+                    >
+                        {warnings.map((warning) => (
+                            <p key={warning}>{warning}</p>
+                        ))}
+                    </div>
                     <label className="flex items-center gap-2 text-sm">
                         <input
                             id={`${ids}-acknowledge`}
@@ -1035,12 +1099,14 @@ function MoveList({
     tools,
     formatDateTime,
     apply,
+    byDirectors = false,
 }: {
     shiftId: string;
     moves: ShiftMove[];
     tools: Pick<ShiftTools, 'moveCash' | 'undo'>;
     formatDateTime: (iso: string) => string;
     apply: (answer: ShiftAnswer) => Errors | null;
+    byDirectors?: boolean;
 }) {
     const { t } = useUiText();
     const [confirming, setConfirming] = useState<string | null>(null);
@@ -1085,6 +1151,7 @@ function MoveList({
                                     move.reason,
                                     move.direction,
                                     t,
+                                    byDirectors,
                                 ) +
                                 (move.account === null
                                     ? ''
