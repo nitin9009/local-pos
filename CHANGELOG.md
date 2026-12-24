@@ -20,6 +20,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **A counter app's vouchers said "Posted by the system".** The voucher page now names the device, its counter and the cashier: "Staging test device 2 (counter …), cashier …". This holds for vouchers already posted too.
 - **"Total by reason" says what it lists**: "Total by reason, only where a reason has more than one move", as decided in #135.
 
+### Documentation (the CA question pack)
+
+- **`docs/ca/sample-receipts.md` is now one pack for the CA**, with a one-page summary for a single meeting. Every rule the software applies provisionally is a numbered question: the rule as built, where it lives in the code or decision records, and a question to answer yes or no. Questions 1–14 keep their numbers. Questions 15–26 add:
+  - the credit note's particulars and marks (Rule 53);
+  - the apparel slab;
+  - the s.34(2) cutoff and posting a credit note after it;
+  - books per GSTIN, stock and the cost of sales, valuation and retention;
+  - the owner's cash by constitution, with one Directors' loan account and the s.269SS, s.269T and s.185 / s.2(22)(e) warnings;
+  - held petty expenses.
+
 ### Added (pay-outs from the counter app, S7b-3b, ADR 0044 amendment)
 
 - **A counter app's pay-outs and pay-ins post**: petty expenses, the owner's cash out and the owner's cash in, by the device, in the `CP` and `CR` series, dated the day the counter recorded them. Nothing is refused. A cashier without the right to pay it is flagged "Recorded without the right to".

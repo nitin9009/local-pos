@@ -1,4 +1,51 @@
-# Sample receipts for review
+# Sample receipts and questions for the CA
+
+## Summary for one meeting
+
+The software is built on the answers below. Until a practising CA confirms them, no real shop bills on it. Each question further down gives the rule as built, where it lives in the code or decision records, and a question you can answer yes or no. "Open" means we have no working answer yet.
+
+| # | Topic | Status |
+| --- | --- | --- |
+| **GST documents** | | |
+| 1 | The particulars on the three sample documents (Rules 46, 46A, 49) | Open |
+| 2 | Choosing tax invoice, bill of supply or invoice-cum-bill of supply by the items | Open |
+| 3 | Bills of supply in their own series per counter | Confirm |
+| 4 | A registered buyer's bill that mixes taxable and exempt items is refused | Confirm |
+| 5 | What a B2B bill prints; no e-way bills at the counter | Confirm |
+| 6 | A printed signatory name; an A4 copy to sign for B2B | Confirm |
+| 7 | Rule 46(f) tested on the total including tax | Confirm |
+| 8 | Place of supply for a buyer who isn't registered (IGST Act s.10(1)(ca)) | Confirm |
+| 9 | A registered buyer from another state who carries the goods away | Open |
+| 13 | Marking the original and copies (Rule 48) | Open |
+| 14 | Tax undercharged by a counter that billed offline at an old rate | Open |
+| 15 | What a credit note prints, and its two marks (Rule 53) | Confirm |
+| 18 | Apparel's price slab: the band between the rates, and the version before 22 Sep 2025 | Confirm |
+| **Credit notes and GST returns** | | |
+| 10 | A return against a bill of supply is a credit note | Confirm |
+| 11 | A registered buyer's ITC reversal (Finance Act 2025 proviso to s.34(2)) | Confirm |
+| 16 | The s.34(2) cutoff: 30 November, or the annual return's date if earlier | Confirm |
+| 17 | Posting a credit note after the cutoff | Confirm |
+| **Income tax: cash** | | |
+| 12 | s.269ST (cash received) and s.40A(3) (cash expenses), and the 2025 Act's sections | Open in part |
+| 24 | A director's cash: s.269SS, s.269T, and the loan account in debit (s.185, s.2(22)(e)) | Confirm |
+| 25 | No such warnings on a proprietor's or partner's own cash | Confirm |
+| **Accounts and stock** | | |
+| 19 | Separate books per GSTIN; transfers removed in the combined report | Confirm |
+| 20 | Purchases to Stock; each sale's cost to Cost of goods sold | Confirm |
+| 21 | Weighted average by default, FIFO as an option, never LIFO | Confirm |
+| 22 | How long books, audit logs and contact details are kept | Confirm |
+| 23 | The owner's cash by the business's constitution: one Directors' loan account | Confirm |
+| 26 | A petty expense the counter paid to an account it may not use: three ways to post it | Confirm |
+
+What we need from the meeting:
+
+- a yes or a correction on each "Confirm";
+- an answer to each "Open";
+- a check of the three sample documents below.
+
+A correction becomes its own change to the software before the first real bill.
+
+## Sample receipts
 
 These are the three documents our billing counter prints on 80 mm thermal paper. They come from the counter's receipt preview, with the test business on our staging system and a test GSTIN (23ZZZCQ9999Z1Z0, Madhya Pradesh). The software works out the figures exactly as shown.
 
@@ -13,7 +60,7 @@ The prices include GST. Tax is worked out per line, and each tax is rounded to t
 Each counter numbers its documents consecutively within the financial year, in the format counter code / year / sequence. For example, the first invoice at the counter coded WEB1 in 2026-27 is WEB1/2627/00001 (15 characters; Rule 46(b) allows 16). Bills of supply have their own series per counter, for example WEB1/B2627/0001 (15 characters). Invoice-cum-bills of supply use the tax invoice series. Credit notes have their own series, for example WEB1/R2627/0001. Numbers are given when a bill is saved. The samples show the numbers the three bills would get if they were the counter's first bills of the year.
 
 
-## 1. Tax invoice: one shirt at ₹799, GST 5%
+### 1. Tax invoice: one shirt at ₹799, GST 5%
 
 ```
                Tax invoice
@@ -51,7 +98,7 @@ Paid by                               Cash
 
 HSN 6205 is for woven shirts. A knitted shirt would be 6105.
 
-## 2. Bill of supply: 1 kg of toor dal at ₹140, exempt
+### 2. Bill of supply: 1 kg of toor dal at ₹140, exempt
 
 ```
               Bill of supply
@@ -81,7 +128,7 @@ Paid by                               Cash
 
 A bill of supply leaves out the taxable value, the taxes, the tax table, the place of supply and reverse charge.
 
-## 3. Invoice-cum-bill of supply: the shirt and the dal on one bill
+### 3. Invoice-cum-bill of supply: the shirt and the dal on one bill
 
 ```
         Invoice-cum-bill of supply
@@ -123,40 +170,231 @@ Paid by                               Cash
           Authorised signatory
 ```
 
-## Bills of ₹50,000 or more to unregistered buyers
+### Bills of ₹50,000 or more to unregistered buyers
 
 Rule 46(f) requires the buyer's name and address, the delivery address, and the state with its code on a bill to an unregistered buyer when the taxable value is ₹50,000 or more. The counter asks for these details when the bill's total including tax is ₹50,000 or more, and refuses to save the bill without them. The total including tax is never lower than the taxable value, so no bill the rule covers is missed. The state starts blank: the cashier chooses it.
 
 The place of supply for such a bill follows the state recorded on it (question 8). For example, 63 shirts at ₹799 including 5% GST (₹50,337) for a buyer whose recorded state is Maharashtra (27), from our Madhya Pradesh shop: the taxable value is ₹47,940 and IGST is ₹2,397.
 
-## Credit notes
+### Credit notes
 
 A return is a credit note against the original bill (CGST s.34(1), Rule 53(1A)), numbered in the counter's credit note series (WEB1/R2627/0001). It carries the bill's own tax rates, place of supply and rounding, and refunds each line's share of what was charged for it. A credit note dated after 30 November following the bill's financial year, or after that year's annual return was filed if earlier, doesn't reduce GST (s.34(2)): it is a financial credit note, marked "GST can't be reduced", and left out of GSTR-1.
 
 ## What we'd like you to check
 
-Questions 1, 2, 9, 12, 13 and 14 are open. For questions 3 to 8, 10 and 11 we have working answers, which we are building on. Please confirm them or correct them before any real shop bills.
+Each question gives the rule as the software applies it today, where it lives (decision records in `docs/decisions/`, and the code), and the question to answer. The numbers stay fixed, because the decision records cite them.
 
-1. Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered?
-2. Is the choice of document right: a tax invoice, a bill of supply or an invoice-cum-bill of supply, by the items on the bill?
-3. **Series.** Bills of supply have their own series per counter (WEB1/B2627/0001, as in the samples). Invoice-cum-bills of supply use the tax invoice series.
-4. **Registered buyers' mixed bills.** For a GST-registered buyer, a bill that mixes taxable and exempt items is refused, and the cashier bills the exempt items separately.
-5. **B2B bills.** They print the buyer's name, address and GSTIN; the place of supply with the state's name and code; and an HSN code on every line (4 digits up to ₹5 crore turnover, 6 above), refusing a line without one. E-way bills for delivered goods over ₹50,000 are not handled by the counter.
-6. **Signature.** A "Signatory name" setting prints the name under "Authorised signatory". For B2B bills, the counter offers an A4 copy to sign.
-7. **Rule 46(f).** The buyer's name, address, delivery address and state are required when the bill's total including tax is ₹50,000 or more, as above.
-8. **Place of supply for a buyer who isn't registered** (provisional; please confirm). We follow section 10(1)(ca) of the IGST Act, in force from 1 October 2023. For a supply to anyone who isn't registered, the place of supply is the location in the address recorded on the invoice. Its Explanation, and CBIC Circular 209/3/2024-GST, treat recording the buyer's state as recording the address. So:
-   - when the cashier records the buyer's state on the bill (Rule 46(f)), the place of supply is that state, with IGST if it is another state;
-   - for a customer chosen from our customers list who isn't registered, it is the state recorded for them;
-   - for a walk-in customer with no address recorded, it is the shop's state.
-9. **A registered buyer from another state at the counter** (open). We take the place of supply as the buyer's state and charge IGST. When such a buyer takes the goods away from the counter themselves, does section 10(1)(a) make it the shop's state instead, with CGST and SGST?
-10. **A return against a bill of supply** (provisional; please confirm). A bill of supply carries no tax, so its return has none to reduce. We issue it in the same credit note series, titled "Credit note", with the line "No GST: against bill of supply <number>.", and leave it out of GSTR-1's credit note data, as for a financial credit note. Is a credit note the right document, or should it be a separate document such as a refund voucher?
-11. **A registered buyer's ITC reversal** (provisional; please confirm). Since 1 October 2025 (Finance Act 2025, Notification 16/2025-Central Tax), the proviso to s.34(2) lets us reduce output tax on a credit note to a registered buyer only once the buyer has reversed the matching input tax credit. We still post the tax reduction in our books when the credit note is issued, and mark the note as awaiting the buyer's reversal, for the GSTR-1 and GSTR-3B data. Matching it against the buyer's action on the portal (IMS) comes later. Is posting the reduction at once right, or should it wait in a separate account until the buyer reverses the credit?
-12. **Cash limits under the Income-tax Act, 2025** (open). The counter applies two limits from the Income-tax Act, 1961, cited by their old section numbers:
-    - **s.269ST** (penalty under s.271DA, equal to the amount): no cash of ₹2,00,000 or more from one person in a day, for one transaction, or for one event. The counter refuses cash of ₹2,00,000 or more on one bill, including the cash part of a split payment, and on the balance a customer pays in an exchange. It doesn't yet add up one customer's bills on the same day.
-    - **s.40A(3)**: a business expense paid in cash above ₹10,000 to one person in a day is disallowed. A petty expense paid from the drawer above ₹10,000 shows a warning and needs a second tick; it is never refused.
+### GST documents
 
-    Which sections of the Income-tax Act, 2025 correspond to these, and from what date do they apply? Sources we found disagree. Are the limits and the wording above still right under the new Act?
-13. **Marking the original and copies (Rule 48)** (open). A tax invoice or an invoice-cum-bill of supply printed when it is saved at the counter is marked "Original for recipient", on the thermal receipt and on the A4 or A5 copy printed at the same sale. A copy printed later from the back office is marked "Duplicate for transporter" (A4 or A5 only), "Triplicate for supplier" or "Copy", with "Reprint · printed" and the time. A bill of supply and a credit note are marked "Copy" when printed again, and carry no marking when first printed.
-    - May the thermal receipt and the A4 copy printed at the same sale both say "Original for recipient"?
-    - Is a "Copy" acceptable for a buyer's input tax credit when the original is lost?
-14. **Tax charged at an old rate by a counter that was offline** (open). A counter that bills offline uses the tax rates it last received. If a rate went up while it was offline, the bill it printed charges less tax than due on its date. We post such a bill exactly as printed, since the customer already holds it, and flag it for review with both the printed and the correct figures (ADR 0044). How should the shop correct the tax it undercharged: a debit note to the buyer (s.34(3)) for the difference, or paying the difference itself without recovering it? Does the answer change for a buyer who isn't registered?
+**1. The particulars on the three documents** (open)
+
+- *As built:* the three samples above.
+- *Where:* ADR 0035 §10 and §11; the receipt and the A4 and A5 copies in `packages/ui` (`ReceiptPreview`, `InvoicePage`).
+- *Question:* Do the three documents carry every particular Rules 46, 46A and 49 require for a sale to a buyer who isn't registered? If not, which are missing?
+
+**2. The choice of document** (open)
+
+- *As built:* every item taxable makes a tax invoice; every item exempt, nil-rated or non-GST makes a bill of supply; both kinds, for a buyer who isn't registered, make an invoice-cum-bill of supply.
+- *Where:* ADR 0035 §10; `App\Sales\DocumentKind`.
+- *Question:* Is choosing the document by the items on the bill, as above, right?
+
+**3. Series** (confirm)
+
+- *As built:* bills of supply have their own series per counter (WEB1/B2627/0001). Invoice-cum-bills of supply use the tax invoice series (WEB1/2627/00001). Credit notes have theirs (WEB1/R2627/0001). Every number is at most 16 characters and unique in the company's financial year.
+- *Where:* ADR 0035 §11; the setting `billing.bill_of_supply_series_format`, `App\Settings\SeriesCheck`, `DocumentNumbering`.
+- *Question:* May bills of supply have their own series per counter, with invoice-cum-bills of supply in the tax invoice series?
+
+**4. A registered buyer's mixed bill** (confirm)
+
+- *As built:* for a GST-registered buyer, a bill that mixes taxable and exempt items is refused ("For a GST-registered buyer, bill exempt items separately"). The cashier bills the exempt items on a separate bill.
+- *Where:* ADR 0035 §10; `App\Sales\InvoiceBuilder`.
+- *Question:* Is refusing the mixed bill, and billing the exempt items separately, right for a registered buyer?
+
+**5. B2B bills** (confirm)
+
+- *As built:* a bill to a registered buyer prints the buyer's name, address and GSTIN, and the place of supply with the state's name and code. It needs an HSN code on every line: 4 digits up to ₹5 crore aggregate turnover, 6 above. A line without one is refused. E-way bills for delivered goods over ₹50,000 are not handled by the counter.
+- *Where:* ADR 0035 §11; `App\Sales\HsnRule`, `InvoiceBuilder`.
+- *Question:* Are these particulars enough for a B2B bill, and is leaving e-way bills outside the counter acceptable?
+
+**6. Signature** (confirm)
+
+- *As built:* the "Signatory name" setting prints under "Authorised signatory" on every receipt and A4 or A5 copy. After a B2B bill is saved, the counter offers an A4 copy to sign.
+- *Where:* ADR 0035 §11; the setting `business.signatory_name`.
+- *Question:* Is a printed name under "Authorised signatory" enough on the thermal receipt, with an A4 copy offered for signing on B2B bills?
+
+**7. Rule 46(f)** (confirm)
+
+- *As built:* for a buyer who isn't registered, the buyer's name, address, delivery address and state are required when the bill's total including tax is ₹50,000 or more. The rule says taxable value; the total including tax is never lower, so no bill the rule covers is missed.
+- *Where:* ADR 0035 §11; `InvoiceBuilder::requireBuyerDetails`.
+- *Question:* Is testing the total including tax, which is stricter than the rule, acceptable?
+
+**8. Place of supply for a buyer who isn't registered** (confirm)
+
+- *As built:* we follow section 10(1)(ca) of the IGST Act, in force from 1 October 2023. For a supply to anyone who isn't registered, the place of supply is the location in the address recorded on the invoice. Its Explanation, and CBIC Circular 209/3/2024-GST, treat recording the buyer's state as recording the address. So:
+  - when the cashier records the buyer's state on the bill (Rule 46(f)), the place of supply is that state, with IGST if it is another state;
+  - for a customer chosen from our customers list who isn't registered, it is the state recorded for them;
+  - for a walk-in customer with no address recorded, it is the shop's state.
+- *Where:* ADR 0035 §15; `InvoiceBuilder`.
+- *Question:* Is the place of supply right in each of the three cases?
+
+**9. A registered buyer from another state at the counter** (open)
+
+- *As built:* the place of supply is the buyer's state, with IGST.
+- *Where:* ADR 0035 §15; `InvoiceBuilder`.
+- *Question:* When such a buyer takes the goods away from the counter themselves, does section 10(1)(a) make it the shop's state instead, with CGST and SGST?
+
+**13. Marking the original and copies (Rule 48)** (open)
+
+- *As built:*
+  - **At the sale:** a tax invoice or an invoice-cum-bill of supply printed when it is saved at the counter is marked "Original for recipient". That goes on the thermal receipt and on the A4 or A5 copy printed at the same sale.
+  - **Reprints:** a copy printed later from the back office is marked "Duplicate for transporter" (A4 or A5 only), "Triplicate for supplier" or "Copy", with "Reprint · printed" and the time.
+  - **Bills of supply and credit notes** are marked "Copy" when printed again, and carry no marking when first printed.
+- *Where:* ADR 0043 §5; `CopyMark` in `packages/ui`, `App\Sales\BillCopies`.
+- *Questions:*
+  - May the thermal receipt and the A4 copy printed at the same sale both say "Original for recipient"?
+  - Is a "Copy" acceptable for a buyer's input tax credit when the original is lost?
+
+**14. Tax charged at an old rate by a counter that was offline** (open)
+
+- *As built:* a counter that bills offline uses the tax rates it last received. If a rate went up while it was offline, the bill it printed charges less tax than is due on its date. We post such a bill exactly as printed, since the customer already holds it. It is flagged for review with both the printed and the correct figures.
+- *Where:* ADR 0044; `App\Sync\Push\DeviceBillPoster`, the flag `figures_differ`.
+- *Question:* How should the shop correct the tax it undercharged: a debit note to the buyer (s.34(3)) for the difference, or paying the difference itself without recovering it? Does the answer change for a buyer who isn't registered?
+
+**15. What a credit note prints (Rule 53)** (confirm)
+
+- *As built:* the title "Credit note", a number in the counter's credit note series, and its date. Then "Against invoice" or "Against bill of supply" with the bill's number and date, and the recipient (with the GSTIN only when registered). Each line shows its HSN code, quantity, value and tax. The place of supply and the tax columns show only on a note that reduces GST. Two marks print where they apply:
+  - after the cutoff (question 16): "GST can’t be reduced: this credit note is after the time allowed by section 34(2) of the CGST Act.";
+  - against a bill of supply (question 10): "No GST: against bill of supply <number>.".
+- *Where:* ADR 0041; `App\Sales\CreditNoteDocument`, the credit note in `packages/ui` (`credit-note.tsx`).
+- *Question:* Does the credit note carry every particular Rule 53(1A) requires, and is the wording of the two marks acceptable?
+
+**18. Apparel's price slab** (confirm)
+
+- *As built:*
+  - **From 22 Sep 2025:** apparel is 5% up to ₹2,500 a piece and 18% above (footwear the same, a pair).
+  - **What is tested:** one piece's value after discount, before tax.
+  - **A price that includes tax** is first taken at 5%: above ₹2,625 that puts the piece above ₹2,500, and it is taxed at 18%. So a price from ₹2,625.01 to ₹2,950, which fits neither side, takes 18%, and the item form warns about it.
+  - **Bills dated before 22 Sep 2025:** apparel's earlier version applies, 5% up to ₹1,000 and 12% above.
+- *Where:* ADR 0030 (amendment of 22 Dec 2026), ADR 0026; `App\Sales\InvoiceMath`, `App\Sales\SlabBand`, `DefaultMasters`. The cases are in `server/tests/Fixtures/invoice-tax.json`.
+- *Questions:*
+  - Is 18% right for a tax-inclusive price from ₹2,625.01 to ₹2,950?
+  - Is the slab tested on one piece's value after discount, before tax?
+  - Is the earlier version right for apparel billed before 22 Sep 2025?
+
+### Credit notes and GST returns
+
+**10. A return against a bill of supply** (confirm)
+
+- *As built:* a bill of supply carries no tax, so its return has none to reduce. We issue it in the same credit note series, titled "Credit note", with the mark "No GST: against bill of supply <number>.". It is left out of GSTR-1's credit note data, as a financial credit note is.
+- *Where:* ADR 0041 §4; `App\Sales\CreditNoteDocument`, `App\Sales\SalesReturns`.
+- *Question:* Is a credit note the right document here, rather than a separate document such as a refund voucher?
+
+**11. A registered buyer's ITC reversal** (confirm)
+
+- *As built:* since 1 October 2025 (Finance Act 2025, Notification 16/2025-Central Tax), the proviso to s.34(2) lets us reduce output tax on a credit note to a registered buyer only once the buyer has reversed the matching input tax credit. We still post the tax reduction in our books when the credit note is issued. The note is marked as awaiting the buyer's reversal, for the GSTR-1 and GSTR-3B data. Matching it with the buyer's action on the portal (IMS) comes later.
+- *Where:* ADR 0041 §5; `sales_credit_notes.awaits_recipient_reversal`, the flag `itc_reversal_pending`.
+- *Question:* Is posting the reduction when the note is issued right, rather than holding it in a separate account until the buyer reverses the credit?
+
+**16. The s.34(2) cutoff** (confirm)
+
+- *As built:* a credit note reduces GST if it is dated on or before 30 November after the end of the bill's financial year. If that year's annual return was filed earlier, the filing day is the last day instead. The cutoff day itself still reduces GST. Each company records its annual return's date per financial year on the Financial years page.
+- *Where:* ADR 0031 (amendments of 22 and 23 Dec 2026), ADR 0041; `App\Sales\CreditNoteCutoff`. The cases are in `server/tests/Fixtures/credit-note-cutoff.json`.
+- *Question:* Is this the right last day, the cutoff day included?
+
+**17. Posting a credit note after the cutoff** (confirm)
+
+- *As built:* it is allowed, as a financial credit note without GST.
+  - It posts Dr Sales returns with the full refund (what was tax included), Cr Cash or the customer.
+  - The stock comes back at the sale's own cost: Dr Stock, Cr Cost of goods sold.
+  - It doesn't reduce output tax and isn't reported in GSTR-1.
+- *Where:* ADR 0031 (amendment of 22 Dec 2026), ADR 0041; `App\Accounting\PostingService::postReturn`.
+- *Question:* Is this posting right?
+
+### Income tax: cash
+
+**12. Cash limits** (open in part)
+
+The counter applies two limits from the Income-tax Act, 1961, cited by their old section numbers.
+
+- **s.269ST** (penalty under s.271DA, equal to the amount): no cash of ₹2,00,000 or more from one person in a day, for one transaction, or for one event.
+  - *As built:* the web counter refuses cash of ₹2,00,000 or more on one bill. That includes the cash part of a split payment, and the balance a customer pays in an exchange. A bill a counter app has already printed is never refused: it posts, flagged `cash_receipt_limit`. One customer's bills on the same day are not added up.
+  - *Where:* ADR 0042 §14, ADR 0044; `App\Sales\CashReceiptLimit`.
+- **s.40A(3)**: a business expense paid in cash above ₹10,000 to one person in a day is disallowed.
+  - *As built:* a petty expense paid from the drawer above ₹10,000 shows a warning and needs a second tick. It is never refused.
+  - *Where:* ADR 0042 §14; `App\Shifts\CounterShifts::CASH_EXPENSE_WARNING_PAISE`.
+- *Questions:*
+  - Is refusing per bill at the web counter right, with one customer's bills in a day not added up?
+  - Is a warning, never a refusal, right for s.40A(3)?
+  - (Open) Which sections of the Income-tax Act, 2025 correspond to these, and from what date do they apply? Sources we found disagree. Are the limits and the wording still right under the new Act?
+
+**24. Warnings on a director's cash** (confirm)
+
+- *As built:* for a company's directors (question 23), three warnings. At the web counter and on the Shifts page each needs a second tick. From a counter app it is a flag on the voucher. None is ever refused.
+  - **s.269SS:** cash in of ₹20,000 or more, a loan taken in cash. Flag: `cash_loan_limit`.
+  - **s.269T:** cash out of ₹20,000 or more, a loan or deposit repaid in cash. The penalty under s.271E equals the amount. Flag: `cash_repayment_limit`.
+  - **The account left in debit:** a cash out that would leave the Directors' loan account in debit, as on the move's day, means the company is lending to its directors. Companies Act s.185 restricts such loans, and income tax s.2(22)(e) can treat them as a deemed dividend. Flag: `director_loan_debit`, with the debit. The account is shared by every director, so the warning speaks of the account as a whole.
+- *Where:* ADR 0044 (amendment of 24 Dec 2026, C4); `App\Shifts\OwnerCash::checks()`.
+- *Questions:*
+  - Are these three warnings, never refusals, right?
+  - We test s.269SS and s.269T on the one movement's amount. Both sections also count the loan's aggregate or outstanding balance, so a cash repayment of ₹5,000 on a loan of ₹50,000 isn't warned about. Should the warning look at the balance as well?
+  - Should the debit warning wait for a debit balance on a single director's account, which needs one account per director (question 23)?
+
+**25. A proprietor's or partner's own cash** (confirm)
+
+- *As built:* a sole proprietor's, partner's, LLP's or HUF's cash taken out or put in is owner's drawings or capital. It gets none of the warnings in question 24.
+- *Where:* ADR 0044 (C4); `App\Shifts\OwnerCash`.
+- *Question:* Is leaving s.269SS and s.269T out for an owner's own capital and drawings right?
+
+### Accounts and stock
+
+**19. Books per GSTIN** (confirm)
+
+- *As built:* each company (GSTIN) keeps its own accounts, financial years, lock and voucher numbers. The combined report per PAN (a later phase) removes stock transfers between the PAN's GSTINs. Each transfer is a supply (CGST Schedule I) and appears in both GSTINs' books.
+- *Where:* ADR 0031 (amendment of 22 Dec 2026).
+- *Question:* Are separate books per GSTIN, with transfers removed in the combined report, right?
+
+**20. Stock and the cost of sales** (confirm)
+
+- *As built:* purchases of stocked goods go to Stock, and each sale moves its cost from Stock to Cost of goods sold when it posts.
+- *Where:* ADR 0031, ADR 0040; `App\Accounting\PostingService::postSale`.
+- *Question:* Is recording the cost of each sale as it is made, rather than working it out from closing stock at year end, right?
+
+**21. Valuing stock** (confirm)
+
+- *As built:*
+  - Weighted average per item variant (each size or colour) per branch is the default; FIFO is an option (AS 2); LIFO is never offered.
+  - The method is per company. It may change only while the financial year it would apply to has no stock going out.
+  - Today every company is weighted average; FIFO comes before a business may choose it.
+- *Where:* ADR 0032 (amendment of 22 Dec 2026), ADR 0040; `App\Accounting\PostingService` (a sale's cost at weighted average).
+- *Question:* Are weighted average by default, FIFO as an option and this rule for changing method right?
+
+**22. How long records are kept** (confirm)
+
+- *As built:*
+  - **Books and audit log:** kept for at least 8 financial years. Nothing is deleted today.
+  - **A customer's details printed on a bill** stay with the bill.
+  - **Contact details kept only for lookup or marketing:** erased 3 years after the customer's last purchase, or when they withdraw consent. Built before the DPDP Act's erasure duties apply on 13 May 2027.
+  - **Processing logs:** kept for at least 1 year.
+- *Where:* ADR 0031 (amendment of 22 Dec 2026).
+- *Question:* Are these periods right?
+
+**23. The owner's cash by the business's constitution** (confirm)
+
+- *As built:* each company records its constitution.
+  - **A private, one person or public limited company:** the owner's cash taken from or put in the drawer is a director's loan. It posts both ways to one Directors' loan account, under Unsecured Loans, shared by every director.
+  - **A sole proprietorship, partnership, LLP, HUF, any other, or not recorded:** it is owner's drawings or capital.
+- *Where:* ADR 0044 (C4); the setting `business.constitution`, `App\Shifts\OwnerCash`, the account `directors_loan`.
+- *Questions:*
+  - Is one Directors' loan account for all directors, used both ways, acceptable, or does each director need their own?
+  - Is drawings and capital right for an LLP's partners?
+
+**26. A petty expense the counter paid to an account it may not use** (confirm)
+
+- *As built:* a counter app may record a petty expense to an account that isn't on the company's list of petty expense accounts. The cash has left the drawer, so it is never simply rejected. An Admin posts it one of three ways, with a reason kept in the audit log:
+  - to the account as recorded, flagged;
+  - to another petty expense account;
+  - to Cash short or over, to be recovered from the cashier.
+- *Where:* ADR 0044 (B4 and C3); `App\Shifts\HeldPayOuts`.
+- *Questions:*
+  - Are these three ways right?
+  - For an amount to be recovered from the cashier, is Cash short or over the right account, or should it be a receivable from the employee?
