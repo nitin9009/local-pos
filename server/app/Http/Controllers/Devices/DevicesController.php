@@ -373,8 +373,10 @@ final class DevicesController extends Controller
     public function rejectBill(Request $request, #[CurrentUser] User $user, string $hold): RedirectResponse
     {
         $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
+        $found = DeviceBillHold::query()->with('deviceBill:id,tenant_id,doc_type')->findOrFail($hold);
+        $done = $found->deviceBill->doc_type === PushEntry::CREDIT_NOTE ? __('Credit note rejected. The reason is in the audit log.') : __('Bill rejected. The reason is in the audit log.');
 
-        return $this->attemptChange(fn () => $this->billHolds->reject($user, DeviceBillHold::query()->findOrFail($hold), $reason), __('Bill rejected. The reason is in the audit log.'), 'devices');
+        return $this->attemptChange(fn () => $this->billHolds->reject($user, $found, $reason), $done, 'devices');
     }
 
     /**

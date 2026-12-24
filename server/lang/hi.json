@@ -803,6 +803,7 @@
     "Credit note numbers at :first could look like bill of supply numbers at :second. Give each its own letters, such as R and B.": ":first के क्रेडिट नोट नंबर :second के बिल ऑफ़ सप्लाई नंबर जैसे दिख सकते हैं। दोनों को अपने अलग अक्षर दें, जैसे R और B।",
     "Credit note numbers at :first could look like invoice numbers at :second. Give credit notes their own letters, such as R.": ":first के क्रेडिट नोट नंबर :second के इनवॉइस नंबर जैसे दिख सकते हैं। क्रेडिट नोट को अपने अलग अक्षर दें, जैसे R।",
     "Credit note preview": "क्रेडिट नोट का प्रीव्यू",
+    "Credit note rejected. The reason is in the audit log.": "क्रेडिट नोट अस्वीकार हो गया। कारण ऑडिट लॉग में है।",
     "Credit notes": "क्रेडिट नोट",
     "Credit notes against this bill": "इस बिल पर क्रेडिट नोट",
     "Credit notes reduce GST on this year’s bills up to :date.": "इस साल के बिलों पर क्रेडिट नोट :date तक GST घटाते हैं।",

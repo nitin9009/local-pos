@@ -443,6 +443,25 @@ it('posts a note against a held bill once an Admin accepts the bill, then the no
         ->and(dnpNoteVoucher($this, $note['id']))->not->toBeNull();
 });
 
+it('names the document it accepted or rejected on the Devices page', function () {
+    $bill = dnpBill($this, [[$this->soap, '1']], ['total_paise' => 10_100, 'payments' => [['mode' => 'cash', 'amount_paise' => 10_100, 'tendered_paise' => null]]]);
+    $note = dnpNote($this, $bill, [[1, '1']]);
+    $again = dnpNote($this, $bill, [[1, '1']]);
+    dnpPush($this, [['sales_invoice', $bill], ['credit_note', $note], ['credit_note', $again]])->assertOk();
+    $toast = fn (): ?string => data_get(session('inertia.flash_data'), 'toast.message');
+
+    $this->actingAs($this->owner)->post(route('devices.bills.accept', dnpHold($this, $bill['id'])?->id))->assertSessionHasNoErrors();
+    expect($toast())->toBe('Bill accepted and posted.');
+
+    $this->post(route('devices.bills.accept', dnpHold($this, $note['id'])?->id))->assertSessionHasNoErrors();
+    expect($toast())->toBe('Credit note accepted and posted.')
+        ->and(dnpNoteVoucher($this, $note['id']))->not->toBeNull();
+
+    // The second note was held with the first, its bill held: nothing is left now.
+    $this->post(route('devices.bills.reject', dnpHold($this, $again['id'])?->id), ['reason' => 'Returned already.'])->assertSessionHasNoErrors();
+    expect($toast())->toBe('Credit note rejected. The reason is in the audit log.');
+});
+
 it('holds a note that returns more than is left of its bill', function () {
     $bill = dnpBill($this, [[$this->soap, '2']]);
     $all = dnpNote($this, $bill, [[1, '2']]);
