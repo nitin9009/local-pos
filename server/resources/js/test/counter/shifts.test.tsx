@@ -1004,6 +1004,49 @@ describe('pay-outs and reports (S5-2)', () => {
         expect(moveCash).not.toHaveBeenCalled();
     });
 
+    it('marks an undone move with its reversal and links it to its correction, both ways', async () => {
+        const undone: ShiftMove = {
+            ...posted,
+            correctable: false,
+            undone_by: { id: 'm-2', voucher: 'RV/26-27/00002' },
+        };
+        const correction: ShiftMove = {
+            id: 'm-2',
+            direction: 'in',
+            reason: 'correction',
+            amount_paise: 10_000,
+            note: null,
+            account: null,
+            voucher: 'RV/26-27/00002',
+            moved_at: '2026-12-23T17:05:00+05:30',
+            recorded_by: null,
+            correctable: false,
+            corrects_id: 'm-1',
+            undone_by: null,
+        };
+        gate(
+            shift({ open: openShift({ moves: [undone, correction] }) }),
+            tools(),
+        );
+
+        const list = screen.getByRole('list', {
+            name: 'Cash moves in this shift',
+        });
+        const [first, second] = within(list).getAllByRole('listitem');
+        const mark = within(first as HTMLElement).getByRole('link', {
+            name: 'Undone · RV/26-27/00002',
+        });
+        expect(mark.getAttribute('href')).toBe(
+            `#${(second as HTMLElement).id}`,
+        );
+        const back = within(second as HTMLElement).getByRole('link', {
+            name: /^Undoes Petty expense ₹100 of /,
+        });
+        expect(back.getAttribute('href')).toBe(`#${(first as HTMLElement).id}`);
+        expect(within(list).queryByRole('button', { name: 'Undo' })).toBeNull();
+        expect(await violations()).toEqual([]);
+    });
+
     it('prints the X report from the shift bar, and goes back to billing', async () => {
         const print = vi.spyOn(window, 'print').mockImplementation(() => {});
         const reportTool = vi.fn(() => Promise.resolve(report));

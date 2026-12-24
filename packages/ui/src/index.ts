@@ -137,6 +137,7 @@ export {
     ShiftGate,
 } from './counter/shifts';
 export { moveReasonLabel, ShiftReportView } from './counter/shift-report';
+export { voucherFlagLabel } from './counter/voucher-flags';
 export {
     CASH_EXPENSE_WARNING_PAISE,
     CASH_RECEIPT_LIMIT_PAISE,

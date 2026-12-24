@@ -408,6 +408,10 @@ export type ShiftMove = {
     recorded_by: string | null;
     /** Not a correction, not corrected yet, and the user may undo it. */
     correctable: boolean;
+    /** The move a correction undoes. */
+    corrects_id?: string | null;
+    /** The correction that undid this move, with its voucher (a reversal) when it posted. */
+    undone_by?: { id: string; voucher: string | null } | null;
 };
 
 /** What a shift's posted documents and moves come to, by mode. */

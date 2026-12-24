@@ -401,6 +401,12 @@ it('posts a director’s cash to their own loan account, with the second tick fo
     $x = $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk()->json('report');
     expect($x['by_directors'])->toBeTrue()
         ->and(array_column($x['moves'], 'flags'))->toBe([[], ['cash_loan_limit'], ['cash_repayment_limit'], ['cash_repayment_limit'], ['director_loan_debit']]);
+
+    // The voucher page lists each voucher's flags too.
+    $loan = rpRun($this, fn (): string => Voucher::query()->where('number', 'CR/26-27/00002')->value('id'));
+    $this->actingAs($this->owner)->get(route('vouchers.show', $loan))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('voucher.flags', ['cash_loan_limit'])
+        ->where('voucher.document_date', '2026-12-23'));
 });
 
 it('adds the shared account’s balance to every director’s-loan warning until a journal splits it (D6)', function () {
@@ -522,11 +528,25 @@ it('undoes a pay-out while the shift is open by reversing its voucher, and never
             ->toThrow(InvalidArgumentException::class, 'A pay-out or pay-in from a drawer is undone at its shift while the shift is open.');
     });
 
-    $this->actingAs($this->owner)->postJson(route('shifts.undo', ['shift' => $shift, 'move' => $id]), ['id' => (string) Str::uuid7()])
+    $correction = (string) Str::uuid7();
+    $this->actingAs($this->owner)->postJson(route('shifts.undo', ['shift' => $shift, 'move' => $id]), ['id' => $correction])
         ->assertOk()
         ->assertJsonPath('shift.open.moves.1.reason', 'correction')
         ->assertJsonPath('shift.open.moves.1.direction', 'in')
-        ->assertJsonPath('shift.open.moves.0.correctable', false);
+        ->assertJsonPath('shift.open.moves.0.correctable', false)
+        // The list marks the move undone by its reversal, and links them both ways.
+        ->assertJsonPath('shift.open.moves.0.undone_by', ['id' => $correction, 'voucher' => 'RV/26-27/00001'])
+        ->assertJsonPath('shift.open.moves.0.corrects_id', null)
+        ->assertJsonPath('shift.open.moves.1.corrects_id', $id)
+        ->assertJsonPath('shift.open.moves.1.undone_by', null);
+
+    // The voucher page links the pay-out and its reversal both ways.
+    [$paid, $reversal] = rpRun($this, fn (): array => [Voucher::query()->where('kind', 'cash_payment')->sole(), Voucher::query()->where('kind', 'reversal')->sole()]);
+    $this->actingAs($this->owner)->get(route('vouchers.show', $paid->id))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('voucher.reversal', ['id' => $reversal->id, 'number' => 'RV/26-27/00001'])
+        ->where('voucher.flags', []));
+    $this->actingAs($this->owner)->get(route('vouchers.show', $reversal->id))->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->where('voucher.reverses', ['id' => $paid->id, 'number' => 'CP/26-27/00001']));
 
     expect(rpBalance($this, 'stationery'))->toBe(0)
         ->and(rpBalance($this, 'cash'))->toBe(0);

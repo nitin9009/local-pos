@@ -121,6 +121,8 @@ final readonly class ShiftState
         $voucherIds = $moves->pluck('voucher_id')->filter()->values()->all();
         $numbers = $voucherIds === [] ? collect() : Voucher::query()->whereIn('id', $voucherIds)->pluck('number', 'id');
         $corrected = $moves->pluck('corrects_id')->filter()->all();
+        // Each undone move's correction, so the list marks one and links the other.
+        $corrections = $moves->whereNotNull('corrects_id')->keyBy('corrects_id');
 
         return [
             'id' => $shift->id,
@@ -139,6 +141,11 @@ final readonly class ShiftState
                 'account' => $move->account_id === null ? null : ($accounts->get($move->account_id)?->shownName() ?? ''),
                 'voucher' => $move->voucher_id === null ? null : (string) ($numbers[$move->voucher_id] ?? ''),
                 'moved_at' => $move->moved_at->toIso8601String(),
+                'corrects_id' => $move->corrects_id,
+                'undone_by' => ($correction = $corrections->get($move->id)) instanceof ShiftCashMove ? [
+                    'id' => $correction->id,
+                    'voucher' => $correction->voucher_id === null ? null : (string) ($numbers[$correction->voucher_id] ?? ''),
+                ] : null,
                 // Who recorded it, when someone other than the holder did.
                 'recorded_by' => $move->created_by === $holder ? null : (string) ($names[$move->created_by] ?? ''),
                 // The safe's moves by the holder; one that posted by whoever may record it.

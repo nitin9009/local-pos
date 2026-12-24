@@ -9,6 +9,7 @@ use App\Accounting\DraftLine;
 use App\Accounting\FinancialYears;
 use App\Accounting\PostingService;
 use App\Accounting\VoucherDraft;
+use App\Accounting\VoucherFlags;
 use App\Http\Controllers\Controller;
 use App\Items\ItemAccess;
 use App\Masters\DefaultMasters;
@@ -77,7 +78,7 @@ final class VouchersController extends Controller
         ]);
     }
 
-    public function show(string $voucher, #[CurrentUser] User $user, ItemAccess $items, BillAccess $bills): Response
+    public function show(string $voucher, #[CurrentUser] User $user, ItemAccess $items, BillAccess $bills, VoucherFlags $voucherFlags): Response
     {
         // Found once the tenant is set, not by route binding (row-level security).
         $voucher = Voucher::query()->findOrFail($voucher);
@@ -90,10 +91,13 @@ final class VouchersController extends Controller
         ]);
         // The states sale lines name (ADR 0040): one query.
         $states = GstState::query()->whereIn('code', $voucher->lines->pluck('place_of_supply')->filter()->unique()->values()->all())->pluck('name', 'code');
-        // A credit note that reduces no GST (ADR 0041): its Sales returns lines say so.
-        $gstNotReduced = $voucher->kind === 'sale_return' && VoucherFlag::query()->where('voucher_id', $voucher->id)->where('flag', VoucherFlag::GST_NOT_REDUCED)->exists();
         // A line's value is its cost: only for those who may see it.
         $seeCost = $items->canSeeCost($user);
+        // What it was flagged for review, each once; a missing or corrected cost only for those who may see cost.
+        $flags = array_values(array_unique(array_column($voucherFlags->forVouchers([$voucher->id])[$voucher->id] ?? [], 'flag')));
+        $flags = array_values(array_filter($flags, fn (string $flag): bool => $seeCost || ! in_array($flag, [VoucherFlag::SOLD_WITHOUT_COST, VoucherFlag::COST_CORRECTED], true)));
+        // A credit note that reduces no GST (ADR 0041): its Sales returns lines say so.
+        $gstNotReduced = $voucher->kind === 'sale_return' && in_array(VoucherFlag::GST_NOT_REDUCED, $flags, true);
         // Why stock was adjusted (ADR 0032): one query more, for those only.
         $adjustment = $voucher->kind === 'stock_adjustment'
             ? StockAdjustment::query()->where('voucher_id', $voucher->id)->first(['id', 'reason', 'note', 'itc_may_need_reversal'])
@@ -115,6 +119,8 @@ final class VouchersController extends Controller
                 // A counter app's posting (S7b): its device, counter and cashier.
                 'posted_by_device' => $voucher->posted_by === null ? self::postedByDevice($voucher) : null,
                 'posted_at' => $voucher->posted_at->toIso8601String(),
+                // Its review flags (VoucherFlags), shown in the reader's language by the document date.
+                'flags' => $flags,
                 'reverses' => $voucher->reverses === null ? null : ['id' => $voucher->reverses->id, 'number' => $voucher->reverses->number],
                 'reversal' => $voucher->reversal === null ? null : ['id' => $voucher->reversal->id, 'number' => $voucher->reversal->number],
                 'lines' => $voucher->lines->map(fn (VoucherLine $line): array => [
