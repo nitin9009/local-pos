@@ -95,10 +95,13 @@ final readonly class CounterShifts
         return $this->webCounters->mayBill($user, $counter) && Gate::forUser($user)->allows(self::OWN, $counter);
     }
 
-    /** Whether $user may approve closes at $counter. */
+    /**
+     * Whether $user may approve closes at $counter: a web counter, or a
+     * device counter whose closes come from the counter app (S7b-3a).
+     */
     public function mayApprove(User $user, Counter $counter): bool
     {
-        return $counter->isWeb() && Gate::forUser($user)->allows(self::APPROVE, $counter);
+        return Gate::forUser($user)->allows(self::APPROVE, $counter);
     }
 
     /** Whether shifts.required is on at the counter. */

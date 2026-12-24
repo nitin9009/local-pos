@@ -62,7 +62,8 @@ final class SyncPostWaitingCommand extends Command
             });
         }
 
-        $this->info(sprintf('Posted %d, held %d, still waiting %d. Shift closes settled: %d.', $counts[BillPosting::POSTED], $counts[BillPosting::HELD], $counts[BillPosting::WAITING], $settled));
+        $this->info(sprintf('Posted %d, held %d, still waiting %d.', $counts[BillPosting::POSTED], $counts[BillPosting::HELD], $counts[BillPosting::WAITING]));
+        $this->info(sprintf('Shift closes settled: %d.', $settled));
 
         return self::SUCCESS;
     }
