@@ -142,3 +142,4 @@ export {
     CASH_RECEIPT_LIMIT_PAISE,
     LOAN_CASH_LIMIT_PAISE,
 } from './counter/cash-limits';
+export * from './calc';
