@@ -573,7 +573,13 @@ export type ShiftReportData = {
     bills: { count: number; total_paise: number; discount_paise: number };
     credit_notes: { count: number; total_paise: number };
     exchanges: { count: number; paid_paise: number; refunded_paise: number };
-    cleared: { count: number; total_paise: number };
+    cleared: {
+        count: number;
+        total_paise: number;
+        /** Lines on all of them, and the most on one. */
+        lines: number;
+        most_lines: number;
+    };
     modes: { mode: string; taken_paise: number; refunded_paise: number }[];
     moves: {
         id: string;

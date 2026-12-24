@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from #146's staging test)
+
+- **A counter app's shift times were 5½ hours late.** The server stored a shift entry's time (open, handover, cash move, cleared bill, close) without its offset, so "2:31 pm +05:30" showed as 8:01 pm. Shift times are now read as bill times are, in UTC. The business date and close day are the counter's own calendar dates, as before. Rows stored by #146's staging test keep the late times: they are test data, and the shift tables are insert-only.
+- **The X and Z reports show cleared bills' lines**: "1 cleared bill (2 lines)", and the most lines on one cleared bill when there are several.
+
 ### Added (shifts from the counter app, S7b-3a, ADR 0044 amendment)
 
 - **The server receives a counter app's shifts**: the open, handovers, cash to and from the safe (and corrections), cleared bills and the close, each stored as the device recorded it. Nothing is refused; an entry that can't be read or contradicts the device's shifts is held for an Admin on the Devices page. Pay-outs and pay-ins from the counter app come in S7b-3b.

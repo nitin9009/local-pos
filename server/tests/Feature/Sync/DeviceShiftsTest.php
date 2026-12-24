@@ -447,3 +447,30 @@ it('refuses back-office pay-outs on a device’s shift: the counter app records 
         ->where('branch.open.0.device', true)
         ->where('branch.open.0.pay', []));
 });
+
+it('reads a shift entry’s time with its offset, as a bill’s is: a close at 23:50 in India stays on its day', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-10 23:55', 'Asia/Kolkata'));
+    dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'shifts.close_tolerance_paise', $this->company, 1_000));
+    $drop = dshMove($this, 'safe_drop', 50_000, ['moved_at' => '2026-12-10T21:15:00+05:30']);
+    $close = [...dshClose($this, 149_500, 150_000), 'closed_at' => '2026-12-10T23:50:00+05:30'];
+
+    dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $drop], ['shift_close', $close]])->assertOk();
+
+    dshIn($this, function () {
+        $shift = CounterShift::query()->sole();
+        $close = ShiftClose::query()->sole();
+
+        // The same instants as the device's, whatever the offset it wrote them in.
+        expect($shift->opened_at->equalTo(CarbonImmutable::parse('2026-12-10 03:30:00', 'UTC')))->toBeTrue()
+            ->and(ShiftCashMove::query()->sole()->moved_at->equalTo(CarbonImmutable::parse('2026-12-10 15:45:00', 'UTC')))->toBeTrue()
+            ->and($close->closed_at->equalTo(CarbonImmutable::parse('2026-12-10 18:20:00', 'UTC')))->toBeTrue()
+            ->and($close->closed_at->setTimezone('Asia/Kolkata')->format('Y-m-d H:i'))->toBe('2026-12-10 23:50')
+            ->and($shift->business_date->toDateString())->toBe('2026-12-10')
+            ->and($close->closed_on->toDateString())->toBe('2026-12-10');
+
+        $voucher = Voucher::query()->where('source_type', 'counter_shift')->sole();
+        expect($voucher->document_date->toDateString())->toBe('2026-12-10')
+            ->and($voucher->posting_date->toDateString())->toBe('2026-12-10')
+            ->and($voucher->total_paise)->toBe(500);
+    });
+});

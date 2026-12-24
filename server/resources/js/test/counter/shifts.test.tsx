@@ -535,7 +535,7 @@ describe('pay-outs and reports (S5-2)', () => {
         bills: { count: 1, total_paise: 79_900, discount_paise: 0 },
         credit_notes: { count: 0, total_paise: 0 },
         exchanges: { count: 0, paid_paise: 0, refunded_paise: 0 },
-        cleared: { count: 1, total_paise: 79_900 },
+        cleared: { count: 1, total_paise: 79_900, lines: 3, most_lines: 3 },
         modes: [
             { mode: 'cash', taken_paise: 79_900, refunded_paise: 0 },
             { mode: 'upi', taken_paise: 0, refunded_paise: 0 },
@@ -712,7 +712,7 @@ describe('pay-outs and reports (S5-2)', () => {
             'Petty expense: Printing and stationery',
         );
         expect(shown.textContent).toContain('₹2,699');
-        expect(shown.textContent).toContain('1 cleared bill');
+        expect(shown.textContent).toContain('1 cleared bill (3 lines)');
         // One pay-out is listed once: no total of one move (#135's staging fix).
         expect(
             within(shown).getAllByText(
