@@ -25,6 +25,7 @@ use App\Models\VoucherLine;
 use App\Settings\Gstin;
 use App\Settings\Settings;
 use App\Settings\SettingsService;
+use App\Shifts\OwnerCash;
 use App\Shifts\PettyExpenseAccounts;
 use App\Tax\HsnImport;
 use App\Tenancy\TenantContext;
@@ -216,6 +217,8 @@ it('runs the staging day: a sale, a cleared bill, a ₹100 petty expense, the X 
         ->and($x['move_totals'])->toBe([['reason' => 'petty_expense', 'account' => 'Printing and stationery', 'in_paise' => 0, 'out_paise' => 10_000]])
         ->and($x['moves'][0]['note'])->toBe('Printer paper')
         ->and($x['moves'][0]['flags'])->toBe([])
+        // The day in India it was recorded: the Act its flags cite (ADR 0044 D1).
+        ->and($x['moves'][0]['day'])->toBe('2026-12-23')
         ->and($x['moves'][0]['held'])->toBeNull()
         ->and($x['by_directors'])->toBeFalse()
         // S7b-3b: by who billed, and who moved cash.
@@ -275,18 +278,36 @@ it('posts the owner’s drawings and cash in, counted in the drawer, numbered CP
         ->assertJsonPath('closed.difference_paise', 0);
 });
 
-it('posts a company’s owner’s cash to the Directors’ loan account, with the second tick for s.269SS, s.269T and the account left in debit', function () {
+it('cites the 1961 Act’s sections for a director’s cash of 2025-26 and the 2025 Act’s from 1 April 2026 (ADR 0044 D1)', function () {
+    rpRun($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
+    $warnings = fn (string $reason, int $paise, string $day): array => array_column(rpRun($this, fn () => app(OwnerCash::class)->checks($this->company, $reason, $paise, $day)), 'warning');
+
+    expect($warnings('owner_capital', 2_000_000, '2026-03-31'))->toBe(['A loan of ₹20,000 or more isn’t to be taken in cash under s.269SS of the Income-tax Act, 1961: take it by bank transfer or cheque.'])
+        ->and($warnings('owner_capital', 2_000_000, '2026-04-01'))->toBe(['A loan of ₹20,000 or more isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.'])
+        ->and($warnings('owner_drawings', 2_000_000, '2026-03-31'))->toBe([
+            'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.269T of the Income-tax Act, 1961. The penalty under s.271E of the Income-tax Act, 1961 equals the amount: repay it by bank transfer or cheque.',
+            'This leaves the Directors’ loan account in debit by ₹20,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (s.2(22)(e) of the Income-tax Act, 1961).',
+        ])
+        ->and($warnings('owner_drawings', 2_000_000, '2026-04-01'))->toBe([
+            'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025. The penalty under s.453 of the Income-tax Act, 2025 equals the amount: repay it by bank transfer or cheque.',
+            'This leaves the Directors’ loan account in debit by ₹20,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).',
+        ]);
+});
+
+it('posts a company’s owner’s cash to the Directors’ loan account, with the second tick for a loan taken or repaid in cash and the account left in debit', function () {
     rpRun($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
     $shift = rpOpen($this, $this->owner);
     $pay = fn (array $body) => $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), $body);
-    $s269ss = 'A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.';
-    $s269t = 's.269T: repaying a loan or deposit of ₹20,000 or more in cash. Under income tax the penalty (s.271E) equals the amount: repay it by bank transfer or cheque.';
+    // 23 Dec 2026: the Income-tax Act, 2025 (ADR 0044 D1).
+    $s269ss = 'A loan of ₹20,000 or more isn’t to be taken in cash under s.185 of the Income-tax Act, 2025: take it by bank transfer or cheque.';
+    $s269t = 'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025. The penalty under s.453 of the Income-tax Act, 2025 equals the amount: repay it by bank transfer or cheque.';
 
     $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))
         ->assertOk()
         ->assertJsonPath('shift.pay.by_directors', true)
         ->assertJsonPath('shift.pay.loan_warn_from_paise', 2_000_000)
-        ->assertJsonPath('shift.pay.loan_balance_paise', 0);
+        ->assertJsonPath('shift.pay.loan_balance_paise', 0)
+        ->assertJsonPath('shift.pay.today', '2026-12-23');
 
     // s.269SS: a director's cash in of ₹20,000 or more. Below it, no tick.
     $pay(rpPay('owner_capital', 1_999_900, 'Change'))->assertOk();
@@ -300,7 +321,7 @@ it('posts a company’s owner’s cash to the Directors’ loan account, with th
     // Owed ₹19,499: ₹25,000 out leaves the account ₹5,501 in debit, as well as s.269T.
     $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))->assertJsonPath('shift.pay.loan_balance_paise', 1_949_900);
     $pay(rpPay('owner_drawings', 2_500_000, 'Repaid in full'))->assertUnprocessable()
-        ->assertJsonPath('errors.acknowledge', $s269t.' This leaves the Directors’ loan account in debit by ₹5,501, for the account as a whole (every director shares it): the company would be lending to its directors. Companies Act s.185 restricts loans to directors, and income tax s.2(22)(e) can treat them as a deemed dividend.');
+        ->assertJsonPath('errors.acknowledge', $s269t.' This leaves the Directors’ loan account in debit by ₹5,501, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).');
     $pay(rpPay('owner_drawings', 2_500_000, 'Repaid in full', acknowledge: true))->assertOk();
 
     expect(rpLines($this, 'CR/26-27/00001'))->toBe([['cash', 1_999_900, 0], ['directors_loan', 0, 1_999_900]])
@@ -382,10 +403,10 @@ it('refuses a petty expense with no accounts chosen, or one not chosen, and asks
         ->assertUnprocessable()
         ->assertJsonValidationErrors('note');
 
-    // The old Income-tax Act's s.40A(3): a warning, never a refusal.
+    // A cash expense above ₹10,000: a warning, never a refusal. Its 2025 Act number is to be confirmed.
     $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 1_000_100, 'Shelves', $this->stationery->id))
         ->assertUnprocessable()
-        ->assertJsonPath('errors.acknowledge', 'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.');
+        ->assertJsonPath('errors.acknowledge', 'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense under the Income-tax Act, 2025.');
     $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 1_000_000, 'Shelves', $this->stationery->id))->assertOk();
     $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('petty_expense', 1_000_100, 'Shelves', $this->stationery->id, acknowledge: true))->assertOk();
 

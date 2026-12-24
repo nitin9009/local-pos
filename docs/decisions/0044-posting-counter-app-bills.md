@@ -466,3 +466,72 @@ It is one fixed query over the shift's documents. A move's line on the report sh
   - it adds `shift_cash_move_holds` and `shift_cash_move_decisions`, both insert-only, in the privilege matrix and both table guards.
 - `permissions:sync` installs the Directors' loan account in every company, by `system_key`.
 - The test device sends pay-outs; a petty expense names its account by name (`"account"`). New scenarios: `shift-pay` and `shift-directors`.
+
+## Amendment, 24 Dec 2026: the Act's section by date, and a loan account per director (S7b-3c)
+
+Status: **accepted** by Nitin on 24 Dec 2026, with D6; provisional until the CA confirms (CA pack questions 12, 23, 24 and 27). D2 to D5 replace C4's "one account both ways" and its balance "for the company as a whole".
+
+### D1. The section cited follows the date
+
+The Income-tax Act, 2025 took effect on 1 April 2026. Income from that day (tax year 2026-27) falls under it; earlier years stay under the 1961 Act (s.536, repeal and savings).
+
+- **One table:** `App\Tax\IncomeTaxSections`, mirrored in `packages/ui/src/calc`. Both read the shared fixture `income-tax-sections.json`, listed in `SharedFixturesTest`. No section number is written anywhere else in code or in a translation; a sentence takes it as `:section`.
+- **By the transaction's day in India:** a bill's or note's document date, or the day a cash move was recorded (not the day it posted, if that was later because the books were locked). Before 1 April 2026 the 1961 Act, from it the 2025 Act.
+
+| What | 1961 Act | 2025 Act |
+| --- | --- | --- |
+| A loan or deposit taken in cash, ₹20,000 or more | s.269SS | s.185 |
+| Cash of ₹2,00,000 or more received from one person | s.269ST | s.186 |
+| A loan or deposit repaid in cash, ₹20,000 or more | s.269T | s.188 |
+| Penalty for taking it in cash | s.271D | s.450 |
+| Penalty for receiving it in cash | s.271DA | s.451 |
+| Penalty for repaying it in cash | s.271E | s.453 |
+| A business expense paid in cash above ₹10,000 | s.40A(3) | number to confirm |
+| A loan to a director as a deemed dividend | s.2(22)(e) | number to confirm |
+
+- **"Number to confirm":** the department's mapping utility refused automated reading, and secondary sources disagree. Until the CA confirms, a sentence about a 2026-27 transaction names the Act without a number ("under the Income-tax Act, 2025"). The candidate numbers (s.36(4) or s.34(3) for s.40A(3); s.2(40)(e) for s.2(22)(e)) are in the CA pack's question 12, never in the app. The table gains the number in one line, with its fixture case.
+- **Which Act a sentence names:** each sentence names its Act, because the 2025 Act's s.185 is not the Companies Act's. The debit warning always says "Companies Act, 2013 s.185".
+- **Where it shows:** the warnings from `OwnerCash::checks()` and the Shifts page, the X and Z reports' flag labels (by the move's day), and the comments on `VoucherFlag`, `CashReceiptLimit`, `CounterShifts` and `cash-limits.ts`. The stored flags don't change: they name what happened, not a section.
+
+### D2. A loan account per director
+
+- **Directors** are recorded per company in `company_directors`, a tenant table with name, an optional DIN and the director's own account. They are changed only through `App\Companies\CompanyDirectors`, with `companies.manage` (as the constitution is). Adding a director creates their account through `AccountService`, in the same transaction, audited. A director is archived, never deleted, and their account is archived with them only when its balance is nil.
+- **Their accounts sit together:** a new built-in group, **Directors' loan accounts** (`directors_loans`, under Unsecured Loans), installed by `permissions:sync`. Each director's account is named after them, inside it. A group is used because the chart has no accounts under accounts, and party lines are only for customers and suppliers.
+- **The shared account stays.** `directors_loan` keeps its key, group and postings. Nothing new posts to it once a company has a director. Its balance is split by a journal when the CA has answered question 27 (D5).
+
+### D3. A director's cash names the director
+
+- **On the web** (the web counter's pay-out panel and the Shifts page), the owner's cash of a company has a **Director** field, listing the company's directors who aren't archived. It's required. A company with no director yet is told to add one on the Companies page first. That's a refusal at the web only.
+- **From a counter app**, a `cash_move` with an owner's reason carries `director_id` (entry format v1, a new optional field). Directors are synced to counters (`SyncTables`: ID, name and archived only; never the DIN). A move that can't name one is still stored and held (C3), with one of two new reasons:
+  - `director_not_named`: no director given;
+  - `unknown_director`: one not in the company, or archived.
+  An Admin decides it once, through `HeldPayOuts`, by choosing the director, with a reason. It's never refused.
+- **Not for a proprietor's or partner's cash**, which still goes to capital and drawings (C4).
+
+### D4. The warnings test that director's balance
+
+The balance is what the company owes that director on their own account, as on the move's day, before the move (`Ledgers::accountTotals`; in credit is above nil). Interest counts only once it is posted to their account: the software doesn't work it out.
+
+- **Taking it in cash** (s.269SS / s.185): the amount, plus what is already owed (if any), is ₹20,000 or more. A ₹5,000 cash in from a director already owed ₹18,000 warns. Flag: `cash_loan_limit`.
+- **Repaying it in cash** (s.269T / s.188): what is owed before the repayment is ₹20,000 or more, whatever the amount repaid. A ₹5,000 cash out against a ₹50,000 loan warns. Flag: `cash_repayment_limit`.
+- **Left in debit** (Companies Act, 2013 s.185; a deemed dividend under income tax, by D1's table): the amount is more than what is owed to that director. Flag: `director_loan_debit`, with the debit. The warning names the director, not "the account as a whole".
+
+The web sends each director's balance as of today (`loan_balances_paise`, by director ID) only to users who may record the owner's cash, and the server checks again. The second tick, the flags and "never refused" stay as in C4.
+
+### D5. What isn't changed
+
+- **Moves already posted** to the shared account are left as they are, and are never re-flagged.
+- **The CA pack** gains question 27: how to split a shared balance between directors, by journal to each director's account. It also gets the 2025 Act's numbers in questions 12, 23 and 24, and the two numbers to confirm.
+
+### D6. Added on approval (24 Dec 2026)
+
+- **The repayment rule** (D4) stands: a cash out to a director owed nothing warns "left in debit", not s.269T / s.188.
+- **The shared account's leftover balance.** Until a journal splits it, no director's check can see it. While `directors_loan` isn't at nil (as on the move's day), every director's-loan warning adds one line: "The shared Directors' loan account still holds ₹*X* not yet split by director, so this check may be too low." That covers the web counter, the Shifts page and the Admin's decide form. The Companies and branches card shows a notice with a link to post the splitting journal. Question 27 stays in the CA pack.
+- **No director yet** (D3): the web refusal says where to add one and, for a user with `companies.manage`, links straight there. Anyone else is told to ask an Admin. The counter app's move is held instead.
+- **Deciding a held move** without a valid director: when the Admin picks the director, the checks in D4 run against that director's balance as on the move's day, before the move. The decide form shows the warnings, and the voucher stores the flags. It's never refused.
+- **The debit warning** keeps "restricts loans to directors" and "can treat them as a deemed dividend". The CA pack adds two points: s.2(22)(e) applies only where the director is a shareholder with a substantial holding, and only to the extent of accumulated profits; and private companies may be exempt from parts of Companies Act s.185.
+
+### Two pull requests
+
+1. **The sections by date (D1).** This needs no migration. Tests: a 2025-26 move cites s.269SS / s.269T / s.271E and a 2026-27 move s.185 / s.188 / s.453, on the server, in Vitest and in the report's labels. The fixture's boundary cases are 31 March and 1 April 2026. The CA pack's questions 12, 23 and 24 get the 2025 Act's numbers.
+2. **A loan account per director (D2 to D5).** This adds an expand-only migration (`company_directors` with sync stamps, two hold reasons), the Companies page section, the web and device director field, the test device's `shift-directors` scenario naming a director, the leftover balance's line and notice (D6), and the CA pack's question 27 and D6 points.

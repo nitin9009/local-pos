@@ -17,6 +17,7 @@ const SHARED_FIXTURES = [
     'price-rules.json',
     'document-kind.json',
     'tax-rate-versions.json',
+    'income-tax-sections.json',
 ];
 
 it('has each shared fixture read by a Pest test and by the counter’s calculators in Vitest', function (string $file) {

@@ -51,3 +51,10 @@ export {
 } from './documents';
 export type { TaxRateVersion } from './documents';
 export { halfUp, parseDecimal, scaled, trimDecimal } from './numbers';
+export {
+    ACT_2025_FROM,
+    INCOME_TAX_SECTIONS,
+    incomeTaxAct,
+    incomeTaxSection,
+} from './income-tax-sections';
+export type { IncomeTaxProvision } from './income-tax-sections';

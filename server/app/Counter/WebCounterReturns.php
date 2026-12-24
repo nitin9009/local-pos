@@ -214,7 +214,7 @@ final readonly class WebCounterReturns
             InvoiceStore::checkPayments($billPayments, $bill->tax->totalPaise, $bill->party !== null);
             $this->builder->requireBuyerDetails($bill);
             $this->sales->checkCreditLimit($bill, $billPayments);
-            // s.269ST of the Income-tax Act 1961: the balance the customer pays, in cash, under ₹2,00,000.
+            // IncomeTaxSections::CASH_RECEIVED: the balance the customer pays, in cash, under ₹2,00,000.
             CashReceiptLimit::check($billPayments);
 
             // Both documents in the user's open shift, or refused (ADR 0042 §2).

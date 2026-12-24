@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (the Income-tax Act by date, S7b-3c part 1, ADR 0044 D1)
+
+- **Warnings cite the section of the Act in force on the transaction's day.** The Income-tax Act, 2025 took effect on 1 April 2026. A director's cash on or after that day cites s.185 (loan taken in cash), s.188 (loan repaid in cash) and its penalty s.453. Before it, the same warnings cite s.269SS, s.269T and s.271E of the 1961 Act. This covers the web counter's and Shifts page's warnings and the X and Z reports' flag labels (by the day each move was recorded).
+- **One table of the numbers**, `App\Tax\IncomeTaxSections`, copied in `packages/ui` and checked by one shared fixture, with 31 March and 1 April 2026 as the boundary cases. The 2025 Act's numbers for s.40A(3) (cash expenses) and s.2(22)(e) (deemed dividend) are still to be confirmed by the CA: until then a warning names the 2025 Act without a number.
+- **The debit warning names the Companies Act, 2013** for its s.185, so it can't be read as the new Income-tax Act's s.185. The cash expense warning now cites its Act too.
+- **The CA pack's question 12** has the table, with the candidate numbers found for the two to confirm.
+
 ### Added (the counter's calculators, A4a, ADR 0035 §16)
 
 - **The server's pricing and tax rules in TypeScript**, for the counter app, in `packages/ui/src/calc`: invoice tax and totals, credit notes, prices from price lists, the document's kind, the s.34(2) cutoff, and the tax rate version in force on a date. They pass every case of the server's own fixtures in Vitest. Pest and Vitest read the same files, so neither side can change a rule alone. Nothing in the app uses them yet.

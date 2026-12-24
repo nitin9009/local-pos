@@ -8,9 +8,9 @@ use App\Support\FieldErrors;
 
 /**
  * Cash of ₹2,00,000 or more is never taken from one person for one bill
- * at the web counter (ADR 0042 amendment, S5-2): Income-tax Act 1961
- * s.269ST, whose penalty (s.271DA) equals the amount taken. The matching
- * section of the Income-tax Act, 2025 is a question for the CA.
+ * at the web counter (ADR 0042 amendment, S5-2), and its penalty equals
+ * the amount taken. The sections, by the bill's date, are
+ * IncomeTaxSections::CASH_RECEIVED and PENALTY_CASH_RECEIVED.
  *
  * Checked on a bill's cash payment, the cash part of a split, and the
  * cash an exchange's customer pays. Not yet across a customer's bills in

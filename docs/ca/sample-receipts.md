@@ -26,8 +26,8 @@ The software is built on the answers below. Until a practising CA confirms them,
 | 16 | The s.34(2) cutoff: 30 November, or the annual return's date if earlier | Confirm |
 | 17 | Posting a credit note after the cutoff | Confirm |
 | **Income tax: cash** | | |
-| 12 | s.269ST (cash received) and s.40A(3) (cash expenses), and the 2025 Act's sections | Open in part |
-| 24 | A director's cash: s.269SS, s.269T, and the loan account in debit (s.185, s.2(22)(e)) | Confirm |
+| 12 | s.269ST (cash received) and s.40A(3) (cash expenses), and the 2025 Act's numbers by date | Open in part |
+| 24 | A director's cash: s.269SS / s.185, s.269T / s.188, and the loan account in debit (Companies Act s.185, s.2(22)(e)) | Confirm |
 | 25 | No such warnings on a proprietor's or partner's own cash | Confirm |
 | **Accounts and stock** | | |
 | 19 | Separate books per GSTIN; transfers removed in the combined report | Confirm |
@@ -314,7 +314,18 @@ Each question gives the rule as the software applies it today, where it lives (d
 
 **12. Cash limits** (open in part)
 
-The counter applies two limits from the Income-tax Act, 1961, cited by their old section numbers.
+The counter applies two limits from the Income-tax Act. Each warning cites the section of the Act in force on the transaction's day: the 1961 Act before 1 April 2026, and the Income-tax Act, 2025 from that day (s.536). The day is a bill's date, or the day a cash move was recorded. The numbers come from one table, `App\Tax\IncomeTaxSections` (ADR 0044 amendment D1).
+
+| What | 1961 Act | 2025 Act |
+| --- | --- | --- |
+| A loan or deposit taken in cash, ₹20,000 or more | s.269SS | s.185 |
+| Cash of ₹2,00,000 or more received from one person | s.269ST | s.186 |
+| A loan or deposit repaid in cash, ₹20,000 or more | s.269T | s.188 |
+| Penalty for taking it in cash | s.271D | s.450 |
+| Penalty for receiving it in cash | s.271DA | s.451 |
+| Penalty for repaying it in cash | s.271E | s.453 |
+| A business expense paid in cash above ₹10,000 | s.40A(3) | number to confirm |
+| A loan to a director as a deemed dividend | s.2(22)(e) | number to confirm |
 
 - **s.269ST** (penalty under s.271DA, equal to the amount): no cash of ₹2,00,000 or more from one person in a day, for one transaction, or for one event.
   - *As built:* the web counter refuses cash of ₹2,00,000 or more on one bill. That includes the cash part of a split payment, and the balance a customer pays in an exchange. A bill a counter app has already printed is never refused: it posts, flagged `cash_receipt_limit`. One customer's bills on the same day are not added up.
@@ -325,14 +336,16 @@ The counter applies two limits from the Income-tax Act, 1961, cited by their old
 - *Questions:*
   - Is refusing per bill at the web counter right, with one customer's bills in a day not added up?
   - Is a warning, never a refusal, right for s.40A(3)?
-  - (Open) Which sections of the Income-tax Act, 2025 correspond to these, and from what date do they apply? Sources we found disagree. Are the limits and the wording still right under the new Act?
+  - Is the table above right, and is choosing the Act by the transaction's day right?
+  - (Open) Which sections of the 2025 Act correspond to s.40A(3) and s.2(22)(e)? We couldn't read the department's mapping utility, and other sources disagree. For s.40A(3) they suggest s.36(4) or s.34(3); for s.2(22)(e), s.2(40)(e). Until you confirm, a warning about a 2026-27 transaction names the 2025 Act without a number.
+  - Are the limits and the wording still right under the new Act?
 
 **24. Warnings on a director's cash** (confirm)
 
 - *As built:* for a company's directors (question 23), three warnings. At the web counter and on the Shifts page each needs a second tick. From a counter app it is a flag on the voucher. None is ever refused.
-  - **s.269SS:** cash in of ₹20,000 or more, a loan taken in cash. Flag: `cash_loan_limit`.
-  - **s.269T:** cash out of ₹20,000 or more, a loan or deposit repaid in cash. The penalty under s.271E equals the amount. Flag: `cash_repayment_limit`.
-  - **The account left in debit:** a cash out that would leave the Directors' loan account in debit, as on the move's day, means the company is lending to its directors. Companies Act s.185 restricts such loans, and income tax s.2(22)(e) can treat them as a deemed dividend. Flag: `director_loan_debit`, with the debit. The account is shared by every director, so the warning speaks of the account as a whole.
+  - **s.269SS (s.185 of the 2025 Act):** cash in of ₹20,000 or more, a loan taken in cash. Flag: `cash_loan_limit`.
+  - **s.269T (s.188 of the 2025 Act):** cash out of ₹20,000 or more, a loan or deposit repaid in cash. The penalty under s.271E (s.453) equals the amount. Flag: `cash_repayment_limit`.
+  - **The account left in debit:** a cash out that would leave the Directors' loan account in debit, as on the move's day, means the company is lending to its directors. Section 185 of the Companies Act, 2013 restricts such loans, and income tax can treat them as a deemed dividend (s.2(22)(e) of the 1961 Act; the 2025 Act's number is in question 12). Flag: `director_loan_debit`, with the debit. The account is shared by every director, so the warning speaks of the account as a whole.
 - *Where:* ADR 0044 (amendment of 24 Dec 2026, C4); `App\Shifts\OwnerCash::checks()`.
 - *Questions:*
   - Are these three warnings, never refusals, right?

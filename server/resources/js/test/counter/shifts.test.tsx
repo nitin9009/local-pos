@@ -516,6 +516,7 @@ describe('pay-outs and reports (S5-2)', () => {
         reasons: ['owner_drawings', 'petty_expense'],
         accounts: [{ id: 'a-1', name: 'Printing and stationery' }],
         warn_above_paise: 1_000_000,
+        today: '2026-12-23',
     };
 
     const report: ShiftReportData = {
@@ -614,7 +615,7 @@ describe('pay-outs and reports (S5-2)', () => {
         expect(payTool).not.toHaveBeenCalled();
         expect(
             screen.getAllByText(
-                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense under the Income-tax Act, 2025.',
             ),
         ).toHaveLength(2);
 
@@ -641,15 +642,17 @@ describe('pay-outs and reports (S5-2)', () => {
         ).toBeNull();
     });
 
-    it('warns about a director’s cash out under s.269T and a Directors’ loan account left in debit, with one tick', async () => {
-        const directors = {
-            reasons: ['owner_drawings', 'owner_capital'],
-            accounts: [],
-            warn_above_paise: 1_000_000,
-            by_directors: true,
-            loan_warn_from_paise: 2_000_000,
-            loan_balance_paise: 1_000_000,
-        };
+    const directors = {
+        reasons: ['owner_drawings', 'owner_capital'],
+        accounts: [],
+        warn_above_paise: 1_000_000,
+        by_directors: true,
+        loan_warn_from_paise: 2_000_000,
+        loan_balance_paise: 1_000_000,
+        today: '2026-12-23',
+    };
+
+    it('warns about a director’s cash repaid in cash and a Directors’ loan account left in debit, with one tick', async () => {
         const payTool = vi.fn(() =>
             Promise.resolve(answer(shift({ pay: directors }))),
         );
@@ -685,12 +688,12 @@ describe('pay-outs and reports (S5-2)', () => {
         });
         expect(
             screen.getByText(
-                's.269T: repaying a loan or deposit of ₹20,000 or more in cash. Under income tax the penalty (s.271E) equals the amount: repay it by bank transfer or cheque.',
+                'Repaying a loan or deposit of ₹20,000 or more in cash goes against s.188 of the Income-tax Act, 2025. The penalty under s.453 of the Income-tax Act, 2025 equals the amount: repay it by bank transfer or cheque.',
             ),
         ).toBeTruthy();
         expect(
             screen.getByText(
-                'This leaves the Directors’ loan account in debit by ₹15,000, for the account as a whole (every director shares it): the company would be lending to its directors. Companies Act s.185 restricts loans to directors, and income tax s.2(22)(e) can treat them as a deemed dividend.',
+                'This leaves the Directors’ loan account in debit by ₹15,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (the Income-tax Act, 2025).',
             ),
         ).toBeTruthy();
         expect(await violations()).toEqual([]);
@@ -718,6 +721,122 @@ describe('pay-outs and reports (S5-2)', () => {
             account_id: null,
             acknowledge: true,
         });
+    });
+
+    // ADR 0044 D1: the Income-tax Act, 2025 from 1 April 2026, the 1961 Act before.
+    it.each([
+        {
+            today: '2026-03-31',
+            taken: 's.269SS of the Income-tax Act, 1961',
+            repaid: 's.269T of the Income-tax Act, 1961',
+            penalty: 's.271E of the Income-tax Act, 1961',
+            dividend: 's.2(22)(e) of the Income-tax Act, 1961',
+        },
+        {
+            today: '2026-04-01',
+            taken: 's.185 of the Income-tax Act, 2025',
+            repaid: 's.188 of the Income-tax Act, 2025',
+            penalty: 's.453 of the Income-tax Act, 2025',
+            dividend: 'the Income-tax Act, 2025',
+        },
+    ])(
+        'cites the sections of the Act in force on $today',
+        async ({ today, taken, repaid, penalty, dividend }) => {
+            const pay = { ...directors, today };
+            gate(shift({ open: openShift(), pay }), tools());
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Pay out or in' }),
+            );
+            fireEvent.click(
+                screen.getByRole('radio', { name: 'Director’s loan: cash in' }),
+            );
+            fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+                target: { value: '20,000' },
+            });
+            expect(
+                screen.getByText(
+                    `A loan of ₹20,000 or more isn’t to be taken in cash under ${taken}: take it by bank transfer or cheque.`,
+                ),
+            ).toBeTruthy();
+
+            fireEvent.click(
+                screen.getByRole('radio', {
+                    name: 'Director’s loan: cash out',
+                }),
+            );
+            fireEvent.change(screen.getByLabelText('Amount (₹)'), {
+                target: { value: '25,000' },
+            });
+            expect(
+                screen.getByText(
+                    `Repaying a loan or deposit of ₹20,000 or more in cash goes against ${repaid}. The penalty under ${penalty} equals the amount: repay it by bank transfer or cheque.`,
+                ),
+            ).toBeTruthy();
+            expect(
+                screen.getByText(
+                    `This leaves the Directors’ loan account in debit by ₹15,000, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (${dividend}).`,
+                ),
+            ).toBeTruthy();
+        },
+    );
+
+    it('labels a move’s flags in the report by the Act of the day it was recorded', async () => {
+        const flagged = (id: string, day: string, at: string) => ({
+            id,
+            reason: 'owner_drawings',
+            direction: 'out' as const,
+            amount_paise: 2_500_000,
+            note: null,
+            account: null,
+            voucher: null,
+            by: 'Asha Owner',
+            at,
+            day,
+            corrects_id: null,
+            flags: ['cash_repayment_limit', 'director_loan_debit'],
+        });
+        const reportTool = vi.fn(() =>
+            Promise.resolve({
+                ...report,
+                by_directors: true,
+                moves: [
+                    // Recorded at 11:30 pm on 31 March in India: still the 1961 Act.
+                    flagged('m-old', '2026-03-31', '2026-03-31T18:00:00+00:00'),
+                    flagged('m-new', '2026-04-01', '2026-04-01T09:00:00+05:30'),
+                ],
+                move_totals: [],
+            }),
+        );
+        gate(
+            shift({ open: openShift({ may_report: true }) }),
+            tools({ report: reportTool }),
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'X report' }));
+        await settle();
+
+        const shown = screen.getByRole('article', { name: 'X report' });
+        expect(
+            within(shown).getByText(
+                'Loan of ₹20,000 or more repaid in cash (s.269T of the Income-tax Act, 1961)',
+            ),
+        ).toBeTruthy();
+        expect(
+            within(shown).getByText(
+                'Loan of ₹20,000 or more repaid in cash (s.188 of the Income-tax Act, 2025)',
+            ),
+        ).toBeTruthy();
+        expect(
+            within(shown).getByText(
+                'Directors’ loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: s.2(22)(e) of the Income-tax Act, 1961)',
+            ),
+        ).toBeTruthy();
+        expect(
+            within(shown).getByText(
+                'Directors’ loan account left in debit (s.185 of the Companies Act, 2013; deemed dividend: the Income-tax Act, 2025)',
+            ),
+        ).toBeTruthy();
     });
 
     it('asks for a reason and a note before posting anything', async () => {

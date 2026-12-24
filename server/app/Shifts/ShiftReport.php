@@ -19,6 +19,7 @@ use App\Models\ShiftHandover;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Settings\Settings;
+use App\Tax\TaxRates;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\DatabaseManager;
@@ -160,6 +161,8 @@ final readonly class ShiftReport
                 'voucher' => $number($moveVoucher($move)),
                 'by' => $name($move->created_by),
                 'at' => $move->moved_at->toIso8601String(),
+                // The day in India it was recorded: the Act its flags cite (ADR 0044 D1).
+                'day' => TaxRates::day($move->moved_at),
                 'corrects_id' => $move->corrects_id,
                 // S7b-3b: a counter app's pay-out the server holds, and the voucher's flags.
                 'held' => ($hold = $holds->get($move->id)) !== null && ! $decisions->has($hold->id) ? $hold->reason : null,

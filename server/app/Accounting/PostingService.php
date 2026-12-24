@@ -598,7 +598,7 @@ final readonly class PostingService
     /**
      * A counter app's bill (ADR 0044), from what was stored: figures_differ
      * when its device_bill_figures row exists, with the difference; and
-     * cash_receipt_limit when it took ₹2,00,000 or more in cash (s.269ST),
+     * cash_receipt_limit when it took ₹2,00,000 or more in cash (IncomeTaxSections::CASH_RECEIVED),
      * which the web counter refuses but a printed bill never is.
      *
      * @return list<array{flag: string, variant_id: null, branch_id: null, amount_paise: int}>

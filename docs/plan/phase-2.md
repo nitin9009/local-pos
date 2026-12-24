@@ -47,7 +47,7 @@ From S3 on (Nitin, 22 Dec 2026):
 2. W2a: saving and printing at the web counter.
 3. S4 (returns and credit notes), then W2b (returns at the web counter), then S5, S8 and S7b.
 
-After S7b (Nitin, 24 Dec 2026): **A4a**, the counter's calculators in TypeScript, pulled ahead of A4 while C0 waits for the hardware; the CA question pack beside it; then the backlog (#102, #121, #122). C0 starts when the hardware arrives.
+After S7b (Nitin, 24 Dec 2026): **A4a**, the counter's calculators in TypeScript, pulled ahead of A4 while C0 waits for the hardware; the CA question pack beside it; then S7b-3c (ADR 0044 amendment D, in two PRs: the Income-tax Act's sections by date, then a loan account per director); then the backlog (#102, #121, #122). C0 starts on this PC once S7b-3c is merged, with each install asked for first; the speed figures are measured later on the low-end reference PC.
 
 ### Status
 
@@ -70,8 +70,9 @@ After S7b (Nitin, 24 Dec 2026): **A4a**, the counter's calculators in TypeScript
 | S7 | In two parts (ADR 0039). S7a done (#111): signed batches, the per-device sequence, bills stored and numbered on receipt, the quarantine, PIN events, counter-created customers and the Devices page; then `accepted_through` on every push and pull, and the trial balance's notice of counter bills not yet posted. S7b in three PRs (ADR 0044): S7b-1 done (#139): counter bills posted as printed, figures that differ flagged against a company tolerance, holds an Admin accepts or rejects, `cashier_id` on documents, and the staging test device; S7b-2 done: credit notes and exchanges posted as printed, waiting for and held with their bill, GST not reduced after the cutoff, an exchange as one entry; S7b-3 done in two parts: S7b-3a (#146, #147) shift closes settled once their bills post, S7b-3b (#148, with #149's staging fixes) pay-outs from the counter app, held ones decided by an Admin, the owner's cash by the business's constitution with the s.269SS, s.269T and Directors' loan account warnings (provisional until the CA confirms). The server track S0–S8 is complete |
 | W1 | Done: #113 (ADR 0035 §8), with the fixes from the staging tests in a second PR (ADR 0035 §9) |
 | W2b | In two parts. W2b-1 done (#132, ADR 0041 amendment of 23 Dec 2026): find the bill by number, choose what comes back, a preview that writes nothing, refund by mode with each cap and the return limit shown, ticks for UPI and card refunds, the credit note printed at 80 and 58 mm and in A4 and A5. W2b-2 done (#133, ADR 0041 amendment): exchanges with one balance panel, one save and one print job, and the W2b-1 fixes |
-| A4a | In review (ADR 0035 §16): InvoiceMath, ReturnMath, PriceResolver, DocumentKind, the s.34(2) cutoff and the tax rate version by date in `packages/ui/src/calc`, passing the server's own fixtures in Vitest |
-| C0 | Waiting for the hardware |
+| S7b-3c | In two PRs (ADR 0044 amendment D). Part 1 in review: the Income-tax Act's section by the transaction's day, from one table (`IncomeTaxSections`). Part 2 next: a loan account per director, the director named on each cash move, warnings on that director's balance |
+| A4a | Done: #150 (ADR 0035 §16): InvoiceMath, ReturnMath, PriceResolver, DocumentKind, the s.34(2) cutoff and the tax rate version by date in `packages/ui/src/calc`, passing the server's own fixtures in Vitest |
+| C0 | Starts on this PC after S7b-3c, each install asked for first |
 | A1–A9 | Not started (A4's calculators are A4a) |
 
 | PR | Scope | Exit criteria | Needs first |

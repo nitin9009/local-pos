@@ -5,7 +5,11 @@ import { formatRupees, rupeesToPaise } from '../money';
 import { useUiText } from '../text';
 import { uuid7 } from '../uuid';
 import { moveReasonLabel, ShiftReportView } from './shift-report';
-import { LOAN_CASH_LIMIT_PAISE } from './cash-limits';
+import {
+    citeIncomeTax,
+    indiaToday,
+    LOAN_CASH_LIMIT_PAISE,
+} from './cash-limits';
 import type {
     AwaitingClose,
     ClosedShift,
@@ -624,9 +628,9 @@ function ShiftBar({
  * A pay-out or pay-in that posts (ADR 0042 amendment, S5-2): the owner's
  * drawings, the owner's cash in, or a petty expense to one of the
  * company's chosen accounts, with a note saying what it was for. A petty
- * expense above ₹10,000 asks for a second tick: the old Income-tax Act's
- * s.40A(3) disallows a business expense paid in cash above ₹10,000 to one
- * person in a day. Never refused for it. Used at the counter and on the
+ * expense above ₹10,000 asks for a second tick: income tax disallows a
+ * business expense paid in cash above ₹10,000 to one person in a day.
+ * Never refused for it. Used at the counter and on the
  * Shifts page.
  */
 export function PayForm({
@@ -660,10 +664,12 @@ export function PayForm({
     const byDirectors = options.by_directors === true;
     const warnExpense =
         petty && typeof typed === 'number' && typed > options.warn_above_paise;
-    // A director's cash is a loan (S7b-3b): s.269SS in, s.269T out, and
-    // the Directors' loan account in debit. Warned, never refused. The
-    // server says the same; its answer is shown if this page's balance
-    // was out of date.
+    // A director's cash is a loan (S7b-3b): taken in cash, repaid in
+    // cash, and the Directors' loan account in debit. Warned, never
+    // refused. The server says the same; its answer is shown if this
+    // page's balance was out of date. The sections cited follow today's
+    // date (ADR 0044 D1).
+    const day = options.today ?? indiaToday();
     const loanLimit = options.loan_warn_from_paise ?? LOAN_CASH_LIMIT_PAISE;
     const amount = typeof typed === 'number' ? typed : 0;
     const debit =
@@ -675,24 +681,33 @@ export function PayForm({
     const warnings = [
         warnExpense &&
             t(
-                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense under :act.',
+                { act: citeIncomeTax('cash_expense', day, t) },
             ),
         byDirectors &&
             reason === 'owner_capital' &&
             amount >= loanLimit &&
             t(
-                'A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.',
+                'A loan of ₹20,000 or more isn’t to be taken in cash under :act: take it by bank transfer or cheque.',
+                { act: citeIncomeTax('loan_taken_in_cash', day, t) },
             ),
         byDirectors &&
             reason === 'owner_drawings' &&
             amount >= loanLimit &&
             t(
-                's.269T: repaying a loan or deposit of ₹20,000 or more in cash. Under income tax the penalty (s.271E) equals the amount: repay it by bank transfer or cheque.',
+                'Repaying a loan or deposit of ₹20,000 or more in cash goes against :act. The penalty under :penalty equals the amount: repay it by bank transfer or cheque.',
+                {
+                    act: citeIncomeTax('loan_repaid_in_cash', day, t),
+                    penalty: citeIncomeTax('penalty_loan_repaid', day, t),
+                },
             ),
         debit > 0 &&
             t(
-                'This leaves the Directors’ loan account in debit by ₹:amount, for the account as a whole (every director shares it): the company would be lending to its directors. Companies Act s.185 restricts loans to directors, and income tax s.2(22)(e) can treat them as a deemed dividend.',
-                { amount: formatRupees(debit) },
+                'This leaves the Directors’ loan account in debit by ₹:amount, for the account as a whole (every director shares it): the company would be lending to its directors. Section 185 of the Companies Act, 2013 restricts loans to directors, and income tax can treat them as a deemed dividend (:act).',
+                {
+                    amount: formatRupees(debit),
+                    act: citeIncomeTax('deemed_dividend', day, t),
+                },
             ),
     ].filter((warning): warning is string => typeof warning === 'string');
     const warn = warnings.length > 0 || errors.acknowledge !== undefined;

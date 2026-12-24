@@ -304,7 +304,7 @@ final readonly class DeviceShiftEntries
         $user = User::query()->findOrFail($createdBy);
         $withoutRight = ! Gate::forUser($user)->allows($right, $counter);
         $day = TaxRates::day($movedAt);
-        // A director's cash: s.269SS, s.269T and the Directors' loan account in debit, as on the move's day.
+        // A director's cash: a loan taken or repaid in cash, and the Directors' loan account in debit, as on the move's day (its sections by that day).
         $flags = array_filter([VoucherFlag::WITHOUT_RIGHT => $withoutRight ? $amount : null], fn (?int $paise): bool => $paise !== null)
             + array_map(fn (array $check): int => $check['paise'], $this->ownerCash->checks($company, $reason, $amount, $day));
         $held = null;
