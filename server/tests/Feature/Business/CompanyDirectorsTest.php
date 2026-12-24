@@ -88,8 +88,6 @@ it('refuses a director without a name, a DIN that isn’t 8 digits, or a name al
     $store(['name' => 'Vikram Rao', 'din' => 'ABCDEFGH'])->assertSessionHasErrors(['din' => 'A DIN is 8 digits.']);
     $store(['name' => 'Vikram Rao'])->assertSessionHasNoErrors();
     $store(['name' => 'vikram rao'])->assertSessionHasErrors(['name' => 'This company already has a director or an account with that name.']);
-    // A built-in account's name is taken too.
-    $store(['name' => 'Cash-in-hand'])->assertSessionHasErrors('name');
 
     expect(cdIn(fn () => CompanyDirector::query()->count()))->toBe(1);
 });

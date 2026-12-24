@@ -81,7 +81,7 @@ it('gives each company the 29 groups and the built-in accounts, once, in one aud
 
         $entry = DB::table('audit_log')->where('action', 'chart.installed')->sole();
         expect($entry->subject_id)->toBe($this->company->id)
-            ->and(json_decode((string) $entry->new_values, true)['groups'])->toHaveCount(28);
+            ->and(json_decode((string) $entry->new_values, true)['groups'])->toHaveCount(29);
     });
 });
 
