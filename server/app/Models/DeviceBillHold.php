@@ -57,6 +57,12 @@ class DeviceBillHold extends Model
     /** A credit note returning more of a line than is left of it. */
     public const RETURN_EXCEEDS_SALE = 'return_exceeds_sale';
 
+    /**
+     * Never stored: what the Devices page shows for a note held as
+     * BILL_HELD whose bill has been posted since. Accepting posts it.
+     */
+    public const BILL_POSTED = 'bill_posted';
+
     public const REASONS = [self::FIGURES_INCONSISTENT, self::UNKNOWN_ITEM, self::NO_OPEN_YEAR, self::CUSTOMER_REFUSED, self::OLD_FORMAT, self::BILL_HELD, self::BILL_REJECTED, self::RETURN_EXCEEDS_SALE];
 
     protected $guarded = ['*'];

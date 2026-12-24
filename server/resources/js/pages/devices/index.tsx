@@ -121,8 +121,11 @@ type HeldBill = {
     exchange: boolean;
     number: string;
     date: string;
+    /** As held, or what its bill became since (bill_posted, bill_rejected). */
     reason: string;
     detail: string | null;
+    /** Why only Reject is offered; null when accepting may post it. */
+    accept_refusal: string | null;
     held_at: string | null;
     can_decide: boolean;
 };
@@ -460,34 +463,34 @@ function ActiveDevice({ device }: { device: Device }) {
 }
 
 function EndedDevice({ device }: { device: Device }) {
-    const { t, tc } = useTrans();
+    const { t } = useTrans();
 
     return (
-        <li className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm">
-            <span className="font-medium">{device.name}</span>
-            <Badge variant="secondary">
-                {device.status === 'revoked' ? t('Revoked') : t('Rejected')}
-            </Badge>
-            <span className="text-muted-foreground">
-                {device.counter
-                    ? t(':counter at :branch', {
-                          counter: device.counter,
-                          branch: device.branch,
-                      })
-                    : device.branch}
-            </span>
-            {device.reason && (
+        <li className="grid gap-2 rounded-md border px-3 py-2 text-sm">
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{device.name}</span>
+                <Badge variant="secondary">
+                    {device.status === 'revoked' ? t('Revoked') : t('Rejected')}
+                </Badge>
                 <span className="text-muted-foreground">
-                    {t('Reason: :reason', { reason: device.reason })}
+                    {device.counter
+                        ? t(':counter at :branch', {
+                              counter: device.counter,
+                              branch: device.branch,
+                          })
+                        : device.branch}
                 </span>
-            )}
-            {device.sync !== null && device.sync.held > 0 && (
-                <span>
-                    {tc(
-                        ':count entry held for review|:count entries held for review',
-                        device.sync.held,
-                    )}
-                </span>
+                {device.reason && (
+                    <span className="text-muted-foreground">
+                        {t('Reason: :reason', { reason: device.reason })}
+                    </span>
+                )}
+            </div>
+            {/* What it sent stays counted after it is revoked. */}
+            {device.sync && (
+                <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[auto_1fr]">
+                    <BillCountRows sync={device.sync} />
+                </dl>
             )}
         </li>
     );
@@ -651,8 +654,7 @@ function Attention() {
 /** When a counter last synced, and what waits on it and here (ADR 0039). */
 function SyncRows({ sync }: { sync: DeviceSync }) {
     const { t, tc, locale } = useTrans();
-    const canViewBills = usePage<{ canViewBills: boolean }>().props
-        .canViewBills;
+
     return (
         <>
             <dt className="text-muted-foreground">{t('Last pull')}</dt>
@@ -702,6 +704,19 @@ function SyncRows({ sync }: { sync: DeviceSync }) {
                     </>
                 )}
             </dd>
+            <BillCountRows sync={sync} />
+        </>
+    );
+}
+
+/** What a counter's device sent: posted, waiting, held, and the link to its bills. */
+function BillCountRows({ sync }: { sync: DeviceSync }) {
+    const { t, tc } = useTrans();
+    const canViewBills = usePage<{ canViewBills: boolean }>().props
+        .canViewBills;
+
+    return (
+        <>
             <dt className="text-muted-foreground">{t('Bills posted')}</dt>
             <dd>
                 {sync.posted}
@@ -807,64 +822,66 @@ function HeldBillItem({ bill }: { bill: HeldBill }) {
                 </p>
             ) : (
                 <div className="grid gap-4 md:grid-cols-2">
-                    {/* A note whose bill was rejected can only be rejected too. */}
-                    {bill.reason !== 'old_format' &&
-                        bill.reason !== 'bill_rejected' && (
-                            <Form
-                                noValidate
-                                {...acceptBill.form(bill.id)}
-                                options={{ preserveScroll: true }}
-                                className="grid gap-2"
-                            >
-                                {({ processing, errors }) => (
-                                    <fieldset className="grid gap-2">
-                                        <legend className="text-sm font-medium">
-                                            {t('Accept')}
-                                        </legend>
-                                        <FormErrors />
-                                        <Label htmlFor={id}>
-                                            {t(
-                                                'Reason (needed when the figures are more than ₹1 apart)',
-                                            )}
-                                        </Label>
-                                        <Input
-                                            id={id}
-                                            name="reason"
-                                            maxLength={500}
-                                        />
-                                        <InputError
-                                            id={`${id}-error`}
-                                            message={errors.reason}
-                                        />
-                                        <InputError
-                                            id={`${id}-hold-error`}
-                                            message={errors.hold}
-                                        />
-                                        <div>
-                                            <Button
-                                                type="submit"
-                                                size="sm"
-                                                disabled={processing}
-                                            >
-                                                {bill.kind === 'credit_note'
-                                                    ? t(
-                                                          'Accept and post credit note :number',
-                                                          {
-                                                              number: bill.number,
-                                                          },
-                                                      )
-                                                    : t(
-                                                          'Accept and post bill :number',
-                                                          {
-                                                              number: bill.number,
-                                                          },
-                                                      )}
-                                            </Button>
-                                        </div>
-                                    </fieldset>
-                                )}
-                            </Form>
-                        )}
+                    {bill.accept_refusal !== null ? (
+                        <p className="text-sm text-muted-foreground">
+                            {bill.accept_refusal}
+                        </p>
+                    ) : (
+                        <Form
+                            noValidate
+                            {...acceptBill.form(bill.id)}
+                            options={{ preserveScroll: true }}
+                            className="grid gap-2"
+                        >
+                            {({ processing, errors }) => (
+                                <fieldset className="grid gap-2">
+                                    <legend className="text-sm font-medium">
+                                        {t('Accept')}
+                                    </legend>
+                                    <FormErrors />
+                                    <Label htmlFor={id}>
+                                        {t(
+                                            'Reason (needed when the figures are more than ₹1 apart)',
+                                        )}
+                                    </Label>
+                                    <Input
+                                        id={id}
+                                        name="reason"
+                                        maxLength={500}
+                                    />
+                                    <InputError
+                                        id={`${id}-error`}
+                                        message={errors.reason}
+                                    />
+                                    <InputError
+                                        id={`${id}-hold-error`}
+                                        message={errors.hold}
+                                    />
+                                    <div>
+                                        <Button
+                                            type="submit"
+                                            size="sm"
+                                            disabled={processing}
+                                        >
+                                            {bill.kind === 'credit_note'
+                                                ? t(
+                                                      'Accept and post credit note :number',
+                                                      {
+                                                          number: bill.number,
+                                                      },
+                                                  )
+                                                : t(
+                                                      'Accept and post bill :number',
+                                                      {
+                                                          number: bill.number,
+                                                      },
+                                                  )}
+                                        </Button>
+                                    </div>
+                                </fieldset>
+                            )}
+                        </Form>
+                    )}
                     <ReasonForm
                         action={rejectBill.form(bill.id)}
                         id={`reject-bill-${bill.id}`}
@@ -924,6 +941,8 @@ function holdReason(
             return t('Its bill is held');
         case 'bill_rejected':
             return t('Its bill was rejected');
+        case 'bill_posted':
+            return t('Its bill is in the books now');
         case 'return_exceeds_sale':
             return t('Returns more than is left');
         case 'unknown_item':

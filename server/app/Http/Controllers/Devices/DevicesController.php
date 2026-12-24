@@ -16,6 +16,8 @@ use App\Models\Counter;
 use App\Models\CounterHandover;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
+use App\Models\DeviceBillHoldDecision;
+use App\Models\SalesInvoice;
 use App\Models\SyncHeldEntry;
 use App\Models\User;
 use App\Settings\DocumentNumbering;
@@ -28,6 +30,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
@@ -86,7 +89,8 @@ final class DevicesController extends Controller
 
         // What counters pushed (ADR 0039, ADR 0044): their bills posted,
         // waiting, held and with figures that differ; the quarantine; and
-        // the held bills. Five queries, however many devices.
+        // the held bills, with what their bills became since. Seven
+        // queries at most, however many devices.
         $deviceIds = $devices->modelKeys();
         $billCounts = $deviceIds === [] ? collect() : DB::table('device_bills as b')
             // A credit note posts with its own ID, an exchange's new bill
@@ -104,10 +108,11 @@ final class DevicesController extends Controller
         $heldBills = $deviceIds === [] ? collect() : DeviceBillHold::query()
             ->whereDoesntHave('decision')
             ->whereHas('deviceBill', fn ($query) => $query->whereIn('device_id', $deviceIds))
-            ->with('deviceBill:id,tenant_id,device_id,counter_id,doc_type,number,document_date,exchange_bill_id')
+            ->with('deviceBill:id,tenant_id,device_id,counter_id,doc_type,number,document_date,invoice_id,exchange_bill_id')
             ->orderBy('created_at')
             ->limit(self::HELD_SHOWN)
             ->get();
+        $since = $this->sinceHeld($heldBills);
         $held = $deviceIds === [] ? collect() : SyncHeldEntry::query()->whereIn('device_id', $deviceIds)
             ->whereDoesntHave('decision')
             ->orderBy('created_at')
@@ -192,8 +197,9 @@ final class DevicesController extends Controller
             })->values()->all(),
             'heldTotal' => (int) $heldCount->sum(),
             // Never the payload: a customer's name and phone are personal.
-            'heldBills' => $heldBills->map(function (DeviceBillHold $hold) use ($byId, $mayDecide): array {
+            'heldBills' => $heldBills->map(function (DeviceBillHold $hold) use ($byId, $mayDecide, $since): array {
                 $device = $byId[$hold->deviceBill->device_id];
+                [$reason, $detail] = $since[$hold->id] ?? [$hold->reason, $hold->detail];
 
                 return [
                     'id' => $hold->id,
@@ -204,8 +210,10 @@ final class DevicesController extends Controller
                     'exchange' => $hold->deviceBill->exchange_bill_id !== null,
                     'number' => $hold->deviceBill->number,
                     'date' => $hold->deviceBill->document_date->toDateString(),
-                    'reason' => $hold->reason,
-                    'detail' => $hold->detail,
+                    'reason' => $reason,
+                    'detail' => $detail,
+                    // Why Accept isn't offered; null when accepting may post it.
+                    'accept_refusal' => DeviceBillHolds::acceptRefusal($reason),
                     'held_at' => $hold->created_at?->toIso8601String(),
                     'can_decide' => $mayDecide[$device->branch_id] ?? false,
                 ];
@@ -364,6 +372,57 @@ final class DevicesController extends Controller
         $reason = (string) $request->validate(['reason' => ['required', 'string', 'max:500']])['reason'];
 
         return $this->attemptChange(fn () => $this->billHolds->reject($user, DeviceBillHold::query()->findOrFail($hold), $reason), __('Bill rejected. The reason is in the audit log.'), 'devices');
+    }
+
+    /**
+     * Credit notes held because their bill was held, whose bill has been
+     * decided since (S7b-2): posted, they can be accepted now; rejected,
+     * they can only be rejected too. The hold stays as it was held; only
+     * the page says what changed. Two queries, however many holds.
+     *
+     * @param  Collection<int, DeviceBillHold>  $holds
+     * @return array<string, array{0: string, 1: string}> hold ID => [reason, detail]
+     */
+    private function sinceHeld(Collection $holds): array
+    {
+        $waiting = $holds->filter(fn (DeviceBillHold $hold): bool => $hold->reason === DeviceBillHold::BILL_HELD && $hold->deviceBill->invoice_id !== null);
+        $billIds = $waiting->map(fn (DeviceBillHold $hold): string => (string) $hold->deviceBill->invoice_id)->unique()->values()->all();
+
+        if ($billIds === []) {
+            return [];
+        }
+
+        $posted = SalesInvoice::query()->whereIn('id', $billIds)->pluck('number', 'id');
+
+        // The bill a counter sent, or an exchange's new bill, rejected with its entry.
+        $rejected = [];
+
+        foreach (DB::table('device_bills as e')
+            ->join('device_bill_holds as h', 'h.device_bill_id', '=', 'e.id')
+            ->join('device_bill_hold_decisions as d', 'd.hold_id', '=', 'h.id')
+            ->where('d.decision', DeviceBillHoldDecision::REJECTED)
+            ->where(fn ($query) => $query->whereIn('e.id', $billIds)->orWhereIn('e.exchange_bill_id', $billIds))
+            ->get(['e.id', 'e.exchange_bill_id', 'e.number']) as $entry) {
+            $rejected[(string) $entry->id] = (string) __('Its bill :number was rejected, so this credit note can only be rejected too.', ['number' => $entry->number]);
+
+            if ($entry->exchange_bill_id !== null) {
+                $rejected[(string) $entry->exchange_bill_id] = (string) __('Its bill was the new bill of exchange :number, which was rejected, so this credit note can only be rejected too.', ['number' => $entry->number]);
+            }
+        }
+
+        $since = [];
+
+        foreach ($waiting as $hold) {
+            $billId = (string) $hold->deviceBill->invoice_id;
+
+            if (isset($posted[$billId])) {
+                $since[$hold->id] = [DeviceBillHold::BILL_POSTED, (string) __('Its bill :number is in the books now. Accept this credit note to post it.', ['number' => $posted[$billId]])];
+            } elseif (isset($rejected[$billId])) {
+                $since[$hold->id] = [DeviceBillHold::BILL_REJECTED, $rejected[$billId]];
+            }
+        }
+
+        return $since;
     }
 
     private static function count(?object $row, string $column): int

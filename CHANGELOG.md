@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from S7b-2's staging test)
+
+- **A held credit note now shows what became of its bill.** It was held because its bill was held. If that bill has since been rejected, the Devices page says so and offers only Reject. If the bill has since been posted, the page says "Its bill is in the books now" and offers Accept. The note's hold is still kept as it was held: the page works out the change when it loads, with two more queries however many bills are held.
+- **A note held as "Returns more than is left" offers only Reject.** The page explains why: the bill's credit notes already in the books return what is left of it, and nothing can undo them. Accepting is refused on the server with the same sentence. A bill sent in the old format and a note whose bill was rejected say why in the same way.
+- **The held note's message no longer says "only 0 pcs is left".** It now reads "but none of it is left on the bill", "only 1 pc is left" or "only 2 pcs are left".
+- **Revoked devices show their counts again,** under "Revoked and rejected": bills posted (and how many have figures that differ), waiting, held, held for review, and the link to the counter's bills.
+- **Runbook:** in the `returns` scenario, the note against the web bill of supply reads "Against a bill of supply" in the credit notes list. It does not read "No GST to reduce", which only applies to a note on a tax invoice with nothing taxable on it.
+
 ### Added (S7b-2: credit notes and exchanges from the counter app, ADR 0044 amendment)
 
 - **Counter app credit notes are posted as printed**, by the device, with their cashier. Stock comes back at the sale's own cost. The server works each note out again from its bill's own tax and earlier notes; beyond the company's tolerance the note still posts, flagged "Figures differ from the server's", and its page shows both sets of figures.

@@ -60,6 +60,7 @@ const heldBill = {
     date: '2026-12-22',
     reason: 'figures_inconsistent',
     detail: 'The lines and round-off come to ₹100.00, but the bill’s total is ₹99.00.',
+    accept_refusal: null as string | null,
     held_at: null,
     can_decide: true,
 };
@@ -158,9 +159,16 @@ describe('devices/index', () => {
     });
 
     it('offers only rejection for a bill in the old format', () => {
-        renderPage({ heldBills: [{ ...heldBill, reason: 'old_format' }] });
+        const refusal =
+            'This bill was sent before the bill format was fixed: it has no lines to post. Reject it, with the reason.';
+        renderPage({
+            heldBills: [
+                { ...heldBill, reason: 'old_format', accept_refusal: refusal },
+            ],
+        });
 
         expect(screen.getByText('Sent in an old format')).toBeTruthy();
+        expect(screen.getByText(refusal)).toBeTruthy();
         expect(
             screen.queryByRole('button', { name: /Accept and post/ }),
         ).toBeNull();
@@ -190,6 +198,8 @@ describe('devices/index', () => {
                     number: 'T1/R2627/0002',
                     exchange: true,
                     reason: 'bill_rejected',
+                    accept_refusal:
+                        'Its bill was rejected, so this credit note can only be rejected too. Reject it, with the reason.',
                 },
             ],
         });
@@ -206,6 +216,85 @@ describe('devices/index', () => {
                 name: 'Reject credit note T1/R2627/0002',
             }),
         ).toBeTruthy();
+    });
+
+    it('says why a note returning more than is left can only be rejected (S7b-2)', () => {
+        const refusal =
+            'Accepting can’t post it: the bill’s credit notes in the books already return what is left of it. Reject it, with the reason.';
+        renderPage({
+            heldBills: [
+                {
+                    ...heldBill,
+                    kind: 'credit_note',
+                    number: 'T1/R2627/0003',
+                    reason: 'return_exceeds_sale',
+                    detail: 'Line 1 returns 1 pc of “Neem soap”, but none of it is left on the bill.',
+                    accept_refusal: refusal,
+                },
+            ],
+        });
+
+        expect(screen.getByText('Returns more than is left')).toBeTruthy();
+        expect(screen.getByText(refusal)).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: /Accept and post/ }),
+        ).toBeNull();
+        expect(
+            screen.getByRole('button', {
+                name: 'Reject credit note T1/R2627/0003',
+            }),
+        ).toBeTruthy();
+    });
+
+    it('offers to accept a note whose bill is in the books now (S7b-2)', () => {
+        renderPage({
+            heldBills: [
+                {
+                    ...heldBill,
+                    kind: 'credit_note',
+                    number: 'T1/R2627/0004',
+                    reason: 'bill_posted',
+                    detail: 'Its bill T1/2627/0009 is in the books now. Accept this credit note to post it.',
+                },
+            ],
+        });
+
+        expect(screen.getByText('Its bill is in the books now')).toBeTruthy();
+        expect(
+            screen.getByRole('button', {
+                name: 'Accept and post credit note T1/R2627/0004',
+            }),
+        ).toBeTruthy();
+    });
+
+    it('keeps counting what a revoked device sent, under Revoked and rejected (S7b-2)', () => {
+        renderPage({
+            devices: [
+                {
+                    ...tillPc,
+                    status: 'revoked' as const,
+                    reason: 'PC replaced',
+                    sync: {
+                        ...tillPc.sync,
+                        posted: 10,
+                        bills_held: 0,
+                        held: 1,
+                    },
+                },
+            ],
+        });
+
+        const section = within(
+            screen
+                .getByRole('heading', { name: 'Revoked and rejected' })
+                .closest('section') as HTMLElement,
+        );
+        expect(section.getByText('Bills posted').nextSibling?.textContent).toBe(
+            '10 (2 with figures that differ from the server’s)',
+        );
+        expect(
+            section.getByText('Held for review').nextSibling?.textContent,
+        ).toBe('1');
     });
 
     it('waits for an Admin where the user may not decide', () => {

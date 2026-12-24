@@ -923,12 +923,18 @@ final readonly class DeviceBillPoster implements BillPoster
 
             if ($milli > $left) {
                 $unit = Unit::query()->find($sold->unit_id);
-                $beyond[] = (string) __('Line :line returns :asked of “:item”, but only :left is left of it on the bill.', [
+                $left = max($left, 0);
+                $words = [
                     'line' => $line->lineNo,
                     'item' => $sold->item_name,
                     'asked' => $unit === null ? $line->quantity : Quantity::shown($milli, $unit->system_key, $unit->symbol),
-                    'left' => $unit === null ? Quantity::fromMilli(max($left, 0)) : Quantity::shown(max($left, 0), $unit->system_key, $unit->symbol),
-                ]);
+                    'left' => $unit === null ? Quantity::fromMilli($left) : Quantity::shown($left, $unit->system_key, $unit->symbol),
+                ];
+                $beyond[] = (string) match (true) {
+                    $left === 0 => __('Line :line returns :asked of “:item”, but none of it is left on the bill.', $words),
+                    $left <= 1000 => __('Line :line returns :asked of “:item”, but only :left is left on the bill.', $words),
+                    default => __('Line :line returns :asked of “:item”, but only :left are left on the bill.', $words),
+                };
             }
 
             $asked[] = [$sold, $milli];
