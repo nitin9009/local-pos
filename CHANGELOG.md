@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from #148's staging test)
+
+- **"Posted after the close" listed a counter app's own bills and pay-outs** from the close's push, compared with the device's close time, and showed a sale at its voucher's total (with the cost of goods), ₹250 for a ₹140 bill. A counter app's shift now counts from the server's settlement, so only what posted later appears (a held pay-out an Admin decided, say), and each line shows its document's own amount.
+- **A counter app's vouchers said "Posted by the system".** The voucher page now names the device, its counter and the cashier: "Staging test device 2 (counter …), cashier …". This holds for vouchers already posted too.
+- **"Total by reason" says what it lists**: "Total by reason, only where a reason has more than one move", as decided in #135.
+
 ### Added (pay-outs from the counter app, S7b-3b, ADR 0044 amendment)
 
 - **A counter app's pay-outs and pay-ins post**: petty expenses, the owner's cash out and the owner's cash in, by the device, in the `CP` and `CR` series, dated the day the counter recorded them. Nothing is refused. A cashier without the right to pay it is flagged "Recorded without the right to".

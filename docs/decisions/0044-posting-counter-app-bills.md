@@ -453,6 +453,11 @@ The X and Z reports add "By cashier". For each person who billed or moved cash i
 
 It is one fixed query over the shift's documents. A move's line on the report shows whether it is held and what its voucher is flagged.
 
+### C7. After the close, and who posted (#148's staging test)
+
+- **"Posted after the close"** on a counter app's shift lists the vouchers written after the server settled it, not after the device's close time. The close's time is the device's clock, and its bills, notes and pay-outs reach the server after it, in the same push. The settlement waits for every bill and note, so what it lists is a held pay-out an Admin decided later, or a correction. Until the shift is settled the list is empty. A web shift still counts from its close. Each line shows its document's own amount (a bill's total, a note's total, a move's amount), not the voucher's total, which counts the cost of goods too.
+- **The voucher page names a counter app's posting** "*device* (counter *counter*), cashier *cashier*". It reads them from the voucher's source: a bill's or note's `device_id` and `cashier_id`, a pay-out's shift device and who recorded it (a reversal's: who recorded the correction), a difference's shift device and its closer. No column is added, so vouchers posted before this read the same way. "The system" is left for postings with no user and no device.
+
 ### Consequences of the amendment
 
 - Every pay-out a counter prints reaches the books. A cashier without the right, or an account no longer allowed, is visible to the Admin, never a refusal.

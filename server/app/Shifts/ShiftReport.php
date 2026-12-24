@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Models\Voucher;
 use App\Settings\Settings;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Eloquent\Collection;
 use LogicException;
@@ -66,7 +67,11 @@ final readonly class ShiftReport
             ->selectRaw('count(*) AS bills, coalesce(sum(total_paise), 0) AS total, coalesce(sum(line_count), 0) AS lines, coalesce(max(line_count), 0) AS most')
             ->toBase()->first();
         $extra = $this->documentExtras($shift);
-        $after = $close === null ? [] : $this->postedAfter($shift, $close->voucher_id ?? $settlement?->voucher_id, $close, $approval);
+        // After the close as the server knows it: a web close's own time, a
+        // device shift's settlement (its bills and notes have posted by then;
+        // the close's time is the device's clock).
+        $cutoff = $device ? $settlement?->settled_at : $close?->closed_at;
+        $after = $cutoff === null ? [] : $this->postedAfter($shift, $close->voucher_id ?? $settlement?->voucher_id, $cutoff, $approval);
 
         $userIds = array_values(array_unique(array_filter([
             $shift->opened_by,
@@ -307,17 +312,24 @@ final readonly class ShiftReport
     }
 
     /**
-     * Vouchers of the shift's documents and moves written after its close,
+     * Vouchers of the shift's documents and moves written after $cutoff,
      * other than the difference (the close's or the approval's, shown with
-     * them): a device's bill posted late (S7b), say. One query.
+     * them): a held pay-out an Admin decided (S7b-3b), say. Each at its
+     * document's own amount (a sale's total, not its voucher's, which counts
+     * the cost of goods too). One query.
      *
      * @return list<array{number: string, kind: string, posting_date: string, amount_paise: int}>
      */
-    private function postedAfter(CounterShift $shift, ?string $closeVoucherId, ShiftClose $close, ?ShiftApproval $approval): array
+    private function postedAfter(CounterShift $shift, ?string $closeVoucherId, CarbonInterface $cutoff, ?ShiftApproval $approval): array
     {
         $rows = $this->db->connection()->select(<<<'SQL'
             SELECT v.number, v.kind, v.posting_date,
-                   (SELECT coalesce(sum(l.debit_paise), 0) FROM public.voucher_lines l WHERE l.tenant_id = v.tenant_id AND l.voucher_id = v.id) AS amount
+                   CASE v.source_type
+                       WHEN 'sales_invoice' THEN (SELECT i.total_paise FROM public.sales_invoices i WHERE i.id = v.source_id)
+                       WHEN 'sales_credit_note' THEN (SELECT n.total_paise FROM public.sales_credit_notes n WHERE n.id = v.source_id)
+                       WHEN 'shift_cash_move' THEN (SELECT m.amount_paise FROM public.shift_cash_moves m WHERE m.id = v.source_id)
+                       ELSE v.total_paise
+                   END AS amount
             FROM public.vouchers v
             WHERE v.company_id = :company
               AND v.created_at > :closed
@@ -332,7 +344,7 @@ final readonly class ShiftReport
             ORDER BY v.created_at, v.id
             SQL, [
             'company' => $shift->company_id,
-            'closed' => $close->closed_at->toIso8601String(),
+            'closed' => $cutoff->toIso8601String(),
             'own' => $closeVoucherId,
             'approved' => $approval?->voucher_id,
             'bills' => $shift->id,

@@ -798,7 +798,7 @@ describe('pay-outs and reports (S5-2)', () => {
                 'Petty expense: Printing and stationery',
             ),
         ).toHaveLength(1);
-        expect(within(shown).queryByText('Total by reason')).toBeNull();
+        expect(within(shown).queryByText(/^Total by reason/)).toBeNull();
         expect(await violations()).toEqual([]);
 
         fireEvent.click(screen.getByRole('button', { name: 'Print' }));
@@ -863,7 +863,11 @@ describe('pay-outs and reports (S5-2)', () => {
         await settle();
 
         const shown = screen.getByRole('article', { name: 'X report' });
-        expect(within(shown).getByText('Total by reason')).toBeTruthy();
+        expect(
+            within(shown).getByText(
+                'Total by reason, only where a reason has more than one move',
+            ),
+        ).toBeTruthy();
         // Two petty expenses: listed twice, and totalled once at −₹150.
         expect(
             within(shown).getAllByText(

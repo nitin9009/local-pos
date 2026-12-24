@@ -550,7 +550,9 @@ function ShiftReportBody({
                     </ul>
                     {standing.length > 0 && (
                         <h4 className="mt-1 border-t border-dashed border-foreground pt-1 font-semibold">
-                            {t('Total by reason')}
+                            {t(
+                                'Total by reason, only where a reason has more than one move',
+                            )}
                         </h4>
                     )}
                     {standing.length > 0 && (

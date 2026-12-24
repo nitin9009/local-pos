@@ -16,6 +16,7 @@ use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Company;
 use App\Models\Counter;
+use App\Models\Device;
 use App\Models\GstState;
 use App\Models\Party;
 use App\Models\SalesCreditNote;
@@ -39,6 +40,7 @@ use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -110,6 +112,8 @@ final class VouchersController extends Controller
                 'narration' => $voucher->narration,
                 'total_paise' => $voucher->total_paise,
                 'posted_by' => $voucher->poster?->name,
+                // A counter app's posting (S7b): its device, counter and cashier.
+                'posted_by_device' => $voucher->posted_by === null ? self::postedByDevice($voucher) : null,
                 'posted_at' => $voucher->posted_at->toIso8601String(),
                 'reverses' => $voucher->reverses === null ? null : ['id' => $voucher->reverses->id, 'number' => $voucher->reverses->number],
                 'reversal' => $voucher->reversal === null ? null : ['id' => $voucher->reversal->id, 'number' => $voucher->reversal->number],
@@ -443,6 +447,60 @@ final class VouchersController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => $done]);
 
         return to_route('vouchers.show', $voucher);
+    }
+
+    /**
+     * The device that posted a voucher nobody signed in posted, with its
+     * counter and the cashier recorded on the document: a bill's or note's
+     * cashier, a pay-out's (a reversal's: the correction's), a close's
+     * closer. Null for the system's own postings. Three queries at most.
+     *
+     * @return array{device: string, counter: string, cashier: string|null}|null
+     */
+    private static function postedByDevice(Voucher $voucher): ?array
+    {
+        [$deviceId, $cashierId] = match ($voucher->source_type) {
+            'sales_invoice', 'sales_credit_note' => (function () use ($voucher): array {
+                $document = ($voucher->source_type === 'sales_invoice' ? SalesInvoice::query() : SalesCreditNote::query())
+                    ->find($voucher->source_id, ['id', 'device_id', 'cashier_id']);
+
+                return [$document?->device_id, $document?->cashier_id];
+            })(),
+            'shift_cash_move' => (function () use ($voucher): array {
+                $row = DB::table('shift_cash_moves AS m')
+                    ->join('counter_shifts AS s', 's.id', '=', 'm.shift_id')
+                    ->leftJoin('shift_cash_moves AS fix', 'fix.corrects_id', '=', 'm.id')
+                    ->where('m.id', $voucher->source_id)
+                    ->first(['s.device_id', 'm.created_by', 'fix.created_by AS corrected_by']);
+
+                return [$row->device_id ?? null, $voucher->reverses_voucher_id !== null ? ($row->corrected_by ?? $row->created_by ?? null) : ($row->created_by ?? null)];
+            })(),
+            'counter_shift' => (function () use ($voucher): array {
+                $row = DB::table('counter_shifts AS s')
+                    ->leftJoin('shift_closes AS c', 'c.shift_id', '=', 's.id')
+                    ->where('s.id', $voucher->source_id)
+                    ->first(['s.device_id', 'c.closed_by']);
+
+                return [$row->device_id ?? null, $row->closed_by ?? null];
+            })(),
+            default => [null, null],
+        };
+
+        if (! is_string($deviceId)) {
+            return null;
+        }
+
+        $device = Device::query()->with('counter:id,name')->find($deviceId, ['id', 'name', 'counter_id']);
+
+        if ($device === null) {
+            return null;
+        }
+
+        return [
+            'device' => $device->name,
+            'counter' => $device->counter === null ? '' : $device->counter->name,
+            'cashier' => is_string($cashierId) ? User::query()->whereKey($cashierId)->value('name') : null,
+        ];
     }
 
     /**

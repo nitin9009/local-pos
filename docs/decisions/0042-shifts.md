@@ -180,7 +180,7 @@ Code and this record cite the Income-tax Act, 1961. The Income-tax Act, 2025 rep
   - every cash move with its note, account, voucher and who recorded it, and the standing moves by reason;
   - expected, counted and the difference by mode;
   - the approval ("Approved by the person who closed it" when self-approved) and the difference's voucher;
-  - "Posted after the close": vouchers of the shift's documents and moves written after it closed, other than the difference.
+  - "Posted after the close": vouchers of the shift's documents and moves written after it closed, other than the difference, each at its document's own amount (a bill's total, a move's amount). A counter app's shift counts from its settlement, not the device's close time (ADR 0044, amendment of 24 Dec 2026, C7).
   - Never a customer or a bill's lines.
 - **The X report** is the same without counted, difference or approval, marked "Shift still open". It needs `shifts.approve` at the counter while blind counting is on. With blind counting off, the holder with `shifts.own` may print it too.
 - **The Z report** is for whoever opened, took over or closed the shift, and for approvers.
@@ -203,7 +203,7 @@ Code and this record cite the Income-tax Act, 1961. The Income-tax Act, 2025 rep
 ### 18. Fixes from S5-2's staging test (2026-12-23)
 
 - **Cash at ₹2,00,000 or more.** When the bill, or the exchange balance the customer pays, is ₹2,00,000 or more, the payment panel opens with no mode chosen, not Cash. Saving without a mode asks "Choose how the customer pays." Choosing Cash, or typing a cash amount in a split that reaches the limit, shows the refusal at once and announces it (`role="alert"`). The save still refuses it (`CashReceiptLimit`).
-- **"Total by reason".** The X and Z reports total a reason only when more than one listed move has it, under the heading "Total by reason". One pay-out with its own total had looked listed twice.
+- **"Total by reason".** The X and Z reports total a reason only when more than one listed move has it, under the heading "Total by reason". One pay-out with its own total had looked listed twice. Since 24 Dec 2026 the heading says so: "Total by reason, only where a reason has more than one move" (#148's staging test).
 - **Accounts never paid in cash.** The petty expense picker and its save refuse Depreciation and Discount given (`PettyExpenseAccounts::NEVER_CASH`), as well as every account the software posts to itself (`ChartOfAccounts::REQUIRED`), through `PettyExpenseAccounts::notPaidInCash()`. A test derives the offered accounts from the chart, so a new built-in expense account is either offered or listed there deliberately. Accounts already chosen that are now refused simply stop being offered at the counter, like an archived one.
 ### Consequences of the amendment
 
