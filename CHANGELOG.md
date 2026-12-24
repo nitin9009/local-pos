@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from #141's staging test)
+
+- **Staging test device:** the new scenario `over-return` sends a credit note returning more than is left of any bill (`--var bill=<number>`), as a counter that missed an earlier return would. The server holds it as "Returns more than is left", with Reject only. Running `returns` a second time sends nothing, because its first notes are refused on the device. The runbook now says so.
+- Accepting or rejecting a held credit note on the Devices page now names it: "Credit note accepted and posted." and "Credit note rejected. The reason is in the audit log.", instead of "Bill …".
+
 ### Fixed (from S7b-2's staging test)
 
 - **A held credit note now shows what became of its bill.** It was held because its bill was held. If that bill has since been rejected, the Devices page says so and offers only Reject. If the bill has since been posted, the page says "Its bill is in the books now" and offers Accept. The note's hold is still kept as it was held: the page works out the change when it loads, with two more queries however many bills are held.
