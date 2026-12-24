@@ -231,6 +231,18 @@ function ShiftReportBody({
                 {!report.final && (
                     <p className="font-semibold">{t('Shift still open')}</p>
                 )}
+                {report.device?.provisional && (
+                    <p className="font-semibold">
+                        {report.device.waiting_bills > 0
+                            ? tc(
+                                  'Provisional: waiting for :count bill or note from the counter|Provisional: waiting for :count bills or notes from the counter',
+                                  report.device.waiting_bills,
+                              )
+                            : t(
+                                  'Provisional: the difference hasn’t posted yet',
+                              )}
+                    </p>
+                )}
                 <p className="font-semibold">{report.company.name}</p>
                 {report.company.gstin !== null && (
                     <p>{t('GSTIN: :gstin', { gstin: report.company.gstin })}</p>
@@ -516,6 +528,24 @@ function ShiftReportBody({
                         </tr>
                     </tbody>
                 </table>
+                {report.device?.server_expected && (
+                    <p>
+                        {t(
+                            'The server expected cash :cash, UPI :upi and card :card, from the bills in its books: not what the counter expected.',
+                            {
+                                cash: rupees(
+                                    report.device.server_expected.cash_paise,
+                                ),
+                                upi: rupees(
+                                    report.device.server_expected.upi_paise,
+                                ),
+                                card: rupees(
+                                    report.device.server_expected.card_paise,
+                                ),
+                            },
+                        )}
+                    </p>
+                )}
                 {count !== null && (
                     <dl className="space-y-0.5">
                         <Row

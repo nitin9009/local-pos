@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Models\DeviceBill;
 use App\Models\Tenant;
+use App\Shifts\DeviceShiftSettling;
 use App\Sync\Push\BillPoster;
 use App\Sync\Push\BillPosting;
 use App\Tenancy\TenantContext;
@@ -29,19 +30,20 @@ final class SyncPostWaitingCommand extends Command
 
     private const CHUNK = 100;
 
-    public function handle(TenantContext $tenants, BillPoster $poster, DatabaseManager $db): int
+    public function handle(TenantContext $tenants, BillPoster $poster, DatabaseManager $db, DeviceShiftSettling $settling): int
     {
         $id = $this->argument('tenant');
         $query = Tenant::query()->where('status', Tenant::STATUS_ACTIVE)->orderBy('id');
         $found = (is_string($id) ? $query->whereKey($id) : $query)->get()->all();
         $counts = [BillPosting::WAITING => 0, BillPosting::POSTED => 0, BillPosting::HELD => 0];
+        $settled = 0;
 
         foreach ($found as $tenant) {
             if (! $tenant instanceof Tenant) {
                 continue;
             }
 
-            $tenants->run($tenant, function () use ($poster, $db, &$counts): void {
+            $tenants->run($tenant, function () use ($poster, $db, $settling, &$counts, &$settled): void {
                 $after = '';
 
                 do {
@@ -54,10 +56,14 @@ final class SyncPostWaitingCommand extends Command
                         $after = $bill->id;
                     }
                 } while ($bills->count() === self::CHUNK);
+
+                // Device shift closes whose bills are all posted or decided now (S7b-3a).
+                $settled += $settling->settleReady();
             });
         }
 
         $this->info(sprintf('Posted %d, held %d, still waiting %d.', $counts[BillPosting::POSTED], $counts[BillPosting::HELD], $counts[BillPosting::WAITING]));
+        $this->info(sprintf('Shift closes settled: %d.', $settled));
 
         return self::SUCCESS;
     }

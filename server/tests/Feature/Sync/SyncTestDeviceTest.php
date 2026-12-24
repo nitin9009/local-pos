@@ -7,10 +7,13 @@ use App\Console\Commands\SyncTestDeviceCommand;
 use App\Devices\CounterService;
 use App\Devices\DeviceEnrolments;
 use App\Items\ItemService;
+use App\Models\CounterShift;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
+use App\Models\DeviceShiftSettlement;
 use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
+use App\Models\ShiftCount;
 use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
@@ -222,5 +225,38 @@ it('pushes credit notes against the bills a scenario built, in this run or an ea
         expect($note->total_paise)->toBe(14_000)
             ->and($note->gst_reduced)->toBeFalse()
             ->and(SalesInvoice::query()->whereKey($note->invoice_id)->value('total_paise'))->toBe(14_000);
+    });
+});
+
+it('pushes a shift: its open, cash moves, cleared bill and close, with the bills of the shift (S7b-3a)', function () {
+    $device = stdEnrolled($this);
+
+    // ₹2,000 float, the shirt (₹799) in cash, the dal (₹280) by UPI, ₹500 to the safe: ₹2,299 expected, ₹2,289 counted.
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'shift', '--cashier' => $this->owner->email])
+        ->expectsOutput('Shift open (float ₹2,000.00): stored')
+        ->expectsOutput('Cash move safe_drop ₹500.00: stored')
+        ->expectsOutput('Cleared bill (2 lines, ₹150.00): stored')
+        ->expectsOutput('Shift close (counted ₹2,289.00, the device expected ₹2,299.00): stored, settled; waits for approval')
+        ->assertSuccessful();
+
+    app(TenantContext::class)->run($this->tenant, function () {
+        $shift = CounterShift::query()->sole();
+
+        expect(SalesInvoice::query()->where('shift_id', $shift->id)->count())->toBe(2)
+            ->and(ShiftCount::query()->sole()->only(['cash_paise', 'expected_cash_paise', 'upi_paise', 'difference_paise']))
+            ->toBe(['cash_paise' => 228_900, 'expected_cash_paise' => 229_900, 'upi_paise' => 28_000, 'difference_paise' => -1_000])
+            ->and(DeviceShiftSettlement::query()->sole()->expected_differs)->toBeFalse();
+    });
+
+    // A shift whose bill is held waits for the Admin's decision.
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'shift-waiting', '--cashier' => $this->owner->email])
+        ->expectsOutput('Shift close (counted ₹1,141.00, the device expected ₹1,141.00): stored, waiting for 1 bill or note')
+        ->assertSuccessful();
+
+    app(TenantContext::class)->run($this->tenant, function () {
+        app(DeviceBillHolds::class)->reject($this->owner, DeviceBillHold::query()->sole(), 'Printed total is wrong.');
+
+        expect(DeviceShiftSettlement::query()->count())->toBe(2)
+            ->and(DeviceShiftSettlement::query()->where('expected_differs', true)->sole()->server_expected_cash_paise)->toBe(100_000);
     });
 });

@@ -1,0 +1,13 @@
+{
+    "description": "A shift whose close waits (S7b-3a): opened with a ₹1,000 float, a cash bill whose total is ₹1 more than its lines (held), and a close counted exactly. Needs --cashier. The close waits for 1 bill; an Admin's decision on the bill settles it.",
+    "entries": [
+        { "kind": "shift_open", "float_paise": 100000 },
+        {
+            "kind": "bill",
+            "lines": [{ "item": "QA Import Toor dal", "quantity": "1" }],
+            "total_adjust_paise": 100,
+            "payments": [{ "mode": "cash" }]
+        },
+        { "kind": "shift_close" }
+    ]
+}

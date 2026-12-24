@@ -33,6 +33,8 @@ final readonly class BillData
         public ?self $exchange = null,
         /** The new bill's document type: sales_invoice or bill_of_supply. */
         public ?string $exchangeType = null,
+        /** The shift it was printed in, as the device sent it (S7b-3a); a malformed one is left out, never refused. */
+        public ?string $shiftId = null,
     ) {}
 
     /**
@@ -86,6 +88,11 @@ final readonly class BillData
             }
         }
 
-        return new self(strtolower($id), $number, $prefix, $running, $parsed, $invoiceId === null ? null : strtolower($invoiceId), $exchange, $exchangeType);
+        $shiftId = $data['shift_id'] ?? null;
+
+        return new self(
+            strtolower($id), $number, $prefix, $running, $parsed, $invoiceId === null ? null : strtolower($invoiceId), $exchange, $exchangeType,
+            is_string($shiftId) && Str::isUuid($shiftId) ? strtolower($shiftId) : null,
+        );
     }
 }

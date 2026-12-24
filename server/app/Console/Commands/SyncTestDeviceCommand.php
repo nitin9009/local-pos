@@ -7,11 +7,16 @@ namespace App\Console\Commands;
 use App\Devices\DeviceTokens;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
+use App\Models\DeviceShiftSettlement;
 use App\Models\Membership;
 use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
+use App\Models\ShiftClose;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Models\Voucher;
+use App\Shifts\DeviceShiftSettling;
+use App\Sync\Push\DeviceShiftEntries;
 use App\Sync\Push\EntryOutcome;
 use App\Sync\Push\PushBatch;
 use App\Sync\Push\PushEntry;
@@ -117,6 +122,7 @@ final class SyncTestDeviceCommand extends Command
             'running' => [],
             'customers' => [],
             'bills' => [],
+            'shift' => null,
             'held_back' => [],
             'last_batch' => null,
         ]);
@@ -165,11 +171,12 @@ final class SyncTestDeviceCommand extends Command
         $running = $state['running'];
         $customers = $state['customers'];
         $bills = $state['bills'];
-        $built = $tenants->run($tenant, function () use ($deviceId, $scenarios, $scenario, &$running, &$customers, &$bills): array {
+        $shift = $state['shift'];
+        $built = $tenants->run($tenant, function () use ($deviceId, $scenarios, $scenario, &$running, &$customers, &$bills, &$shift): array {
             $device = Device::query()->with('counter.branch.company')->findOrFail($deviceId);
             $counter = $device->counter ?? throw new InvalidArgumentException('The test device has no counter.');
 
-            return $scenarios->entries($counter, $scenario, $running, $customers, $this->cashier(), $bills);
+            return $scenarios->entries($counter, $scenario, $running, $customers, $this->cashier(), $bills, $shift);
         });
 
         // Held-back entries (a jump in the sequence) go first when asked for.
@@ -188,7 +195,7 @@ final class SyncTestDeviceCommand extends Command
             }
         }
 
-        $state = [...$state, 'seq' => $seq, 'running' => $running, 'customers' => $customers, 'bills' => $bills, 'held_back' => $heldBack];
+        $state = [...$state, 'seq' => $seq, 'running' => $running, 'customers' => $customers, 'bills' => $bills, 'shift' => $shift, 'held_back' => $heldBack];
 
         if ($entries === []) {
             $this->warn('Nothing to send: every entry is held back.');
@@ -344,12 +351,18 @@ final class SyncTestDeviceCommand extends Command
             foreach ($entries as $entry) {
                 $kind = (string) ($entry['kind'] ?? '');
                 $data = is_array($entry['data'] ?? null) ? $entry['data'] : [];
+                $result = $results->get($entry['id'] ?? null);
+
+                if (in_array($kind, DeviceShiftEntries::KINDS, true)) {
+                    $lines[] = $this->shiftLine($kind, $data, is_array($result) ? $result : []);
+
+                    continue;
+                }
 
                 if (! in_array($kind, PushEntry::BILLS, true) || ! isset($data['id'], $data['number'])) {
                     continue;
                 }
 
-                $result = $results->get($entry['id'] ?? null);
                 $name = match ($kind) {
                     PushEntry::CREDIT_NOTE => 'Credit note',
                     PushEntry::BILL_OF_SUPPLY => 'Bill of supply',
@@ -363,6 +376,54 @@ final class SyncTestDeviceCommand extends Command
 
             return $lines;
         });
+    }
+
+    /**
+     * A shift entry and what became of it: "Shift close (counted ₹3,620.00,
+     * the device expected ₹3,630.00): stored, settled; the difference posted
+     * as CD/2627/0001".
+     *
+     * @param  array<array-key, mixed>  $data
+     * @param  array<array-key, mixed>  $result
+     */
+    private function shiftLine(string $kind, array $data, array $result): string
+    {
+        $rupees = fn (mixed $paise): string => '₹'.number_format((is_int($paise) ? $paise : 0) / 100, 2);
+        $name = match ($kind) {
+            PushEntry::SHIFT_OPEN => sprintf('Shift open (float %s)', $rupees($data['float_paise'] ?? 0)),
+            PushEntry::SHIFT_HANDOVER => 'Shift handover',
+            PushEntry::CASH_MOVE => sprintf('Cash move %s %s', (string) ($data['reason'] ?? ''), $rupees($data['amount_paise'] ?? 0)),
+            PushEntry::BILL_CLEARED => sprintf('Cleared bill (%d lines, %s)', (int) ($data['line_count'] ?? 0), $rupees($data['total_paise'] ?? 0)),
+            default => sprintf('Shift close (counted %s, the device expected %s)', $rupees($data['cash_paise'] ?? 0), $rupees($data['expected_cash_paise'] ?? 0)),
+        };
+
+        if (($result['result'] ?? null) === EntryOutcome::HELD) {
+            return sprintf('%s: held for review (%s)', $name, (string) ($result['reason'] ?? ''));
+        }
+
+        if ($kind !== PushEntry::SHIFT_CLOSE) {
+            return "{$name}: stored";
+        }
+
+        $shiftId = (string) ($data['shift_id'] ?? '');
+        $settlement = DeviceShiftSettlement::query()->where('shift_id', $shiftId)->first();
+
+        if ($settlement === null) {
+            $waiting = app(DeviceShiftSettling::class)->waiting([$shiftId])[$shiftId] ?? 0;
+
+            return $waiting > 0
+                ? sprintf('%s: stored, waiting for %d %s', $name, $waiting, $waiting === 1 ? 'bill or note' : 'bills or notes')
+                : "{$name}: stored, not settled (is its close day's financial year open?)";
+        }
+
+        $voucher = $settlement->voucher_id !== null ? Voucher::query()->whereKey($settlement->voucher_id)->value('number') : null;
+        $differs = $settlement->expected_differs ? '; the server expected other figures' : '';
+
+        return match (true) {
+            is_string($voucher) => sprintf('%s: stored, settled; the difference posted as %s%s', $name, $voucher, $differs),
+            ShiftClose::query()->where('shift_id', $shiftId)->value('needs_approval') === true => sprintf('%s: stored, settled; waits for approval%s', $name, $differs),
+            default => sprintf('%s: stored, settled; nothing to post%s', $name, $differs),
+        };
     }
 
     /**
@@ -412,7 +473,7 @@ final class SyncTestDeviceCommand extends Command
     }
 
     /**
-     * @return array{0: TestDeviceKey, 1: array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, bills: array<string, string>, held_back: list<array<string, mixed>>, last_batch: string|null}}
+     * @return array{0: TestDeviceKey, 1: array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, bills: array<string, string>, shift: array{id: string, cashier: string, cash: int, upi: int, card: int, credit: int, moves: array<string, array{id: string, signed: int}>}|null, held_back: list<array<string, mixed>>, last_batch: string|null}}
      */
     private function load(string $deviceId): array
     {
@@ -431,7 +492,7 @@ final class SyncTestDeviceCommand extends Command
      * The saved state, checked field by field.
      *
      * @param  array<array-key, mixed>  $saved
-     * @return array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, bills: array<string, string>, held_back: list<array<string, mixed>>, last_batch: string|null}
+     * @return array{tenant_id: string, device_id: string, seq: int, running: array<string, int>, customers: array<string, array{id: string, gstin: string|null, state_code: string|null}>, bills: array<string, string>, shift: array{id: string, cashier: string, cash: int, upi: int, card: int, credit: int, moves: array<string, array{id: string, signed: int}>}|null, held_back: list<array<string, mixed>>, last_batch: string|null}
      */
     private static function state(array $saved): array
     {
@@ -478,8 +539,41 @@ final class SyncTestDeviceCommand extends Command
             'running' => $running,
             'customers' => $customers,
             'bills' => $bills,
+            'shift' => self::shift($saved['shift'] ?? null),
             'held_back' => $heldBack,
             'last_batch' => is_string($saved['last_batch'] ?? null) ? $saved['last_batch'] : null,
+        ];
+    }
+
+    /**
+     * The device's open shift as saved (S7b-3a), or none.
+     *
+     * @return array{id: string, cashier: string, cash: int, upi: int, card: int, credit: int, moves: array<string, array{id: string, signed: int}>}|null
+     */
+    private static function shift(mixed $saved): ?array
+    {
+        if (! is_array($saved) || ! is_string($saved['id'] ?? null) || ! is_string($saved['cashier'] ?? null)) {
+            return null;
+        }
+
+        $moves = [];
+
+        foreach (is_array($saved['moves'] ?? null) ? $saved['moves'] : [] as $ref => $move) {
+            if (is_array($move) && is_string($move['id'] ?? null) && is_int($move['signed'] ?? null)) {
+                $moves[(string) $ref] = ['id' => $move['id'], 'signed' => $move['signed']];
+            }
+        }
+
+        $figure = fn (string $key): int => is_int($saved[$key] ?? null) ? $saved[$key] : 0;
+
+        return [
+            'id' => $saved['id'],
+            'cashier' => $saved['cashier'],
+            'cash' => $figure('cash'),
+            'upi' => $figure('upi'),
+            'card' => $figure('card'),
+            'credit' => $figure('credit'),
+            'moves' => $moves,
         ];
     }
 

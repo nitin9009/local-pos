@@ -15,6 +15,7 @@ use App\Models\SyncEntry;
 use App\Models\SyncHeldEntry;
 use App\Models\Tenant;
 use App\Notices\Notices;
+use App\Shifts\DeviceShiftSettling;
 use App\Tenancy\TenantContext;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -62,6 +63,8 @@ final readonly class SyncPush
         private ReceivedBills $bills,
         private PinEvents $pins,
         private CounterCustomers $customers,
+        private DeviceShiftEntries $shifts,
+        private DeviceShiftSettling $settling,
         private AuditLogger $audit,
         private Notices $notices,
         private AcceptedThrough $accepted,
@@ -229,6 +232,8 @@ final readonly class SyncPush
         }
 
         ksort($results);
+        // A close, or the last bill of a closed shift, may have arrived (S7b-3a).
+        $this->settling->settleReady($device->id);
 
         return [
             'accepted_through' => $this->accepted->settle($device),
@@ -314,6 +319,7 @@ final readonly class SyncPush
             PushEntry::SALES_INVOICE, PushEntry::BILL_OF_SUPPLY, PushEntry::CREDIT_NOTE => $this->bills->receive($device, $entry, $pushed),
             PushEntry::PIN_EVENT => $this->pins->record($device, $entry, $pushed, $memberships, $receivedAt),
             PushEntry::CUSTOMER => $this->customers->apply($device, $entry, $pushed),
+            PushEntry::SHIFT_OPEN, PushEntry::SHIFT_HANDOVER, PushEntry::CASH_MOVE, PushEntry::BILL_CLEARED, PushEntry::SHIFT_CLOSE => $this->shifts->apply($device, $entry, $pushed),
             default => EntryOutcome::held(SyncHeldEntry::UNKNOWN_KIND, (string) __('The server doesn’t know entries of kind “:kind” yet.', ['kind' => $pushed->kind])),
         };
 

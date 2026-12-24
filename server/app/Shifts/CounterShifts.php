@@ -13,6 +13,7 @@ use App\Models\Branch;
 use App\Models\ClearedBill;
 use App\Models\Counter;
 use App\Models\CounterShift;
+use App\Models\DeviceShiftSettlement;
 use App\Models\ShiftApproval;
 use App\Models\ShiftCashMove;
 use App\Models\ShiftClose;
@@ -85,6 +86,7 @@ final readonly class CounterShifts
         private AuditLogger $audit,
         private DatabaseManager $db,
         private PettyExpenseAccounts $expenseAccounts,
+        private DeviceShiftSettling $settling,
     ) {}
 
     /** Whether $user may open, take over, move cash in and close shifts at $counter. */
@@ -93,10 +95,13 @@ final readonly class CounterShifts
         return $this->webCounters->mayBill($user, $counter) && Gate::forUser($user)->allows(self::OWN, $counter);
     }
 
-    /** Whether $user may approve closes at $counter. */
+    /**
+     * Whether $user may approve closes at $counter: a web counter, or a
+     * device counter whose closes come from the counter app (S7b-3a).
+     */
     public function mayApprove(User $user, Counter $counter): bool
     {
-        return $counter->isWeb() && Gate::forUser($user)->allows(self::APPROVE, $counter);
+        return Gate::forUser($user)->allows(self::APPROVE, $counter);
     }
 
     /** Whether shifts.required is on at the counter. */
@@ -427,6 +432,15 @@ final readonly class CounterShifts
                 throw FieldErrors::of('shift_id', (string) __('This shift doesn’t wait for approval.'));
             }
 
+            // A device's close is approved once its bills and notes are settled (S7b-3a).
+            if ($shift->source === CounterShift::SOURCE_DEVICE && ! DeviceShiftSettlement::query()->where('shift_id', $shift->id)->exists()) {
+                $waiting = $this->settling->waiting([$shift->id])[$shift->id] ?? 0;
+
+                throw FieldErrors::of('shift_id', $waiting > 0
+                    ? trans_choice('This close waits for :count bill or note from the counter. Approve it once it has posted or been decided.|This close waits for :count bills or notes from the counter. Approve it once they have posted or been decided.', $waiting, ['count' => $waiting])
+                    : (string) __('This close can’t be approved yet: its figures haven’t settled. Check that the financial year of its close day is open.'));
+            }
+
             $done = ShiftApproval::query()->where('shift_id', $shift->id)->first();
 
             if ($done !== null) {
@@ -631,6 +645,7 @@ final readonly class CounterShifts
     {
         $counter = $shift->counter;
         $counter->loadMissing('branch.company');
+        self::refuseDeviceShift($shift);
 
         if (! array_key_exists($reason, ShiftCashReasons::POSTED)) {
             throw FieldErrors::of('reason', (string) __('Choose why the cash moves.'));
@@ -731,6 +746,7 @@ final readonly class CounterShifts
     public function undo(User $user, CounterShift $shift, string $id, string $moveId): ShiftCashMove
     {
         $counter = $shift->counter;
+        self::refuseDeviceShift($shift);
 
         return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $id, $moveId): ShiftCashMove {
             $this->lock($counter);
@@ -941,6 +957,19 @@ final readonly class CounterShifts
     private function lock(Counter $counter): void
     {
         $this->db->connection()->select('SELECT pg_catalog.pg_advisory_xact_lock(?, pg_catalog.hashtext(?))', [self::LOCK_CLASS, $counter->id]);
+    }
+
+    /**
+     * The counter app records its own drawer's moves (S7b-3a): one made here
+     * would be missing from what the device expects at its close.
+     *
+     * @throws FieldErrors with a translated reason
+     */
+    private static function refuseDeviceShift(CounterShift $shift): void
+    {
+        if ($shift->source === CounterShift::SOURCE_DEVICE) {
+            throw FieldErrors::of('shift_id', (string) __('The counter app records its own drawer’s cash moves: record this one on the counter.'));
+        }
     }
 
     /** The database's own check, now rather than at commit. */

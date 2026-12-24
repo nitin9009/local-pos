@@ -455,8 +455,10 @@ export type AwaitingClose = ShiftCountResult & {
     closed_at: string;
     closed_by: string;
     closed_by_me: boolean;
-    /** False for your own close while someone else may approve it. */
+    /** False for your own close while someone else may approve it, and for a counter app's close not settled yet. */
     may_approve: boolean;
+    /** A counter app's close: its bills and notes not yet posted or decided (S7b-3a). */
+    waiting_bills?: number;
 };
 
 /** A counter's shift as this user may see it (S5-1). */
@@ -619,4 +621,17 @@ export type ShiftReportData = {
         posting_date: string;
         amount_paise: number;
     }[];
+    /** A counter app's shift (S7b-3a); null for a web counter's. */
+    device?: {
+        /** Until its difference has posted. */
+        provisional: boolean;
+        /** Its bills and notes not yet posted or decided. */
+        waiting_bills: number;
+        /** The server's expected figures, when they differ from the device's. */
+        server_expected: {
+            cash_paise: number;
+            upi_paise: number;
+            card_paise: number;
+        } | null;
+    } | null;
 };

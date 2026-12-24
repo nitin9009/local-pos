@@ -139,6 +139,7 @@ final readonly class ReceivedBills
             'exchange_bill_id' => $bill->exchange?->id,
             'sync_entry_id' => $syncEntryId,
             'held_entry_id' => $heldEntryId,
+            'shift_id' => $bill->shiftId,
         ])->save();
 
         $this->db->connection()->transaction(fn (): BillPosting => $this->poster->post($saved));

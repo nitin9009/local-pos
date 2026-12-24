@@ -1,6 +1,6 @@
 # The staging test device (ADR 0044 §9)
 
-There is no counter app yet, so counter bills are tested on staging with a test device run from the server: `php artisan sync:test-device`. It enrols through the real device API, signs every batch with its own P-256 key, and pushes bills, credit notes and exchanges built from scenario files in `server/resources/sync-scenarios/`.
+There is no counter app yet, so counter bills are tested on staging with a test device run from the server: `php artisan sync:test-device`. It enrols through the real device API, signs every batch with its own P-256 key, and pushes bills, credit notes, exchanges and shifts built from scenario files in `server/resources/sync-scenarios/`.
 
 Staging only, on a test business only (ADR 0001). The command refuses to run in production, or without `SYNC_TEST_DEVICE=true`.
 
@@ -55,6 +55,8 @@ Keep the device ID: every later command takes it.
 | `waiting-return` | Dal held back on the device, and a note returning it | The note waits (Devices: waiting 1). Push `fill`: the bill posts, then the note |
 | `over-return` | One credit note returning 1 of line 1 of any bill, as a counter that knew of no earlier return would print it (it was offline, or another counter already took the return). Needs `--var bill=<the bill's number>` | With less than that left on the bill, held as "Returns more than is left": the reason says "… but none of it is left on the bill." (or how much is left), and only Reject is offered |
 | `after-cutoff` | For the cutoff company (§6): a shirt sold on 20 Mar 2026, returned today, printed as reducing GST | The note posts without GST, flagged "Figures differ" and GST not reduced |
+| `shift` | A shift (S7b-3a): opened with a ₹2,000 float, the shirt for cash, 2 kg of dal by UPI, ₹500 to the safe, ₹200 change from the safe and its correction, a cleared bill of ₹150, and a close counted ₹10 short | Both bills post with the shift. The close settles at once and, at the default tolerance (₹0), waits for approval on the Shifts page. Approving it posts ₹10 to Cash short or over |
+| `shift-waiting` | A shift with a ₹1,000 float, dal printed ₹1 over its line (held), and a close counted exactly | The close shows "Waiting for 1 bill" on the Shifts page and the device's card. Its X/Z report is provisional. Decide the bill on the Devices page: the close then settles, flagged "Expected figures differ from the counter’s" if the bill was rejected |
 
 The test device works each return out as the counter app would. By default it refuses a return of more than is left of the bill, as the app does when it knows of every earlier return. A real counter can still send one, which is why the server holds it. `"stale": true` on a return makes the test device work it out as if nothing had come back yet. That is how `over-return`, and the fourth note of `returns`, reach the server. It still can't return more than the bill sold. The note is signed and numbered next in the counter's series, like any other. To send one against a bill that has already been returned in full (for example `WEB1/B2627/0002`):
 
@@ -65,6 +67,8 @@ The test device works each return out as the counter app would. By default it re
 `returns` is meant for a fresh counter. Its first three notes return what a fresh counter's first bills sold, so after a first run they are refused on the device and nothing is sent. Use `over-return` to test the hold again.
 
 A return names its bill by number (`{"number": …}`, a web bill or a counter's, posted or not), or by the `ref` a scenario gave it, in this run or an earlier one (the device's state keeps refs). Its figures are worked out as the counter app does, from the bill's own tax and earlier returns. `"stale": true` ignores earlier returns, and `"print_gst_reduced"` sets what the note printed.
+
+Shift entries (`shift_open`, `shift_handover`, `cash_move`, `bill_cleared`, `shift_close`) need `--cashier`. The test device keeps the open shift in its state between runs: the bills and notes it sends while a shift is open carry the shift, and the close counts what the counter app would expect (the float, plus what bills took in each mode, less refunds, plus change from the safe, less cash to it). `count_off_paise` on the close (or a handover) makes the count short or over; `expected_off_paise` makes the device's own expected cash wrong. A handover names the next cashier by email (`"to"`). Each shift entry prints a line with what became of it, for example `Shift close (counted ₹2,289.00, the device expected ₹2,299.00): stored, settled; waits for approval`. A close that waits prints `stored, waiting for N bills or notes`.
 
 `--replay` sends the last batch again, byte for byte:
 

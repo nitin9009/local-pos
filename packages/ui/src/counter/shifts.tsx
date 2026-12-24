@@ -1700,7 +1700,7 @@ function ApprovalItem({
     apply: (answer: ShiftAnswer) => Errors | null;
     showCounter: boolean;
 }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const [recounting, setRecounting] = useState(false);
     const [id] = useState(() => uuid7());
     const recount = useCountFields(t('Counted again'));
@@ -1785,10 +1785,23 @@ function ApprovalItem({
                         {t('Approve the close')}
                     </button>
                 </>
-            ) : (
+            ) : (close.waiting_bills ?? 0) > 0 ? (
+                <p className="text-sm">
+                    {tc(
+                        'Waiting for :count bill or note from the counter. Approve it once it has posted or been decided.|Waiting for :count bills or notes from the counter. Approve it once they have posted or been decided.',
+                        close.waiting_bills ?? 0,
+                    )}
+                </p>
+            ) : close.closed_by_me ? (
                 <p className="text-sm">
                     {t(
                         'Someone else who approves shift closes at this branch must approve your own close.',
+                    )}
+                </p>
+            ) : (
+                <p className="text-sm">
+                    {t(
+                        'Its figures haven’t settled yet. Check that the financial year of its close day is open.',
                     )}
                 </p>
             )}

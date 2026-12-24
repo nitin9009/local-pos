@@ -24,6 +24,17 @@ final readonly class PushEntry
 
     public const CUSTOMER = 'customer';
 
+    /** Shifts from the counter app (S7b-3a), applied by DeviceShiftEntries. */
+    public const SHIFT_OPEN = 'shift_open';
+
+    public const SHIFT_HANDOVER = 'shift_handover';
+
+    public const CASH_MOVE = 'cash_move';
+
+    public const BILL_CLEARED = 'bill_cleared';
+
+    public const SHIFT_CLOSE = 'shift_close';
+
     public const BILLS = [self::SALES_INVOICE, self::BILL_OF_SUPPLY, self::CREDIT_NOTE];
 
     /**

@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (shifts from the counter app, S7b-3a, ADR 0044 amendment)
+
+- **The server receives a counter app's shifts**: the open, handovers, cash to and from the safe (and corrections), cleared bills and the close, each stored as the device recorded it. Nothing is refused; an entry that can't be read or contradicts the device's shifts is held for an Admin on the Devices page. Pay-outs and pay-ins from the counter app come in S7b-3b.
+- **A device's close is recorded at once, and settles once every bill and note of its shift has posted or been decided.** Then a difference within the tolerance posts to Cash short or over, dated the close day (the first open day, reported late, if that day is locked by then). Beyond the tolerance it waits for approval on the Shifts page, which is refused until the close has settled.
+  - The Shifts page and the device's card on the Devices page show "Waiting for N bills" while a close waits. The X and Z reports are marked provisional until the difference has posted.
+  - When the server's own expected cash, UPI or card differ from the device's, the close is flagged "Expected figures differ from the counter’s", and the report shows the server's figures.
+- One open shift per counter **and device**: a replaced PC's shift left open no longer blocks the new one. Closing such a shift is a known gap.
+- The back office records no pay-outs on a device's shift: the counter app keeps its own drawer.
+- **Staging test device:** shift entries and the scenarios `shift` and `shift-waiting` (runbook `sync-test-device.md` §3).
+
 ### Fixed (from #144's staging test, ADR 0037 amendment)
 
 - **Replacing a counter PC across a year end.** The handover now asks for the last numbers of last financial year too, while that year is open, with one number per document type in each year. A PC that billed in March and was replaced in April can record its last March number. The new device starts after the right number in each year, and the March bills it never sent show as missing in that year's gap report. A number typed under the other year's field counts for its own year.
