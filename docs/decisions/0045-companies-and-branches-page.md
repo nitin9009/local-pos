@@ -27,3 +27,22 @@ Each GSTIN is a company, with its own chart of accounts, financial years, invoic
 - A business can run several GSTINs. Pages that choose a company (Trial balance, Financial years, Settings for) or a branch (Bills, Credit notes, Stock, Shifts) list the new ones automatically. `books:check` checks each company's trial balance.
 - No migration. Three new routes, each behind `can:`.
 - Revisit when archiving companies or branches is needed, or when a company's state must follow a changed GSTIN.
+
+## Amendment, 24 December 2026: each company's own name and address (from #143's staging test)
+
+### Context
+
+QA Cutoff Co's bills and credit notes printed "Gwalior POS" above QA Cutoff Co's GSTIN and legal name. "Name shown on bills and screens" (`business.display_name`) could be set for the whole business, and a new company takes every setting from the whole business (decision 5). The new company's invoice also printed "No address set", because the Add company form asked for no address. CGST Rule 46(a) needs the supplier's address on a tax invoice, and Rule 53(1A)(a) needs it on a credit note.
+
+### Decision
+
+1. **The name on a document comes only from its own company.** `business.display_name` can now be set only for a company (`scopes: ['company']`). The name is the company's own value, or else the company's name, and never another company's. `ShopDetails` already reads it at the company and stores it on each document (`shop_name`), so documents keep the name they printed.
+2. **The migration copies the old value.** `2027_01_17_100000_move_display_name_to_the_first_company` copies a business-wide value to the business's first company, unless that company already has its own. It runs per business inside `TenantContext::run()` and is audited as the system (`setting.changed`). Until #143 every business had one company, so its bills print what they printed. The business-wide row stays, and is never read again, so the previous release still reads the same name after a rollback.
+3. **The address is asked for on the form, and is required with a GSTIN.** The form saves it as the company's `business.address` in the same transaction as the company, through `SettingsService`. The form shows every problem at once (`CompanyService::refusalsForNew`). A company without a GSTIN doesn't issue tax invoices (ADR 0035 §9), so its address may come later. The page warns on any company without an address and links to its business profile. No phone is asked for: Rule 46 doesn't need one, and there is no phone setting.
+   - We chose this over refusing billing until an address is set. A counter's printed bill is never refused or held for the shop's setup (ADR 0039), so a block would hold back only the web counter, and a device would still print without the address. Asking when the company is added closes the gap where it opens.
+4. After "Company added", the form starts again, with the books beginning on the first day of the current financial year.
+
+### Consequences
+
+- An existing company without an address (like QA Cutoff Co on staging) keeps printing "No address set" until an Admin adds it in its business profile. Its card on `/companies` says so.
+- Every new setting that prints on a document is company or branch only, never business-wide.

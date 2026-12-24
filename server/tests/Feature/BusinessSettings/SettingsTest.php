@@ -127,7 +127,7 @@ it('validates values against the definition, naming the setting', function () {
     expect(fn () => $this->service->set($this->admin, 'billing.rounding', null, '0.25'))->toThrow(InvalidArgumentException::class, 'Round bill totals to')
         ->and(fn () => $this->service->set($this->admin, 'billing.payment_modes', null, ['cash', 'cheque']))->toThrow(InvalidArgumentException::class)
         ->and(fn () => $this->service->set($this->admin, 'billing.payment_modes', null, []))->toThrow(InvalidArgumentException::class)
-        ->and(fn () => $this->service->set($this->admin, 'business.display_name', null, str_repeat('x', 61)))->toThrow(InvalidArgumentException::class);
+        ->and(fn () => $this->service->set($this->admin, 'business.display_name', $this->company, str_repeat('x', 61)))->toThrow(InvalidArgumentException::class);
 });
 
 it('allows each setting only at its own levels', function () {

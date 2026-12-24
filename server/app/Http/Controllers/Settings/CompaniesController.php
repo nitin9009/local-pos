@@ -13,10 +13,13 @@ use App\Models\Company;
 use App\Models\FinancialYear;
 use App\Models\GstState;
 use App\Models\User;
+use App\Settings\Settings;
+use App\Settings\SettingsService;
 use Illuminate\Container\Attributes\CurrentUser;
 use Illuminate\Contracts\Auth\Access\Gate;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -37,6 +40,8 @@ final class CompaniesController extends Controller
         private readonly CompanyService $companies,
         private readonly FinancialYears $years,
         private readonly Gate $gate,
+        private readonly SettingsService $settings,
+        private readonly Settings $values,
     ) {}
 
     /**
@@ -65,6 +70,8 @@ final class CompaniesController extends Controller
                 'gstin' => $company->gstin,
                 'state' => (string) ($stateNames[$company->state_code] ?? $company->state_code),
                 'books_begin_on' => $this->years->beginOf($years->get($company->id, collect())),
+                // Its bills print "No address set" until it has one (Business settings, its profile).
+                'has_address' => trim((string) $this->values->get('business.address', $company)) !== '',
                 'branches' => $branches->get($company->id, collect())->map(fn (Branch $branch): array => [
                     'id' => $branch->id,
                     'name' => $branch->name,
@@ -83,7 +90,11 @@ final class CompaniesController extends Controller
     }
 
     /**
-     * Adds a company. With a GSTIN, its state is the GSTIN's (the state sent is ignored).
+     * Adds a company. With a GSTIN, its state is the GSTIN's (the state sent
+     * is ignored), and its address is needed: a tax invoice and a credit
+     * note print the supplier's (CGST Rules 46(a) and 53(1A)(a)). The
+     * address is the company's "Address printed on bills" setting, saved
+     * through SettingsService in the same transaction.
      */
     public function store(Request $request, #[CurrentUser] User $user): RedirectResponse
     {
@@ -92,16 +103,36 @@ final class CompaniesController extends Controller
             'legal_name' => ['nullable', 'string', 'max:200'],
             'gstin' => ['nullable', 'string', 'max:15'],
             'state_code' => ['nullable', 'string', 'max:2'],
+            'address' => ['nullable', 'string', 'max:200'],
             'books_begin_on' => ['required', 'string', 'max:10'],
         ]);
         $gstin = trim((string) ($input['gstin'] ?? ''));
-
-        return $this->attemptChange(fn () => $this->companies->create($user, [
+        $address = trim((string) ($input['address'] ?? ''));
+        $data = [
             'name' => (string) $input['name'],
             'legal_name' => isset($input['legal_name']) ? (string) $input['legal_name'] : null,
             'gstin' => $gstin === '' ? null : $gstin,
             'state_code' => $gstin === '' ? (string) ($input['state_code'] ?? '') : '',
-        ], (string) $input['books_begin_on']), __('Company added, with its chart of accounts and financial years.'), 'company');
+        ];
+
+        // Every problem at once, by its field.
+        $refused = $this->companies->refusalsForNew($data);
+
+        if ($gstin !== '' && $address === '') {
+            $refused['address'] = (string) __('Give the company’s address: its tax invoices and credit notes print it (CGST Rules 46 and 53).');
+        }
+
+        if ($refused !== []) {
+            return back()->withErrors($refused);
+        }
+
+        return $this->attemptChange(fn () => DB::transaction(function () use ($user, $data, $address, $input): void {
+            $company = $this->companies->create($user, $data, (string) $input['books_begin_on']);
+
+            if ($address !== '') {
+                $this->settings->set($user, 'business.address', $company, $address);
+            }
+        }), __('Company added, with its chart of accounts and financial years.'), 'company');
     }
 
     /**

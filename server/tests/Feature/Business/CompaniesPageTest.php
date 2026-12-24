@@ -11,7 +11,9 @@ use App\Models\Company;
 use App\Models\Counter;
 use App\Models\FinancialYear;
 use App\Models\Godown;
+use App\Models\SettingValue;
 use App\Models\User;
+use App\Sales\ShopDetails;
 use App\Settings\DocumentNumbering;
 use App\Settings\Gstin;
 use App\Settings\Settings;
@@ -104,6 +106,7 @@ it('adds a company whose state comes from its GSTIN, with its chart of accounts 
         'gstin' => strtolower($gstin),
         // Ignored: the GSTIN decides the state.
         'state_code' => '09',
+        'address' => ' 12 FC Road, Pune 411004 ',
         'books_begin_on' => '2025-04-01',
     ])->assertSessionHasNoErrors()->assertRedirect();
 
@@ -115,7 +118,9 @@ it('adds a company whose state comes from its GSTIN, with its chart of accounts 
         ->and(cpIn(fn () => Account::query()->where('company_id', $company->id)->whereNotNull('system_key')->count()))->toBeGreaterThan(10)
         ->and(app(FinancialYears::class)->beginOf($years))->toBe('2025-04-01')
         ->and($years->map(fn (FinancialYear $year): string => $year->starts_on->toDateString())->all())->toBe(['2025-04-01', '2026-04-01'])
+        ->and(cpIn(fn () => app(Settings::class)->stored('business.address', 'company', $company->id)))->toBe('12 FC Road, Pune 411004')
         ->and(cpAudit())->toContain('company.created')
+        ->and(cpAudit())->toContain('setting.changed')
         ->and(data_get(session('inertia.flash_data'), 'toast.message'))->toBe('Company added, with its chart of accounts and financial years.');
 });
 
@@ -148,6 +153,71 @@ it('refuses a GSTIN with a wrong check character, one from Other Territory, or a
     $add(cpGstin('23ZZZCQ9999Z1Z'))->assertSessionHasErrors(['gstin' => 'Another company in this business already has the GSTIN '.cpGstin('23ZZZCQ9999Z1Z').'.']);
 
     expect(cpIn(fn () => Company::query()->count()))->toBe(1);
+});
+
+it('needs an address with a GSTIN, showing it with the other problems at once', function () {
+    $this->actingAs($this->admin)->post(route('companies.store'), ['name' => '', 'gstin' => cpGstin('27AAACQ9999Q1Z'), 'address' => ' ', 'books_begin_on' => '2026-04-01'])
+        ->assertSessionHasErrors(['name']);
+    $this->post(route('companies.store'), ['name' => 'QA Cutoff Co', 'gstin' => cpGstin('23ZZZCQ9999Z1Z'), 'address' => '', 'books_begin_on' => '2026-04-01'])
+        ->assertSessionHasErrors([
+            'gstin' => 'Another company in this business already has the GSTIN '.cpGstin('23ZZZCQ9999Z1Z').'.',
+            'address' => 'Give the company’s address: its tax invoices and credit notes print it (CGST Rules 46 and 53).',
+        ]);
+    expect(cpIn(fn () => Company::query()->count()))->toBe(1);
+
+    // Without a GSTIN, an address may come later.
+    $this->post(route('companies.store'), ['name' => 'QA Unregistered', 'state_code' => '09', 'books_begin_on' => '2026-04-01'])->assertSessionHasNoErrors();
+    expect(cpIn(fn () => app(Settings::class)->stored('business.address', 'company', cpCompany('QA Unregistered')->id)))->toBeNull();
+
+    $this->get(route('companies.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('companies.1.name', 'QA Unregistered')
+        ->where('companies.1.has_address', false)
+        ->etc());
+});
+
+it('prints each company’s own name on its documents, never another company’s', function () {
+    cpIn(function () {
+        // A business-wide name saved before it became each company's own.
+        (new SettingValue)->forceFill(['key' => 'business.display_name', 'scope_type' => 'tenant', 'scope_id' => null, 'value' => 'Gwalior POS Retail'])->save();
+        app(SettingsService::class)->set($this->admin, 'business.display_name', $this->first, 'Gwalior POS Retail');
+    });
+    $this->actingAs($this->admin)->post(route('companies.store'), ['name' => 'QA Cutoff Co', 'legal_name' => 'QA Cutoff Private Limited', 'gstin' => cpGstin('27AAACQ9999Q1Z'), 'address' => '12 FC Road, Pune', 'books_begin_on' => '2026-04-01'])->assertSessionHasNoErrors();
+    $this->post(route('companies.branches.store'), ['company_id' => cpCompany('QA Cutoff Co')->id, 'branch_name' => 'Pune', 'branch_code' => 'PUN'])->assertSessionHasNoErrors();
+
+    cpIn(function () {
+        $second = Company::query()->where('name', 'QA Cutoff Co')->sole();
+        $shop = app(ShopDetails::class);
+
+        expect($shop->columns($second, Branch::query()->where('code', 'PUN')->sole()))->toBe([
+            'shop_name' => 'QA Cutoff Co',
+            'shop_legal_name' => 'QA Cutoff Private Limited',
+            'shop_address' => '12 FC Road, Pune',
+            'signatory_name' => '',
+        ])
+            ->and($shop->columns($this->first, Branch::query()->where('code', 'GWL')->sole())['shop_name'])->toBe('Gwalior POS Retail')
+            // A business-wide value can't be set any more.
+            ->and(fn () => app(SettingsService::class)->set($this->admin, 'business.display_name', null, 'Anything'))->toThrow(InvalidArgumentException::class);
+    });
+});
+
+it('copies a business-wide name to the first company only, audited', function () {
+    $second = cpIn(function () {
+        (new SettingValue)->forceFill(['key' => 'business.display_name', 'scope_type' => 'tenant', 'scope_id' => null, 'value' => 'Gwalior POS Retail'])->save();
+
+        return app(CompanyService::class)->create($this->admin, ['name' => 'QA Cutoff Co', 'gstin' => cpGstin('27AAACQ9999Q1Z'), 'state_code' => '']);
+    });
+
+    (require database_path('migrations/2027_01_17_100000_move_display_name_to_the_first_company.php'))->up();
+
+    cpIn(function () use ($second) {
+        $settings = app(Settings::class);
+        $settings->forget();
+
+        expect($settings->stored('business.display_name', 'company', $this->first->id))->toBe('Gwalior POS Retail')
+            ->and($settings->stored('business.display_name', 'company', $second->id))->toBeNull()
+            ->and(app(ShopDetails::class)->current($second, Branch::query()->where('code', 'GWL')->sole())['name'])->toBe('QA Cutoff Co')
+            ->and(DB::table('audit_log')->where('action', 'setting.changed')->where('actor_type', 'system')->count())->toBe(1);
+    });
 });
 
 it('adds a branch with its main godown, and refuses a code the company already has', function () {
@@ -202,7 +272,7 @@ it('gives a new company the business’s settings, none of another company’s, 
         return $account?->id;
     });
 
-    $this->actingAs($this->admin)->post(route('companies.store'), ['name' => 'QA Cutoff Co', 'gstin' => cpGstin('27AAACQ9999Q1Z'), 'books_begin_on' => '2026-04-01'])->assertSessionHasNoErrors();
+    $this->actingAs($this->admin)->post(route('companies.store'), ['name' => 'QA Cutoff Co', 'gstin' => cpGstin('27AAACQ9999Q1Z'), 'address' => '12 FC Road, Pune', 'books_begin_on' => '2026-04-01'])->assertSessionHasNoErrors();
     $second = cpCompany('QA Cutoff Co');
     $this->post(route('companies.branches.store'), ['company_id' => $second->id, 'branch_name' => 'Pune', 'branch_code' => 'PUN'])->assertSessionHasNoErrors();
 
