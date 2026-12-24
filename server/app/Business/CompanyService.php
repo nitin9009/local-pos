@@ -19,6 +19,7 @@ use App\Models\User;
 use App\Settings\Gstin;
 use App\Settings\SeriesFormat;
 use App\Stock\Godowns;
+use App\Support\FieldErrors;
 use App\Support\Refusals;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Auth\Access\Gate;
@@ -85,6 +86,24 @@ final readonly class CompanyService
 
             return $company;
         });
+    }
+
+    /**
+     * What create() would refuse in $data, by field, without saving: for a
+     * form that checks other fields too and shows every problem at once.
+     *
+     * @param  array{name: string, legal_name?: string|null, gstin?: string|null, state_code: string}  $data
+     * @return array<string, string> field => reason
+     */
+    public function refusalsForNew(array $data): array
+    {
+        try {
+            $this->valid($data, null, null);
+        } catch (FieldErrors $e) {
+            return $e->errors;
+        }
+
+        return [];
     }
 
     /**

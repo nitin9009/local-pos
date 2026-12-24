@@ -1,5 +1,5 @@
 import { EmptyState } from '@local-pos/ui';
-import { Form, Head } from '@inertiajs/react';
+import { Form, Head, Link } from '@inertiajs/react';
 import { Building2 } from 'lucide-react';
 import { useState } from 'react';
 import DateField from '@/components/date-field';
@@ -15,6 +15,7 @@ import {
     index as companiesIndex,
     store as storeCompany,
 } from '@/routes/companies';
+import { index as settingsIndex } from '@/routes/business-settings';
 import { store as storeBranch } from '@/routes/companies/branches';
 
 type Company = {
@@ -24,6 +25,8 @@ type Company = {
     gstin: string | null;
     state: string;
     books_begin_on: string | null;
+    /** Its bills print "No address set" until it has one. */
+    has_address: boolean;
     branches: { id: string; name: string; code: string }[];
     can_add_branch: boolean;
 };
@@ -96,6 +99,9 @@ export default function CompaniesIndex({
                 <div className="grid gap-8 lg:grid-cols-2">
                     {canAdd && (
                         <AddCompany
+                            // A new form once a company is added: every field
+                            // back to its default, the books' day included.
+                            key={companies.length}
                             states={states}
                             defaultBooksBegin={defaultBooksBegin}
                         />
@@ -115,6 +121,19 @@ function CompanyCard({ company }: { company: Company }) {
     return (
         <li className="grid gap-3 rounded-xl border p-4">
             <h3 className="text-base font-semibold">{company.name}</h3>
+            {!company.has_address && (
+                <p className="rounded-md border border-warning-foreground/40 bg-warning p-3 text-sm text-warning-foreground">
+                    {t('No address yet: its bills print “No address set”.')}{' '}
+                    <Link
+                        href={settingsIndex({
+                            query: { level: `company:${company.id}` },
+                        })}
+                        className="underline underline-offset-4"
+                    >
+                        {t('Add it in its business profile')}
+                    </Link>
+                </p>
+            )}
             <dl className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
                 {company.legal_name && (
                     <>
@@ -284,6 +303,26 @@ function AddCompany({
                                       )}
                             </p>
                         )}
+                        <FormField
+                            id="company-address"
+                            label={t('Address printed on bills')}
+                            error={errors.address}
+                        >
+                            <Input
+                                id="company-address"
+                                name="address"
+                                maxLength={200}
+                                aria-describedby="company-address-hint"
+                            />
+                            <p
+                                id="company-address-hint"
+                                className="text-sm text-muted-foreground"
+                            >
+                                {t(
+                                    'Needed with a GSTIN: tax invoices and credit notes print it. A branch can print its own.',
+                                )}
+                            </p>
+                        </FormField>
                         <DateField
                             id="company-books-begin-on"
                             name="books_begin_on"

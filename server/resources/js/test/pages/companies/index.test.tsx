@@ -26,6 +26,7 @@ const gwalior = {
     gstin: '23ZZZCQ9999Z1Z0',
     state: 'Madhya Pradesh',
     books_begin_on: '2026-04-01',
+    has_address: true,
     branches: [{ id: 'br-1', name: 'Gwalior', code: 'GWL' }],
     can_add_branch: true,
 };
@@ -104,6 +105,50 @@ describe('companies/index', () => {
             screen.queryByRole('button', { name: 'Add company' }),
         ).toBeNull();
         expect(screen.queryByRole('button', { name: 'Add branch' })).toBeNull();
+    });
+
+    it('says when a company has no address yet, and links to its profile', () => {
+        renderPage({ companies: [{ ...gwalior, has_address: false }] });
+
+        expect(
+            screen.getByText(/No address yet: its bills print/),
+        ).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'Add it in its business profile' })
+                .getAttribute('href'),
+        ).toBe('/business-settings?level=company%3Aco-1');
+    });
+
+    it('starts a fresh form, with the books’ default day, once a company is added', () => {
+        const { rerender } = render(
+            <CompaniesIndex
+                companies={[gwalior]}
+                canAdd
+                states={states}
+                defaultBooksBegin="2026-04-01"
+            />,
+        );
+        const day = () =>
+            (screen.getByLabelText('Books begin on') as HTMLInputElement).value;
+
+        fireEvent.change(screen.getByLabelText('Books begin on'), {
+            target: { value: '2025-04-01' },
+        });
+        expect(day()).toBe('2025-04-01');
+
+        rerender(
+            <CompaniesIndex
+                companies={[
+                    gwalior,
+                    { ...gwalior, id: 'co-2', name: 'QA Cutoff Co' },
+                ]}
+                canAdd
+                states={states}
+                defaultBooksBegin="2026-04-01"
+            />,
+        );
+        expect(day()).toBe('2026-04-01');
     });
 
     it('says so when there is no company to show', () => {

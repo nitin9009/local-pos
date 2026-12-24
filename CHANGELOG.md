@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from #143's staging test, ADR 0045 amendment)
+
+- **Each company's bills print its own name.** A second company's bills and credit notes printed the first company's "Name shown on bills and screens". That setting is now each company's own. A document shows its company's value, or else the company's name. A business-wide value is copied to the first company by a migration, so its bills don't change.
+- **A company with a GSTIN is added with its address.** Tax invoices and credit notes need the supplier's address (CGST Rules 46 and 53). The Add company form asks for it and refuses a GSTIN without it. A company without an address shows a warning on its card, with a link to its business profile.
+- After "Company added", the form starts again, with the books beginning on the first day of the current financial year.
+
 ### Added (companies and branches, ADR 0045)
 
 - **Companies and branches page** (Business → Companies and branches). It lists each company with its GSTIN, state, the day its books begin and its branches. An Accountant sees only their own company.

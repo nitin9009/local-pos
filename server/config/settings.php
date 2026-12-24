@@ -42,7 +42,9 @@ return [
             'group' => 'business',
             'type' => 'string',
             'default' => '',
-            'scopes' => ['tenant', 'company'],
+            // Each company's own: never another company's (ADR 0045 amendment).
+            // Unset, a document shows its company's name.
+            'scopes' => ['company'],
             'permission' => 'settings.manage',
             'rules' => ['max:60'],
         ],
