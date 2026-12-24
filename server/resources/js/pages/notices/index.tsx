@@ -1,4 +1,4 @@
-import { EmptyState } from '@local-pos/ui';
+import { EmptyState, moveReasonLabel } from '@local-pos/ui';
 import { Form, Head, Link } from '@inertiajs/react';
 import { Bell } from 'lucide-react';
 import FormErrors from '@/components/form-errors';
@@ -541,6 +541,41 @@ function NoticeText({ notice }: { notice: Notice }) {
         );
     }
 
+    if (notice.kind === 'shifts.pay_held') {
+        const what = String(notice.data.what ?? '');
+
+        return (
+            <p className="text-sm">
+                {t(
+                    ':what of ₹:amount from :device at :counter couldn’t be posted: :reason. The cash has moved; an Admin decides how it posts.',
+                    {
+                        what: moveReasonLabel(
+                            what,
+                            what === 'owner_capital' ? 'in' : 'out',
+                            t,
+                            notice.data.by_directors === true,
+                        ),
+                        amount: formatRupees(
+                            Number(notice.data.amount_paise ?? 0),
+                        ),
+                        device: String(notice.data.device ?? ''),
+                        counter: String(notice.data.counter ?? ''),
+                        reason: payHoldReason(
+                            String(notice.data.reason ?? ''),
+                            t,
+                        ),
+                    },
+                )}{' '}
+                <Link
+                    href={devicesIndex()}
+                    className="underline underline-offset-4"
+                >
+                    {t('Open Counters and devices')}
+                </Link>
+            </p>
+        );
+    }
+
     if (notice.kind === 'parties.possible_duplicate') {
         return (
             <p className="text-sm">
@@ -616,6 +651,25 @@ NoticesIndex.layout = {
         },
     ],
 };
+
+/** Why a counter app's pay-out was held (S7b-3b), in a sentence. */
+function payHoldReason(
+    reason: string,
+    t: ReturnType<typeof useTrans>['t'],
+): string {
+    switch (reason) {
+        case 'account_not_chosen':
+            return t('its account isn’t one of the petty expense accounts');
+        case 'unknown_account':
+            return t('its account isn’t in the company’s chart');
+        case 'account_archived':
+            return t('its account is archived');
+        case 'no_open_year':
+            return t('no financial year covers its date');
+        default:
+            return t('the server couldn’t post it');
+    }
+}
 
 /** Why the poster held a counter's bill (ADR 0044), in a sentence. */
 function billHoldReason(

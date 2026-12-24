@@ -483,6 +483,10 @@ export type ShiftPayOptions = {
     accounts: { id: string; name: string }[];
     /** A petty expense above this needs a second tick (old IT Act s.40A(3)). */
     warn_above_paise: number;
+    /** A company's owners are directors: their cash is a director's loan (S7b-3b). */
+    by_directors?: boolean;
+    /** A director's loan in cash from this much needs a second tick (old IT Act s.269SS). */
+    loan_warn_from_paise?: number;
 };
 
 /** A pay-out or pay-in asked for. */
@@ -592,6 +596,24 @@ export type ShiftReportData = {
         by: string;
         at: string;
         corrects_id: string | null;
+        /** A counter app's pay-out the server holds for an Admin: the hold's reason (S7b-3b). */
+        held?: string | null;
+        /** Its voucher's flags: without_right, cash_loan_limit, account_not_chosen. */
+        flags?: string[];
+    }[];
+    /** A company's owners are directors: their cash is a director's loan (S7b-3b). */
+    by_directors?: boolean;
+    /** The shift by who billed and who moved cash (S7b-3b). */
+    cashiers?: {
+        name: string;
+        bills: number;
+        bills_paise: number;
+        notes: number;
+        notes_paise: number;
+        /** Cash taken less cash refunded. */
+        cash_paise: number;
+        moved_in_paise: number;
+        moved_out_paise: number;
     }[];
     /** Moves neither undone nor undoing, by reason and account. */
     move_totals: {

@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Shifts;
 
+use App\Accounting\VoucherFlags;
 use App\Models\Account;
 use App\Models\ClearedBill;
 use App\Models\CounterShift;
 use App\Models\DeviceShiftSettlement;
 use App\Models\ShiftApproval;
 use App\Models\ShiftCashMove;
+use App\Models\ShiftCashMoveDecision;
+use App\Models\ShiftCashMoveHold;
 use App\Models\ShiftClose;
 use App\Models\ShiftCount;
 use App\Models\ShiftHandover;
@@ -18,6 +21,7 @@ use App\Models\Voucher;
 use App\Settings\Settings;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\DatabaseManager;
+use Illuminate\Database\Eloquent\Collection;
 use LogicException;
 
 /**
@@ -39,6 +43,8 @@ final readonly class ShiftReport
         private DatabaseManager $db,
         private Settings $settings,
         private DeviceShiftSettling $settling,
+        private OwnerCash $ownerCash,
+        private VoucherFlags $flags,
     ) {}
 
     /** @return array<string, mixed> */
@@ -72,7 +78,17 @@ final readonly class ShiftReport
         ])));
         $names = User::query()->whereIn('id', $userIds)->pluck('name', 'id');
         $accounts = Account::query()->whereIn('id', $moves->pluck('account_id')->filter()->unique()->values()->all())->get()->keyBy('id');
-        $voucherIds = array_values(array_filter([$close?->voucher_id, $settlement?->voucher_id, $approval?->voucher_id, ...$moves->pluck('voucher_id')->all()]));
+        // A held pay-out (S7b-3b): its hold, and the voucher its decision posted.
+        $holds = ShiftCashMoveHold::query()->whereIn('move_id', $moves->pluck('id')->all())->get()->keyBy('move_id');
+        $decisions = $holds->isEmpty() ? collect() : ShiftCashMoveDecision::query()->whereIn('hold_id', $holds->pluck('id')->all())->get()->keyBy('hold_id');
+        $moveVoucher = function (ShiftCashMove $move) use ($holds, $decisions): ?string {
+            $hold = $holds->get($move->id);
+
+            return $move->voucher_id ?? ($hold === null ? null : $decisions->get($hold->id)?->voucher_id);
+        };
+        $moveVouchers = array_values(array_filter($moves->map($moveVoucher)->all()));
+        $moveFlags = $this->flags->forVouchers($moveVouchers);
+        $voucherIds = array_values(array_filter([$close?->voucher_id, $settlement?->voucher_id, $approval?->voucher_id, ...$moveVouchers]));
         $numbers = $voucherIds === [] ? collect() : Voucher::query()->whereIn('id', $voucherIds)->pluck('number', 'id');
         $name = fn (?string $id): string => $id === null ? '' : (string) ($names[$id] ?? '');
         $number = fn (?string $id): ?string => $id === null ? null : (isset($numbers[$id]) ? (string) $numbers[$id] : null);
@@ -136,11 +152,17 @@ final readonly class ShiftReport
                 'amount_paise' => $move->amount_paise,
                 'note' => $move->note,
                 'account' => $move->account_id === null ? null : ($accounts->get($move->account_id)?->shownName() ?? ''),
-                'voucher' => $number($move->voucher_id),
+                'voucher' => $number($moveVoucher($move)),
                 'by' => $name($move->created_by),
                 'at' => $move->moved_at->toIso8601String(),
                 'corrects_id' => $move->corrects_id,
+                // S7b-3b: a counter app's pay-out the server holds, and the voucher's flags.
+                'held' => ($hold = $holds->get($move->id)) !== null && ! $decisions->has($hold->id) ? $hold->reason : null,
+                'flags' => array_map(fn (array $flag): string => $flag['flag'], $moveFlags[$moveVoucher($move) ?? ''] ?? []),
             ])->all()),
+            // A company's owners are directors: their cash is a loan (S7b-3b).
+            'by_directors' => $this->ownerCash->byDirectors($company),
+            'cashiers' => $this->byCashier($shift, $moves, $names),
             'move_totals' => array_values($byReason),
             // The close's own figures once closed: a later posting never changes them.
             'expected' => $final === null ? [
@@ -188,6 +210,57 @@ final readonly class ShiftReport
                 ],
             ],
         ];
+    }
+
+    /**
+     * The shift by cashier (S7b-3b): each one's posted bills and credit
+     * notes (who billed: cashier_id, else whoever saved it), the cash they
+     * took less what they refunded, and the cash moves they recorded. One
+     * query for the documents; the moves are already loaded.
+     *
+     * @param  Collection<int, ShiftCashMove>  $moves
+     * @param  \Illuminate\Support\Collection<array-key, mixed>  $names  user ID => name
+     * @return list<array{name: string, bills: int, bills_paise: int, notes: int, notes_paise: int, cash_paise: int, moved_in_paise: int, moved_out_paise: int}>
+     */
+    private function byCashier(CounterShift $shift, Collection $moves, \Illuminate\Support\Collection $names): array
+    {
+        $rows = $this->db->connection()->select(<<<'SQL'
+            SELECT who, sum(bills) AS bills, sum(bills_paise) AS bills_paise, sum(notes) AS notes, sum(notes_paise) AS notes_paise, sum(cash_paise) AS cash_paise
+            FROM (
+                SELECT coalesce(i.cashier_id, i.created_by)::text AS who, 1 AS bills, i.total_paise AS bills_paise, 0 AS notes, 0 AS notes_paise,
+                    (SELECT coalesce(sum(p.amount_paise), 0) FROM public.sales_invoice_payments p WHERE p.tenant_id = i.tenant_id AND p.invoice_id = i.id AND p.mode = 'cash') AS cash_paise
+                FROM public.sales_invoices i WHERE i.shift_id = :billed
+                UNION ALL
+                SELECT coalesce(n.cashier_id, n.created_by)::text, 0, 0, 1, n.total_paise,
+                    -(SELECT coalesce(sum(r.amount_paise), 0) FROM public.sales_credit_note_refunds r WHERE r.tenant_id = n.tenant_id AND r.credit_note_id = n.id AND r.mode = 'cash')
+                FROM public.sales_credit_notes n WHERE n.shift_id = :returned
+            ) documents
+            GROUP BY who
+            SQL, ['billed' => $shift->id, 'returned' => $shift->id]);
+
+        $by = [];
+
+        foreach ($rows as $row) {
+            $who = is_string($row->who ?? null) ? $row->who : '';
+            $by[$who] = ['bills' => (int) $row->bills, 'bills_paise' => (int) $row->bills_paise, 'notes' => (int) $row->notes, 'notes_paise' => (int) $row->notes_paise, 'cash_paise' => (int) $row->cash_paise, 'moved_in_paise' => 0, 'moved_out_paise' => 0];
+        }
+
+        foreach ($moves as $move) {
+            $by[$move->created_by] ??= ['bills' => 0, 'bills_paise' => 0, 'notes' => 0, 'notes_paise' => 0, 'cash_paise' => 0, 'moved_in_paise' => 0, 'moved_out_paise' => 0];
+            $by[$move->created_by][$move->direction === ShiftCashMove::IN ? 'moved_in_paise' : 'moved_out_paise'] += $move->amount_paise;
+        }
+
+        $missing = array_values(array_diff(array_keys($by), array_map('strval', $names->keys()->all())));
+        $names = $missing === [] ? $names : $names->merge(User::query()->whereIn('id', $missing)->pluck('name', 'id'));
+        $list = [];
+
+        foreach ($by as $who => $figures) {
+            $list[] = ['name' => (string) ($names[$who] ?? ''), ...$figures];
+        }
+
+        usort($list, fn (array $a, array $b): int => strcmp($a['name'], $b['name']));
+
+        return $list;
     }
 
     /**

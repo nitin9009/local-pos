@@ -246,6 +246,8 @@ final class ShiftsPageController extends Controller
             })->all()),
             'next' => $more && $last !== null ? $last->closed_at->toIso8601String().'|'.$last->id : null,
             'pay_accounts' => $this->state->payAccounts($branch),
+            // A company's owners are directors: their cash is a director's loan (S7b-3b).
+            'by_directors' => $this->state->byDirectors($branch),
         ];
     }
 

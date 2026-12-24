@@ -20,6 +20,7 @@ use App\Models\TaxRate;
 use App\Models\Unit;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
 use App\Settings\Gstin;
 use App\Settings\Settings;
@@ -214,6 +215,11 @@ it('runs the staging day: a sale, a cleared bill, a ₹100 petty expense, the X 
         ->and($x['modes'][0])->toBe(['mode' => 'cash', 'taken_paise' => 79_900, 'refunded_paise' => 0])
         ->and($x['move_totals'])->toBe([['reason' => 'petty_expense', 'account' => 'Printing and stationery', 'in_paise' => 0, 'out_paise' => 10_000]])
         ->and($x['moves'][0]['note'])->toBe('Printer paper')
+        ->and($x['moves'][0]['flags'])->toBe([])
+        ->and($x['moves'][0]['held'])->toBeNull()
+        ->and($x['by_directors'])->toBeFalse()
+        // S7b-3b: by who billed, and who moved cash.
+        ->and($x['cashiers'])->toBe([['name' => 'Asha Owner', 'bills' => 1, 'bills_paise' => 79_900, 'notes' => 0, 'notes_paise' => 0, 'cash_paise' => 79_900, 'moved_in_paise' => 0, 'moved_out_paise' => 10_000]])
         // 2,000 + 799 − 100.
         ->and($x['expected'])->toBe(['cash_paise' => 269_900, 'upi_paise' => 0, 'card_paise' => 0, 'credit_paise' => 0])
         ->and($x['count'])->toBeNull()
@@ -267,6 +273,39 @@ it('posts the owner’s drawings and cash in, counted in the drawer, numbered CP
     $this->actingAs($this->owner)->postJson(route('counter.shifts.close'), ['counter_id' => $this->web->id, 'id' => (string) Str::uuid7(), 'cash_paise' => 250_000])
         ->assertOk()
         ->assertJsonPath('closed.difference_paise', 0);
+});
+
+it('posts a company’s owner’s cash to the Directors’ loan account, and asks a second tick for a cash loan of ₹20,000 or more (s.269SS)', function () {
+    rpRun($this, fn () => app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company'));
+    $shift = rpOpen($this, $this->owner);
+
+    $this->actingAs($this->owner)->getJson(route('counter.shifts.state', ['counter_id' => $this->web->id]))
+        ->assertOk()
+        ->assertJsonPath('shift.pay.by_directors', true)
+        ->assertJsonPath('shift.pay.loan_warn_from_paise', 2_000_000);
+
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_drawings', 50_000, 'For home'))->assertOk();
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_capital', 2_000_000, 'Stock money'))
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.acknowledge', 'A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.');
+    // Below the limit: no tick.
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_capital', 1_999_900, 'Change'))->assertOk();
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), rpPay('owner_capital', 2_000_000, 'Stock money', acknowledge: true))->assertOk();
+
+    expect(rpLines($this, 'CP/26-27/00001'))->toBe([['directors_loan', 50_000, 0], ['cash', 0, 50_000]])
+        ->and(rpLines($this, 'CR/26-27/00001'))->toBe([['cash', 1_999_900, 0], ['directors_loan', 0, 1_999_900]])
+        ->and(rpLines($this, 'CR/26-27/00002'))->toBe([['cash', 2_000_000, 0], ['directors_loan', 0, 2_000_000]]);
+
+    rpRun($this, function (): void {
+        $loan = Voucher::query()->where('number', 'CR/26-27/00002')->sole();
+        expect(VoucherFlag::query()->pluck('flag')->all())->toBe([VoucherFlag::CASH_LOAN_LIMIT])
+            ->and(VoucherFlag::query()->sole()->voucher_id)->toBe($loan->id)
+            ->and($loan->narration)->toContain('Director’s loan: cash in');
+    });
+
+    $x = $this->actingAs($this->owner)->getJson(route('shifts.report', ['shift' => $shift]))->assertOk()->json('report');
+    expect($x['by_directors'])->toBeTrue()
+        ->and(array_column($x['moves'], 'flags'))->toBe([[], [], ['cash_loan_limit']]);
 });
 
 it('lets a Manager pay petty expenses but not record the owner’s cash, and a Cashier neither', function () {

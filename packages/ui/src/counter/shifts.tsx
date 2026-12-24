@@ -5,6 +5,7 @@ import { formatRupees, rupeesToPaise } from '../money';
 import { useUiText } from '../text';
 import { uuid7 } from '../uuid';
 import { moveReasonLabel, ShiftReportView } from './shift-report';
+import { LOAN_CASH_LIMIT_PAISE } from './cash-limits';
 import type {
     AwaitingClose,
     ClosedShift,
@@ -612,6 +613,7 @@ function ShiftBar({
                     tools={tools}
                     formatDateTime={formatDateTime}
                     apply={apply}
+                    byDirectors={pay.by_directors === true}
                 />
             )}
         </section>
@@ -655,18 +657,54 @@ export function PayForm({
     const [busy, setBusy] = useState(false);
     const typed = typedPaise(amountText);
     const petty = reason === 'petty_expense';
-    const warn =
+    const byDirectors = options.by_directors === true;
+    const warnExpense =
         petty && typeof typed === 'number' && typed > options.warn_above_paise;
+    // A director's cash in is a loan: s.269SS (S7b-3b). Warned, never refused.
+    const warnLoan =
+        byDirectors &&
+        reason === 'owner_capital' &&
+        typeof typed === 'number' &&
+        typed >= (options.loan_warn_from_paise ?? LOAN_CASH_LIMIT_PAISE);
+    const warn = warnExpense || warnLoan;
+    const warning = warnLoan
+        ? t(
+              'A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.',
+          )
+        : t(
+              'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
+          );
     const labels: Record<string, string> = {
         petty_expense: t('Petty expense'),
-        owner_drawings: t('Owner’s drawings'),
-        owner_capital: t('Owner’s cash in'),
+        owner_drawings: moveReasonLabel(
+            'owner_drawings',
+            'out',
+            t,
+            byDirectors,
+        ),
+        owner_capital: moveReasonLabel('owner_capital', 'in', t, byDirectors),
     };
-    const hints: Record<string, string> = {
-        petty_expense: t('Out of the drawer, posted to the expense account.'),
-        owner_drawings: t('Out of the drawer, posted to Owner’s drawings.'),
-        owner_capital: t('Into the drawer, posted to Owner’s capital.'),
-    };
+    const hints: Record<string, string> = byDirectors
+        ? {
+              petty_expense: t(
+                  'Out of the drawer, posted to the expense account.',
+              ),
+              owner_drawings: t(
+                  'Out of the drawer, posted to the Directors’ loan account.',
+              ),
+              owner_capital: t(
+                  'Into the drawer, posted to the Directors’ loan account.',
+              ),
+          }
+        : {
+              petty_expense: t(
+                  'Out of the drawer, posted to the expense account.',
+              ),
+              owner_drawings: t(
+                  'Out of the drawer, posted to Owner’s drawings.',
+              ),
+              owner_capital: t('Into the drawer, posted to Owner’s capital.'),
+          };
     const order = [
         'reason',
         'account_id',
@@ -701,9 +739,7 @@ export function PayForm({
         }
 
         if (warn && !acknowledged) {
-            found.acknowledge = t(
-                'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
-            );
+            found.acknowledge = warning;
         }
 
         if (Object.keys(found).length > 0) {
@@ -770,7 +806,10 @@ export function PayForm({
                                 id={index === 0 ? `${ids}-reason` : undefined}
                                 value={key}
                                 checked={reason === key}
-                                onChange={() => setReason(key)}
+                                onChange={() => {
+                                    setReason(key);
+                                    setAcknowledged(false);
+                                }}
                             />
                             {labels[key] ?? key}
                         </label>
@@ -874,9 +913,7 @@ export function PayForm({
             {warn && (
                 <div className="flex flex-col gap-1 rounded-md border border-border p-3">
                     <p id={`${ids}-warning`} className="text-sm font-medium">
-                        {t(
-                            'Cash payments above ₹10,000 to one person in a day aren’t allowed as a business expense for income tax.',
-                        )}
+                        {warning}
                     </p>
                     <label className="flex items-center gap-2 text-sm">
                         <input
@@ -1035,12 +1072,14 @@ function MoveList({
     tools,
     formatDateTime,
     apply,
+    byDirectors = false,
 }: {
     shiftId: string;
     moves: ShiftMove[];
     tools: Pick<ShiftTools, 'moveCash' | 'undo'>;
     formatDateTime: (iso: string) => string;
     apply: (answer: ShiftAnswer) => Errors | null;
+    byDirectors?: boolean;
 }) {
     const { t } = useUiText();
     const [confirming, setConfirming] = useState<string | null>(null);
@@ -1085,6 +1124,7 @@ function MoveList({
                                     move.reason,
                                     move.direction,
                                     t,
+                                    byDirectors,
                                 ) +
                                 (move.account === null
                                     ? ''

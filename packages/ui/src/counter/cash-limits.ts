@@ -16,3 +16,11 @@ export const CASH_RECEIPT_LIMIT_PAISE = 20_000_000;
  * about, and confirmed with a tick; never refused.
  */
 export const CASH_EXPENSE_WARNING_PAISE = 1_000_000;
+
+/**
+ * Income-tax Act 1961 s.269SS: a loan of ₹20,000 or more isn't to be taken
+ * in cash. A director's cash in is a loan (S7b-3b): warned about, and
+ * confirmed with a tick; never refused. The server holds the same figure:
+ * App\Shifts\OwnerCash::LOAN_CASH_LIMIT_PAISE.
+ */
+export const LOAN_CASH_LIMIT_PAISE = 2_000_000;

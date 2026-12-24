@@ -20,7 +20,14 @@ export function moveReasonLabel(
     reason: string,
     direction: 'in' | 'out',
     t: Translate,
+    byDirectors = false,
 ): string {
+    if (byDirectors && reason === 'owner_drawings') {
+        return t('Director’s loan: cash out');
+    }
+    if (byDirectors && reason === 'owner_capital') {
+        return t('Director’s loan: cash in');
+    }
     switch (reason) {
         case 'safe_drop':
             return t('Cash to the safe');
@@ -36,6 +43,20 @@ export function moveReasonLabel(
             return direction === 'in'
                 ? t('Correction, back into the drawer')
                 : t('Correction, out of the drawer');
+    }
+}
+
+/** A flag on a pay-out's voucher (S7b-3b). */
+function flagLabel(flag: string, t: Translate): string {
+    switch (flag) {
+        case 'without_right':
+            return t('Recorded without the right to');
+        case 'cash_loan_limit':
+            return t('Cash loan of ₹20,000 or more (s.269SS)');
+        case 'account_not_chosen':
+            return t('Not one of the petty expense accounts');
+        default:
+            return flag;
     }
 }
 
@@ -417,6 +438,65 @@ function ShiftReportBody({
                 </table>
             </Section>
 
+            {(report.cashiers ?? []).length > 0 && (
+                <Section title={t('By cashier')}>
+                    <ul className="space-y-1">
+                        {(report.cashiers ?? []).map((cashier, index) => (
+                            <li key={cashier.name + index}>
+                                <h4 className="font-semibold">
+                                    {cashier.name}
+                                </h4>
+                                <dl className="space-y-0.5">
+                                    {cashier.bills > 0 && (
+                                        <Row
+                                            label={tc(
+                                                ':count bill|:count bills',
+                                                cashier.bills,
+                                            )}
+                                            value={rupees(cashier.bills_paise)}
+                                        />
+                                    )}
+                                    {cashier.notes > 0 && (
+                                        <Row
+                                            label={tc(
+                                                ':count credit note|:count credit notes',
+                                                cashier.notes,
+                                            )}
+                                            value={rupees(cashier.notes_paise)}
+                                        />
+                                    )}
+                                    {(cashier.bills > 0 ||
+                                        cashier.notes > 0) && (
+                                        <Row
+                                            label={t(
+                                                'Cash taken, less cash refunded',
+                                            )}
+                                            value={rupees(cashier.cash_paise)}
+                                        />
+                                    )}
+                                    {cashier.moved_in_paise > 0 && (
+                                        <Row
+                                            label={t('Cash moved in')}
+                                            value={rupees(
+                                                cashier.moved_in_paise,
+                                            )}
+                                        />
+                                    )}
+                                    {cashier.moved_out_paise > 0 && (
+                                        <Row
+                                            label={t('Cash moved out')}
+                                            value={rupees(
+                                                cashier.moved_out_paise,
+                                            )}
+                                        />
+                                    )}
+                                </dl>
+                            </li>
+                        ))}
+                    </ul>
+                </Section>
+            )}
+
             {report.moves.length > 0 && (
                 <Section title={t('Cash moves')}>
                     <ul className="space-y-1">
@@ -428,6 +508,7 @@ function ShiftReportBody({
                                             move.reason,
                                             move.direction,
                                             t,
+                                            report.by_directors,
                                         )}
                                         {move.account !== null &&
                                             `: ${move.account}`}
@@ -446,6 +527,18 @@ function ShiftReportBody({
                                     {move.voucher !== null &&
                                         ` · ${move.voucher}`}
                                 </p>
+                                {(move.held ?? null) !== null && (
+                                    <p className="font-semibold">
+                                        {t(
+                                            'Held for an Admin to decide: not posted yet',
+                                        )}
+                                    </p>
+                                )}
+                                {(move.flags ?? []).map((flag) => (
+                                    <p key={flag} className="font-semibold">
+                                        {flagLabel(flag, t)}
+                                    </p>
+                                ))}
                             </li>
                         ))}
                     </ul>
@@ -464,6 +557,7 @@ function ShiftReportBody({
                                             total.reason,
                                             total.in_paise > 0 ? 'in' : 'out',
                                             t,
+                                            report.by_directors,
                                         ) +
                                         (total.account === null
                                             ? ''

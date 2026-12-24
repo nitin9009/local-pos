@@ -64,6 +64,26 @@ const heldBill = {
     held_at: null,
     can_decide: true,
 };
+const heldPayOut = {
+    id: 'p-1',
+    device: 'Till PC',
+    counter: 'Till 1',
+    counter_code: 'T1',
+    what: 'petty_expense',
+    direction: 'out' as const,
+    amount_paise: 50_000,
+    note: 'Tea for the staff',
+    recorded_account: 'Rent',
+    cashier: 'Asha',
+    moved_at: '2026-12-22T10:15:00+05:30',
+    reason: 'account_not_chosen',
+    detail: '“Rent” isn’t one of the company’s petty expense accounts.',
+    held_at: null,
+    can_decide: true,
+    by_directors: false,
+    accounts: [{ id: 'a-1', name: 'Staff welfare' }],
+};
+
 function renderPage(extra: Partial<Parameters<typeof DevicesIndex>[0]> = {}) {
     render(
         <DevicesIndex
@@ -90,6 +110,7 @@ function renderPage(extra: Partial<Parameters<typeof DevicesIndex>[0]> = {}) {
             held={[]}
             heldTotal={0}
             heldBills={[]}
+            heldPayOuts={[]}
             canViewBills={false}
             confirmLength={8}
             {...extra}
@@ -361,6 +382,66 @@ describe('devices/index', () => {
         const results = await axe.run(document.body);
         expect(results.violations).toEqual([]);
         formState.errors = {};
+    });
+
+    it('lists a held pay-out with the three ways to post it (S7b-3b)', async () => {
+        renderPage({ heldPayOuts: [heldPayOut] });
+
+        const section = within(
+            screen
+                .getByRole('heading', { name: 'Pay-outs held before posting' })
+                .closest('section') as HTMLElement,
+        );
+        expect(section.getByText('Petty expense ₹500')).toBeTruthy();
+        expect(section.getByText('Not a petty expense account')).toBeTruthy();
+        expect(section.getByText('Rent')).toBeTruthy();
+        expect(section.getByText(heldPayOut.detail)).toBeTruthy();
+        expect(section.getAllByRole('radio')).toHaveLength(3);
+        expect(
+            section.getByRole('button', { name: 'Decide and post' }),
+        ).toBeTruthy();
+
+        const result = await axe.run(document.body, {
+            rules: {
+                region: { enabled: false },
+                'color-contrast': { enabled: false },
+            },
+        });
+        expect(result.violations.map((violation) => violation.id)).toEqual([]);
+    });
+
+    it('offers only “as recorded” for a director’s loan held, by its name', () => {
+        renderPage({
+            heldPayOuts: [
+                {
+                    ...heldPayOut,
+                    what: 'owner_drawings',
+                    reason: 'account_archived',
+                    recorded_account: null,
+                    by_directors: true,
+                },
+            ],
+        });
+
+        expect(screen.getByText('Director’s loan: cash out ₹500')).toBeTruthy();
+        const section = within(
+            screen
+                .getByRole('heading', { name: 'Pay-outs held before posting' })
+                .closest('section') as HTMLElement,
+        );
+        expect(section.getAllByRole('radio')).toHaveLength(1);
+        expect(screen.queryByText('Account it named')).toBeNull();
+    });
+
+    it('waits for an Admin to decide a held pay-out where the user may not', () => {
+        renderPage({ heldPayOuts: [{ ...heldPayOut, can_decide: false }] });
+
+        expect(
+            screen.getByText('Waiting for an Admin to decide it.'),
+        ).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'Decide and post' }),
+        ).toBeNull();
     });
 
     it('waits for an Admin where the user may not decide', () => {

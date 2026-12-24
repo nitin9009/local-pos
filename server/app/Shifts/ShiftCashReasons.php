@@ -45,6 +45,21 @@ final class ShiftCashReasons
         self::PETTY_EXPENSE => [ShiftCashMove::OUT, 'shifts.pay_expenses'],
     ];
 
+    /**
+     * $reason as a reason that posts.
+     *
+     * @return 'owner_drawings'|'owner_capital'|'petty_expense'
+     */
+    public static function posted(string $reason): string
+    {
+        return match ($reason) {
+            self::OWNER_DRAWINGS => self::OWNER_DRAWINGS,
+            self::OWNER_CAPITAL => self::OWNER_CAPITAL,
+            self::PETTY_EXPENSE => self::PETTY_EXPENSE,
+            default => throw new \LogicException("{$reason} doesn't post."),
+        };
+    }
+
     public static function label(string $reason): string
     {
         return match ($reason) {

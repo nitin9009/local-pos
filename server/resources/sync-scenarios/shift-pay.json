@@ -1,0 +1,33 @@
+{
+    "description": "Pay-outs and pay-ins from the counter (S7b-3b): a shift opened with a ₹2,000 float; a ₹300 petty expense to Printing and stationery (posts if it is one of the company's petty expense accounts); a ₹400 petty expense to Rent (held unless Rent is one too); the owner's ₹500 out and ₹25,000 in; then a close counted exactly. Needs --cashier. In a company owned by directors the owner's cash posts to the Directors' loan account, and the ₹25,000 in is flagged cash_loan_limit (s.269SS).",
+    "entries": [
+        { "kind": "shift_open", "float_paise": 200000 },
+        {
+            "kind": "cash_move",
+            "reason": "petty_expense",
+            "amount_paise": 30000,
+            "account": "Printing and stationery",
+            "note": "Till rolls"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "petty_expense",
+            "amount_paise": 40000,
+            "account": "Rent",
+            "note": "Shop rent part"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "owner_drawings",
+            "amount_paise": 50000,
+            "note": "For home"
+        },
+        {
+            "kind": "cash_move",
+            "reason": "owner_capital",
+            "amount_paise": 2500000,
+            "note": "Change for the week"
+        },
+        { "kind": "shift_close" }
+    ]
+}

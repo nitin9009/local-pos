@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (pay-outs from the counter app, S7b-3b, ADR 0044 amendment)
+
+- **A counter app's pay-outs and pay-ins post**: petty expenses, the owner's cash out and the owner's cash in, by the device, in the `CP` and `CR` series, dated the day the counter recorded them. Nothing is refused. A cashier without the right to pay it is flagged "Recorded without the right to".
+- **A pay-out that can't post is held for an Admin**: an account that isn't a petty expense account, isn't in the chart or is archived, or no open financial year. The cash still counts in the drawer. Admins get a notice. On the Devices page, under "Pay-outs held before posting", an Admin posts it one of three ways, with a reason in the audit log:
+  - as recorded, flagged "Not one of the petty expense accounts";
+  - to another petty expense account;
+  - to Cash short or over, to be recovered from the cashier.
+
+  A correction from the counter undoes a posted pay-out (its voucher is reversed) or settles a held one (nothing posts).
+- **Constitution of the business** (a company setting, provisional until the CA confirms). For a private, one person or public limited company, the owner's cash out and in is a director's loan, posted both ways to the new **Directors' loan account** (under Unsecured Loans) and labelled "Director's loan: cash out" and "Director's loan: cash in". For anyone else, or when not recorded, it stays drawings and capital.
+- **s.269SS warning**: a director's cash in of ₹20,000 or more is a loan taken in cash. The web counter and the Shifts page ask for a second tick, and a counter app's pay-in is flagged. Never refused.
+- **The X and Z reports show the shift by cashier**: bills, credit notes, cash taken less refunded, and cash moved in and out. Each cash move shows whether it is held and how its voucher is flagged.
+- **Staging test device:** pay-outs (a petty expense names its account by name) and the scenario `shift-pay`.
+
 ### Fixed (from #146's staging test)
 
 - **A counter app's shift times were 5½ hours late.** The server stored a shift entry's time (open, handover, cash move, cleared bill, close) without its offset, so "2:31 pm +05:30" showed as 8:01 pm. Shift times are now read as bill times are, in UTC. The business date and close day are the counter's own calendar dates, as before. Rows stored by #146's staging test keep the late times: they are test data, and the shift tables are insert-only.

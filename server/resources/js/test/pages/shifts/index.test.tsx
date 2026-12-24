@@ -109,6 +109,7 @@ const branch: NonNullable<Props['branch']> = {
     ],
     next: 'cursor',
     pay_accounts: [{ id: 'a-1', name: 'Printing and stationery' }],
+    by_directors: false,
 };
 
 async function violations(): Promise<string[]> {

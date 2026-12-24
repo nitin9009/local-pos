@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Sync\TestDevice;
 
+use App\Models\Account;
 use App\Models\Counter;
 use App\Models\DeviceBill;
 use App\Models\FinancialYear;
@@ -110,7 +111,7 @@ final readonly class TestDeviceScenario
             $kind = (string) ($entry['kind'] ?? '');
 
             if (in_array($kind, self::SHIFT_KINDS, true)) {
-                $built[] = ['kind' => $kind, 'data' => $this->shiftEntry($kind, $entry, $shift, $cashierMembershipId), 'hold_back' => ($entry['hold_back'] ?? false) === true];
+                $built[] = ['kind' => $kind, 'data' => $this->shiftEntry($counter, $kind, $entry, $shift, $cashierMembershipId), 'hold_back' => ($entry['hold_back'] ?? false) === true];
 
                 continue;
             }
@@ -655,7 +656,7 @@ final readonly class TestDeviceScenario
      * @param  array{id: string, cashier: string, cash: int, upi: int, card: int, credit: int, moves: array<string, array{id: string, signed: int}>}|null  $shift
      * @return array<string, mixed>
      */
-    private function shiftEntry(string $kind, array $entry, ?array &$shift, ?string $cashierMembershipId): array
+    private function shiftEntry(Counter $counter, string $kind, array $entry, ?array &$shift, ?string $cashierMembershipId): array
     {
         $cashier = $cashierMembershipId ?? throw new InvalidArgumentException('Shift entries name the cashier: give --cashier.');
         $now = CarbonImmutable::now('Asia/Kolkata');
@@ -729,6 +730,8 @@ final readonly class TestDeviceScenario
                 'move_id' => $id,
                 'reason' => $reason,
                 'amount_paise' => $amount,
+                // A petty expense names its account (S7b-3b): by ID, or here by its name.
+                'account_id' => $reason === 'petty_expense' ? $this->expenseAccount($counter, $entry) : null,
                 'note' => isset($entry['note']) ? (string) $entry['note'] : null,
                 'corrects_id' => $correctsId,
                 'membership_id' => $shift['cashier'],
@@ -771,6 +774,33 @@ final readonly class TestDeviceScenario
         $shift = null;
 
         return $data;
+    }
+
+    /**
+     * A petty expense's account: account_id as given (any UUID, to test
+     * one the server doesn't know), else the company's account named
+     * `account`, as it is shown or stored.
+     *
+     * @param  array<array-key, mixed>  $entry
+     */
+    private function expenseAccount(Counter $counter, array $entry): string
+    {
+        if (isset($entry['account_id'])) {
+            return (string) $entry['account_id'];
+        }
+
+        $name = mb_strtolower(trim((string) ($entry['account'] ?? '')));
+
+        if ($name === '') {
+            throw new InvalidArgumentException('A petty expense names its account: give "account" (its name) or "account_id".');
+        }
+
+        $counter->loadMissing('branch');
+        $companyId = $counter->branch->company_id;
+        $account = Account::query()->where('company_id', $companyId)->get()
+            ->first(fn (Account $account): bool => mb_strtolower($account->name) === $name || mb_strtolower($account->shownName()) === $name);
+
+        return $account->id ?? throw new InvalidArgumentException("The test device's company has no account named \"{$entry['account']}\".");
     }
 
     /**

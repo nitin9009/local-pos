@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Models\Voucher;
 use App\Shifts\CounterShifts;
 use App\Shifts\DeviceShiftSettling;
+use App\Shifts\OwnerCash;
 use App\Shifts\PettyExpenseAccounts;
 use App\Shifts\ShiftCashReasons;
 use App\Shifts\ShiftTotals;
@@ -35,6 +36,7 @@ final readonly class ShiftState
         private CounterShifts $shifts,
         private PettyExpenseAccounts $expenseAccounts,
         private DeviceShiftSettling $settling,
+        private OwnerCash $ownerCash,
     ) {}
 
     /** @return array<string, mixed> */
@@ -150,7 +152,7 @@ final readonly class ShiftState
      * petty expense accounts.
      *
      * @param  list<string>  $reasons
-     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int}
+     * @return array{reasons: list<string>, accounts: list<array{id: string, name: string}>, warn_above_paise: int, by_directors: bool, loan_warn_from_paise: int}
      */
     private function pay(Counter $counter, array $reasons): array
     {
@@ -162,6 +164,9 @@ final readonly class ShiftState
             'reasons' => $reasons,
             'accounts' => array_values($accounts->map(fn (Account $account): array => ['id' => $account->id, 'name' => $account->shownName()])->all()),
             'warn_above_paise' => CounterShifts::CASH_EXPENSE_WARNING_PAISE,
+            // A company's owners are directors: their cash is a loan (S7b-3b).
+            'by_directors' => $this->ownerCash->byDirectors($counter->branch->company ?? throw new \LogicException('A branch belongs to a company.')),
+            'loan_warn_from_paise' => OwnerCash::LOAN_CASH_LIMIT_PAISE,
         ];
     }
 
@@ -184,6 +189,12 @@ final readonly class ShiftState
     public function awaitingAt(User $user, Branch $branch): array
     {
         return $this->awaiting($user, $branch, null);
+    }
+
+    /** Whether the branch's company is owned by directors, so the owner's cash is a director's loan (S7b-3b). */
+    public function byDirectors(Branch $branch): bool
+    {
+        return $this->ownerCash->byDirectors($branch->company ?? throw new \LogicException('A branch belongs to a company.'));
     }
 
     /**

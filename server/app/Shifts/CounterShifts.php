@@ -21,6 +21,7 @@ use App\Models\ShiftCount;
 use App\Models\ShiftHandover;
 use App\Models\User;
 use App\Models\Voucher;
+use App\Models\VoucherFlag;
 use App\Notices\Notices;
 use App\Settings\Settings;
 use App\Support\FieldErrors;
@@ -87,6 +88,7 @@ final readonly class CounterShifts
         private DatabaseManager $db,
         private PettyExpenseAccounts $expenseAccounts,
         private DeviceShiftSettling $settling,
+        private OwnerCash $ownerCash,
     ) {}
 
     /** Whether $user may open, take over, move cash in and close shifts at $counter. */
@@ -682,10 +684,18 @@ final readonly class CounterShifts
             $accountId = null;
         }
 
+        // s.269SS (S7b-3b): a director's loan of ₹20,000 or more taken in cash. Warned, never refused.
+        $company = $counter->branch->company ?? throw new LogicException('A branch belongs to a company.');
+        $cashLoan = $this->ownerCash->isCashLoan($company, $reason, $amountPaise);
+
+        if ($cashLoan && ! $acknowledged) {
+            $refusals->add('acknowledge', (string) __('A loan of ₹20,000 or more isn’t to be taken in cash under income tax (s.269SS): take it by bank transfer or cheque.'));
+        }
+
         $refusals->throwIfAny();
         [$direction] = ShiftCashReasons::POSTED[$reason];
 
-        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $id, $reason, $direction, $amountPaise, $note, $accountId, $acknowledged): ShiftCashMove {
+        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $company, $id, $reason, $direction, $amountPaise, $note, $accountId, $acknowledged, $cashLoan): ShiftCashMove {
             $this->lock($counter);
             $same = ShiftCashMove::query()->find($id);
 
@@ -698,11 +708,11 @@ final readonly class CounterShifts
             }
 
             $narration = (string) __(':what from the drawer at :counter: :note', [
-                'what' => ShiftCashReasons::label($reason),
+                'what' => OwnerCash::label($reason, $this->ownerCash->byDirectors($company)),
                 'counter' => $counter->name,
                 'note' => $note,
             ]);
-            $voucher = $this->posting->postShiftCashMove($shift, $id, $reason, $amountPaise, $accountId, $narration, $user);
+            $voucher = $this->posting->postShiftCashMove($shift, $id, ShiftCashReasons::posted($reason), $amountPaise, $accountId, $narration, $user, null, $cashLoan ? [VoucherFlag::CASH_LOAN_LIMIT => $amountPaise] : []);
 
             $move = (new ShiftCashMove)->forceFill([
                 'id' => $id,
@@ -729,6 +739,7 @@ final readonly class CounterShifts
                 'account_id' => $accountId,
                 'voucher' => $voucher->number,
                 'cash_expense_acknowledged' => $reason === ShiftCashReasons::PETTY_EXPENSE && $amountPaise > self::CASH_EXPENSE_WARNING_PAISE ? $acknowledged : null,
+                'cash_loan_acknowledged' => $cashLoan ? $acknowledged : null,
             ], RequestContext::fromRequest(request()));
 
             return $move;
