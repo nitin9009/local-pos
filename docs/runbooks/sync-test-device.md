@@ -53,7 +53,16 @@ Keep the device ID: every later command takes it.
 | `held-returns` | Dal printed ₹1 over its line, and a note returning it | The bill held as "figures don't add up", the note as "Its bill is held". Accept on the note is refused. Reject the bill, and the note then shows "Its bill was rejected", with Reject only. Reject it too |
 | `rejected-return` | Another note against that rejected bill | Held at once as "Its bill was rejected" |
 | `waiting-return` | Dal held back on the device, and a note returning it | The note waits (Devices: waiting 1). Push `fill`: the bill posts, then the note |
+| `over-return` | One credit note returning 1 of line 1 of any bill, as a counter that knew of no earlier return would print it (it was offline, or another counter already took the return). Needs `--var bill=<the bill's number>` | With less than that left on the bill, held as "Returns more than is left": the reason says "… but none of it is left on the bill." (or how much is left), and only Reject is offered |
 | `after-cutoff` | For the cutoff company (§6): a shirt sold on 20 Mar 2026, returned today, printed as reducing GST | The note posts without GST, flagged "Figures differ" and GST not reduced |
+
+The test device works each return out as the counter app would. By default it refuses a return of more than is left of the bill, as the app does when it knows of every earlier return. A real counter can still send one, which is why the server holds it. `"stale": true` on a return makes the test device work it out as if nothing had come back yet. That is how `over-return`, and the fourth note of `returns`, reach the server. It still can't return more than the bill sold. The note is signed and numbered next in the counter's series, like any other. To send one against a bill that has already been returned in full (for example `WEB1/B2627/0002`):
+
+```bash
+/usr/local/bin/php artisan sync:test-device push <device ID> over-return --cashier=<cashier's email> --var bill=WEB1/B2627/0002
+```
+
+`returns` is meant for a fresh counter. Its first three notes return what a fresh counter's first bills sold, so after a first run they are refused on the device and nothing is sent. Use `over-return` to test the hold again.
 
 A return names its bill by number (`{"number": …}`, a web bill or a counter's, posted or not), or by the `ref` a scenario gave it, in this run or an earlier one (the device's state keeps refs). Its figures are worked out as the counter app does, from the bill's own tax and earlier returns. `"stale": true` ignores earlier returns, and `"print_gst_reduced"` sets what the note printed.
 

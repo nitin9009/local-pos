@@ -23,6 +23,7 @@ use App\Models\User;
 use App\Settings\DocumentNumbering;
 use App\Settings\SeriesFormat;
 use App\Sync\Push\DeviceBillHolds;
+use App\Sync\Push\PushEntry;
 use App\Sync\Push\SyncHeldEntries;
 use App\Tax\TaxRates;
 use Closure;
@@ -359,8 +360,10 @@ final class DevicesController extends Controller
     public function acceptBill(Request $request, #[CurrentUser] User $user, string $hold): RedirectResponse
     {
         $reason = $request->validate(['reason' => ['nullable', 'string', 'max:500']])['reason'] ?? null;
+        $found = DeviceBillHold::query()->with('deviceBill:id,tenant_id,doc_type')->findOrFail($hold);
+        $done = $found->deviceBill->doc_type === PushEntry::CREDIT_NOTE ? __('Credit note accepted and posted.') : __('Bill accepted and posted.');
 
-        return $this->attemptChange(fn () => $this->billHolds->accept($user, DeviceBillHold::query()->findOrFail($hold), is_string($reason) ? $reason : null), __('Bill accepted and posted.'), 'devices');
+        return $this->attemptChange(fn () => $this->billHolds->accept($user, $found, is_string($reason) ? $reason : null), $done, 'devices');
     }
 
     /**

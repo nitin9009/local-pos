@@ -795,6 +795,7 @@
     "Credit note :number": "क्रेडिट नोट :number",
     "Credit note :number from :device at :counter is recorded but couldn’t be posted: :reason. It waits for an Admin to accept or reject it.": ":counter पर :device का क्रेडिट नोट :number दर्ज है, पर पोस्ट नहीं हो सका: :reason। यह एडमिन के मंज़ूर या अस्वीकार करने का इंतज़ार कर रहा है।",
     "Credit note :number of :company, dated :date, was posted on :posted because the books were locked. Report it in the return for :period.": ":company का क्रेडिट नोट :number, जिसकी तारीख़ :date है, :posted को पोस्ट हुआ क्योंकि बही लॉक थी। इसे :period के रिटर्न में दिखाएँ।",
+    "Credit note accepted and posted.": "क्रेडिट नोट मंज़ूर हुआ और पोस्ट हो गया।",
     "Credit note no.": "क्रेडिट नोट नंबर",
     "Credit note number format": "क्रेडिट नोट नंबर का फ़ॉर्मैट",
     "Credit note numbers at :counter, :branch could reach :length characters; the GST limit is 16. Shorten the format or the codes it uses.": ":counter, :branch पर क्रेडिट नोट नंबर :length अक्षरों तक पहुँच सकते हैं; GST की सीमा 16 है। फ़ॉर्मैट या उसमें आने वाले कोड छोटे करें।",

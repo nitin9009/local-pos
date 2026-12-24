@@ -151,6 +151,30 @@ it('pushes a scenario signed with its key, replays it, and forgets its key', fun
         ->assertFailed();
 });
 
+it('sends a credit note returning more than is left, which the server holds for Reject only (S7b-2)', function () {
+    $device = stdEnrolled($this);
+
+    // A kilo of dal sold, and returned in full by its own note.
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'waiting-return'])->assertSuccessful();
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'fill'])->assertSuccessful();
+    $bill = app(TenantContext::class)->run($this->tenant, fn () => SalesInvoice::query()->sole()->number);
+
+    // A counter that missed that return sends another, signed and numbered as usual.
+    $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'over-return', '--var' => ['bill='.$bill]])->assertSuccessful();
+
+    $hold = app(TenantContext::class)->run($this->tenant, fn () => DeviceBillHold::query()->with('deviceBill')->sole());
+    expect($hold->reason)->toBe(DeviceBillHold::RETURN_EXCEEDS_SALE)
+        ->and($hold->detail)->toContain('but none of it is left on the bill.')
+        ->and($hold->deviceBill->doc_type)->toBe('credit_note')
+        ->and($hold->deviceBill->number)->toMatch('#^PC1/R\d{4}/0002$#')
+        ->and(app(TenantContext::class)->run($this->tenant, fn () => SalesCreditNote::query()->count()))->toBe(1);
+
+    $shown = collect($this->actingAs($this->owner)->get(route('devices.index'))->assertOk()->inertiaProps('heldBills'))->sole();
+    expect($shown['reason'])->toBe(DeviceBillHold::RETURN_EXCEEDS_SALE)
+        ->and($shown['accept_refusal'])->toBe(DeviceBillHolds::acceptRefusal(DeviceBillHold::RETURN_EXCEEDS_SALE))
+        ->and($shown['accept_refusal'])->not->toBeNull();
+});
+
 it('asks for what a scenario needs filled in', function () {
     $device = stdEnrolled($this);
 

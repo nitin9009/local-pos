@@ -1,0 +1,12 @@
+{
+    "description": "A credit note returning 1 of line 1 of any bill (--var bill=<its number>), printed by a counter that knew of no earlier return (offline, or another counter took the return). The server holds it as \"Returns more than is left\" when less than that is left, with Reject only.",
+    "entries": [
+        {
+            "kind": "return",
+            "bill": { "number": "{{bill}}" },
+            "stale": true,
+            "lines": [{ "line": 1, "quantity": "1" }],
+            "refunds": [{ "mode": "cash" }]
+        }
+    ]
+}
