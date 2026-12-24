@@ -14,7 +14,7 @@ use App\Tax\IncomeTaxSections;
 /** @return array{from_2025_act: string, sections: array<string, array{0: string, 1: string|null}>, cases: list<array{name: string, provision: string, day: string, act: int, number: string|null}>} */
 function itsFixture(): array
 {
-    return json_decode((string) file_get_contents(base_path('tests/Fixtures/income-tax-sections.json')), true, flags: JSON_THROW_ON_ERROR);
+    return json_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/income-tax-sections.json'), true, flags: JSON_THROW_ON_ERROR);
 }
 
 it('holds the same table as income-tax-sections.json', function () {
