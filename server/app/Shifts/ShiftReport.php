@@ -57,7 +57,7 @@ final readonly class ShiftReport
         $handovers = ShiftHandover::query()->where('shift_id', $shift->id)->orderBy('handed_at')->orderBy('id')->get();
         $moves = ShiftCashMove::query()->where('shift_id', $shift->id)->orderBy('moved_at')->orderBy('id')->get();
         $cleared = ClearedBill::query()->where('shift_id', $shift->id)
-            ->selectRaw('count(*) AS bills, coalesce(sum(total_paise), 0) AS total')
+            ->selectRaw('count(*) AS bills, coalesce(sum(total_paise), 0) AS total, coalesce(sum(line_count), 0) AS lines, coalesce(max(line_count), 0) AS most')
             ->toBase()->first();
         $extra = $this->documentExtras($shift);
         $after = $close === null ? [] : $this->postedAfter($shift, $close->voucher_id ?? $settlement?->voucher_id, $close, $approval);
@@ -122,7 +122,8 @@ final readonly class ShiftReport
             'bills' => ['count' => $totals->billCount, 'total_paise' => $totals->billsPaise, 'discount_paise' => $extra['discount']],
             'credit_notes' => ['count' => $totals->noteCount, 'total_paise' => $totals->notesPaise],
             'exchanges' => ['count' => $totals->exchangeCount, 'paid_paise' => $extra['exchange_paid'], 'refunded_paise' => $extra['exchange_refunded']],
-            'cleared' => ['count' => (int) ($cleared->bills ?? 0), 'total_paise' => (int) ($cleared->total ?? 0)],
+            // A cleared bill with many lines is worth a look: the most on one is shown.
+            'cleared' => ['count' => (int) ($cleared->bills ?? 0), 'total_paise' => (int) ($cleared->total ?? 0), 'lines' => (int) ($cleared->lines ?? 0), 'most_lines' => (int) ($cleared->most ?? 0)],
             'modes' => array_map(fn (string $mode): array => [
                 'mode' => $mode,
                 'taken_paise' => $totals->paid($mode),

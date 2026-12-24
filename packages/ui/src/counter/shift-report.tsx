@@ -345,12 +345,31 @@ function ShiftReportBody({
                         </>
                     )}
                     <Row
-                        label={tc(
-                            ':count cleared bill|:count cleared bills',
-                            report.cleared.count,
-                        )}
+                        label={
+                            report.cleared.count === 0
+                                ? tc(
+                                      ':count cleared bill|:count cleared bills',
+                                      0,
+                                  )
+                                : tc(
+                                      ':count cleared bill (:lines)|:count cleared bills (:lines)',
+                                      report.cleared.count,
+                                      {
+                                          lines: tc(
+                                              ':count line|:count lines',
+                                              report.cleared.lines,
+                                          ),
+                                      },
+                                  )
+                        }
                         value={rupees(report.cleared.total_paise)}
                     />
+                    {report.cleared.count > 1 && (
+                        <Row
+                            label={t('Most lines on one cleared bill')}
+                            value={String(report.cleared.most_lines)}
+                        />
+                    )}
                 </dl>
             </Section>
 

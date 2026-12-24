@@ -210,7 +210,7 @@ it('runs the staging day: a sale, a cleared bill, a ₹100 petty expense, the X 
         ->and($x['float_paise'])->toBe(200_000)
         ->and($x['bills'])->toBe(['count' => 1, 'total_paise' => 79_900, 'discount_paise' => 0])
         ->and($x['credit_notes'])->toBe(['count' => 0, 'total_paise' => 0])
-        ->and($x['cleared'])->toBe(['count' => 1, 'total_paise' => 79_900])
+        ->and($x['cleared'])->toBe(['count' => 1, 'total_paise' => 79_900, 'lines' => 1, 'most_lines' => 1])
         ->and($x['modes'][0])->toBe(['mode' => 'cash', 'taken_paise' => 79_900, 'refunded_paise' => 0])
         ->and($x['move_totals'])->toBe([['reason' => 'petty_expense', 'account' => 'Printing and stationery', 'in_paise' => 0, 'out_paise' => 10_000]])
         ->and($x['moves'][0]['note'])->toBe('Printer paper')

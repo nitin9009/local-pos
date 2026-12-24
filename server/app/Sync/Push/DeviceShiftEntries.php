@@ -458,7 +458,10 @@ final readonly class DeviceShiftEntries
         $value = $data[$key] ?? null;
 
         try {
-            return is_string($value) && $value !== '' ? CarbonImmutable::parse($value) : throw new InvalidArgumentException('');
+            // In UTC, as a bill's time is read (DeviceBillData::time): Eloquent
+            // writes a time without its offset, so "+05:30" would be stored
+            // 5½ hours late.
+            return is_string($value) && $value !== '' ? CarbonImmutable::parse($value)->utc() : throw new InvalidArgumentException('');
         } catch (\Throwable) {
             throw new InvalidArgumentException((string) __(':field needs the counter’s time, in ISO 8601.', ['field' => $key]));
         }

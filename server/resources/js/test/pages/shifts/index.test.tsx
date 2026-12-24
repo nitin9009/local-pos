@@ -181,7 +181,12 @@ describe('ShiftsPage', () => {
                     bills: { count: 0, total_paise: 0, discount_paise: 0 },
                     credit_notes: { count: 0, total_paise: 0 },
                     exchanges: { count: 0, paid_paise: 0, refunded_paise: 0 },
-                    cleared: { count: 0, total_paise: 0 },
+                    cleared: {
+                        count: 0,
+                        total_paise: 0,
+                        lines: 0,
+                        most_lines: 0,
+                    },
                     modes: [
                         { mode: 'cash', taken_paise: 0, refunded_paise: 0 },
                     ],
