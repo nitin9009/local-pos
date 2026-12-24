@@ -1,7 +1,39 @@
 {
-    "description": "Pay-outs and pay-ins from the counter (S7b-3b), for a company not owned by directors: a ₹2,000 float; a ₹300 petty expense to Printing and stationery (posts when it is one of the company's petty expense accounts); petty expenses of ₹400, ₹150 and ₹50 to Rent (held unless Rent is one too: one for each of an Admin's three choices); the owner's ₹500 out and ₹25,000 in (drawings and capital, no warnings); then a close counted exactly (₹25,600). Needs --cashier.",
+    "description": "Pay-outs and pay-ins from the counter (S7b-3b), for a company not owned by directors: a ₹2,000 float; the shirt for cash and 1 kg of dal by UPI; a ₹300 petty expense to Printing and stationery (posts when it is one of the company's petty expense accounts); petty expenses of ₹400, ₹150 and ₹50 to Rent (held unless Rent is one too: one for each of an Admin's three choices); the owner's ₹500 out and ₹25,000 in (drawings and capital, no warnings); then a close counted exactly (₹26,399 cash, ₹140 UPI). Needs --cashier.",
     "entries": [
-        { "kind": "shift_open", "float_paise": 200000 },
+        {
+            "kind": "shift_open",
+            "float_paise": 200000
+        },
+        {
+            "kind": "bill",
+            "lines": [
+                {
+                    "item": "QA Import Cotton shirt",
+                    "variant": "L",
+                    "quantity": "1"
+                }
+            ],
+            "payments": [
+                {
+                    "mode": "cash"
+                }
+            ]
+        },
+        {
+            "kind": "bill",
+            "lines": [
+                {
+                    "item": "QA Import Toor dal",
+                    "quantity": "1"
+                }
+            ],
+            "payments": [
+                {
+                    "mode": "upi"
+                }
+            ]
+        },
         {
             "kind": "cash_move",
             "reason": "petty_expense",
@@ -42,6 +74,8 @@
             "amount_paise": 2500000,
             "note": "Change for the week"
         },
-        { "kind": "shift_close" }
+        {
+            "kind": "shift_close"
+        }
     ]
 }

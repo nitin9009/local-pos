@@ -296,7 +296,7 @@ it('pushes pay-outs, printing each one’s voucher, flags or hold (S7b-3b)', fun
         'Cash move petty_expense ₹50.00: stored, held for an Admin (account_not_chosen)',
         'Cash move owner_drawings ₹500.00: stored, posted as <CP>',
         'Cash move owner_capital ₹25,000.00: stored, posted as <CR>',
-        'Shift close (counted ₹25,600.00, the device expected ₹25,600.00): stored, settled; nothing to post',
+        'Shift close (counted ₹26,399.00, the device expected ₹26,399.00): stored, settled; nothing to post',
     ]);
 });
 
