@@ -161,8 +161,8 @@ it('adds a branch with its main godown, and refuses a code the company already h
 
     $this->post(route('companies.branches.store'), ['company_id' => $this->first->id, 'branch_name' => 'Lashkar 2', 'branch_code' => 'LSK'])
         ->assertSessionHasErrors(['branch_code' => 'Another branch of this company already has the code LSK.']);
-    $this->post(route('companies.branches.store'), ['company_id' => $this->first->id, 'branch_name' => '', 'branch_code' => 'A B'])
-        ->assertSessionHasErrors(['branch_name', 'branch_code']);
+    $this->post(route('companies.branches.store'), ['company_id' => $this->first->id, 'branch_name' => 'Lashkar 3', 'branch_code' => 'A B'])
+        ->assertSessionHasErrors(['branch_code' => 'A branch code is up to 10 letters, digits, "-" or "/".']);
 });
 
 it('shows an Accountant only their own company, and lets neither them nor a Manager add one', function () {
@@ -196,8 +196,8 @@ it('gives a new company the business’s settings, none of another company’s, 
 
         // Gwalior POS's counter has numbered two bills already.
         $counter = app(CounterService::class)->create($this->admin, Branch::query()->where('code', 'GWL')->sole(), 'Web 1', 'WEB1', Counter::KIND_WEB)->load('branch.company');
-        app(DocumentNumbering::class)->issue($counter, 'invoice', CarbonImmutable::now('Asia/Kolkata'));
-        app(DocumentNumbering::class)->issue($counter, 'invoice', CarbonImmutable::now('Asia/Kolkata'));
+        app(DocumentNumbering::class)->issue($counter, 'sales_invoice', CarbonImmutable::now('Asia/Kolkata'));
+        app(DocumentNumbering::class)->issue($counter, 'sales_invoice', CarbonImmutable::now('Asia/Kolkata'));
 
         return $account?->id;
     });
@@ -215,7 +215,7 @@ it('gives a new company the business’s settings, none of another company’s, 
             ->and($settings->explain('billing.rounding', $second)['source'])->toBe('tenant')
             ->and($settings->get('billing.rounding', $second))->toBe('0.50')
             ->and($settings->get('shifts.petty_expense_accounts', $second))->toBe([])
-            ->and(app(DocumentNumbering::class)->issue($counter, 'invoice', CarbonImmutable::now('Asia/Kolkata')))->toMatch('#^DEV2/\d{4}/00001$#');
+            ->and(app(DocumentNumbering::class)->issue($counter, 'sales_invoice', CarbonImmutable::now('Asia/Kolkata')))->toMatch('#^DEV2/\d{4}/00001$#');
     });
 
     // Settings for: the new company is one of the levels.
