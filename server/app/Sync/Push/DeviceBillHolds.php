@@ -65,8 +65,10 @@ final readonly class DeviceBillHolds
         $this->assertCanDecide($actor, $device);
         $reason = self::reason($reason);
 
-        if ($hold->reason === DeviceBillHold::OLD_FORMAT) {
-            throw FieldErrors::of('hold', (string) __('This bill was sent before the bill format was fixed: it has no lines to post. Reject it, with the reason.'));
+        $refusal = self::acceptRefusal($hold->reason);
+
+        if ($refusal !== null) {
+            throw FieldErrors::of('hold', $refusal);
         }
 
         return $this->deciding(function () use ($actor, $hold, $bill, $device, $reason): BillPosting {
@@ -107,6 +109,21 @@ final readonly class DeviceBillHolds
 
             return $posting;
         });
+    }
+
+    /**
+     * Why a hold of this reason can only be rejected, or null when
+     * accepting it may post it. The Devices page offers Accept only then.
+     */
+    public static function acceptRefusal(string $reason): ?string
+    {
+        return match ($reason) {
+            DeviceBillHold::OLD_FORMAT => (string) __('This bill was sent before the bill format was fixed: it has no lines to post. Reject it, with the reason.'),
+            DeviceBillHold::BILL_REJECTED => (string) __('Its bill was rejected, so this credit note can only be rejected too. Reject it, with the reason.'),
+            // Posted notes stay in the books: nothing brings more of the bill back.
+            DeviceBillHold::RETURN_EXCEEDS_SALE => (string) __('Accepting can’t post it: the bill’s credit notes in the books already return what is left of it. Reject it, with the reason.'),
+            default => null,
+        };
     }
 
     /**

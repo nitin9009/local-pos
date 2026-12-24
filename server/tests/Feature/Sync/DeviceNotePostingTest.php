@@ -325,6 +325,19 @@ function dnpHold(object $test, string $id): ?DeviceBillHold
     return dnpIn($test, fn () => DeviceBillHold::query()->where('device_bill_id', $id)->first());
 }
 
+/**
+ * A held entry as the Devices page shows it.
+ *
+ * @return array<string, mixed>|null
+ */
+function dnpOnPage(object $test, string $id): ?array
+{
+    $bills = $test->actingAs($test->owner)->get(route('devices.index'))->assertOk()->inertiaProps('heldBills');
+    $hold = dnpHold($test, $id);
+
+    return collect($bills)->firstWhere('id', $hold?->id);
+}
+
 it('posts a counter app’s credit note as printed, by the device, with its cashier and the stock back at the sale’s cost', function () {
     $bill = dnpBill($this, [[$this->soap, '2']]);
     $note = dnpNote($this, $bill, [[1, '1']]);
@@ -382,9 +395,18 @@ it('holds a note while its bill is held, refuses to accept it until the bill is 
 
     $holds = app(DeviceBillHolds::class);
     expect(fn () => dnpIn($this, fn () => $holds->accept($this->owner, $noteHold, null)))
-        ->toThrow(FieldErrors::class, 'Its bill C1/2627/00001 is held. Decide the bill first, then this credit note.');
+        ->toThrow(FieldErrors::class, 'Its bill C1/2627/00001 is held. Decide the bill first, then this credit note.')
+        ->and(dnpOnPage($this, $note['id']))->toMatchArray(['reason' => DeviceBillHold::BILL_HELD, 'accept_refusal' => null]);
 
     dnpIn($this, fn () => $holds->reject($this->owner, $billHold, 'Printed total is wrong.'));
+
+    // The note's hold stays as it was held; the page says what changed, and offers only Reject.
+    expect(dnpHold($this, $note['id'])?->reason)->toBe(DeviceBillHold::BILL_HELD)
+        ->and(dnpOnPage($this, $note['id']))->toMatchArray([
+            'reason' => DeviceBillHold::BILL_REJECTED,
+            'detail' => 'Its bill C1/2627/00001 was rejected, so this credit note can only be rejected too.',
+            'accept_refusal' => DeviceBillHolds::acceptRefusal(DeviceBillHold::BILL_REJECTED),
+        ]);
 
     expect(fn () => dnpIn($this, fn () => $holds->accept($this->owner, $noteHold->fresh(), null)))
         ->toThrow(FieldErrors::class, 'Its bill C1/2627/00001 was rejected, so this credit note can only be rejected too.');
@@ -407,8 +429,13 @@ it('posts a note against a held bill once an Admin accepts the bill, then the no
 
     $holds = app(DeviceBillHolds::class);
     dnpIn($this, fn () => $holds->accept($this->owner, dnpHold($this, $bill['id']), null));
-    // The note stays held until it is decided itself.
-    expect(dnpNoteVoucher($this, $note['id']))->toBeNull();
+    // The note stays held until it is decided itself; the page says its bill is in the books.
+    expect(dnpNoteVoucher($this, $note['id']))->toBeNull()
+        ->and(dnpOnPage($this, $note['id']))->toMatchArray([
+            'reason' => DeviceBillHold::BILL_POSTED,
+            'detail' => 'Its bill C1/2627/00001 is in the books now. Accept this credit note to post it.',
+            'accept_refusal' => null,
+        ]);
 
     dnpIn($this, fn () => $holds->accept($this->owner, dnpHold($this, $note['id']), null));
 
@@ -427,7 +454,23 @@ it('holds a note that returns more than is left of its bill', function () {
     $hold = dnpHold($this, $more['id']);
     expect(dnpNoteVoucher($this, $all['id']))->not->toBeNull()
         ->and($hold?->reason)->toBe(DeviceBillHold::RETURN_EXCEEDS_SALE)
+        ->and($hold?->detail)->toContain('returns 1 pc of “'.$this->soap->name.'”, but none of it is left on the bill.')
         ->and(dnpIn($this, fn () => app(PendingCounterBills::class)->forCompany($this->company)))->toBe(['waiting' => 0, 'held' => 1]);
+
+    // Nothing brings more of the bill back: only Reject is offered, and Accept is refused with the same sentence.
+    $refusal = 'Accepting can’t post it: the bill’s credit notes in the books already return what is left of it. Reject it, with the reason.';
+    expect(dnpOnPage($this, $more['id'])['accept_refusal'] ?? null)->toBe($refusal)
+        ->and(fn () => dnpIn($this, fn () => app(DeviceBillHolds::class)->accept($this->owner, $hold, null)))->toThrow(FieldErrors::class, $refusal);
+});
+
+it('says how much of a line is left when a note returns more', function () {
+    $bill = dnpBill($this, [[$this->soap, '3']]);
+    $one = dnpNote($this, $bill, [[1, '1']]);
+    $three = dnpNote($this, $bill, [[1, '3']]);
+
+    dnpPush($this, [['sales_invoice', $bill], ['credit_note', $one], ['credit_note', $three]])->assertOk();
+
+    expect(dnpHold($this, $three['id'])?->detail)->toContain('returns 3 pcs of “'.$this->soap->name.'”, but only 2 pcs are left on the bill.');
 });
 
 it('posts a note printed as reducing GST after the cutoff without it, with the tax in its value, flagged', function () {
