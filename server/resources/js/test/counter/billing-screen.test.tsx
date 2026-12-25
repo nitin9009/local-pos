@@ -9,6 +9,7 @@ import type {
     PreviewAnswer,
     PreviewBill,
     PreviewRequest,
+    RecordReprint,
     SaveAnswer,
     SaveRequest,
     Till,
@@ -227,6 +228,7 @@ function setUp(
         save?: (request: SaveRequest) => Promise<SaveAnswer>;
         keeper?: BillKeeper;
         customers?: CustomerLookup;
+        recordReprint?: RecordReprint;
     } = {},
 ) {
     const lookup = vi.fn(async (): Promise<CounterLookup> => lookupAnswer);
@@ -244,6 +246,16 @@ function setUp(
         async (): Promise<CustomerLookup> =>
             options.customers ?? { customers: [trader], error: null },
     );
+    // Each reprint is the next print, at the server's time.
+    let prints = 1;
+    const recordReprint = vi.fn<RecordReprint>(
+        options.recordReprint ??
+            (async () => {
+                prints += 1;
+
+                return { printed: '25 Dec 2026, 7:07 pm', prints };
+            }),
+    );
 
     render(
         <BillingScreen
@@ -255,6 +267,7 @@ function setUp(
             findCustomers={findCustomers}
             keeper={options.keeper}
             print={print}
+            recordReprint={recordReprint}
             formatDate={(date) => `on ${date}`}
         />,
     );
@@ -265,6 +278,7 @@ function setUp(
         upiQr,
         findCustomers,
         print,
+        recordReprint,
         ...held,
         scan: screen.getByRole('combobox'),
     };
@@ -619,16 +633,133 @@ describe('BillingScreen', () => {
         expect(screen.getByText('Saved: W1/2627/0001')).toBeTruthy();
         expect(context.print).toHaveBeenCalledTimes(1);
 
-        // The bill is cleared for the next customer; printing again asks
-        // for another print.
+        // The bill is cleared for the next customer, and focus waits on
+        // "New bill" (A1b-1).
         expect(
             screen.queryByRole('button', { name: /Herbal shampoo/ }),
         ).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
-        expect(context.print).toHaveBeenCalledTimes(2);
+        expect(document.activeElement).toBe(
+            screen.getByRole('button', { name: 'New bill' }),
+        );
         fireEvent.click(screen.getByRole('button', { name: 'New bill' }));
         expect(screen.queryByRole('article')).toBeNull();
         expect(document.activeElement).toBe(context.scan);
+    });
+
+    it('asks before printing again, with the print count, and prints a recorded copy marked DUPLICATE / REPRINT', async () => {
+        const context = setUp();
+        await readyToPay(context);
+        await saveAndPrint();
+        expect(context.print).toHaveBeenCalledTimes(1);
+
+        const again = screen.getByRole('button', { name: 'Print again' });
+        fireEvent.click(again);
+        const ask = screen.getByRole('alertdialog', { name: 'Print again?' });
+        expect(ask.textContent).toContain('This bill has printed 1 time.');
+        // A stray Enter prints nothing: focus starts on Cancel.
+        expect(document.activeElement).toBe(
+            within(ask).getByRole('button', { name: 'Cancel' }),
+        );
+
+        // Escape asks nothing more and records nothing.
+        fireEvent.keyDown(ask, { key: 'Escape' });
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(context.recordReprint).not.toHaveBeenCalled();
+        expect(context.print).toHaveBeenCalledTimes(1);
+
+        fireEvent.click(again);
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+
+        expect(context.recordReprint).toHaveBeenCalledWith({
+            document: 'invoice',
+            id: context.save.mock.calls[0]?.[0].id,
+        });
+        expect(context.print).toHaveBeenCalledTimes(2);
+        const receipt = screen.getByRole('article', { name: 'Receipt' });
+        expect(receipt.textContent).toContain('Copy');
+        expect(receipt.textContent).toContain(
+            'DUPLICATE / REPRINT · printed 25 Dec 2026, 7:07 pm',
+        );
+        expect(receipt.textContent).not.toContain('Original for recipient');
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+
+        // The next ask counts the reprint too.
+        fireEvent.click(again);
+        expect(screen.getByRole('alertdialog').textContent).toContain(
+            'This bill has printed 2 times.',
+        );
+        const result = await axe.run(document.body, {
+            rules: {
+                region: { enabled: false },
+                'color-contrast': { enabled: false },
+            },
+        });
+        expect(result.violations.map((violation) => violation.id)).toEqual([]);
+    });
+
+    it('prints nothing again when the reprint can’t be recorded', async () => {
+        const context = setUp(undefined, {
+            recordReprint: async () => {
+                throw new Error('offline');
+            },
+        });
+        await readyToPay(context);
+        await saveAndPrint();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+
+        expect(context.print).toHaveBeenCalledTimes(1);
+        expect(
+            screen.getByText(
+                'The reprint couldn’t be recorded, so nothing was printed. Try again.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('article', { name: 'Receipt' }).textContent,
+        ).not.toContain('DUPLICATE / REPRINT');
+    });
+
+    it('prints a bill saved while the window isn’t in front only when asked, as the original', async () => {
+        const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(false);
+
+        try {
+            const context = setUp();
+            await readyToPay(context);
+            await saveAndPrint();
+
+            expect(context.print).not.toHaveBeenCalled();
+            expect(
+                screen.getByText(
+                    'Not printed: the counter wasn’t the window in front when the bill was saved.',
+                ),
+            ).toBeTruthy();
+            expect(
+                screen.queryByRole('button', { name: 'Print again' }),
+            ).toBeNull();
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Print the bill' }),
+            );
+            expect(context.print).toHaveBeenCalledTimes(1);
+            expect(context.recordReprint).not.toHaveBeenCalled();
+            expect(
+                screen.getByRole('article', { name: 'Receipt' }).textContent,
+            ).toContain('Original for recipient');
+            expect(
+                screen.getByRole('button', { name: 'Print again' }),
+            ).toBeTruthy();
+        } finally {
+            focused.mockRestore();
+        }
     });
 
     it('keeps the bill and prints nothing when the server can’t be reached, and saves it again under the same UUID', async () => {
@@ -1101,8 +1232,11 @@ describe('BillingScreen', () => {
                 'A bill to a GST-registered buyer: print an A4 copy for them to sign.',
             ),
         ).toBeTruthy();
+        // Focus waits on "New bill" (A1b-1); the A4 copy is a click away.
+        expect(document.activeElement).toBe(
+            screen.getByRole('button', { name: 'New bill' }),
+        );
         const a4 = screen.getByRole('button', { name: 'Print an A4 copy' });
-        expect(document.activeElement).toBe(a4);
         fireEvent.click(a4);
         expect(context.print).toHaveBeenCalledTimes(2);
 

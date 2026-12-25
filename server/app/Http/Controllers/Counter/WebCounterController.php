@@ -17,11 +17,16 @@ use App\Models\Item;
 use App\Models\ItemPack;
 use App\Models\ItemVariant;
 use App\Models\Party;
+use App\Models\SalesCreditNote;
+use App\Models\SalesInvoice;
+use App\Models\SalesInvoiceLine;
 use App\Models\User;
 use App\Parties\PartyAccess;
 use App\Parties\Phone;
+use App\Sales\BillCopies;
 use App\Sales\Buyer;
 use App\Sales\Discount;
+use App\Sales\DocumentKind;
 use App\Sales\InvoiceBuilder;
 use App\Sales\InvoiceRequest;
 use App\Sales\Payment;
@@ -61,6 +66,8 @@ use Inertia\Response;
  *    ID (ADR 0035 §12).
  *  - customers(): the customer picker (W2a-2), by phone or GSTIN exactly,
  *    with the phone masked for those who may not manage parties.
+ *  - copy(): records a reprint of a bill or credit note the user saved at
+ *    this counter (A1b-1, ADR 0047 §5), before the browser prints it.
  *
  * Behind `can:sales.bill` (held somewhere); each action checks the counter.
  */
@@ -207,6 +214,45 @@ final class WebCounterController extends Controller
         }
 
         return response()->json(['invoice' => ReceiptBill::saved($invoice)]);
+    }
+
+    /**
+     * "Print again" at the counter (A1b-1, ADR 0047 §5): a reprint of a bill
+     * or credit note this user saved at this counter, recorded through
+     * BillCopies (audited, with the server's time) before the browser
+     * prints it. It prints as a "Copy" with the "DUPLICATE / REPRINT" band
+     * and that time, never as the original. Older documents, and other
+     * people's, are reprinted from Bills with `sales.reprint`.
+     *
+     * Answers with the time recorded and how many times the document has
+     * printed: the original once, and every copy recorded since.
+     */
+    public function copy(Request $request, #[CurrentUser] User $user, BillCopies $copies, Settings $settings): JsonResponse
+    {
+        $input = $request->validate([
+            'counter_id' => ['required', 'uuid'],
+            'document' => ['required', 'string', 'in:invoice,credit_note'],
+            'id' => ['required', 'uuid'],
+        ]);
+        $counter = $this->counterFor($user, (string) $input['counter_id']);
+        $id = strtolower((string) $input['id']);
+
+        if ($input['document'] === 'credit_note') {
+            abort_unless($this->returns->mayReturn($user, $counter), 403);
+            $document = SalesCreditNote::query()->where('counter_id', $counter->id)->where('cashier_id', $user->id)->findOrFail($id);
+            $kind = 'credit_note';
+        } else {
+            $document = SalesInvoice::query()->with('lines:id,tenant_id,invoice_id,tax_kind')
+                ->where('counter_id', $counter->id)->where('cashier_id', $user->id)->findOrFail($id);
+            $kind = DocumentKind::of(array_values($document->lines->map(fn (SalesInvoiceLine $line): string => $line->tax_kind)->all()));
+        }
+
+        $at = $copies->record($user, $document, $kind, 'copy', (string) $settings->get('printing.paper', $counter));
+
+        return response()->json([
+            'printed_at' => $at->toIso8601String(),
+            'prints' => 1 + $copies->printed($document)['count'],
+        ]);
     }
 
     /**

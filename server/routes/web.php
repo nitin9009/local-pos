@@ -100,6 +100,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::post('invoices', [WebCounterController::class, 'save'])->middleware('throttle:60,1')->name('invoices.store');
             Route::get('upi-qr', [WebCounterController::class, 'upiQr'])->middleware('throttle:120,1')->name('upi-qr');
             Route::get('customers', [WebCounterController::class, 'customers'])->middleware('throttle:60,1')->name('customers');
+            // "Print again" (A1b-1): a reprint of a document the user saved here, recorded first.
+            Route::post('copies', [WebCounterController::class, 'copy'])->middleware('throttle:60,1')->name('copies.store');
 
             // Returns (W2b-1, ADR 0041): sales.return somewhere; each action
             // checks it at the counter. The preview is asked for as the

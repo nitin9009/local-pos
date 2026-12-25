@@ -18,6 +18,7 @@ import type {
     ExchangeTools,
     PreviewAnswer,
     PreviewRequest,
+    RecordReprint,
     ReturnBill,
     ReturnBillLookup,
     ReturnKeeper,
@@ -52,6 +53,7 @@ import {
     upiQr as upiQrRoute,
 } from '@/routes/counter';
 import { store as clearedBillRoute } from '@/routes/counter/cleared-bills';
+import { store as copyRoute } from '@/routes/counter/copies';
 import { store as saveRoute } from '@/routes/counter/invoices';
 import {
     bill as returnBillRoute,
@@ -419,6 +421,26 @@ export default function CounterPage({
         (iso: string) => formatDateTime(iso, locale),
         [locale],
     );
+
+    // "Print again" (A1b-1): recorded on the server before it prints; the
+    // band carries the server's time. Throws when it can't be recorded.
+    const recordReprint = useCallback<RecordReprint>(
+        async ({ document, id }) => {
+            const answer = await jsonCall<{
+                printed_at: string;
+                prints: number;
+            }>(copyRoute.url(), {
+                method: 'POST',
+                body: { counter_id: till?.id, document, id },
+            });
+
+            return {
+                printed: formatDateTime(answer.data.printed_at, locale),
+                prints: answer.data.prints,
+            };
+        },
+        [till?.id, locale],
+    );
     const formatClock = useCallback(
         (iso: string) => formatTime(iso, locale),
         [locale],
@@ -598,6 +620,7 @@ export default function CounterPage({
                                     upiQr={upiQr}
                                     findCustomers={findCustomers}
                                     keeper={keeper}
+                                    recordReprint={recordReprint}
                                     formatDate={formatDate}
                                     active={!returning}
                                     onCleared={reportCleared}
@@ -617,6 +640,7 @@ export default function CounterPage({
                                     preview={previewReturn}
                                     save={saveReturn}
                                     keeper={returnKeeper}
+                                    recordReprint={recordReprint}
                                     formatDate={formatDate}
                                     onClose={() => setReturning(false)}
                                     exchange={exchangeTools}

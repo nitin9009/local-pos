@@ -33,7 +33,7 @@ const PRINT_ONLY_COPY =
  * the supplier, or a plain copy; a bill of supply or credit note, a copy
  * only) and the paper, and presses Print. The copy is recorded on the
  * server first; the page then opens the print dialog with the copy's
- * marking and the "Reprint · printed …" band at the server's time. A
+ * marking and the "DUPLICATE / REPRINT · printed …" band at the server's time. A
  * cancelled dialog can't be detected: the copy still counts.
  */
 export default function CopyPrinter({

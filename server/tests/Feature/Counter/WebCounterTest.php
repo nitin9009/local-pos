@@ -732,3 +732,45 @@ it('takes cash up to ₹1,99,999 on one bill and refuses ₹2,00,000, alone or i
 
     expect($this->context->run($this->tenant, fn (): int => SalesInvoice::query()->count()))->toBe(2);
 });
+
+/*
+ * Reprints at the web counter (A1b-1, ADR 0047 §5): "Print again" on the
+ * saved bill records a copy before the browser prints it. Only the user
+ * who saved the bill, at that counter, may record one; the answer gives
+ * the server's time for the band and how many times the bill has printed
+ * (the original once, then every copy).
+ */
+it('records a reprint of the bill just saved, as a copy on the till\'s paper, and counts the prints', function () {
+    $body = wcSave($this->web, [['variant_id' => wcVariant($this->shampoo), 'quantity' => '1']], null, 10_000);
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $body)->assertOk();
+    $this->context->run($this->tenant, fn () => app(SettingsService::class)->set($this->owner, 'printing.paper', $this->web, '58mm'));
+
+    $copy = ['counter_id' => $this->web->id, 'document' => 'invoice', 'id' => $body['id']];
+    $first = $this->actingAs($this->cashier)->postJson(route('counter.copies.store'), $copy)->assertOk();
+    $second = $this->postJson(route('counter.copies.store'), $copy)->assertOk();
+
+    expect($first->json('prints'))->toBe(2)
+        ->and($second->json('prints'))->toBe(3)
+        ->and(CarbonImmutable::parse((string) $first->json('printed_at'))->equalTo(CarbonImmutable::now()))->toBeTrue();
+
+    $entries = $this->context->run($this->tenant, fn () => DB::table('audit_log')->where('action', 'sales_invoice.copy_printed')
+        ->get(['subject_id', 'actor_id', 'new_values']));
+    expect($entries)->toHaveCount(2)
+        ->and($entries->pluck('subject_id')->unique()->all())->toBe([$body['id']])
+        ->and($entries->pluck('actor_id')->unique()->all())->toBe([$this->cashier->id])
+        ->and(json_decode((string) $entries->first()->new_values, true))->toEqual(['number' => 'W1/2627/00001', 'copy' => 'copy', 'paper' => '58mm']);
+});
+
+it('records a reprint only for the user who saved the bill, at that counter', function () {
+    $body = wcSave($this->web, [['variant_id' => wcVariant($this->shampoo), 'quantity' => '1']], null, 10_000);
+    $this->actingAs($this->cashier)->postJson(route('counter.invoices.store'), $body)->assertOk();
+
+    // The owner may bill at both counters, but didn't save this bill.
+    $this->actingAs($this->owner)->postJson(route('counter.copies.store'), ['counter_id' => $this->web->id, 'document' => 'invoice', 'id' => $body['id']])->assertNotFound();
+    $this->actingAs($this->cashier)->postJson(route('counter.copies.store'), ['counter_id' => $this->otherWeb->id, 'document' => 'invoice', 'id' => $body['id']])->assertForbidden();
+    $this->actingAs($this->cashier)->postJson(route('counter.copies.store'), ['counter_id' => $this->web->id, 'document' => 'credit_note', 'id' => $body['id']])->assertNotFound();
+    $this->actingAs($this->cashier)->postJson(route('counter.copies.store'), ['counter_id' => $this->web->id, 'document' => 'receipt', 'id' => 'not-a-uuid'])
+        ->assertUnprocessable()->assertJsonValidationErrors(['document', 'id']);
+
+    expect($this->context->run($this->tenant, fn (): int => DB::table('audit_log')->where('action', 'sales_invoice.copy_printed')->count()))->toBe(0);
+});

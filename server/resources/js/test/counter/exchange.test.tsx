@@ -14,6 +14,7 @@ import type {
     KeptReturn,
     PreviewBill,
     PreviewRequest,
+    RecordReprint,
     ReturnBill,
     ReturnKeeper,
     ReturnPreviewAnswer,
@@ -342,6 +343,11 @@ function setUp({
         },
     };
     const print = vi.fn();
+    // Each reprint is the document's second print, at the server's time.
+    const recordReprint = vi.fn<RecordReprint>(async () => ({
+        printed: '25 Dec 2026, 7:07 pm',
+        prints: 2,
+    }));
 
     render(
         <ReturnScreen
@@ -354,13 +360,14 @@ function setUp({
             save={() => Promise.reject(new Error('Not in these tests.'))}
             keeper={keeper}
             print={print}
+            recordReprint={recordReprint}
             formatDate={(date) => date}
             onClose={() => undefined}
             exchange={tools}
         />,
     );
 
-    return { tools, notes, print, stored: () => stored };
+    return { tools, notes, print, recordReprint, stored: () => stored };
 }
 
 /** Lets chained answers arrive: the customer, then the lookup, then the preview. */
@@ -528,14 +535,57 @@ describe('an exchange at the counter', () => {
         ).toBeTruthy();
         expect(await violations()).toEqual([]);
 
-        // The fallback if the break doesn't cut: the new bill on its own.
+        // Focus waits on "New return" (A1b-1).
+        expect(document.activeElement).toBe(
+            screen.getByRole('button', { name: 'New return' }),
+        );
+
+        // The fallback if the break doesn't cut: the new bill on its own,
+        // asked first and recorded as a copy of the bill only.
         fireEvent.click(
             screen.getByRole('button', { name: 'Print the new bill' }),
         );
+        const ask = screen.getByRole('alertdialog', { name: 'Print again?' });
+        expect(ask.textContent).toContain('This bill has printed 1 time.');
+        expect(ask.textContent).not.toContain('credit note');
+        await act(async () => {
+            fireEvent.click(
+                within(ask).getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        expect(context.recordReprint.mock.calls).toEqual([
+            [{ document: 'invoice', id: expect.any(String) }],
+        ]);
         expect(context.print).toHaveBeenCalledTimes(2);
         expect(note.className).toContain('print:hidden');
         expect(note.style.breakAfter).toBe('');
         expect(bill.className).not.toContain('print:hidden');
+        expect(bill.textContent).toContain(
+            'DUPLICATE / REPRINT · printed 25 Dec 2026, 7:07 pm',
+        );
+
+        // Both again: each asked about and recorded, the note then the bill.
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print both again' }),
+        );
+        expect(screen.getByRole('alertdialog').textContent).toContain(
+            'This credit note has printed 1 time.',
+        );
+        expect(screen.getByRole('alertdialog').textContent).toContain(
+            'This bill has printed 2 times.',
+        );
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        expect(
+            context.recordReprint.mock.calls.map((call) => call[0].document),
+        ).toEqual(['invoice', 'credit_note', 'invoice']);
+        expect(context.print).toHaveBeenCalledTimes(3);
+        expect(note.textContent).toContain(
+            'DUPLICATE / REPRINT · printed 25 Dec 2026, 7:07 pm',
+        );
     });
 
     it('takes the payment when the new bill is more, with the UPI tick', async () => {

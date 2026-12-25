@@ -98,7 +98,7 @@ Nitin approved the plan on 23 Dec 2026 and answered six decisions. This record c
 - **Reprinting a tax invoice or an invoice-cum-bill of supply:** the user chooses "Duplicate for transporter", "Triplicate for supplier" or "Copy" (the default).
   - The duplicate travels with the goods, so it prints on A4 or A5 only.
 - **Reprinting a bill of supply or a credit note:** "Copy" only.
-- **Every reprint** carries the band "Reprint · printed <time>", with the time the server recorded the copy. A reprint is never marked as the original; the server refuses `original`.
+- **Every reprint** carries the band "Reprint · printed <time>", with the time the server recorded the copy. A reprint is never marked as the original; the server refuses `original`. (Amended by ADR 0047 §5, A1b-1, 25 Dec 2026: the band reads "DUPLICATE / REPRINT · printed <time>", in Bills and at the counter.)
 - **Paper:** reprints print on A4, A5, 80 mm or 58 mm, using W2a's and W2b's components through the browser, as ADR 0035 §12 does. There is no PDF library: the browser saves a PDF.
 
 ### 6. Counting copies

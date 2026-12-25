@@ -19,6 +19,7 @@ import type {
     ReturnPreviewAnswer,
     ReturnPreviewRequest,
     ReturnSaveAnswer,
+    RecordReprint,
     ReturnSaveRequest,
     Till,
 } from '@local-pos/ui';
@@ -254,6 +255,10 @@ function setUp({
     };
     const print = vi.fn();
     const onClose = vi.fn();
+    const recordReprint = vi.fn<RecordReprint>(async () => ({
+        printed: '25 Dec 2026, 7:07 pm',
+        prints: 2,
+    }));
 
     render(
         <ReturnScreen
@@ -266,6 +271,7 @@ function setUp({
             save={save}
             keeper={keeper}
             print={print}
+            recordReprint={recordReprint}
             formatDate={(date) => date}
             onClose={onClose}
         />,
@@ -279,6 +285,7 @@ function setUp({
         keeper,
         stored: () => stored,
         print,
+        recordReprint,
         onClose,
         number: screen.getByLabelText('Bill number'),
     };
@@ -466,8 +473,33 @@ describe('ReturnScreen', () => {
         expect(context.print).toHaveBeenCalledTimes(1);
         expect(context.keeper.clear).toHaveBeenCalled();
         expect(await violations()).toEqual([]);
-    });
 
+        // Focus waits on "New return"; "Print again" asks, then prints a
+        // recorded copy of the note (A1b-1).
+        expect(document.activeElement).toBe(
+            screen.getByRole('button', { name: 'New return' }),
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
+        expect(
+            screen.getByRole('alertdialog', { name: 'Print again?' })
+                .textContent,
+        ).toContain('This credit note has printed 1 time.');
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        expect(context.recordReprint).toHaveBeenCalledWith({
+            document: 'credit_note',
+            id: NOTE_ID,
+        });
+        expect(context.print).toHaveBeenCalledTimes(2);
+        expect(
+            screen.getByText(
+                'DUPLICATE / REPRINT · printed 25 Dec 2026, 7:07 pm',
+            ),
+        ).toBeTruthy();
+    });
     it('refuses a mode above its cap under that mode', async () => {
         const context = setUp();
         await shirtBack(context);

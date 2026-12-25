@@ -11,7 +11,8 @@ import type { DocumentKind } from './types';
  *
  * The original is printed only at the counter, when the bill is saved.
  * A copy printed later is never an original, and carries the reprint
- * band with the time the server recorded it.
+ * band, "DUPLICATE / REPRINT" with the time the server recorded it (ADR
+ * 0047 §5), at the counter and in Bills alike.
  */
 export type CopyKind =
     'original' | 'duplicate_transporter' | 'triplicate_supplier' | 'copy';
@@ -64,7 +65,9 @@ export function CopyMarking({
             </p>
             {copy.printed !== null && (
                 <p className="inline-block border border-foreground px-1 font-semibold">
-                    {t('Reprint · printed :when', { when: copy.printed })}
+                    {t('DUPLICATE / REPRINT · printed :when', {
+                        when: copy.printed,
+                    })}
                 </p>
             )}
         </div>

@@ -15,15 +15,23 @@ import { useUiText } from '../text';
 import { uuid7 } from '../uuid';
 import type { BillKeeper, KeptBill } from './bill';
 import { BillingScreen } from './billing-screen';
+import type { CopyMark } from './copy-mark';
 import { CreditNotePage, CreditNoteReceipt } from './credit-note';
 import { SavedExchangeView } from './exchange';
-import type { ExchangePrint, ExchangeTools } from './exchange';
+import type { ExchangePrint, ExchangePrints, ExchangeTools } from './exchange';
 import { PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { counterAction } from './keys';
 import { taxText } from './receipt-preview';
 import { ReturnLimit, useRefundModes } from './refund-modes';
 import type { RefundSource } from './refund-modes';
+import {
+    mayPrintNow,
+    ReprintConfirm,
+    reprintMark,
+    useReprintAsk,
+} from './reprint';
+import type { RecordReprint } from './reprint';
 import { quantityRefusal, returnErrors, returnLines } from './returns';
 import type { ReturnKeeper } from './returns';
 import type {
@@ -80,6 +88,13 @@ const noCustomers = (): Promise<CustomerLookup> =>
  * customer comes along, F9 settles the difference, and the save makes the
  * credit note and the new bill together, keyed by the note's UUID. Both
  * print in one job: the note, then the new bill.
+ *
+ * A saved note or exchange prints by itself only while the window is in
+ * front and has the keyboard (`mayPrintNow`), and focus goes to "New
+ * return". "Print again" asks first, showing how many times each
+ * document has printed, and records each through `recordReprint` before
+ * it prints marked "DUPLICATE / REPRINT" (A1b-1, ADR 0047 §5); without
+ * `recordReprint` it isn't offered.
  */
 export function ReturnScreen({
     till,
@@ -89,6 +104,7 @@ export function ReturnScreen({
     save,
     keeper,
     print = browserPrint,
+    recordReprint,
     formatDate,
     onClose,
     exchange,
@@ -100,6 +116,8 @@ export function ReturnScreen({
     save: (request: ReturnSaveRequest) => Promise<ReturnSaveAnswer>;
     keeper?: ReturnKeeper;
     print?: () => void;
+    /** Records a reprint before it prints; without it, "Print again" isn't offered. */
+    recordReprint?: RecordReprint;
     formatDate: (date: string) => string;
     /** Back to billing. */
     onClose: () => void;
@@ -132,7 +150,10 @@ export function ReturnScreen({
     const [printJob, setPrintJob] = useState<{
         format: 'receipt' | PageSize;
         count: number;
+        copy?: CopyMark;
     } | null>(null);
+    // How many times the saved note has printed: the original, then reprints.
+    const [notePrints, setNotePrints] = useState(0);
     const [message, setMessage] = useState<string | null>(null);
     // The exchange's new bill, as the billing screen keeps it.
     const [newBill, setNewBill] = useState<KeptBill | null>(kept?.bill ?? null);
@@ -149,6 +170,10 @@ export function ReturnScreen({
     const [exchangePrint, setExchangePrint] = useState<ExchangePrint | null>(
         null,
     );
+    const [exchangePrints, setExchangePrints] = useState<ExchangePrints>({
+        note: 0,
+        bill: 0,
+    });
     const billKeeper = useMemo(
         (): BillKeeper => ({
             load: () => newBillRef.current,
@@ -312,18 +337,93 @@ export function ReturnScreen({
         }
     }, [exchangePrint, print]);
 
-    const printAs = (format: 'receipt' | PageSize) =>
-        setPrintJob((now) => ({ format, count: (now?.count ?? 0) + 1 }));
+    const printAs = (format: 'receipt' | PageSize, copy?: CopyMark) =>
+        setPrintJob((now) => ({
+            format,
+            count: (now?.count ?? 0) + 1,
+            copy,
+        }));
+
+    // The first print of the saved note: the original.
+    const printNote = (format: 'receipt' | PageSize) => {
+        if (format === 'receipt') {
+            setNotePrints((now) => Math.max(now, 1));
+        }
+
+        printAs(format);
+    };
+
+    // Recorded first; throws, printing nothing, when it can't be.
+    const reprintNote = async () => {
+        if (saved === null || recordReprint === undefined) {
+            return;
+        }
+
+        const recorded = await recordReprint({
+            document: 'credit_note',
+            id: saved.id,
+        });
+        setNotePrints(recorded.prints);
+        printAs('receipt', reprintMark(recorded));
+    };
 
     const printExchange = (
         documents: ExchangePrint['documents'],
         format: ExchangePrint['format'],
+        copies: ExchangePrint['copies'] = {},
     ) =>
         setExchangePrint((now) => ({
             documents,
             format,
             count: (now?.count ?? 0) + 1,
+            copies,
         }));
+
+    // The first print of the saved exchange's documents: the originals.
+    const printExchangeOriginals = (
+        documents: ExchangePrint['documents'],
+        format: ExchangePrint['format'],
+    ) => {
+        if (format === 'receipt') {
+            setExchangePrints((now) => ({
+                note: documents === 'bill' ? now.note : Math.max(now.note, 1),
+                bill: documents === 'note' ? now.bill : Math.max(now.bill, 1),
+            }));
+        }
+
+        printExchange(documents, format);
+    };
+
+    // Each document reprinted is recorded first, the note then the bill;
+    // if either can't be, nothing prints (a note already recorded still
+    // counts, as a cancelled print dialog does).
+    const reprintExchange = async (documents: ExchangePrint['documents']) => {
+        if (savedExchange === null || recordReprint === undefined) {
+            return;
+        }
+
+        const copies: ExchangePrint['copies'] = {};
+
+        if (documents !== 'bill') {
+            const recorded = await recordReprint({
+                document: 'credit_note',
+                id: savedExchange.note.id,
+            });
+            copies.note = reprintMark(recorded);
+            setExchangePrints((now) => ({ ...now, note: recorded.prints }));
+        }
+
+        if (documents !== 'note') {
+            const recorded = await recordReprint({
+                document: 'invoice',
+                id: savedExchange.invoice.id,
+            });
+            copies.bill = reprintMark(recorded);
+            setExchangePrints((now) => ({ ...now, bill: recorded.prints }));
+        }
+
+        printExchange(documents, 'receipt', copies);
+    };
 
     const focusNumber = useCallback(() => {
         setRefunding(false);
@@ -450,9 +550,11 @@ export function ReturnScreen({
         setRefusal(null);
         setSaved(null);
         setPrintJob(null);
+        setNotePrints(0);
         setExchangeFor(null);
         setSavedExchange(null);
         setExchangePrint(null);
+        setExchangePrints({ note: 0, bill: 0 });
         billKeeper.clear();
         resumeExchange.current = false;
         setNoteId(uuid7());
@@ -479,7 +581,11 @@ export function ReturnScreen({
                 keeper?.clear();
                 setSaved(answer.note);
                 setRefunding(false);
-                printAs('receipt');
+                // Only into a window in front; else it waits for "Print the credit note".
+                if (mayPrintNow()) {
+                    setNotePrints(1);
+                    printAs('receipt');
+                }
 
                 return;
             }
@@ -537,7 +643,11 @@ export function ReturnScreen({
             keeper?.clear();
             setExchangeFor(null);
             setSavedExchange(answer.exchange);
-            printExchange('both', 'receipt');
+            // Only into a window in front; else they wait for "Print both".
+            if (mayPrintNow()) {
+                setExchangePrints({ note: 1, bill: 1 });
+                printExchange('both', 'receipt');
+            }
 
             return null;
         }
@@ -576,7 +686,11 @@ export function ReturnScreen({
                 saved={savedExchange}
                 till={till}
                 job={exchangePrint}
-                onPrint={printExchange}
+                prints={exchangePrints}
+                onPrint={printExchangeOriginals}
+                onReprint={
+                    recordReprint === undefined ? undefined : reprintExchange
+                }
                 onNewReturn={startOver}
                 onClose={() => {
                     startOver();
@@ -629,7 +743,12 @@ export function ReturnScreen({
                 note={saved}
                 till={till}
                 format={printJob?.format ?? 'receipt'}
-                onPrint={printAs}
+                copy={printJob?.copy}
+                prints={notePrints}
+                onPrint={printNote}
+                onReprint={
+                    recordReprint === undefined ? undefined : reprintNote
+                }
                 onNewReturn={startOver}
                 onClose={() => {
                     startOver();
@@ -1213,13 +1332,18 @@ export function refundSource(
 
 /**
  * A saved credit note: its receipt on screen and on the roll, and an A4 or
- * A5 copy when asked for. Only what prints is shown to the printer.
+ * A5 copy when asked for. Only what prints is shown to the printer. Focus
+ * starts on "New return" (A1b-1). Not yet printed, "Print the credit
+ * note" prints the original; after that, "Print again" asks first.
  */
 function SavedNote({
     note,
     till,
     format,
+    copy,
+    prints,
     onPrint,
+    onReprint,
     onNewReturn,
     onClose,
     formatDate,
@@ -1227,13 +1351,18 @@ function SavedNote({
     note: SavedCreditNote;
     till: Till;
     format: 'receipt' | PageSize;
+    /** The receipt's marking when it was last printed as a reprint. */
+    copy: CopyMark | undefined;
+    prints: number;
     onPrint: (format: 'receipt' | PageSize) => void;
+    onReprint: ((what: 'receipt') => Promise<void>) | undefined;
     onNewReturn: () => void;
     onClose: () => void;
     formatDate: (date: string) => string;
 }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const id = useId();
+    const again = useReprintAsk<'receipt'>(onReprint);
     const registered =
         note.recipient?.gstin !== null && note.recipient?.gstin !== undefined;
 
@@ -1261,18 +1390,39 @@ function SavedNote({
                             )}
                         </p>
                     )}
+                    {prints === 0 && (
+                        <p className="text-sm">
+                            {t(
+                                'Not printed: the counter wasn’t the window in front when the credit note was saved.',
+                            )}
+                        </p>
+                    )}
                 </div>
                 <div className="flex flex-wrap gap-2">
+                    {prints === 0 ? (
+                        <button
+                            type="button"
+                            className={button}
+                            onClick={() => onPrint('receipt')}
+                        >
+                            {t('Print the credit note')}
+                        </button>
+                    ) : (
+                        onReprint !== undefined && (
+                            <button
+                                type="button"
+                                className={button}
+                                aria-expanded={again.asking !== null}
+                                onClick={(event) =>
+                                    again.ask('receipt', event.currentTarget)
+                                }
+                            >
+                                {t('Print again')}
+                            </button>
+                        )
+                    )}
                     <button
                         type="button"
-                        className={button}
-                        onClick={() => onPrint('receipt')}
-                    >
-                        {t('Print again')}
-                    </button>
-                    <button
-                        type="button"
-                        autoFocus={registered}
                         className={registered ? primary : button}
                         onClick={() => onPrint('A4')}
                     >
@@ -1287,7 +1437,7 @@ function SavedNote({
                     </button>
                     <button
                         type="button"
-                        autoFocus={!registered}
+                        autoFocus
                         className={registered ? button : primary}
                         onClick={onNewReturn}
                     >
@@ -1297,6 +1447,20 @@ function SavedNote({
                         {t('Back to billing')}
                     </button>
                 </div>
+                {again.asking !== null && (
+                    <ReprintConfirm
+                        counts={[
+                            tc(
+                                'This credit note has printed :count time.|This credit note has printed :count times.',
+                                prints,
+                            ),
+                        ]}
+                        busy={again.recording}
+                        refusal={again.refusal}
+                        onConfirm={() => void again.confirm()}
+                        onCancel={again.close}
+                    />
+                )}
             </div>
             <div className={cn(format !== 'receipt' && 'print:hidden')}>
                 <CreditNoteReceipt
@@ -1305,6 +1469,7 @@ function SavedNote({
                     counterName={till.name}
                     paper={till.paper}
                     formatDate={formatDate}
+                    copy={copy}
                 />
             </div>
             {format !== 'receipt' && (

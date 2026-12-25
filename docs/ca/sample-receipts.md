@@ -256,7 +256,7 @@ Each question gives the rule as the software applies it today, where it lives (d
 
 - *As built:*
   - **At the sale:** a tax invoice or an invoice-cum-bill of supply printed when it is saved at the counter is marked "Original for recipient". That goes on the thermal receipt and on the A4 or A5 copy printed at the same sale.
-  - **Reprints:** a copy printed later from the back office is marked "Duplicate for transporter" (A4 or A5 only), "Triplicate for supplier" or "Copy", with "Reprint · printed" and the time.
+  - **Reprints:** a copy printed later from the back office is marked "Duplicate for transporter" (A4 or A5 only), "Triplicate for supplier" or "Copy", with "DUPLICATE / REPRINT · printed" and the time. "Print again" at the counter prints a "Copy" with the same band, after asking (A1b-1).
   - **Bills of supply and credit notes** are marked "Copy" when printed again, and carry no marking when first printed.
 - *Where:* ADR 0043 §5; `CopyMark` in `packages/ui`, `App\Sales\BillCopies`.
 - *Questions:*

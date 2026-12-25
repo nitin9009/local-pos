@@ -418,3 +418,21 @@ it('looks up and previews in the same number of queries whatever the bill’s li
     expect($lookUp($three))->toBe($lookUp($one))
         ->and($preview($three))->toBe($preview($one));
 });
+
+it('records a reprint of the credit note just saved, only for the user who saved it', function () {
+    $bill = wrSell($this, [[$this->shirt, '1']]);
+    $id = (string) Str::uuid7();
+    $this->actingAs($this->cashier)->postJson(route('counter.returns.store'), [
+        ...wrPreview($this, $bill, wrLines($bill)), 'id' => $id, 'refunds' => [['mode' => 'cash', 'amount_paise' => 79_900]],
+    ])->assertOk();
+
+    $this->postJson(route('counter.copies.store'), ['counter_id' => $this->web->id, 'document' => 'credit_note', 'id' => $id])
+        ->assertOk()->assertJsonPath('prints', 2);
+    // The bill was saved by the owner, not the Cashier.
+    $this->postJson(route('counter.copies.store'), ['counter_id' => $this->web->id, 'document' => 'invoice', 'id' => $bill->id])->assertNotFound();
+    $this->actingAs($this->owner)->postJson(route('counter.copies.store'), ['counter_id' => $this->web->id, 'document' => 'credit_note', 'id' => $id])->assertNotFound();
+
+    $entries = $this->context->run($this->tenant, fn () => DB::table('audit_log')->where('action', 'sales_credit_note.copy_printed')->pluck('new_values'));
+    expect($entries)->toHaveCount(1)
+        ->and(json_decode((string) $entries->first(), true))->toEqual(['number' => 'WEB1/R2627/0001', 'copy' => 'copy', 'paper' => '80mm']);
+});
