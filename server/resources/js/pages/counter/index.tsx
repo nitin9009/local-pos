@@ -466,8 +466,11 @@ export default function CounterPage({
                 ),
             // S5-2: pay-outs, undo, the X and Z reports, and the shift as it is now.
             pay: (shiftId, request) => send(payRoute.url(shiftId), request),
-            undo: (shiftId, moveId, id) =>
-                send(undoRoute.url({ shift: shiftId, move: moveId }), { id }),
+            undo: (shiftId, moveId, id, acknowledge) =>
+                send(undoRoute.url({ shift: shiftId, move: moveId }), {
+                    id,
+                    acknowledge: acknowledge === true,
+                }),
             report: async (shiftId) =>
                 (
                     await jsonCall<{ report: ShiftReportData }>(

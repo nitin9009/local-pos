@@ -779,15 +779,17 @@ final readonly class CounterShifts
      * A safe move: by the shift's holder. A move that posted: by whoever
      * may record it there, with its voucher reversed. After the close, a
      * mistake is put right by a journal. $id is the UUID the browser made.
+     * Undoing a director's cash in that leaves their account in debit
+     * needs $acknowledged, and flags the reversal (OwnerCash::undoChecks).
      *
      * @throws AuthorizationException|FieldErrors with translated reasons
      */
-    public function undo(User $user, CounterShift $shift, string $id, string $moveId): ShiftCashMove
+    public function undo(User $user, CounterShift $shift, string $id, string $moveId, bool $acknowledged = false): ShiftCashMove
     {
         $counter = $shift->counter;
         self::refuseDeviceShift($shift);
 
-        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $id, $moveId): ShiftCashMove {
+        return $this->db->connection()->transaction(function () use ($user, $shift, $counter, $id, $moveId, $acknowledged): ShiftCashMove {
             $this->lock($counter);
             $same = ShiftCashMove::query()->find($id);
 
@@ -819,15 +821,27 @@ final readonly class CounterShifts
             }
 
             $reversal = null;
+            $checks = [];
 
             if ($wrong->voucher_id !== null) {
+                $company = $counter->branch->company ?? throw new LogicException('A branch belongs to a company.');
                 /** @var Voucher $original */
                 $original = Voucher::query()->findOrFail($wrong->voucher_id);
-                $reversal = $this->posting->reverseShiftCashMove($original, $this->ownerCash->undoReason(
-                    $counter->branch->company ?? throw new LogicException('A branch belongs to a company.'),
-                    $counter->name,
-                    $wrong,
-                ), $user);
+                $day = PostingService::shiftUndoDay($original);
+                $checks = $this->ownerCash->undoChecks($company, $original, $day);
+
+                if ($checks !== [] && ! $acknowledged) {
+                    $shared = OwnerCash::sharedNote($this->ownerCash->sharedBalance($company, $day));
+
+                    throw FieldErrors::of('acknowledge', implode(' ', [...array_column($checks, 'warning'), ...($shared === null ? [] : [$shared])]));
+                }
+
+                $reversal = $this->posting->reverseShiftCashMove(
+                    $original,
+                    $this->ownerCash->undoReason($company, $counter->name, $wrong),
+                    $user,
+                    array_map(fn (array $check): int => $check['paise'], $checks),
+                );
             }
 
             $move = (new ShiftCashMove)->forceFill([
@@ -854,6 +868,8 @@ final readonly class CounterShifts
                 'note' => null,
                 'corrects_id' => $wrong->id,
                 'voucher' => $reversal?->number,
+                'owner_cash_warnings' => $checks === [] ? null : array_keys($checks),
+                'owner_cash_acknowledged' => $checks === [] ? null : true,
             ], RequestContext::fromRequest(request()));
 
             return $move;

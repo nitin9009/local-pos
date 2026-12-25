@@ -427,7 +427,10 @@ final readonly class PostingService
      *
      * @throws InvalidArgumentException|FieldErrors with a translated reason
      */
-    private function writeReversal(User|Device $actor, Company $company, Voucher $original, string $day, string $reason, bool $postOnFirstOpenDay, string $hash): Voucher
+    /**
+     * @param  array<string, int>  $flags  flag => paise, written with a new reversal only
+     */
+    private function writeReversal(User|Device $actor, Company $company, Voucher $original, string $day, string $reason, bool $postOnFirstOpenDay, string $hash, array $flags = []): Voucher
     {
         $locked = $this->shareLock($company);
         $existing = $this->existing($locked, $original->source_type, $original->source_id, 'reverse');
@@ -470,6 +473,10 @@ final readonly class PostingService
             'action' => 'reverse',
             'reverses_voucher_id' => $original->id,
         ], $lines, $original, $this->reversedMoves($original));
+
+        if ($reversal instanceof Voucher) {
+            $this->writeFlags($reversal, array_map(fn (string $flag, int $paise): array => ['flag' => $flag, 'variant_id' => null, 'branch_id' => null, 'amount_paise' => $paise], array_keys($flags), array_values($flags)));
+        }
 
         return $reversal instanceof Voucher ? $reversal : throw $reversal;
     }
@@ -947,11 +954,14 @@ final readonly class PostingService
     /**
      * Undoes a pay-out or pay-in while its shift is open (S5-2): the mirror
      * image of its voucher, dated today. The caller decides who may: the
-     * same right that recorded it, at the counter.
+     * same right that recorded it, at the counter. $flags (flag => paise)
+     * go on the reversal, such as a director's account it leaves in debit.
+     *
+     * @param  array<string, int>  $flags
      *
      * @throws AuthorizationException|FieldErrors|InvalidArgumentException with a translated reason
      */
-    public function reverseShiftCashMove(Voucher $original, string $reason, User|Device $by): Voucher
+    public function reverseShiftCashMove(Voucher $original, string $reason, User|Device $by, array $flags = []): Voucher
     {
         if ($this->db->connection()->transactionLevel() === 0) {
             throw new LogicException('A pay-out is undone inside the transaction that records its correction.');
@@ -963,12 +973,17 @@ final readonly class PostingService
 
         $this->refuseSupport();
         $company = Company::query()->findOrFail($original->company_id);
-        // Never before the pay-out itself, which may have posted on a later open day.
-        $day = max(TaxRates::today()->toDateString(), $original->posting_date->toDateString());
+        $day = self::shiftUndoDay($original);
         $reason = mb_substr(trim($reason), 0, self::NARRATION_MAX);
         $hash = hash('sha256', (string) json_encode(['reverses' => $original->id, 'date' => $day, 'reason' => $reason, 'first_open_day' => true], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
 
-        return $this->writeReversal($by, $company, $original, $day, $reason, true, $hash);
+        return $this->writeReversal($by, $company, $original, $day, $reason, true, $hash, $flags);
+    }
+
+    /** The day a pay-out's undo is dated: today, never before the pay-out itself, which may have posted on a later open day. */
+    public static function shiftUndoDay(Voucher $original): string
+    {
+        return max(TaxRates::today()->toDateString(), $original->posting_date->toDateString());
     }
 
     /**

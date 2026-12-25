@@ -49,6 +49,14 @@ From S3 on (Nitin, 22 Dec 2026):
 
 After S7b (Nitin, 24 Dec 2026): **A4a**, the counter's calculators in TypeScript, pulled ahead of A4 while C0 waits for the hardware; the CA question pack beside it; then S7b-3c (ADR 0044 amendment D, in two PRs: the Income-tax Act's sections by date, then a loan account per director); then the backlog (#102, #121, #122). C0 starts on this PC once S7b-3c is merged, with each install asked for first; the speed figures are measured later on the low-end reference PC.
 
+Backlog (Nitin, 25 Dec 2026): #102 was option 1, "Go to a page…", already done in #116; no record search for now. Then #121, the write-down to net realisable value (provisional until the CA confirms). #122 is scheduled below. C0 follows on this PC, with each install asked for first. No receipt printer or barcode scanner is attached to it, so both are built and tested without the hardware.
+
+### Scheduled for later phases
+
+| Work | Phase | Finish by | Why that date |
+| --- | --- | --- | --- |
+| **#122** DPDP: erase lookup and marketing contact details 3 years after the last purchase or on consent withdrawal, record consent and its withdrawal, and keep processing logs at least 1 year | 3/4 | 31 Mar 2027 | The DPDP erasure duties apply from 13 May 2027; six weeks leaves time for a staging test and the CA's sign-off |
+
 ### Status
 
 | PR | Status |

@@ -1000,6 +1000,7 @@ describe('pay-outs and reports (S5-2)', () => {
             openShift().id,
             'm-1',
             expect.any(String),
+            false,
         );
         expect(moveCash).not.toHaveBeenCalled();
     });

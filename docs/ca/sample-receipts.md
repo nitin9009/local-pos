@@ -29,6 +29,7 @@ The software is built on the answers below. Until a practising CA confirms them,
 | 12 | s.269ST (cash received) and s.40A(3) (cash expenses), and the 2025 Act's numbers by date | Open in part |
 | 24 | A director's cash, on their own balance: s.269SS / s.185, s.269T / s.188, and their account in debit (Companies Act s.185, s.2(22)(e)) | Confirm |
 | 25 | No such warnings on a proprietor's or partner's own cash | Confirm |
+| 28 | Undoing a director's cash in that leaves their account in debit: the same warning and flag | Confirm |
 | **Accounts and stock** | | |
 | 19 | Separate books per GSTIN; transfers removed in the combined report | Confirm |
 | 20 | Purchases to Stock; each sale's cost to Cost of goods sold | Confirm |
@@ -362,6 +363,13 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
 - *As built:* a sole proprietor's, partner's, LLP's or HUF's cash taken out or put in is owner's drawings or capital. It gets none of the warnings in question 24.
 - *Where:* ADR 0044 (C4); `App\Shifts\OwnerCash`.
 - *Question:* Is leaving s.269SS and s.269T out for an owner's own capital and drawings right?
+
+**28. Undoing a director's cash in** (confirm)
+
+- *As built:* undoing a director's cash in takes back what the company owes them. If a cash out still stands, that can leave their account in debit. The undo then gives question 24's debit warning, needs the second tick on the web, and flags the reversal `director_loan_debit`. A counter app's undo is never refused, only flagged. The s.269SS and s.269T warnings don't apply, because an undo corrects a mistake and is neither a loan taken nor one repaid. Undoing a cash out only adds to what is owed, so it never warns.
+- *Example:* a director puts in ₹1,000 and takes out ₹500. Undoing the ₹1,000 leaves their account ₹500 in debit.
+- *Where:* ADR 0044 (amendment of 25 Dec 2026); `App\Shifts\OwnerCash::undoChecks()`.
+- *Question:* Is treating the undo like a cash out for the debit warning, and only for that, right?
 
 ### Accounts and stock
 

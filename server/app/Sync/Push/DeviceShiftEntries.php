@@ -417,12 +417,16 @@ final readonly class DeviceShiftEntries
 
         /** @var Voucher $original */
         $original = Voucher::query()->findOrFail($voucherId);
+        $company = $counter->branch->company ?? throw new \LogicException('A branch belongs to a company.');
+        // Never refused: an undo that leaves a director's account in debit is flagged.
+        $checks = $this->ownerCash->undoChecks($company, $original, PostingService::shiftUndoDay($original));
 
-        return $this->posting->reverseShiftCashMove($original, $this->ownerCash->undoReason(
-            $counter->branch->company ?? throw new \LogicException('A branch belongs to a company.'),
-            $counter->name,
-            $corrected,
-        ), $device);
+        return $this->posting->reverseShiftCashMove(
+            $original,
+            $this->ownerCash->undoReason($company, $counter->name, $corrected),
+            $device,
+            array_map(fn (array $check): int => $check['paise'], $checks),
+        );
     }
 
     private function ownerAccountArchived(Company $company, string $reason): bool
