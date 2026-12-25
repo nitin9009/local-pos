@@ -126,6 +126,20 @@ class Voucher extends Model
         return $this->belongsTo(User::class, 'posted_by');
     }
 
+    /**
+     * The kind a page shows: a write-down's or write-back's correction through
+     * Cost of goods sold, posted with its run as the same kind, is named for
+     * what it does (#121, from #157's staging test). Needs source_type loaded.
+     */
+    public function shownKind(): string
+    {
+        return match (true) {
+            $this->kind === 'stock_write_down' && $this->source_type === 'stock_write_down_correction' => 'stock_write_down_correction',
+            $this->kind === 'stock_write_back' && $this->source_type === 'stock_write_back_correction' => 'stock_write_back_correction',
+            default => $this->kind,
+        };
+    }
+
     public function isReversal(): bool
     {
         return $this->kind === 'reversal';

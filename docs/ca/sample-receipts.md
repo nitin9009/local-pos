@@ -40,7 +40,7 @@ The software is built on the answers below. Until a practising CA confirms them,
 | 27 | Splitting what the shared Directors' loan account still holds between directors | Open |
 | 29 | Net realisable value: the cost of selling taken off the price | Confirm |
 | 30 | Net realisable value: GST taken out of the selling price | Confirm |
-| 31 | Writing back: up to the original write-down, never above cost, reducing the expense; the cap under weighted average | Confirm |
+| 31 | Writing back: up to the original write-down, never above cost, reducing the expense; what is left under weighted average | Confirm |
 | 32 | No ITC reversal (s.17(5)(h)) for a write-down in value | Confirm |
 | 33 | A backdated write-down: the share of units sold since, back through Cost of goods sold | Confirm |
 | 34 | The write-down and write-back for income tax (ICDS II) | Open |
@@ -446,8 +446,8 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
   - **The page:** for each item held on the day, it offers NRV per unit as the item's current sale price without GST, less a cost of selling typed for the run. The user may change any line's NRV before posting.
   - **The voucher:** a WD voucher dated that day, Dr "Stock written down to net realisable value" (Direct expenses), Cr Stock. Stock's value falls; its quantity doesn't.
   - **What is kept:** each line keeps the quantity, cost, price, cost of selling and NRV. Each run needs a reason, shown on the voucher and kept in the audit log.
-  - **Never undone:** a write-down is never reversed. If the value rises, a later run writes it back (built next).
-- *Where:* ADR 0032 (amendment of 25 Dec 2026); `App\Stock\NetRealisableValue`, `App\Stock\StockWriteDowns`, `App\Accounting\PostingService::postStockWriteDown`.
+  - **Never undone:** a write-down is never reversed. If the value rises, a later run writes it back (question 31).
+- *Where:* ADR 0032 (amendments of 25 Dec 2026); `App\Stock\NetRealisableValue`, `App\Stock\StockWriteDowns`, `App\Stock\StockWriteBacks`, `App\Accounting\PostingService::postStockWriteDown` and `::postStockWriteBack`.
 
 **29. The cost of selling** (confirm)
 
@@ -461,14 +461,16 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
 
 **31. Writing back** (confirm)
 
-- *As built (next PR):*
-  - **The voucher:** a WB voucher credits the same account, so a write-back reduces that year's expense.
-  - **The limit:** it writes back only up to the original write-down, so stock never goes back above its cost. It is linked to the write-down it writes back.
+- *As built:*
+  - **The voucher:** a WB voucher, Dr Stock, Cr "Stock written down to net realisable value", so a write-back reduces that year's expense. It needs a reason and is linked both ways to the write-down it writes back.
+  - **The limit:** per item, the smaller of the rise in value (NRV × quantity held, less the value on the day) and what is left of its write-downs. So stock never goes back above its cost. The newest write-down is written back first.
+  - **What is left under weighted average:** units aren't tracked one by one. Each sale or other move out takes its share of the stock's value, so it takes the same share of a write-down. What is left is the write-down, less each earlier write-back, each less the share the moves out since its own day took.
+  - **For example:** ₹314.30 was written down on 10 pieces on 22 Dec, ₹114.30 was written back on 23 Dec, and 4 of the 10 were then sold. What is left is 6/10 of each: ₹188.58 − ₹68.58 = ₹120. With NRV ₹120 against a cost of ₹100, 6 × ₹120 less their value of ₹480 would be ₹240, so only ₹120 is written back. The 6 are back at ₹100 each.
+  - **A backdated write-back** is corrected as in question 33, the other way: Dr Cost of goods sold, Cr Stock, for the share of units sold since, which left at the written-down value.
   - **Accounting basis:** Ind AS 2 para 33 limits a reversal to the amount of the original write-down, and para 34 recognises it as a reduction in the amount of inventories recognised as an expense in the period of the reversal. AS 2 has no explicit paragraph on reversals; we follow the same practice.
-  - **The cap under weighted average:** units aren't tracked one by one, so the write-down still on the units held now is worked out as the write-down × units held now ÷ units held on the write-down's day, less any earlier write-back.
 - *Questions:*
   - For a company under AS 2, is following Ind AS 2 paras 33 and 34 right?
-  - Is this cap an acceptable approximation?
+  - Is this limit, worked out under weighted average, right?
 
 **32. No ITC reversal for a write-down in value** (confirm)
 
@@ -478,12 +480,12 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
 **33. A backdated write-down** (confirm)
 
 - *As built:* the write-down is dated the day chosen, for the quantity held that day.
-  - **The correction:** if some of those units have been sold since, they went out at their old cost, so the same run posts a second WD voucher, dated the day it is posted: Dr Stock, Cr Cost of goods sold, for the sold units' share of the write-down, pro rata by quantity.
+  - **The correction:** if some of those units have been sold since, they went out at their old cost, so the same run posts a second WD voucher, dated the day it is posted: Dr Stock, Cr Cost of goods sold, for the sold units' share of the write-down. Under weighted average, each sale since took its quantity ÷ the quantity then held of what was left.
   - **For example:** 10 pieces costing ₹100 each, with NRV ₹68.57, are written down by ₹314.30 on 20 Dec. If 4 were sold on 22 Dec, ₹125.72 comes back to Stock from Cost of goods sold, dated the day the run is posted. The 6 left are then valued at ₹68.57 each.
-  - **An approximation:** units bought after the day count as still held, so where there were both sales and purchases since the day, less comes back than the strict share.
+  - **With purchases since the day:** 10 written down by ₹314.30, then 10 bought, then 15 sold. Three quarters of the write-down left with the 15, so ₹235.73 comes back. The 5 left are worth ₹421.43, as if the write-down had been posted on its day. (The first version counted only units held then and now, and brought back ₹157.15; it was corrected before any real shop used it.)
 - *Questions:*
   - Is this correction right, and is dating it the day the run is posted acceptable?
-  - Is the approximation acceptable, or should a backdated run be refused once stock has been bought since its day?
+  - Should a backdated run instead be refused once stock has been bought since its day?
 
 **34. Income tax (ICDS II)** (open)
 

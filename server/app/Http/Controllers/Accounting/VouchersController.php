@@ -105,7 +105,7 @@ final class VouchersController extends Controller
             ? StockAdjustment::query()->where('voucher_id', $voucher->id)->first(['id', 'reason', 'note', 'itc_may_need_reversal'])
             : null;
         // A write-down run (ADR 0032, #121): its reason, and the run's other voucher.
-        $writeDown = $voucher->kind === 'stock_write_down'
+        $writeDown = in_array($voucher->kind, ['stock_write_down', 'stock_write_back'], true)
             ? StockWriteDown::query()->where(fn ($query) => $query->where('voucher_id', $voucher->id)->orWhere('correction_voucher_id', $voucher->id))
                 ->with(['voucher:id,number', 'correctionVoucher:id,number'])->first()
             : null;
@@ -116,7 +116,7 @@ final class VouchersController extends Controller
                 'company_id' => $company->id,
                 'company' => $company->name,
                 'number' => $voucher->number,
-                'kind' => $voucher->kind,
+                'kind' => $voucher->shownKind(),
                 'document_date' => $voucher->document_date->toDateString(),
                 'posting_date' => $voucher->posting_date->toDateString(),
                 'reported_late' => $voucher->reported_late,
@@ -157,11 +157,14 @@ final class VouchersController extends Controller
                 'document' => self::document($voucher, $user, $bills),
                 'write_down' => $writeDown === null ? null : [
                     'id' => $writeDown->id,
+                    'kind' => $writeDown->kind,
                     'reason' => $writeDown->reason,
                     'as_on' => $writeDown->as_on->toDateString(),
                     'is_correction' => $writeDown->correction_voucher_id === $voucher->id,
                     'voucher' => ['id' => $writeDown->voucher->id, 'number' => $writeDown->voucher->number],
                     'correction' => $writeDown->correctionVoucher === null ? null : ['id' => $writeDown->correctionVoucher->id, 'number' => $writeDown->correctionVoucher->number],
+                    // A write-down's write-backs, or the write-downs a write-back draws on (#121 part 2).
+                    'linked' => $writeDown->linkedRuns()->map(fn (StockWriteDown $linked): array => ['id' => $linked->voucher->id, 'number' => $linked->voucher->number])->values()->all(),
                 ],
                 'adjustment' => $adjustment === null ? null : [
                     'reason' => $adjustment->reasonLabel(),
@@ -284,7 +287,7 @@ final class VouchersController extends Controller
             ->withExists('reversal')
             ->orderByDesc('id')
             ->limit(self::PAGE + 1)
-            ->get(['id', 'number', 'kind', 'document_date', 'posting_date', 'reported_late', 'narration', 'total_paise']);
+            ->get(['id', 'number', 'kind', 'source_type', 'document_date', 'posting_date', 'reported_late', 'narration', 'total_paise']);
 
         $next = null;
 
@@ -298,7 +301,7 @@ final class VouchersController extends Controller
             'vouchers' => $vouchers->map(fn (Voucher $voucher): array => [
                 'id' => $voucher->id,
                 'number' => $voucher->number,
-                'kind' => $voucher->kind,
+                'kind' => $voucher->shownKind(),
                 'document_date' => $voucher->document_date->toDateString(),
                 'posting_date' => $voucher->posting_date->toDateString(),
                 'reported_late' => $voucher->reported_late,

@@ -4,6 +4,25 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (#121, part 2)
+
+- **Stock → Write back a write-down.** This is provisional until the CA confirms (ADR 0032 amendment of 25 Dec 2026, CA pack questions 31 and 33).
+  - **The offer:** each item written down on or before the day and still held, with what is left of its write-downs and the NRV its price gives. Any NRV may be changed.
+  - **The limit:** each line writes back the rise in value, at most what is left of its write-downs, so stock never goes back above its cost. The newest write-down is written back first.
+  - **Posting:** a WB voucher with a reason, Dr Stock, Cr Stock written down to net realisable value, value only. A backdated one takes the share of units that left since to Cost of goods sold on a second WB voucher dated today.
+  - **Links:** a write-back and its write-downs link to each other on their run pages and voucher pages. A write-back is never reversed.
+  - **One order per item:** no write-down or write-back of an item is dated before a later one of the same item at the branch.
+
+### Changed (#121, part 2)
+
+- **A backdated write-down's correction follows weighted average move by move.** Each move out since the day takes its share of the write-down, so stock bought after the day no longer counts as still written down. With no purchases since the day, the figures are the same as before.
+- **Correction vouchers are labelled by what they do:** "Write-down correction" and "Write-back correction", on the vouchers list, the voucher page, the ledgers and the stock ledger.
+- **The stock summary's footnote** now says the value is less any write-down and plus any write-back.
+
+### Fixed (from #157's staging test)
+
+- **A refusal under an NRV goes once the NRV changes,** on the write-down and write-back forms, and from the list at the top.
+
 ### Added (#121, part 1)
 
 - **Stock → Write down to net realisable value.** This is provisional until the CA confirms (ADR 0032 amendment of 25 Dec 2026, CA pack questions 29 to 34).

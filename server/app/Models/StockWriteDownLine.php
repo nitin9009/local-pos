@@ -38,6 +38,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
  * @property CarbonImmutable|null $updated_at
  * @property-read StockWriteDown $writeDown
  * @property-read ItemVariant $variant
+ * @property-read StockWriteDownLine|null $writesBack
  */
 class StockWriteDownLine extends Model
 {
@@ -50,6 +51,12 @@ class StockWriteDownLine extends Model
     public function writeDown(): BelongsTo
     {
         return $this->belongsTo(StockWriteDown::class, 'write_down_id');
+    }
+
+    /** @return BelongsTo<StockWriteDownLine, $this> the write-down line a write-back line writes back */
+    public function writesBack(): BelongsTo
+    {
+        return $this->belongsTo(StockWriteDownLine::class, 'writes_back_line_id');
     }
 
     /** @return BelongsTo<ItemVariant, $this> */

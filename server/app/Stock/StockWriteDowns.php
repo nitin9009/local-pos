@@ -9,18 +9,16 @@ use App\Audit\Actor;
 use App\Audit\AuditLogger;
 use App\Audit\RequestContext;
 use App\Items\ItemAccess;
-use App\Masters\DefaultMasters;
 use App\Models\Branch;
 use App\Models\ItemVariant;
 use App\Models\StockWriteDown;
 use App\Models\StockWriteDownLine;
 use App\Models\User;
-use App\Sales\TaxTerms;
 use App\Support\FieldErrors;
-use App\Support\Ratio;
 use App\Support\Refusals;
 use App\Support\Rupees;
 use App\Tax\TaxRates;
+use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Str;
@@ -53,7 +51,8 @@ final readonly class StockWriteDowns
         private ItemAccess $items,
         private Godowns $godowns,
         private StockLedger $ledger,
-        private TaxRates $taxRates,
+        private NrvInputs $inputs,
+        private WriteDownHistory $history,
         private AuditLogger $audit,
         private DatabaseManager $db,
     ) {}
@@ -80,9 +79,10 @@ final readonly class StockWriteDowns
         $day = $this->day($asOn);
         $held = $this->ledger->held($branch, $day, self::SCAN_LIMIT);
         $ids = array_column($held, 'variant_id');
-        $variants = $this->variants($ids);
-        $terms = $this->terms($variants, $day);
-        $now = $this->positions($ids, $branch, TaxRates::today()->toDateString());
+        $variants = $this->inputs->variants($ids);
+        $terms = $this->inputs->terms($variants, $day);
+        $today = TaxRates::today()->toDateString();
+        $now = $this->inputs->positions($ids, $branch, $today);
         $lines = [];
 
         foreach ($held as $position) {
@@ -92,7 +92,7 @@ final readonly class StockWriteDowns
                 continue;
             }
 
-            $price = self::price($variant, $terms);
+            $price = NrvInputs::price($variant, $terms);
 
             if ($price === null) {
                 continue;
@@ -108,7 +108,7 @@ final readonly class StockWriteDowns
 
             $heldNow = $now[$variant->id][0] ?? 0;
             $lines[] = [
-                ...self::describe($variant),
+                ...NrvInputs::describe($variant),
                 'held_on_date' => Quantity::fromMilli($position['quantity']),
                 'held_now' => Quantity::fromMilli($heldNow),
                 'value_on_date_paise' => $position['value_paise'],
@@ -119,8 +119,16 @@ final readonly class StockWriteDowns
         }
 
         usort($lines, fn (array $a, array $b): int => [mb_strtolower((string) $a['item']), (string) $a['variant']] <=> [mb_strtolower((string) $b['item']), (string) $b['variant']]);
+        $shown = array_slice($lines, 0, PostingService::MAX_LINES);
+        // For a backdated day, the moves out since, so the page works out the
+        // departed share as the save will (NetRealisableValue::departedShare).
+        $outflows = $day === $today ? [] : $this->inputs->outflows(array_column($shown, 'variant_id'), $branch, $day);
 
-        return ['lines' => array_slice($lines, 0, PostingService::MAX_LINES), 'more' => count($lines) > PostingService::MAX_LINES];
+        foreach ($shown as $n => $line) {
+            $shown[$n]['outflows_since'] = NetRealisableValue::between($outflows[$line['variant_id']] ?? [], $day, $today);
+        }
+
+        return ['lines' => $shown, 'more' => count($lines) > PostingService::MAX_LINES];
     }
 
     /**
@@ -180,7 +188,7 @@ final readonly class StockWriteDowns
 
         $refusals->throwIfAny();
         $day = (string) $day;
-        $variants = $this->variants(array_keys($asked));
+        $variants = $this->inputs->variants(array_keys($asked));
         $godown = $this->godowns->main($branch, Actor::user($user->id));
         $details = [];
 
@@ -248,8 +256,9 @@ final readonly class StockWriteDowns
     }
 
     /**
-     * Each line's figures, worked out under the stock's lock: one query for
-     * the day, one for today, one for the tax rates.
+     * Each line's figures, worked out under the stock's lock: the stock on
+     * the day and today, the tax rates, the item's runs, and for a
+     * backdated run the moves out since (two queries).
      *
      * @param  array<string, array{0: int, 1: int}>  $asked  variant ID => [row number, NRV in paise]
      * @param  array<string, ItemVariant>  $variants
@@ -260,9 +269,13 @@ final readonly class StockWriteDowns
     private function planned(Branch $branch, string $day, array $asked, array $variants, ?int $costPaise, ?string $costPercent): array
     {
         $ids = array_keys($asked);
-        $then = $this->positions($ids, $branch, $day);
-        $now = $this->positions($ids, $branch, TaxRates::today()->toDateString());
-        $terms = $this->terms($variants, $day);
+        $then = $this->inputs->positions($ids, $branch, $day);
+        $today = TaxRates::today()->toDateString();
+        $now = $this->inputs->positions($ids, $branch, $today);
+        $terms = $this->inputs->terms($variants, $day);
+        $history = $this->history->of($branch, $ids);
+        // What has gone out since a backdated run's day took its share of it.
+        $outflows = $day === $today ? [] : $this->inputs->outflows($ids, $branch, $day);
         $refusals = new Refusals;
         $lines = [];
 
@@ -276,13 +289,19 @@ final readonly class StockWriteDowns
                 continue;
             }
 
+            // A later run of the item was valued on the stock as it was then (#121 part 2).
+            $latest = $history[$variantId]['latest'] ?? null;
+
+            if ($latest !== null && $latest > $day) {
+                $refusals->add("lines.{$i}.variant_id", self::laterRun($latest));
+
+                continue;
+            }
+
             $amount = NetRealisableValue::writeDown($value, $held, $nrv);
 
             if ($amount <= 0) {
-                $refusals->add("lines.{$i}.nrv", (string) __('This isn’t below its cost of ₹:rate / :per on that day, so there is nothing to write down.', [
-                    'rate' => Rupees::shown(Ratio::halfUp($value, 1000, $held)),
-                    'per' => DefaultMasters::shownPerSymbol($variant->item->baseUnit->system_key, $variant->item->baseUnit->symbol),
-                ]));
+                $refusals->add("lines.{$i}.nrv", (string) __('This isn’t below its cost of ₹:rate / :per on that day, so there is nothing to write down.', NrvInputs::perUnit($variant, $value, $held)));
 
                 continue;
             }
@@ -293,7 +312,7 @@ final readonly class StockWriteDowns
                 continue;
             }
 
-            $price = self::price($variant, $terms);
+            $price = NrvInputs::price($variant, $terms);
             $sellingCost = $price === null ? null : NetRealisableValue::sellingCost($price, $costPaise, $costPercent);
             $offered = $price === null ? null : NetRealisableValue::offered($price, NetRealisableValue::sellingCost($price, $costPaise, $costPercent));
             $heldNow = $now[$variantId][0] ?? 0;
@@ -307,13 +326,21 @@ final readonly class StockWriteDowns
                 'offered_nrv_paise' => $offered,
                 'nrv_paise' => $nrv,
                 'amount_paise' => $amount,
-                'corrected_paise' => NetRealisableValue::departedShare($amount, $held, $heldNow),
+                'corrected_paise' => NetRealisableValue::departedShare($amount, NetRealisableValue::between($outflows[$variantId] ?? [], $day, $today)),
             ];
         }
 
         $refusals->throwIfAny();
 
         return $lines;
+    }
+
+    /** Refusing a run dated before the item's latest write-down or write-back at the branch. */
+    public static function laterRun(string $latest): string
+    {
+        return (string) __('This item was written down or back on :date. Date this run on that day or later.', [
+            'date' => CarbonImmutable::parse($latest, TaxRates::TIMEZONE)->format('j M Y'),
+        ]);
     }
 
     /**
@@ -352,102 +379,5 @@ final readonly class StockWriteDowns
         }
 
         return $day;
-    }
-
-    /**
-     * @param  list<string>  $ids
-     * @return array<string, ItemVariant>
-     */
-    private function variants(array $ids): array
-    {
-        if ($ids === []) {
-            return [];
-        }
-
-        return ItemVariant::query()
-            ->whereIn('id', $ids)
-            ->with(['item:id,tenant_id,name,kind,tax_rate_id,prices_include_tax,base_unit_id', 'item.baseUnit:id,symbol,system_key', 'item.taxRate:id,kind'])
-            ->get()
-            ->keyBy('id')
-            ->all();
-    }
-
-    /**
-     * Each variant's tax terms on $day, by tax rate ID; a rate without GST
-     * has none. One query.
-     *
-     * @param  array<string, ItemVariant>  $variants
-     * @return array<string, TaxTerms|null>
-     */
-    private function terms(array $variants, string $day): array
-    {
-        $rateIds = [];
-
-        foreach ($variants as $variant) {
-            $rateIds[$variant->item->tax_rate_id] = true;
-        }
-
-        $versions = $this->taxRates->onMany(array_keys($rateIds), $day);
-        $terms = [];
-
-        foreach (array_keys($rateIds) as $rateId) {
-            $version = $versions[$rateId] ?? null;
-            $terms[$rateId] = $version === null ? null : TaxTerms::of($version);
-        }
-
-        return $terms;
-    }
-
-    /**
-     * A variant's sale price per base unit without GST; null when its rate
-     * charges GST but has no version in force on the day.
-     *
-     * @param  array<string, TaxTerms|null>  $terms
-     */
-    private static function price(ItemVariant $variant, array $terms): ?int
-    {
-        $taxable = $variant->item->taxRate->kind === 'taxable';
-        $found = $terms[$variant->item->tax_rate_id] ?? null;
-
-        if ($taxable && $found === null && $variant->item->prices_include_tax) {
-            return null;
-        }
-
-        return NetRealisableValue::priceWithoutTax($variant->sale_price_paise, $variant->item->prices_include_tax, $taxable ? $found : null);
-    }
-
-    /**
-     * Quantity and value of each variant at the branch on $day.
-     *
-     * @param  list<string>  $ids
-     * @return array<string, array{0: int, 1: int}>
-     */
-    private function positions(array $ids, Branch $branch, string $day): array
-    {
-        $found = [];
-
-        foreach ($this->ledger->onHandAt($ids, [$branch], $day) as $row) {
-            $found[$row['variant_id']] = [$row['quantity'], $row['value_paise']];
-        }
-
-        return $found;
-    }
-
-    /**
-     * A variant as a page shows it.
-     *
-     * @return array{variant_id: string, item: string, variant: string|null, unit: string, per_unit: string}
-     */
-    private static function describe(ItemVariant $variant): array
-    {
-        $unit = $variant->item->baseUnit;
-
-        return [
-            'variant_id' => $variant->id,
-            'item' => $variant->item->name,
-            'variant' => $variant->options === [] ? null : implode(', ', array_values($variant->options)),
-            'unit' => DefaultMasters::shownSymbol($unit->system_key, $unit->symbol),
-            'per_unit' => DefaultMasters::shownPerSymbol($unit->system_key, $unit->symbol),
-        ];
     }
 }

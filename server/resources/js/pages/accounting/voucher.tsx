@@ -69,12 +69,15 @@ type Voucher = {
     /** A write-down run (ADR 0032, #121): its reason, and its two vouchers. */
     write_down: {
         id: string;
+        kind: 'write_down' | 'write_back';
         reason: string;
         as_on: string;
         /** This is the run's second voucher, dated the day it was posted. */
         is_correction: boolean;
         voucher: { id: string; number: string };
         correction: { id: string; number: string } | null;
+        /** A write-down's write-backs, or the write-downs a write-back draws on. */
+        linked: { id: string; number: string }[];
     } | null;
     /** Why the stock was adjusted, on a stock adjustment only (ADR 0032). */
     adjustment: {
@@ -192,78 +195,10 @@ export default function VoucherPage({
                         </>
                     )}
                     {voucher.write_down !== null && (
-                        <>
-                            <dt className="text-muted-foreground">
-                                {t('Write-down')}
-                            </dt>
-                            <dd>
-                                <Link
-                                    href={writeDownRoute.url(
-                                        voucher.write_down.id,
-                                    )}
-                                    className="underline underline-offset-4"
-                                >
-                                    {t(
-                                        'Written down to net realisable value on :date',
-                                        {
-                                            date: formatCalendarDate(
-                                                voucher.write_down.as_on,
-                                                locale,
-                                            ),
-                                        },
-                                    )}
-                                </Link>
-                                <span className="block">
-                                    {t('Reason: :reason', {
-                                        reason: voucher.write_down.reason,
-                                    })}
-                                </span>
-                            </dd>
-                            {voucher.write_down.is_correction ? (
-                                <>
-                                    <dt className="text-muted-foreground">
-                                        {t('Corrects')}
-                                    </dt>
-                                    <dd>
-                                        <Link
-                                            href={show.url(
-                                                voucher.write_down.voucher.id,
-                                            )}
-                                            className="underline underline-offset-4"
-                                        >
-                                            {voucher.write_down.voucher.number}
-                                        </Link>
-                                        <span className="block text-muted-foreground">
-                                            {t(
-                                                'The share of units that left after the write-down’s day, back from cost of goods sold.',
-                                            )}
-                                        </span>
-                                    </dd>
-                                </>
-                            ) : (
-                                voucher.write_down.correction !== null && (
-                                    <>
-                                        <dt className="text-muted-foreground">
-                                            {t('Corrected by')}
-                                        </dt>
-                                        <dd>
-                                            <Link
-                                                href={show.url(
-                                                    voucher.write_down
-                                                        .correction.id,
-                                                )}
-                                                className="underline underline-offset-4"
-                                            >
-                                                {
-                                                    voucher.write_down
-                                                        .correction.number
-                                                }
-                                            </Link>
-                                        </dd>
-                                    </>
-                                )
-                            )}
-                        </>
+                        <WriteDownRows
+                            run={voucher.write_down}
+                            locale={locale}
+                        />
                     )}
                     {voucher.narration !== null && (
                         <>
@@ -665,4 +600,91 @@ function postedBy(
               counter: device.counter,
               cashier: device.cashier,
           });
+}
+
+/**
+ * A write-down's or write-back's rows (#121): its run and reason, its
+ * correction or what it corrects, and the runs it is linked to.
+ */
+function WriteDownRows({
+    run,
+    locale,
+}: {
+    run: NonNullable<Voucher['write_down']>;
+    locale: string;
+}) {
+    const { t } = useTrans();
+    const back = run.kind === 'write_back';
+    const date = formatCalendarDate(run.as_on, locale);
+    const links = (refs: { id: string; number: string }[]) =>
+        refs.map((ref, i) => (
+            <span key={ref.id}>
+                {i > 0 && ', '}
+                <Link
+                    href={show.url(ref.id)}
+                    className="underline underline-offset-4"
+                >
+                    {ref.number}
+                </Link>
+            </span>
+        ));
+
+    return (
+        <>
+            <dt className="text-muted-foreground">
+                {back ? t('Write-back') : t('Write-down')}
+            </dt>
+            <dd>
+                <Link
+                    href={writeDownRoute.url(run.id)}
+                    className="underline underline-offset-4"
+                >
+                    {back
+                        ? t('Written back to net realisable value on :date', {
+                              date,
+                          })
+                        : t('Written down to net realisable value on :date', {
+                              date,
+                          })}
+                </Link>
+                <span className="block">
+                    {t('Reason: :reason', { reason: run.reason })}
+                </span>
+            </dd>
+            {run.is_correction ? (
+                <>
+                    <dt className="text-muted-foreground">{t('Corrects')}</dt>
+                    <dd>
+                        {links([run.voucher])}
+                        <span className="block text-muted-foreground">
+                            {back
+                                ? t(
+                                      'The share of units that left after the write-back’s day, taken to cost of goods sold.',
+                                  )
+                                : t(
+                                      'The share of units that left after the write-down’s day, back from cost of goods sold.',
+                                  )}
+                        </span>
+                    </dd>
+                </>
+            ) : (
+                run.correction !== null && (
+                    <>
+                        <dt className="text-muted-foreground">
+                            {t('Corrected by')}
+                        </dt>
+                        <dd>{links([run.correction])}</dd>
+                    </>
+                )
+            )}
+            {run.linked.length > 0 && (
+                <>
+                    <dt className="text-muted-foreground">
+                        {back ? t('Writes back') : t('Written back by')}
+                    </dt>
+                    <dd>{links(run.linked)}</dd>
+                </>
+            )}
+        </>
+    );
 }

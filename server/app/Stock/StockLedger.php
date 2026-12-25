@@ -137,6 +137,57 @@ final readonly class StockLedger
     }
 
     /**
+     * Each variant's moves out at the branch after $after, in posting order
+     * (posting date, then voucher): [posting date, quantity out, quantity
+     * on hand before it], in thousandths. A voucher's moves of a variant
+     * count as one, so a move between the branch's godowns is none. What
+     * a write-down's share follows under weighted average (NetRealisableValue::
+     * surviving). Two queries: on hand at $after, and the vouchers after it.
+     *
+     * @param  list<string>  $variantIds
+     * @return array<string, list<array{0: string, 1: int, 2: int}>>
+     */
+    public function outflows(Branch $branch, array $variantIds, string $after): array
+    {
+        if ($variantIds === []) {
+            return [];
+        }
+
+        $balance = [];
+
+        foreach ($this->onHandAt($variantIds, [$branch], $after) as $row) {
+            $balance[$row['variant_id']] = $row['quantity'];
+        }
+
+        $rows = StockMove::query()->toBase()
+            ->where('stock_moves.company_id', $branch->company_id)
+            ->whereIn('stock_moves.godown_id', $this->godownIds($branch))
+            ->whereIn('stock_moves.variant_id', $variantIds)
+            ->where('stock_moves.posting_date', '>', $after)
+            ->groupBy('stock_moves.variant_id', 'stock_moves.posting_date', 'stock_moves.voucher_id')
+            ->orderBy('stock_moves.variant_id')
+            ->orderBy('stock_moves.posting_date')
+            ->orderBy('stock_moves.voucher_id')
+            ->selectRaw('stock_moves.variant_id, stock_moves.posting_date, sum(stock_moves.quantity) AS quantity')
+            ->get();
+        $found = [];
+
+        foreach ($rows as $row) {
+            $row = (array) $row;
+            $variantId = (string) $row['variant_id'];
+            $moved = Quantity::toMilli((string) $row['quantity']);
+            $before = $balance[$variantId] ?? 0;
+            $balance[$variantId] = $before + $moved;
+
+            if ($moved < 0) {
+                $found[$variantId][] = [substr((string) $row['posting_date'], 0, 10), -$moved, $before];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * Every variant at a branch of the current business with nothing on
      * hand on $asOn but a value left over, for books:check: weighted
      * average leaves none (AdjustmentValue), so one means something valued
@@ -227,7 +278,7 @@ final readonly class StockLedger
                 $query->where('posting_date', '>', $after[0] ?? '')
                     ->orWhere(fn (Builder $query) => $query->where('posting_date', $after[0] ?? '')->where('id', '>', $after[1] ?? ''));
             }))
-            ->with(['voucher:id,number,kind,document_date,reported_late,narration', 'godown:id,name,code'])
+            ->with(['voucher:id,number,kind,source_type,document_date,reported_late,narration', 'godown:id,name,code'])
             ->orderBy('posting_date')
             ->orderBy('id')
             ->limit($size)

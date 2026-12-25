@@ -4,7 +4,8 @@ import { formatCalendarDate, formatDateTime } from '@/lib/dates';
 import { useTrans } from '@/lib/i18n';
 import { formatRupees } from '@/lib/money';
 import { formatQuantity } from '@/lib/quantity';
-import { create } from '@/routes/stock-write-downs';
+import { create as createBack } from '@/routes/stock-write-backs';
+import { create, show } from '@/routes/stock-write-downs';
 import { show as voucherRoute } from '@/routes/vouchers';
 
 type RunLine = {
@@ -24,6 +25,8 @@ type RunLine = {
     value_at_nrv_paise: number | null;
     amount_paise: number | null;
     corrected_paise: number | null;
+    /** A write-back's line: the write-down run it writes back. */
+    writes_back: { id: string; number: string } | null;
 };
 
 type VoucherRef = { id: string; number: string; posting_date: string };
@@ -42,37 +45,51 @@ type Props = {
         posted_at: string | null;
         voucher: VoucherRef;
         correction: VoucherRef | null;
+        /** A write-down's write-backs, or the write-downs a write-back draws on. */
+        linked: { id: string; number: string; as_on: string }[];
         lines: RunLine[];
     };
     canSeeCost: boolean;
 };
 
 /**
- * A write-down run (ADR 0032 amendment of 25 Dec 2026, #121): its reason,
- * its vouchers, and per line what was held on the day and now, cost, NRV,
- * the amount written down and the share back from cost of goods sold.
+ * A write-down or write-back run (ADR 0032 amendment of 25 Dec 2026, #121):
+ * its reason, its vouchers, the runs it is linked to, and per line what was
+ * held on the day and now, its value, NRV, the amount written down or back
+ * and the share corrected through cost of goods sold.
  */
 export default function WriteDownPage({ run, canSeeCost }: Props) {
     const { t, locale } = useTrans();
+    const back = run.kind === 'write_back';
     const money = (paise: number | null) =>
         paise === null ? '' : formatRupees(paise);
     const total = (key: 'amount_paise' | 'corrected_paise') =>
         run.lines.reduce((sum, line) => sum + (line[key] ?? 0), 0);
+    const title = back
+        ? t('Write-back :number', { number: run.voucher.number })
+        : t('Write-down :number', { number: run.voucher.number });
+    const amountHeading = back ? t('Written back') : t('Written down');
+    const correctedHeading = back
+        ? t('To cost of goods sold')
+        : t('Back from cost of goods sold');
 
     return (
         <>
-            <Head
-                title={t('Write-down :number', { number: run.voucher.number })}
-            />
+            <Head title={title} />
             <div className="flex flex-1 flex-col gap-6 p-4 md:p-6">
                 <Heading
-                    title={t('Write-down :number', {
-                        number: run.voucher.number,
-                    })}
-                    description={t(
-                        'Stock written down to net realisable value at :branch, :company.',
-                        { branch: run.branch, company: run.company },
-                    )}
+                    title={title}
+                    description={
+                        back
+                            ? t(
+                                  'Stock written back to net realisable value at :branch, :company.',
+                                  { branch: run.branch, company: run.company },
+                              )
+                            : t(
+                                  'Stock written down to net realisable value at :branch, :company.',
+                                  { branch: run.branch, company: run.company },
+                              )
+                    }
                 />
                 <dl className="grid max-w-3xl grid-cols-[max-content_1fr] gap-x-6 gap-y-2 text-sm">
                     <dt className="text-muted-foreground">
@@ -98,7 +115,7 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                               : t('None')}
                     </dd>
                     <dt className="text-muted-foreground">
-                        {t('Written down by')}
+                        {back ? t('Written back by') : t('Written down by')}
                     </dt>
                     <dd>
                         <Link
@@ -118,7 +135,7 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                     {run.correction !== null && (
                         <>
                             <dt className="text-muted-foreground">
-                                {t('Back from cost of goods sold')}
+                                {correctedHeading}
                             </dt>
                             <dd>
                                 <Link
@@ -144,6 +161,32 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                             </dd>
                         </>
                     )}
+                    {run.linked.length > 0 && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {back ? t('Writes back') : t('Written back by')}
+                            </dt>
+                            <dd>
+                                {run.linked.map((linked, i) => (
+                                    <span key={linked.id}>
+                                        {i > 0 && ', '}
+                                        <Link
+                                            href={show.url(linked.id)}
+                                            className="underline underline-offset-4"
+                                        >
+                                            {linked.number}
+                                        </Link>{' '}
+                                        {t('(:date)', {
+                                            date: formatCalendarDate(
+                                                linked.as_on,
+                                                locale,
+                                            ),
+                                        })}
+                                    </span>
+                                ))}
+                            </dd>
+                        </>
+                    )}
                     <dt className="text-muted-foreground">{t('Posted by')}</dt>
                     <dd>
                         {run.posted_at === null
@@ -158,7 +201,9 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                 <div className="overflow-x-auto rounded-md border">
                     <table className="w-full text-sm">
                         <caption className="sr-only">
-                            {t('Items written down')}
+                            {back
+                                ? t('Items written back')
+                                : t('Items written down')}
                         </caption>
                         <thead className="bg-muted/50 text-left">
                             <tr>
@@ -178,12 +223,17 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                                             {t('Net realisable value')}
                                         </th>
                                         <th className="px-2 py-2 text-right">
-                                            {t('Written down')}
+                                            {amountHeading}
                                         </th>
                                         <th className="px-2 py-2 text-right">
-                                            {t('Back from cost of goods sold')}
+                                            {correctedHeading}
                                         </th>
                                     </>
+                                )}
+                                {back && (
+                                    <th className="px-2 py-2">
+                                        {t('Writes back')}
+                                    </th>
                                 )}
                             </tr>
                         </thead>
@@ -255,6 +305,20 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                                             </td>
                                         </>
                                     )}
+                                    {back && (
+                                        <td className="px-2 py-2 whitespace-nowrap">
+                                            {line.writes_back !== null && (
+                                                <Link
+                                                    href={show.url(
+                                                        line.writes_back.id,
+                                                    )}
+                                                    className="underline underline-offset-4"
+                                                >
+                                                    {line.writes_back.number}
+                                                </Link>
+                                            )}
+                                        </td>
+                                    )}
                                 </tr>
                             ))}
                         </tbody>
@@ -270,6 +334,7 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                                     <td className="px-2 py-2 text-right tabular-nums">
                                         {formatRupees(total('corrected_paise'))}
                                     </td>
+                                    {back && <td />}
                                 </tr>
                             </tfoot>
                         )}
@@ -277,10 +342,12 @@ export default function WriteDownPage({ run, canSeeCost }: Props) {
                 </div>
                 <p className="text-sm">
                     <Link
-                        href={create.url()}
+                        href={back ? createBack.url() : create.url()}
                         className="underline underline-offset-4"
                     >
-                        {t('Write down more stock')}
+                        {back
+                            ? t('Write back more stock')
+                            : t('Write down more stock')}
                     </Link>
                 </p>
             </div>

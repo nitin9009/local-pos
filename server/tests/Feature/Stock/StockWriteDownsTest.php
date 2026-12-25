@@ -297,6 +297,26 @@ it('dates a backdated run on its day for what was held then, and brings the depa
     });
 });
 
+it('follows weighted average for stock bought after a backdated day: each move out took its share of the write-down', function () {
+    $this->context->run($this->tenant, function () {
+        wdOpening($this->owner, $this->gwalior, [[$this->shampoo, '10', '100']]);
+        // After the day: 10 more at ₹100 (saved cost), then 15 of the 20 out.
+        app(StockAdjustments::class)->post($this->owner, $this->gwalior, (string) Str::uuid7(), 'found', null, '2026-12-21', false, [
+            ['variant_id' => $this->shampooId, 'quantity' => '10', 'pack_id' => null, 'rate' => null],
+        ], false);
+        wdLeave($this->owner, $this->gwalior, $this->shampoo, '15', '2026-12-22');
+
+        $run = wdPost($this->owner, $this->gwalior, '2026-12-20', [[$this->shampoo, '68.57']]);
+
+        // 3/4 of ₹314.30 left at the old value, not 5/10: the 5 now held are
+        // worth what they would be had the write-down been posted on the day,
+        // ₹1,685.70 for 20, a quarter of it.
+        expect($run->voucher->total_paise)->toBe(31_430)
+            ->and($run->correctionVoucher?->total_paise)->toBe(23_573)
+            ->and(wdOnHand($this->gwalior, $this->shampoo))->toBe([5_000, 42_143]);
+    });
+});
+
 it('brings the whole write-down back when every unit has left, so nothing is left over at nil stock', function () {
     $this->context->run($this->tenant, function () {
         wdOpening($this->owner, $this->gwalior, [[$this->shampoo, '10', '100']]);
@@ -442,7 +462,7 @@ it('shows a write-down’s reason and its other voucher on the voucher page, and
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->where('voucher.kind', 'stock_write_down')
-            ->where('voucher.write_down', ['id' => $run->id, 'reason' => 'Season over: selling below cost', 'as_on' => '2026-12-20', 'is_correction' => false, 'voucher' => $written, 'correction' => $corrected])
+            ->where('voucher.write_down', ['id' => $run->id, 'kind' => 'write_down', 'reason' => 'Season over: selling below cost', 'as_on' => '2026-12-20', 'is_correction' => false, 'voucher' => $written, 'correction' => $corrected, 'linked' => []])
             ->where('voucher.stock.0.quantity', '0')
             ->where('voucher.stock.0.value_only', 'down')
             ->where('voucher.stock.0.value_paise', -31_430)
@@ -450,6 +470,8 @@ it('shows a write-down’s reason and its other voucher on the voucher page, and
 
     $this->actingAs($this->owner)->get(route('vouchers.show', (string) $run->correction_voucher_id))
         ->assertInertia(fn (Assert $page) => $page
+            // Its own label: it writes value back, though its kind is the write-down's.
+            ->where('voucher.kind', 'stock_write_down_correction')
             ->where('voucher.write_down.is_correction', true)
             ->where('voucher.stock.0.value_only', 'up')
             ->where('canReverse', false));

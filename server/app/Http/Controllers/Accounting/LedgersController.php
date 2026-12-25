@@ -150,7 +150,7 @@ final class LedgersController extends Controller
                 'reported_late' => $line->voucher->reported_late,
                 'voucher_id' => $line->voucher_id,
                 'number' => $line->voucher->number,
-                'kind' => $line->voucher->kind,
+                'kind' => $line->voucher->shownKind(),
                 'narration' => $line->voucher->narration,
                 'own' => $own($line),
                 'particulars' => self::particulars($line, $others[$line->voucher_id] ?? []),
