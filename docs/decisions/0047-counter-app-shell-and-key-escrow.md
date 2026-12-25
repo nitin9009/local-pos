@@ -178,7 +178,7 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
   - A later PR may add a daily advisory run beside `security-audit.yml`.
 - **Translations:** the counter's screens use the server's `lang/hi.json`, bundled at build time; TranslationsTest checks `counter/src` too.
 - **Tools still to be asked for when A1c reaches them:** the licence-notice tool. `@tauri-apps/cli` 2.13.1 (25 Dec 2026) and `tauri-plugin-updater` 2.14.1 (26 Dec 2026) are approved (`docs/c0/crates.md` §9).
-- **Perl for A3:** the Windows runner has Git's MSYS Perl first on bash's PATH (5.44.0, "cygwin"), which OpenSSL's build refuses for MSVC, and Strawberry Perl at `C:\Strawberry\perl\bin\perl.exe`. A3's build calls Strawberry's explicitly (Nitin, 26 Dec 2026); the release workflow records its version.
+- **Perl for A3:** the Windows runner has Git's MSYS Perl first on bash's PATH (5.44.0, "cygwin"), which OpenSSL's build refuses for MSVC, and Strawberry Perl at `C:\Strawberry\perl\bin\perl.exe`. A3's build calls Strawberry's explicitly (Nitin, 26 Dec 2026). On windows-2025 (26 Dec 2026) it is Perl 5.42.0 on MSWin32; the release workflow prints it on every run.
 
 ### 10. The installer and WebView2 (built in A1c)
 
