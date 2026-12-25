@@ -579,3 +579,33 @@ it('offers lines by a partial reload, posts the form, and keeps both to those wh
 
     expect($this->context->run($this->tenant, fn (): int => StockWriteDown::query()->count()))->toBe(1);
 });
+
+it('returns every refusal at once: the reason, the day and each line together, from the form too', function () {
+    $this->context->run($this->tenant, function () {
+        wdOpening($this->owner, $this->gwalior, [[$this->shampoo, '10', '100'], [$this->rice, '5', '90']]);
+        $rows = [['variant_id' => $this->shampooId, 'nrv' => '120'], ['variant_id' => wdVariant($this->rice)->id, 'nrv' => '95']];
+
+        // No reason, and neither line below cost.
+        expect(wdRefusals($this->owner, $this->gwalior, '2026-12-25', $rows, reason: ''))->toBe([
+            'reason' => 'Say why the stock is being written down.',
+            'lines.0.nrv' => 'This isn’t below its cost of ₹100 / pc on that day, so there is nothing to write down.',
+            'lines.1.nrv' => 'This isn’t below its cost of ₹90 / kg on that day, so there is nothing to write down.',
+        ]);
+
+        // A locked day, and a line not below cost.
+        app(FinancialYears::class)->lock($this->owner, $this->company, '2026-12-20');
+        expect(array_keys(wdRefusals($this->owner, $this->gwalior, '2026-12-20', [$rows[0]])))->toBe(['as_on', 'lines.0.nrv']);
+    });
+
+    $this->actingAs($this->owner)->post(route('stock-write-downs.store'), [
+        'branch_id' => $this->gwalior->id,
+        'entry_id' => (string) Str::uuid7(),
+        'as_on' => '2026-12-25',
+        'reason' => '',
+        'cost_basis' => 'percent',
+        'cost' => '10',
+        'lines' => [['variant_id' => $this->shampooId, 'nrv' => '120']],
+    ])->assertSessionHasErrors(['reason', 'lines.0.nrv']);
+
+    expect($this->context->run($this->tenant, fn (): int => StockWriteDown::query()->count()))->toBe(0);
+});

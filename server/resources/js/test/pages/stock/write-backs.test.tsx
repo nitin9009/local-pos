@@ -192,6 +192,35 @@ describe('The write-back form', () => {
         expect(screen.queryByText(refusal)).toBeNull();
     });
 
+    it('puts every refusal away when the items are shown again, and a line’s other refusals when its NRV changes', () => {
+        const nothing =
+            'Nothing is left of this item’s write-downs to write back on that day.';
+        formState.errors = {
+            reason: 'Say why the stock is being written back.',
+            'lines.0.variant_id': nothing,
+        };
+        render(<WriteBackFormPage {...form} />);
+        showFor('2026-12-25');
+        fireEvent.submit(nrvField().closest('form') as HTMLFormElement);
+        expect(document.getElementById('nrv-v-1-error')?.textContent).toBe(
+            nothing,
+        );
+        expect(screen.getAllByText(nothing)).toHaveLength(2);
+
+        fireEvent.change(nrvField(), { target: { value: '90' } });
+        expect(document.getElementById('nrv-v-1-error')).toBeNull();
+        expect(
+            screen.getAllByText('Say why the stock is being written back.'),
+        ).toHaveLength(2);
+
+        fireEvent.submit(nrvField().closest('form') as HTMLFormElement);
+        showFor('2026-12-23');
+        expect(screen.queryByText(nothing)).toBeNull();
+        expect(
+            screen.queryByText('Say why the stock is being written back.'),
+        ).toBeNull();
+    });
+
     it('says why there is no branch, and lists earlier write-backs', () => {
         render(<WriteBackFormPage {...form} branches={[]} branchId={null} />);
         expect(

@@ -186,9 +186,16 @@ final readonly class StockWriteDowns
             $asked[$variantId] = [$i, $nrv];
         }
 
+        $variants = $this->inputs->variants(array_keys($asked));
+
+        // Already refused (the reason, the day or a line's typing): check the
+        // lines on the stock too, so every refusal comes back at once.
+        if ($refusals->any() && $day !== null && $asked !== []) {
+            $refusals->check('lines', fn (): array => $this->planned($branch, $day, $asked, $variants, $costPaise, $costPercent));
+        }
+
         $refusals->throwIfAny();
         $day = (string) $day;
-        $variants = $this->inputs->variants(array_keys($asked));
         $godown = $this->godowns->main($branch, Actor::user($user->id));
         $details = [];
 

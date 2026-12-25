@@ -87,6 +87,12 @@ function showFor(day: string) {
     );
 }
 
+function nrvField(): HTMLElement {
+    return screen.getByLabelText(
+        'Net realisable value of Old shampoo per pc, in rupees',
+    );
+}
+
 function cells(name: string): string[] {
     const row = screen.getByText(name).closest('tr') as HTMLElement;
 
@@ -216,6 +222,11 @@ describe('The write-down form', () => {
         };
         render(<WriteDownFormPage {...form} />);
         showFor('2026-12-25');
+        fireEvent.submit(
+            screen
+                .getByRole('button', { name: 'Write down and post' })
+                .closest('form') as HTMLFormElement,
+        );
 
         expect(document.getElementById('nrv-v-1-error')?.textContent).toBe(
             'At this value the stock would be worth nothing. Write it off with a stock adjustment instead.',
@@ -275,6 +286,41 @@ describe('The write-down form', () => {
             screen.queryByText(
                 'This isn’t below its cost of ₹100 / pc on that day, so there is nothing to write down.',
             ),
+        ).toBeNull();
+    });
+
+    it('puts every refusal away when the items are shown again, and a line’s other refusals when its NRV changes', () => {
+        const later =
+            'This item was written down or back on 25 Dec 2026. Date this run on that day or later.';
+        formState.errors = {
+            reason: 'Say why the stock is being written down.',
+            'lines.0.variant_id': later,
+        };
+        render(<WriteDownFormPage {...form} />);
+        showFor('2026-12-24');
+        fireEvent.submit(nrvField().closest('form') as HTMLFormElement);
+
+        // Refused as sent: under the line and in the list at the top.
+        expect(document.getElementById('nrv-v-1-error')?.textContent).toBe(
+            later,
+        );
+        expect(screen.getAllByText(later)).toHaveLength(2);
+
+        // Edited NRV: the line's refusal goes, the reason's stays.
+        fireEvent.change(nrvField(), { target: { value: '60' } });
+        expect(document.getElementById('nrv-v-1-error')).toBeNull();
+        expect(screen.queryByText(later)).toBeNull();
+        expect(
+            screen.getAllByText('Say why the stock is being written down.'),
+        ).toHaveLength(2);
+
+        // Posted again and refused again, then shown for another day: all go.
+        fireEvent.submit(nrvField().closest('form') as HTMLFormElement);
+        expect(screen.getAllByText(later)).toHaveLength(2);
+        showFor('2026-12-25');
+        expect(screen.queryByText(later)).toBeNull();
+        expect(
+            screen.queryByText('Say why the stock is being written down.'),
         ).toBeNull();
     });
 

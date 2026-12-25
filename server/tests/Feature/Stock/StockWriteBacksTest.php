@@ -483,3 +483,33 @@ it('offers lines by a partial reload, posts the form, and keeps both to those wh
     $this->actingAs($this->owner)->get(route('stock-write-backs.create'))
         ->assertInertia(fn (Assert $page) => $page->where('recent.0.voucher', 'WB/26-27/00001'));
 });
+
+it('returns every refusal at once: the reason, the day and each line together, from the form too', function () {
+    $this->context->run($this->tenant, function () {
+        app(OpeningStock::class)->post($this->owner, $this->gwalior, (string) Str::uuid7(), [
+            ['variant_id' => $this->soapId, 'quantity' => '5', 'pack_id' => null, 'rate' => '50'],
+            ['variant_id' => wbVariant($this->rice)->id, 'quantity' => '5', 'pack_id' => null, 'rate' => '90'],
+        ]);
+        wbDown($this->owner, $this->gwalior, '2026-12-25', [[$this->soap, '30']]);
+        $rows = [['variant_id' => $this->soapId, 'nrv' => '30'], ['variant_id' => wbVariant($this->rice)->id, 'nrv' => '95']];
+
+        // No reason, the soap not above its value, and the rice never written down.
+        expect(wbRefusals($this->owner, $this->gwalior, '2026-12-25', $rows, reason: ''))->toBe([
+            'reason' => 'Say why the stock is being written back.',
+            'lines.0.nrv' => 'This isn’t above its value of ₹30 / pc on that day, so there is nothing to write back.',
+            'lines.1.variant_id' => 'Nothing is left of this item’s write-downs to write back on that day.',
+        ]);
+    });
+
+    $this->actingAs($this->owner)->post(route('stock-write-backs.store'), [
+        'branch_id' => $this->gwalior->id,
+        'entry_id' => (string) Str::uuid7(),
+        'as_on' => '2026-12-25',
+        'reason' => '',
+        'cost_basis' => 'percent',
+        'cost' => '10',
+        'lines' => [['variant_id' => $this->soapId, 'nrv' => '30']],
+    ])->assertSessionHasErrors(['reason', 'lines.0.nrv']);
+
+    expect($this->context->run($this->tenant, fn (): int => StockWriteDown::query()->where('kind', 'write_back')->count()))->toBe(0);
+});

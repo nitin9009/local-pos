@@ -51,6 +51,12 @@ final class Refusals
         return isset($this->errors[$field]);
     }
 
+    /** Whether anything has been refused yet. */
+    public function any(): bool
+    {
+        return $this->errors !== [];
+    }
+
     /**
      * @throws FieldErrors
      */
