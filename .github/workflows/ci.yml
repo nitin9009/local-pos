@@ -429,7 +429,7 @@ jobs:
         run: |
           mpl="$(cargo deny --color never list -l license -f human | grep '^MPL' || true)"
           if [ -n "$mpl" ]; then
-            echo "::warning title=MPL-2.0 crates (file-level copyleft, used unchanged)::$mpl"
+            echo "::warning title=MPL-2.0 crates (file-level copyleft; used unchanged)::$mpl"
           fi
 
   # The one check that decides: every job passed, or was skipped because only
