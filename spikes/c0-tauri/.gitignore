@@ -1,0 +1,10 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+# The spike's database, wrapped key and print output stay on this PC.
+results/*.db
+results/*.db-*
+results/*.key.json
+results/*.prn
+results/*.png

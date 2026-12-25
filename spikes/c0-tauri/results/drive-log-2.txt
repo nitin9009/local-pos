@@ -1,0 +1,7 @@
+﻿12:13:25.646 A. scan box, one-call burst
+12:13:28.053 SendInput sent 28
+12:13:28.876 B. scan box, paced burst 10 ms a key
+12:13:32.165 C. scan box, 13 digits typed at 60 ms a key
+12:13:36.851 D. scan box, "sham" typed at 150 ms
+12:13:41.773 E. Notes empty, one-call burst
+12:13:46.955 F. Notes "ab" typed, then paced burst 10 ms

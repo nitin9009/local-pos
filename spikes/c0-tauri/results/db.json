@@ -1,0 +1,128 @@
+{
+    "cipher": {
+        "cipher_provider": "openssl",
+        "cipher_provider_version": "OpenSSL 4.1.0 23 Oct 2026",
+        "cipher_version": "4.21.0 community",
+        "fts5": true,
+        "kdf_iter": "256000",
+        "page_size": 0,
+        "sqlite_version": "3.54.1"
+    },
+    "create_ms": 20.955399999999997,
+    "file_bytes": 14135296,
+    "first_lookup_after_open_ms": 1.1915,
+    "first_lookup_found": 1,
+    "header_is_plain_sqlite": false,
+    "items": 50000,
+    "label": "dev PC, not the reference PC",
+    "passphrase_open_ms": 317.03229999999996,
+    "pc": {
+        "build": "release",
+        "logical_processors": "8",
+        "processor": "Intel64 Family 6 Model 189 Stepping 1, GenuineIntel"
+    },
+    "reopen_raw_key_ms": 2.6553,
+    "seed_and_fts_rebuild_ms": 1297.5517,
+    "timings": [
+        {
+            "found": 1,
+            "kind": "barcode =",
+            "max_ms": 0.49529999999999996,
+            "p50_ms": 0.0138,
+            "p95_ms": 0.0741,
+            "query": "8901000000019",
+            "runs": 300
+        },
+        {
+            "found": 1,
+            "kind": "barcode =",
+            "max_ms": 1.0466,
+            "p50_ms": 0.0083,
+            "p95_ms": 0.0366,
+            "query": "8901000499998",
+            "runs": 300
+        },
+        {
+            "found": 1,
+            "kind": "sku =",
+            "max_ms": 0.7862,
+            "p50_ms": 0.0146,
+            "p95_ms": 0.052899999999999996,
+            "query": "SKU-012345",
+            "runs": 300
+        },
+        {
+            "found": 20,
+            "kind": "fts prefix, 2 letters",
+            "max_ms": 29.8947,
+            "p50_ms": 7.9197,
+            "p95_ms": 9.5991,
+            "query": "sh",
+            "runs": 300
+        },
+        {
+            "found": 20,
+            "kind": "fts prefix",
+            "max_ms": 11.9359,
+            "p50_ms": 3.4549,
+            "p95_ms": 5.0437,
+            "query": "sham",
+            "runs": 300
+        },
+        {
+            "found": 20,
+            "kind": "fts two words",
+            "max_ms": 7.4462,
+            "p50_ms": 4.2682,
+            "p95_ms": 5.8814,
+            "query": "herbal shampoo",
+            "runs": 300
+        },
+        {
+            "found": 7,
+            "kind": "fts four words",
+            "max_ms": 9.259699999999999,
+            "p50_ms": 3.7332,
+            "p95_ms": 5.5201,
+            "query": "asha basmati 5 kg",
+            "runs": 300
+        },
+        {
+            "found": 7,
+            "kind": "fts three words",
+            "max_ms": 8.601799999999999,
+            "p50_ms": 1.2668,
+            "p95_ms": 2.6822999999999997,
+            "query": "tulsi ghee jar",
+            "runs": 300
+        },
+        {
+            "found": 0,
+            "kind": "fts, nothing found",
+            "max_ms": 0.8004,
+            "p50_ms": 0.0784,
+            "p95_ms": 0.1604,
+            "query": "zzqx",
+            "runs": 300
+        },
+        {
+            "found": 20,
+            "kind": "fts Devanagari",
+            "max_ms": 7.6697,
+            "p50_ms": 3.8986,
+            "p95_ms": 5.2959000000000005,
+            "query": "चावल",
+            "runs": 300
+        },
+        {
+            "found": 20,
+            "kind": "fts Devanagari prefix",
+            "max_ms": 8.1168,
+            "p50_ms": 4.6055,
+            "p95_ms": 6.4346000000000005,
+            "query": "बासमती चा",
+            "runs": 300
+        }
+    ],
+    "wrong_key": "file is not a database"
+}

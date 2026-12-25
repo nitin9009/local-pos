@@ -1,0 +1,27 @@
+{
+    "dpapi": [
+        {
+            "detail": "296 bytes",
+            "millis": 4.8596,
+            "ok": true,
+            "step": "CryptProtectData (current user)"
+        },
+        {
+            "detail": "matches",
+            "millis": 0.7857,
+            "ok": true,
+            "step": "CryptUnprotectData and compare"
+        }
+    ],
+    "elevated": false,
+    "simulated_no_tpm": true,
+    "tpm_platform_crypto_provider": [
+        {
+            "detail": "skipped: simulating no TPM",
+            "millis": 0.0,
+            "ok": false,
+            "step": "open Platform Crypto Provider"
+        }
+    ],
+    "would_use": "dpapi"
+}

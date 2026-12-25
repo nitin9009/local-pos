@@ -1,0 +1,6 @@
+{
+    "identifier": "default",
+    "description": "The spike's one window: core events only; the app's own commands are allowed by default.",
+    "windows": ["main"],
+    "permissions": ["core:default"]
+}

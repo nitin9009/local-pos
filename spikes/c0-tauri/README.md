@@ -18,7 +18,39 @@ What it tries, and where the result goes:
 - SQLCipher with FTS5 lookup timings;
 - a key in the TPM (CNG, Platform Crypto Provider), with DPAPI as the fallback.
 
-The written result, the TDR-6 ADR and the crate list for approval go under `docs/` in this PR.
+The written result, the TDR-6 ADR draft and the crate list for approval are in this folder's `docs/` (`result.md`, `0046-counter-app-shell-tauri.draft.md`, `crates.md`). They move into the repository's `docs/` only once approved.
+
+## Layout
+
+- `src/`: the window. `app.tsx` shows `packages/ui`'s `BillingScreen` and the spike's panel; `scan.ts` is the scan detector (tests in `scan.test.ts`); `preview.ts` works a bill out with `calculateInvoice`.
+- `src-tauri/src/`: `escpos.rs` (the encoder, with tests), `printer.rs` (RAW through the spooler), `store.rs` (SQLCipher, FTS5), `keys.rs` (TPM, DPAPI), `lib.rs` (the Tauri commands), `bin/c0probe.rs` (the headless measurements).
+- `fixtures/receipt.json`: the sample bill the probe prints.
+- `results/`: what the runs produced. The database, the wrapped key, spooled copies and screenshots stay on this PC (`.gitignore`).
+
+## How to build and run
+
+From this folder. The UI uses the repository root's `node_modules`; `npm install` here adds only `@tauri-apps/api`.
+
+```powershell
+npm install
+npm run build        # the UI into dist/
+npm test             # the scan detector
+npm run types
+
+$env:RUSTUP_HOME = 'D:\Software\rust\rustup'
+$env:CARGO_HOME = 'D:\Software\rust\cargo'
+$env:PATH = 'D:\php\perl\bin;' + $env:PATH   # OpenSSL's build needs a native Perl; this window only
+cd src-tauri
+& 'D:\Software\rust\cargo\bin\cargo.exe' build --release --bins
+& 'D:\Software\rust\cargo\bin\cargo.exe' test --lib
+
+.\target\release\c0probe.exe escpos      # prints both receipts RAW to the test printer
+.\target\release\c0probe.exe db 50000    # SQLCipher and FTS5 timings
+.\target\release\c0probe.exe keys        # TPM, then DPAPI (add --no-tpm to simulate none)
+.\target\release\c0-spike.exe            # the billing window
+```
+
+Printing to the test printer makes it Windows' default while "Let Windows manage my default printer" is on. Put the default back afterwards (Settings → Bluetooth & devices → Printers & scanners).
 
 ## How to remove the C0 tools
 
@@ -50,4 +82,10 @@ Run these from an ordinary PowerShell unless marked. None of them touches the 20
 
   The "Generic / Text Only" driver stays installed; it is Windows' own inbox driver, harmless to leave. To remove it too, elevated: `Remove-PrinterDriver -Name 'Generic / Text Only'`. Afterwards check that the default printer is the one you want (Settings → Bluetooth & devices → Printers & scanners).
 
-- **The spike itself:** delete the branch `spike/c0-tauri` and the folder `spikes/c0-tauri`. Its build output (`target/`, `node_modules/`) is inside that folder and isn't committed.
+- **The spike's TPM key, database and wrapped key.** Before deleting the folder, run `spikes\c0-tauri\src-tauri\target\release\c0probe.exe cleanup`. It deletes the TPM key `LocalPOS-C0-spike-db-key` (kept in your user profile's key store) and the files in `results/`. No elevation needed.
+
+- **The spike app's WebView2 data:** delete `%LOCALAPPDATA%\in.localpos.c0spike` (about 34 MB), which WebView2 made when the app ran.
+
+- **The spike itself:** delete the branch `spike/c0-tauri` and the folder `spikes/c0-tauri`. Its build output (`src-tauri/target/`, about 2.8 GB, and `node_modules/`) is inside that folder and isn't committed.
+
+- **Downloaded crates:** removing Rust as above deletes the cargo home, including the crate cache (`D:\Software\rust\cargo\registry`, about 0.7 GB).
