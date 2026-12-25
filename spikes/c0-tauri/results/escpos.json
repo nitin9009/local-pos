@@ -1,0 +1,53 @@
+{
+    "default_printer_after": "C0 Generic Text (FILE)",
+    "default_printer_before": "Microsoft Print to PDF",
+    "papers": [
+        {
+            "bytes": 1098,
+            "columns": 32,
+            "dots": 384,
+            "file": "D:\\php\\htdocs\\project\\local-pos\\spikes\\c0-tauri\\results\\receipt-58mm.bin",
+            "paper": "58mm",
+            "printed": {
+                "bytes_sent": 1098,
+                "bytes_written": 1098,
+                "default_after": "C0 Generic Text (FILE)",
+                "default_before": "Microsoft Print to PDF",
+                "job_id": 4,
+                "millis": 248.5833,
+                "printer": "C0 Generic Text (FILE)"
+            },
+            "spooled": {
+                "bytes_in_file": 1098,
+                "file": "D:\\php\\htdocs\\project\\local-pos\\spikes\\c0-tauri\\results\\spooled-58mm.prn",
+                "first_difference_at": null,
+                "identical": true,
+                "waited_ms": 0
+            }
+        },
+        {
+            "bytes": 1383,
+            "columns": 48,
+            "dots": 576,
+            "file": "D:\\php\\htdocs\\project\\local-pos\\spikes\\c0-tauri\\results\\receipt-80mm.bin",
+            "paper": "80mm",
+            "printed": {
+                "bytes_sent": 1383,
+                "bytes_written": 1383,
+                "default_after": "C0 Generic Text (FILE)",
+                "default_before": "C0 Generic Text (FILE)",
+                "job_id": 5,
+                "millis": 277.3214,
+                "printer": "C0 Generic Text (FILE)"
+            },
+            "spooled": {
+                "bytes_in_file": 1383,
+                "file": "D:\\php\\htdocs\\project\\local-pos\\spikes\\c0-tauri\\results\\spooled-80mm.prn",
+                "first_difference_at": null,
+                "identical": true,
+                "waited_ms": 0
+            }
+        }
+    ],
+    "printer": "C0 Generic Text (FILE)"
+}

@@ -1,0 +1,26 @@
+{"at":"2026-12-25T06:39:03.642Z","code":"01000000019","decision":"scan","detail":"11 chars in 255.0 ms, longest gap 33.9 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:39:03.674Z","exact":true,"found":1,"lookup":"8901000000019","ms":9.199999988079073}
+{"at":"2026-12-25T06:39:05.648Z","code":"m","decision":"typing","detail":"1 chars, too short, longest gap 187.8 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:39:05.678Z","exact":false,"found":20,"lookup":"sham","ms":25.299999982118607}
+{"at":"2026-12-25T06:39:08.634Z","code":"6","decision":"typing","detail":"1 chars, too short, longest gap 83.3 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:39:08.643Z","exact":false,"found":0,"lookup":"sham8901000000026","ms":5.699999988079071}
+{"at":"2026-12-25T06:39:10.932Z","code":"8901000000033","decision":"scan","detail":"13 chars in 330.8 ms, longest gap 33.7 ms","focus":"input \"notes\"","routed":true}
+{"at":"2026-12-25T06:39:10.955Z","exact":true,"found":1,"lookup":"8901000000033","ms":15.400000005960464}
+{"at":"2026-12-25T06:39:13.381Z","code":"8901000000040","decision":"typing","detail":"13 chars, slow terminator, longest gap 39.2 ms","focus":"input \"notes\"","routed":false}
+{"at":"2026-12-25T06:39:16.277Z","code":"","decision":"typing","detail":"0 chars, nothing, longest gap 0.0 ms","focus":"input \"notes\"","routed":false}
+{"at":"2026-12-25T06:42:30.865Z","code":"1","decision":"typing","detail":"1 chars, too short, longest gap 418.4 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:42:30.917Z","exact":true,"found":1,"lookup":"8901000000071","ms":44.900000005960464}
+{"at":"2026-12-25T06:42:35.062Z","code":"m","decision":"typing","detail":"1 chars, too short, longest gap 491.5 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:42:35.100Z","exact":false,"found":20,"lookup":"sham","ms":32.599999994039536}
+{"at":"2026-12-25T06:43:28.051Z","code":"8901000000057","decision":"scan","detail":"13 chars in 38.7 ms, longest gap 6.1 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:43:28.063Z","exact":true,"found":1,"lookup":"8901000000057","ms":8.199999988079071}
+{"at":"2026-12-25T06:43:31.347Z","code":"8901000000064","decision":"scan","detail":"13 chars in 129.5 ms, longest gap 15.0 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:43:31.362Z","exact":true,"found":1,"lookup":"8901000000064","ms":12.900000005960464}
+{"at":"2026-12-25T06:43:35.978Z","code":"1","decision":"typing","detail":"1 chars, too short, longest gap 398.7 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:43:35.992Z","exact":true,"found":1,"lookup":"8901000000071","ms":10.299999982118608}
+{"at":"2026-12-25T06:43:40.220Z","code":"m","decision":"typing","detail":"1 chars, too short, longest gap 497.1 ms","focus":"scan box","routed":false}
+{"at":"2026-12-25T06:43:40.253Z","exact":false,"found":20,"lookup":"sham","ms":27.19999998807907}
+{"at":"2026-12-25T06:43:46.187Z","code":"8901000000088","decision":"scan","detail":"13 chars in 22.6 ms, longest gap 3.9 ms","focus":"input \"notes\"","routed":true}
+{"at":"2026-12-25T06:43:46.206Z","exact":true,"found":1,"lookup":"8901000000088","ms":8.700000017881393}
+{"at":"2026-12-25T06:43:50.586Z","code":"8901000000095","decision":"scan","detail":"13 chars in 129.7 ms, longest gap 10.5 ms","focus":"input \"notes\"","routed":true}
+{"at":"2026-12-25T06:43:50.596Z","exact":true,"found":1,"lookup":"8901000000095","ms":3.900000005960465}

@@ -1,0 +1,63 @@
+{
+    "dpapi": [
+        {
+            "detail": "296 bytes",
+            "millis": 0.8272,
+            "ok": true,
+            "step": "CryptProtectData (current user)"
+        },
+        {
+            "detail": "matches",
+            "millis": 0.3433,
+            "ok": true,
+            "step": "CryptUnprotectData and compare"
+        }
+    ],
+    "elevated": false,
+    "simulated_no_tpm": false,
+    "tpm_platform_crypto_provider": [
+        {
+            "detail": "",
+            "millis": 3.4921,
+            "ok": true,
+            "step": "open Platform Crypto Provider"
+        },
+        {
+            "detail": "TPM-Version:2.0 -Level:0-Revision:1.59-VendorID:'INTC'-Firmware:45875220.1482",
+            "millis": 50.3293,
+            "ok": true,
+            "step": "read PCP_PLATFORM_TYPE"
+        },
+        {
+            "detail": "name LocalPOS-C0-spike-db-key-probe",
+            "millis": 1353.9876,
+            "ok": true,
+            "step": "create persisted RSA-2048 key in the TPM"
+        },
+        {
+            "detail": "256 bytes",
+            "millis": 2.9308,
+            "ok": true,
+            "step": "wrap 32-byte key (RSA-OAEP SHA-256)"
+        },
+        {
+            "detail": "",
+            "millis": 18.004099999999998,
+            "ok": true,
+            "step": "reopen key by name"
+        },
+        {
+            "detail": "matches",
+            "millis": 98.0941,
+            "ok": true,
+            "step": "unwrap and compare"
+        },
+        {
+            "detail": "",
+            "millis": 15.5003,
+            "ok": true,
+            "step": "delete test key"
+        }
+    ],
+    "would_use": "tpm-pcp"
+}

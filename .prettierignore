@@ -2,6 +2,9 @@
 docs/
 *.md
 
+# Throwaway spikes (C0): outside CI and the deploy, with their own build output
+spikes/
+
 # Dependencies, build output and lock files
 node_modules/
 vendor/

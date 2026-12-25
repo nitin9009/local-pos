@@ -1,0 +1,21 @@
+﻿12:08:56.249 started pid 1528
+12:08:58.369 window after 2 s
+12:09:02.950 shot 01-start
+12:09:02.952 1. scan burst, focus in the scan box
+12:09:04.582 2. typing "sham" at 150 ms a key, Enter
+12:09:06.659 shot 02-search
+12:09:07.193 3. the same 13 digits typed at 60 ms a key
+12:09:09.576 4. focus in Notes (empty), then a scan burst
+12:09:11.857 5. Notes with "ab" typed slowly, then a scan burst
+12:09:14.399 shot 03-after-scans
+12:09:14.406 6. F9, Enter: pay cash, save and print
+12:09:15.958 shot 04-payment
+12:09:19.384 shot 05-saved
+12:09:20.134 mem c0-spike 1528: working set 41.4 MB, private 9.6 MB
+12:09:20.134 mem msedgewebview2 4376: working set 12.6 MB, private 2.6 MB
+12:09:20.134 mem msedgewebview2 11876: working set 144.0 MB, private 104.6 MB
+12:09:20.134 mem msedgewebview2 13364: working set 22.6 MB, private 7.5 MB
+12:09:20.134 mem msedgewebview2 22048: working set 42.4 MB, private 12.2 MB
+12:09:20.134 mem msedgewebview2 24776: working set 114.4 MB, private 32.0 MB
+12:09:20.142 mem msedgewebview2 26060: working set 86.2 MB, private 37.3 MB
+12:09:20.147 mem total: working set 463.8 MB, private 205.8 MB, 7 processes
