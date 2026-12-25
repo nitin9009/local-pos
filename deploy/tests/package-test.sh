@@ -47,6 +47,8 @@ check 'the archive is built' test -n "$listing"
 check 'no test device key or state in the archive' lacks '(^|/)sync-test(/|$)|key\.pem'
 check 'no storage/ in the archive' lacks '^(\./)?storage/'
 check 'the scenarios are in the archive' has '^(\./)?resources/sync-scenarios/plain-bills\.json$'
+check "the update folder's .htaccess is in the archive" has '^deploy/counter-updates\.htaccess$'
+check 'nothing else from deploy/ is in the archive' lacks '^deploy/(remote|package|health)'
 
 if ((failures > 0)); then
     echo "$failures check(s) failed"
