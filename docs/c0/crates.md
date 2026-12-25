@@ -403,3 +403,11 @@ It adds **41 crates** to a Windows build (227 before, 268 after; none removed): 
 | Apache-2.0 | sync_wrapper 1.0.3 |
 
 `native-tls` on Windows is `schannel`, the system's own TLS, so no `rustls`, `ring` or OpenSSL comes in for updates. `hashbrown` 0.12, `indexmap` 1.9 and the `windows-*` 0.101 crates are second versions beside ones already in the tree; `deny.toml` reports duplicates and doesn't refuse them. cargo-deny 0.22.3 in CI (run 51861881818, 26 Dec 2026): advisories ok, bans ok, licences ok, sources ok. It warns of duplicates for getrandom, hashbrown, indexmap, miniz_oxide, syn, windows-link, windows-result, windows-strings and windows-sys, and flags the same five MPL-2.0 crates as before (cssparser, cssparser-macros, dtoa-short, option-ext, selectors); the updater adds none.
+
+### The licence-notice tool (approved by Nitin, 26 Dec 2026)
+
+| Tool | Version | Licence | What it is for |
+| --- | --- | --- | --- |
+| cargo-about | 0.9.3 | MIT OR Apache-2.0 | Writes the crates' part of `counter/src-tauri/THIRD-PARTY-NOTICES.txt` (ADR 0047 §10). Not shipped. Installed with `cargo install cargo-about --locked --version 0.9.3 --features cli`: in 0.9.3 the binary needs the `cli` feature, without which the install compiles and installs nothing. On the dev PC in `D:\Software\rust\cargo\bin` (14 MB); on the Windows runner at each release build, cached. |
+
+ClearlyDefined support was removed from cargo-about before 0.9, so it reads licence texts only from the crates' own files: nothing is fetched. The first file (26 Dec 2026) names all 169 crates the Windows app ships, 7 npm packages (`@tauri-apps/api`, `clsx`, `react`, `react-dom`, `scheduler`, `tailwind-merge`, and `tailwindcss` for the CSS it generates) and the installer's NSIS 3.13 and `nsis_tauri_utils` 0.6.1. `cargo metadata` would count 4 more crates (`tray-icon` and `futures-io`, which never compile, and `indexmap` 1.9.3 and `hashbrown` 0.12.3, which only `tauri-macros` uses in the compiler), so the CI check uses `cargo tree`, as cargo-about does.

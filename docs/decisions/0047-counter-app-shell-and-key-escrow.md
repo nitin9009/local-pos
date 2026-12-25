@@ -177,18 +177,19 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
   - The screens' types, ESLint and Vitest run in the existing frontend job, and they build there with no network.
   - A later PR may add a daily advisory run beside `security-audit.yml`.
 - **Translations:** the counter's screens use the server's `lang/hi.json`, bundled at build time; TranslationsTest checks `counter/src` too.
-- **Tools still to be asked for when A1c reaches them:** the licence-notice tool. `@tauri-apps/cli` 2.13.1 (25 Dec 2026) and `tauri-plugin-updater` 2.14.1 (26 Dec 2026) are approved (`docs/c0/crates.md` §9).
+- **A1c's tools are approved** (`docs/c0/crates.md` §9): `@tauri-apps/cli` 2.13.1 (25 Dec 2026), `tauri-plugin-updater` 2.14.1 and `cargo-about` 0.9.3 (26 Dec 2026).
 - **Perl for A3:** the Windows runner has Git's MSYS Perl first on bash's PATH (5.44.0, "cygwin"), which OpenSSL's build refuses for MSVC, and Strawberry Perl at `C:\Strawberry\perl\bin\perl.exe`. A3's build calls Strawberry's explicitly (Nitin, 26 Dec 2026). On windows-2025 (26 Dec 2026) it is Perl 5.42.0 on MSWin32; the release workflow prints it on every run.
 
 ### 10. The installer and WebView2 (built in A1c)
 
 - An NSIS installer, per user (no admin), with the signed updater reading static files on the host.
-- **WebView2: the installer bundles Microsoft's online bootstrapper** (Tauri's `embedBootstrapper`, about 2 MB). On a PC without the Evergreen runtime it downloads and installs it, which needs the internet once.
+- **WebView2: the installer fetches Microsoft's online bootstrapper while installing** (Tauri's `downloadBootstrapper`), only on a PC without the Evergreen runtime; the bootstrapper then installs it. That needs the internet once. The build downloads nothing from Microsoft. (Amended 26 Dec 2026, Nitin: this replaced `embedBootstrapper`, which would bundle the 2 MB bootstrapper but download it at build time.)
 - **A build with the offline installer** (`offlineInstaller`, about 130 MB larger) **can be made on request**, for a shop that installs with no internet.
 - The release workflow runs by hand or on a tag, to spare Windows minutes.
 - **As built in A1c (so far):**
   - `tauri.conf.json` bundles one target, NSIS, with `installMode: currentUser`: the installer asks for no admin rights and installs into `%LOCALAPPDATA%\Local POS Counter`. English only for now.
-  - **WebView2 uses `downloadBootstrapper`, not `embedBootstrapper` as written above.** Embedding makes the build download Microsoft's bootstrapper, which wasn't approved; with `downloadBootstrapper` the installer fetches the same bootstrapper from Microsoft at install time, only on a PC without WebView2 (Windows 11 has it). Either way such a PC needs the internet once. Switching to embedding is one setting, and a build-time download to approve.
+  - WebView2: `downloadBootstrapper`, silent, as above (Windows 11 already has WebView2).
+  - The publisher, shown in Settings → Apps, is "Adaptive Enterprise Solutions" (Nitin, 26 Dec 2026).
   - `counter/scripts/bundler-tools.ps1` puts NSIS 3.13 and Tauri's NSIS plugin where the bundler looks, checked by SHA-256 (`docs/c0/crates.md` §9).
   - `.github/workflows/counter-release.yml` (by hand, or on a tag `counter-v<version>` matching `tauri.conf.json`) builds on Windows and attaches the installer and `SHA256SUMS` to a **draft** GitHub Release. It never uploads to the host (Nitin, 25 Dec 2026). Publishing to `/counter-updates/` is a separate manual workflow behind a GitHub environment that needs Nitin's approval; until it exists, Nitin uploads by hand. A pull request that changes how the installer is built runs the build only.
   - **Signed updates** (`counter/src-tauri/src/update.rs`): `tauri-plugin-updater` 2.14.1, default features off, `native-tls` (Windows' own HTTPS) and `system-proxy` only. The screens reach it only through two commands of ours, `check_update` and `install_update`; the capability grants none of the plugin's own (a test checks).
@@ -197,6 +198,9 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
     - The public key is in `tauri.conf.json`; the private key and its password are only Nitin's, offline and in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A test fails until the public key is there.
     - Installing needs the window in front (§5's rule, since it closes the app), downloads, verifies and runs the installer passively (a progress bar, no questions, no admin); the new version opens by itself. A failed download or signature leaves the running version as it was.
     - The "App updates" panel checks only when asked. A5 must add a warning before installing while bills wait to be pushed.
+  - **Third-party notices** (Nitin, 26 Dec 2026): `counter/src-tauri/THIRD-PARTY-NOTICES.txt`, installed beside the app (a bundle resource, not an "I agree" page). `counter/scripts/notices.mjs` writes it, with no date in it: the crates the Windows app ships (cargo-about 0.9.3, `about.toml` and `about.hbs`), the npm packages built into the screens (read from `node_modules`, no new package), NSIS's and `nsis_tauri_utils`' own licences, and a section where SQLCipher's, SQLite's and OpenSSL's join in A3.
+    - CI's counter job runs `counter/scripts/check-notices.mjs`: it fails if a crate the app ships, as `cargo tree` resolves it (normal dependencies, no procedural macros, the Windows target), isn't named in the file. It needs no cargo-about.
+    - The release workflow regenerates the file from its commit and fails if it differs from the committed one, so what ships is what was reviewed.
   - **The update files on the host** (design approved by Nitin, 25 Dec 2026): `~/apps/local-pos/shared/counter-updates/`, linked into each release as `public/counter-updates` by `deploy/remote.sh`, with an `.htaccess` that keeps `latest.json` from being cached and turns listings off; served directly by LiteSpeed at `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json`. The last 3 versions are kept.
 
 ### 11. Later items

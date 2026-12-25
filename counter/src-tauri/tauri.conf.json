@@ -28,6 +28,7 @@
     "bundle": {
         "active": true,
         "targets": ["nsis"],
+        "publisher": "Adaptive Enterprise Solutions",
         "icon": ["icons/icon.png", "icons/icon.ico"],
         "windows": {
             "webviewInstallMode": {
@@ -39,6 +40,9 @@
                 "languages": ["English"],
                 "displayLanguageSelector": false
             }
+        },
+        "resources": {
+            "THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
         }
     },
     "plugins": {

@@ -391,6 +391,12 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+      # Every crate the Windows app ships is named in the installed notices
+      # (A1c, ADR 0047 §10); regenerate with counter/scripts/notices.mjs.
+      - name: Every shipped crate has its notice
+        working-directory: .
+        run: node counter/scripts/check-notices.mjs
+
   # Licences and advisories for the counter's crates (ADR 0046 §9): GPL,
   # AGPL and LGPL fail, MPL-2.0 is flagged. Linux is enough: cargo-deny reads
   # the Windows build's crates from Cargo.lock without compiling them.

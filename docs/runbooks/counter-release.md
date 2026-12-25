@@ -69,6 +69,19 @@ npx tauri build -- --offline
 
 **To uninstall:** Settings → Apps → Installed apps → Local POS Counter → Uninstall. The data folder `%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter` (logs, settings) stays; delete it by hand if wanted.
 
+## Third-party notices
+
+When a crate or an npm package in the app changes, CI's "Every shipped crate has its notice" fails until the notices file is regenerated. With the NSIS tools in place (§2):
+
+```powershell
+cd D:\php\htdocs\project\local-pos
+$env:RUSTUP_HOME = 'D:\Software\rust\rustup'; $env:CARGO_HOME = 'D:\Software\rust\cargo'; $env:PATH = 'D:\Software\rust\cargo\bin;' + $env:PATH
+node counter/scripts/notices.mjs
+node counter/scripts/check-notices.mjs
+```
+
+Commit `counter/src-tauri/THIRD-PARTY-NOTICES.txt` with the change. A new licence must first be allowed in `deny.toml` and `about.toml`.
+
 ## 3. A release (by hand)
 
 1. Raise `version` in `counter/src-tauri/tauri.conf.json` (and `package.version` in `counter/src-tauri/Cargo.toml` to match) in a pull request, and merge it.

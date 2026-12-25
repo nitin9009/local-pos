@@ -21,6 +21,10 @@ on:
       - .github/workflows/counter-release.yml
       - counter/scripts/bundler-tools.ps1
       - counter/src-tauri/tauri.conf.json
+      - counter/src-tauri/THIRD-PARTY-NOTICES.txt
+      - counter/src-tauri/about.toml
+      - counter/src-tauri/about.hbs
+      - counter/scripts/notices.mjs
 
 permissions:
   contents: read
@@ -91,6 +95,29 @@ jobs:
         shell: pwsh
         run: ./counter/scripts/bundler-tools.ps1
 
+      # cargo-about 0.9.3 (approved 26 Dec 2026), for the crates' notices.
+      # Its binary needs the cli feature.
+      - name: Cache cargo-about
+        id: cargo-about
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-about.exe
+          key: cargo-about-0.9.3-${{ runner.os }}
+
+      - name: Install cargo-about (pinned, --locked)
+        if: steps.cargo-about.outputs.cache-hit != 'true'
+        working-directory: counter/src-tauri
+        run: cargo install cargo-about --locked --version 0.9.3 --features cli
+
+      # The notices installed beside the app are made here, from this commit,
+      # and must match the reviewed copy in the repository.
+      - name: Third-party notices, regenerated and checked
+        run: |
+          node counter/scripts/notices.mjs
+          node counter/scripts/check-notices.mjs
+          git diff --exit-code -- counter/src-tauri/THIRD-PARTY-NOTICES.txt \
+            || { echo "::error::THIRD-PARTY-NOTICES.txt differs from the committed one. Run node counter/scripts/notices.mjs and commit it."; exit 1; }
+
       - name: Build the installer
         working-directory: counter
         run: npx tauri build --ci -- --locked
@@ -103,7 +130,8 @@ jobs:
           sha256sum -- *-setup.exe | tee SHA256SUMS
           ls -l
 
-      - uses: actions/upload-artifact@v7
+      # Pinned by commit (v7.0.2), as Nitin asked for the release workflow.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: counter-${{ steps.version.outputs.version }}
           path: release/
@@ -119,7 +147,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      # Pinned by commit (v8.0.2).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: counter-${{ needs.build.outputs.version }}
           path: release
