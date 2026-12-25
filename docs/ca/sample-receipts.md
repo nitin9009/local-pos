@@ -38,6 +38,12 @@ The software is built on the answers below. Until a practising CA confirms them,
 | 23 | The owner's cash by the business's constitution: a loan account per director | Confirm |
 | 26 | A petty expense the counter paid to an account it may not use: three ways to post it | Confirm |
 | 27 | Splitting what the shared Directors' loan account still holds between directors | Open |
+| 29 | Net realisable value: the cost of selling taken off the price | Confirm |
+| 30 | Net realisable value: GST taken out of the selling price | Confirm |
+| 31 | Writing back: up to the original write-down, never above cost, reducing the expense; the cap under weighted average | Confirm |
+| 32 | No ITC reversal (s.17(5)(h)) for a write-down in value | Confirm |
+| 33 | A backdated write-down: the share of units sold since, back through Cost of goods sold | Confirm |
+| 34 | The write-down and write-back for income tax (ICDS II) | Open |
 
 What we need from the meeting:
 
@@ -433,3 +439,55 @@ The counter applies two limits from the Income-tax Act. Each warning cites the s
   - How should the shared balance be split between directors: by each director's own movements, if they can be traced, or another way?
   - Is one journal per company, Dr or Cr the shared account and the opposite to each director's account, dated the day it is posted, right?
   - Should the moves already posted to the shared account be checked again against each director's balance, or left as they are?
+
+**Writing stock down to net realisable value (questions 29 to 34)**
+
+- *As built:* at a year end, or any day, stock worth less than its cost is written down to its net realisable value (NRV): AS 2 para 5, Ind AS 2 para 9.
+  - **The page:** for each item held on the day, it offers NRV per unit as the item's current sale price without GST, less a cost of selling typed for the run. The user may change any line's NRV before posting.
+  - **The voucher:** a WD voucher dated that day, Dr "Stock written down to net realisable value" (Direct expenses), Cr Stock. Stock's value falls; its quantity doesn't.
+  - **What is kept:** each line keeps the quantity, cost, price, cost of selling and NRV. Each run needs a reason, shown on the voucher and kept in the audit log.
+  - **Never undone:** a write-down is never reversed. If the value rises, a later run writes it back (built next).
+- *Where:* ADR 0032 (amendment of 25 Dec 2026); `App\Stock\NetRealisableValue`, `App\Stock\StockWriteDowns`, `App\Accounting\PostingService::postStockWriteDown`.
+
+**29. The cost of selling** (confirm)
+
+- *As built:* the cost of selling is typed once for a run, either as an amount per unit or as a share of the price without GST (for example 10%). It is taken off every item's price. It can't be 100% or more, and NRV is never below nil. Any line's NRV may then be typed instead.
+- *Question:* Is one cost of selling per run, as an amount or a share, with NRV editable per line, an acceptable estimate of "the estimated costs necessary to make the sale"?
+
+**30. GST taken out of the selling price** (confirm)
+
+- *As built:* where a price includes GST, NRV starts from the price without GST and cess, worked out as a bill would (a slab item at its slab's rate). GST collected is paid over, so it isn't realised by the shop.
+- *Question:* Is NRV right to exclude GST and cess from the selling price?
+
+**31. Writing back** (confirm)
+
+- *As built (next PR):*
+  - **The voucher:** a WB voucher credits the same account, so a write-back reduces that year's expense.
+  - **The limit:** it writes back only up to the original write-down, so stock never goes back above its cost. It is linked to the write-down it writes back.
+  - **Accounting basis:** Ind AS 2 para 33 limits a reversal to the amount of the original write-down, and para 34 recognises it as a reduction in the amount of inventories recognised as an expense in the period of the reversal. AS 2 has no explicit paragraph on reversals; we follow the same practice.
+  - **The cap under weighted average:** units aren't tracked one by one, so the write-down still on the units held now is worked out as the write-down × units held now ÷ units held on the write-down's day, less any earlier write-back.
+- *Questions:*
+  - For a company under AS 2, is following Ind AS 2 paras 33 and 34 right?
+  - Is this cap an acceptable approximation?
+
+**32. No ITC reversal for a write-down in value** (confirm)
+
+- *As built:* a write-off of damaged, lost or stolen goods is flagged for possible ITC reversal under s.17(5)(h). A write-down to NRV isn't, because the goods are still held and will be sold.
+- *Question:* Is it right that s.17(5)(h) doesn't apply to a write-down in value?
+
+**33. A backdated write-down** (confirm)
+
+- *As built:* the write-down is dated the day chosen, for the quantity held that day.
+  - **The correction:** if some of those units have been sold since, they went out at their old cost, so the same run posts a second WD voucher, dated the day it is posted: Dr Stock, Cr Cost of goods sold, for the sold units' share of the write-down, pro rata by quantity.
+  - **For example:** 10 pieces costing ₹100 each, with NRV ₹68.57, are written down by ₹314.30 on 20 Dec. If 4 were sold on 22 Dec, ₹125.72 comes back to Stock from Cost of goods sold, dated the day the run is posted. The 6 left are then valued at ₹68.57 each.
+  - **An approximation:** units bought after the day count as still held, so where there were both sales and purchases since the day, less comes back than the strict share.
+- *Questions:*
+  - Is this correction right, and is dating it the day the run is posted acceptable?
+  - Is the approximation acceptable, or should a backdated run be refused once stock has been bought since its day?
+
+**34. Income tax (ICDS II)** (open)
+
+- *As built:* the books use the write-down and write-back as above. ICDS II also values inventory at the lower of cost and NRV.
+- *Questions:*
+  - Does the computation of income need any adjustment for these entries, including a write-back?
+  - Does the method of estimating NRV (questions 29 and 30) meet ICDS II?

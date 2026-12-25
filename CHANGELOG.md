@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (#121, part 1)
+
+- **Stock → Write down to net realisable value.** This is provisional until the CA confirms (ADR 0032 amendment of 25 Dec 2026, CA pack questions 29 to 34).
+  - **The offer:** choose the day and a cost of selling (an amount per unit or a share of the price). The page lists each item held below cost at its sale price without GST, less that cost.
+  - **Posting:** change any line's NRV, give a reason and post. A WD voucher, Dr Stock written down to net realisable value (a new account under Direct expenses), Cr Stock, moves value only, no quantity.
+  - **A backdated run:** it is dated its day for the quantity held then. The units that left since come back from Cost of goods sold on a second WD voucher dated today. The form and the run's page show the split per line.
+  - **Rules:** it needs `stock.adjust` at the branch and the right to see cost. A write-down is never reversed: the write-back comes in part 2.
+- **Value-only stock moves (quantity 0)** are allowed only with a value, and only on write-down and write-back vouchers (expand-only migration and trigger). The stock ledger and the voucher page label them "Value written down" or "Value written back", and count them neither in nor out.
+- **On the web counter's shift strip and the Shifts page,** each correction is listed directly under the move it undoes, as the X and Z reports already did.
+
 ### Changed (from #155's staging test)
 
 - **Undoing a director's cash in can leave their account in debit.** If a cash out still stands, the undo now gives the s.185 debit warning in its confirmation. On the web it needs the tick "I understand: undo it anyway". The reversal is flagged `director_loan_debit` with the debit. A counter app's undo is flagged and never refused. This is provisional until the CA confirms (ADR 0044 amendment of 25 Dec 2026, CA pack question 28).

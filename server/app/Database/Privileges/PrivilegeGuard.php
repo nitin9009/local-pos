@@ -66,6 +66,9 @@ class PrivilegeGuard
         'stock_moves' => ['SELECT', 'INSERT'],
         // Why stock was adjusted, written with its voucher (ADR 0032).
         'stock_adjustments' => ['SELECT', 'INSERT'],
+        // Stock written down to net realisable value, and back (ADR 0032, #121).
+        'stock_write_downs' => ['SELECT', 'INSERT'],
+        'stock_write_down_lines' => ['SELECT', 'INSERT'],
         // Issued invoices are credited, never edited or deleted (ADR 0036).
         'sales_invoices' => ['SELECT', 'INSERT'],
         'sales_invoice_lines' => ['SELECT', 'INSERT'],

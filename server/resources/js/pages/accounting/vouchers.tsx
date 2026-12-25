@@ -23,7 +23,9 @@ export type VoucherKind =
     | 'sale_return'
     | 'shift_difference'
     | 'cash_payment'
-    | 'cash_receipt';
+    | 'cash_receipt'
+    | 'stock_write_down'
+    | 'stock_write_back';
 
 type Book = {
     company_id: string;
@@ -59,6 +61,8 @@ const KIND_LABELS: Record<VoucherKind, string> = {
     shift_difference: tk('Cash short or over'),
     cash_payment: tk('Cash paid out'),
     cash_receipt: tk('Cash paid in'),
+    stock_write_down: tk('Stock written down'),
+    stock_write_back: tk('Stock written back'),
 };
 
 export function kindLabel(kind: VoucherKind): string {

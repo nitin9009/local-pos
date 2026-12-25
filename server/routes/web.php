@@ -37,6 +37,7 @@ use App\Http\Controllers\Shifts\ShiftsPageController;
 use App\Http\Controllers\Stock\OpeningStockController;
 use App\Http\Controllers\Stock\StockAdjustmentsController;
 use App\Http\Controllers\Stock\StockController;
+use App\Http\Controllers\Stock\StockWriteDownsController;
 use App\Http\Controllers\Support\SupportAccessController;
 use App\Http\Controllers\Tenancy\TenantSelectionController;
 use App\Http\Middleware\CheckAnonymiseFirst;
@@ -367,7 +368,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
             Route::get('stock', [StockController::class, 'index'])->name('stock.index');
             Route::get('stock/variants/{variant}', [StockController::class, 'ledger'])->whereUuid('variant')->name('stock.ledger');
             Route::get('stock/adjustments', [StockAdjustmentsController::class, 'index'])->name('stock-adjustments.index');
+            // A write-down run (ADR 0032, #121): stock.view at its branch, checked by the controller.
+            Route::get('stock/write-downs/{writeDown}', [StockWriteDownsController::class, 'show'])->whereUuid('writeDown')->name('stock-write-downs.show');
         });
+        // Writing stock down to net realisable value: stock.adjust somewhere; the service checks the branch and see_cost_and_margin.
+        Route::get('stock/write-downs/create', [StockWriteDownsController::class, 'create'])->middleware('can:stock.adjust')->name('stock-write-downs.create');
+        Route::post('stock/write-downs', [StockWriteDownsController::class, 'store'])->middleware(['can:stock.adjust', 'throttle:30,1'])->name('stock-write-downs.store');
         Route::get('stock/adjustments/create', [StockAdjustmentsController::class, 'create'])->middleware('can:stock.adjust')->name('stock-adjustments.create');
         Route::post('stock/adjustments', [StockAdjustmentsController::class, 'store'])->middleware(['can:stock.adjust', 'throttle:60,1'])->name('stock-adjustments.store');
         Route::get('opening-stock', [OpeningStockController::class, 'create'])->middleware('can:stock.adjust')->name('opening-stock.create');

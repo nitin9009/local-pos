@@ -155,3 +155,70 @@ Nitin answered the CA question on valuation on 22 Dec 2026. The answer is **prov
 ## Amendment (22 Dec 2026): stock coming in below zero corrects the cost of sales
 
 ADR 0040 §5 replaces the 19 Dec rule that stock found below zero fills the hole at the hole's own average. A move in that meets stock below zero now comes in at its incoming cost (the saved cost or a typed rate, for the whole quantity). For the quantity that fills the hole, the difference between that cost and the cost already taken out for it goes to Cost of goods sold in the same voucher, so the stock ends at the incoming cost and a sale made without a cost, or at a stale average, is corrected. Opening stock does the same, meeting every move posted so far. Only where there is neither a saved cost nor a typed rate, and the move no more than fills the hole, does the hole's own average still value it. Moves already posted are never revalued.
+
+## Amendment (25 Dec 2026): writing stock down to net realisable value (#121)
+
+Nitin answered the backlog question on 24 and 25 Dec 2026. The answers are **provisional, pending CA confirmation before any real shop bills** (CA questions 29 to 34). This replaces the 22 Dec note that a write-down is a stock adjustment posted to Stock written off: a write-down moves no quantity, so it has its own voucher kind and account. The first PR builds the write-down; the second builds the write-back.
+
+**The rule.** Stock is valued at the lower of cost and net realisable value (AS 2 para 5; Ind AS 2 para 9). NRV is what the stock will sell for, less the costs of selling it.
+
+- **NRV offered per base unit:** the variant's current sale price without GST, less a selling cost typed for the run, either as an amount per unit or as a share of that price (below 100%). It is never below nil.
+  - GST is taken out as `InvoiceMath` does: at the base rate and cess first, then at the slab's rate for that value. GST collected isn't the shop's, so it isn't realised.
+  - Every line's NRV may be changed before posting. The arithmetic is in `App\Stock\NetRealisableValue`, which stays pure (no queries). The form shows the same figures, for display only.
+- **What is offered:** each variant the branch held on the day, with quantity and value both above nil, whose value is above NRV × quantity. At most 500 lines, by item name. A variant with no sale price is skipped, and so is a tax-inclusive price whose rate has no version in force on the day.
+- **Refused, line by line:**
+  - NRV not below cost: "This isn't below its cost of ₹90 / kg on that day…".
+  - NRV that leaves the stock worth nothing: that is a write-off, so a stock adjustment. A nil value would also make later sales fall back to the saved cost.
+  - Stock not held on the day.
+- **Refused for the run:**
+  - a missing reason, or one over 500 characters;
+  - a day after today;
+  - a day in locked books. A write-down is dated by choice, so it is never moved to the first open day.
+- **Rights:** `stock.adjust` at the branch and `see_cost_and_margin`, because without the cost there is nothing to compare NRV with. Support never writes down. A run's page needs `stock.view` at its branch, and shows values only with `see_cost_and_margin`.
+
+**The account and the voucher.**
+
+- **A new built-in account,** `stock_nrv_written_down` ("Stock written down to net realisable value"), under Direct expenses. A write-down debits it and a write-back credits it. `ChartInstaller` adds it to existing companies on deploy.
+- **The voucher:** kind `stock_write_down`, numbered in the company's `writedown_voucher` series (`WD`). It posts Dr Stock written down to net realisable value, Cr Stock, with one value-only stock move per line. Its narration is the run's reason.
+  - A write-back (PR 2) will be kind `stock_write_back`, in the `writeback_voucher` series (`WB`).
+- **The run's record:** `stock_write_downs` and `stock_write_down_lines`, insert-only and never deleted. Each line keeps:
+  - the quantity held on the day and the quantity held now;
+  - the value on the day;
+  - the selling price without GST and the selling cost;
+  - the NRV offered and the NRV posted;
+  - the amount written down and the amount corrected.
+- **The audit entry:** `stock.written_down`, with the reason, the selling cost, the line count, the totals and the voucher numbers, in the same transaction.
+- **Never reversed:** `PostingService::reverse` refuses both kinds, and the voucher page offers no reversal. If the value has risen, a later run writes it back. Nothing reverses automatically next year; each run assesses the stock again.
+
+**Value-only moves.** A write-down changes the value of stock, not its quantity.
+
+- **The migration:** `stock_moves` now allows a quantity of 0, but only with a value that isn't 0. The `check_stock_move` trigger allows a quantity of 0 only on a voucher of kind `stock_write_down` or `stock_write_back`, and refuses one on any other kind with `check_violation`. The migration only expands, so the previous release still works.
+- **Readers:** every reader was checked.
+  - In and out filter on quantity above or below 0, so a value-only move is neither.
+  - Quantity on hand is a sum, unchanged.
+  - Averages divide sums, and only when quantity and value on hand are both above 0 (`AdjustmentValue`).
+  - A return takes its sale's own moves, which always have a quantity.
+- **Labels:** the stock ledger and the voucher page say "Value written down" or "Value written back" in place of a quantity in or out.
+
+**Backdated runs.** The write-down is dated the chosen day, for the quantity held that day.
+
+- **The correction:** units held then that have left since went out at the old cost. The same run posts a second voucher, dated today, in the same series (source type `stock_write_down_correction`): Dr Stock, Cr Cost of goods sold, for the departed units' share of the write-down.
+  - The share is amount × (held on the day − what is still held) ÷ held on the day, rounded half up. "Still held" is the quantity held now, at most what was held on the day and at least nil. When every unit has left, the share is the whole amount.
+- **The result, under weighted average:** the units left now are valued at NRV, and stock that has all left ends at nil, so `books:check` finds nothing left over. The run's page and the form show the split for each line: held on the day, held now, and the amount back from cost of goods sold.
+- **Alternatives considered, within insert-only:**
+  - revaluing the later sales' cost moves: moves are never revalued;
+  - reversing and reposting the later sales: a sale is never reversed;
+  - dating the whole write-down today, for what is held now: this loses the day, which is the point of a year-end run;
+  - writing down only the quantity held now, dated the day: the day's stock would be overstated.
+- **An approximation:** units bought after the day count as still held, so a run that meets both sales and purchases since the day brings back less than the strict share. CA question 33 asks about it.
+
+**Write-backs (PR 2).** Same method, the other way.
+
+- A write-back credits the same account, up to the original write-down and never above cost, as its own voucher linked to the write-down line it writes back (`writes_back_line_id`). A backdated write-back is corrected through Cost of goods sold in the same way.
+- **The cap under weighted average:** the write-down still on the units held now is the write-down × held now ÷ held on its day, less earlier write-backs. This is an approximation; CA question 31 asks about it.
+- **Accounting basis:** a write-back reduces the expense. Ind AS 2 para 33 limits a reversal to the amount of the original write-down, and para 34 recognises it as a reduction in the amount of inventories recognised as an expense in the period of the reversal. AS 2 has no explicit paragraph on reversals; we follow the same practice, and the CA should confirm.
+
+**GST and income tax.**
+
+- **GST:** a write-down in value isn't a loss of goods. The goods are still held, so s.17(5)(h) ITC reversal doesn't apply, unlike a write-off (CA question 32).
+- **Income tax:** ICDS II also values inventory at the lower of cost and NRV. CA question 34 asks whether the books' treatment, including write-backs, needs any adjustment for income tax.

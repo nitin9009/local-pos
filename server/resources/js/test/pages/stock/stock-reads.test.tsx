@@ -106,6 +106,7 @@ const statement = {
             kind: 'opening_stock' as const,
             link: true,
             godown: 'Main godown',
+            value_only: null,
             quantity: '50',
             balance: '50',
             value_paise: 240_000,
@@ -122,6 +123,7 @@ const statement = {
             kind: 'reversal' as const,
             link: false,
             godown: 'Main godown',
+            value_only: null,
             quantity: '-50',
             balance: '0',
             value_paise: -240_000,
@@ -321,6 +323,67 @@ describe('Stock ledger', () => {
         expect(
             screen.queryByRole('link', { name: 'RV/26-27/00003' }),
         ).toBeNull();
+    });
+
+    it('Labels a value written down or back, neither in nor out, with the balance unchanged', () => {
+        const move = statement.lines[0] as (typeof statement.lines)[0];
+        render(
+            <StockLedgerPage
+                {...ledger}
+                statement={{
+                    ...statement,
+                    in: '0',
+                    out: '0',
+                    lines: [
+                        {
+                            ...move,
+                            id: 'm-3',
+                            posting_date: '2026-12-20',
+                            document_date: '2026-12-20',
+                            number: 'WD/26-27/00001',
+                            kind: 'stock_write_down',
+                            value_only: 'down',
+                            quantity: '0',
+                            balance: '50',
+                            value_paise: -31_430,
+                            value_balance_paise: 208_570,
+                        },
+                        {
+                            ...move,
+                            id: 'm-4',
+                            posting_date: '2026-12-25',
+                            document_date: '2026-12-25',
+                            number: 'WD/26-27/00002',
+                            kind: 'stock_write_down',
+                            value_only: 'up',
+                            quantity: '0',
+                            balance: '50',
+                            value_paise: 12_572,
+                            value_balance_paise: 221_142,
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        const rows = within(
+            screen.getByRole('table', {
+                name: 'Stock moves in the order they were posted',
+            }),
+        ).getAllByRole('row');
+        expect(
+            within(rows[2] as HTMLElement)
+                .getAllByRole('cell')
+                .map((cell) => cell.textContent)
+                .slice(2),
+        ).toEqual(['Value written down', '50', '−314.30', '2,085.70']);
+        expect(rows[2]?.textContent).toContain('Stock written down');
+        expect(
+            within(rows[3] as HTMLElement)
+                .getAllByRole('cell')
+                .map((cell) => cell.textContent)
+                .slice(2),
+        ).toEqual(['Value written back', '50', '125.72', '2,211.42']);
     });
 
     it('Marks a balance below zero, carries a later page forward, and hides values', () => {

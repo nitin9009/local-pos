@@ -40,6 +40,7 @@ use App\Models\Role;
 use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\ShiftCashMove;
+use App\Models\StockWriteDown;
 use App\Models\SupportElevation;
 use App\Models\SupportSession;
 use App\Models\TaxRate;
@@ -147,6 +148,7 @@ class AppServiceProvider extends ServiceProvider
             'counter_shift' => CounterShift::class,
             'cleared_bill' => ClearedBill::class,
             'shift_cash_move' => ShiftCashMove::class,
+            'stock_write_down' => StockWriteDown::class,
             'sales_invoice' => SalesInvoice::class,
             'sales_credit_note' => SalesCreditNote::class,
         ]);

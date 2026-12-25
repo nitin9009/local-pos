@@ -20,6 +20,7 @@ import {
     invoice as billRoute,
 } from '@/routes/bills';
 import { index, reverse, show } from '@/routes/vouchers';
+import { show as writeDownRoute } from '@/routes/stock-write-downs';
 import type { VoucherKind } from './vouchers';
 import { kindLabel } from './vouchers';
 
@@ -65,6 +66,16 @@ type Voucher = {
     }[];
     /** The stock it moved, in each item's base unit; value only with see_cost_and_margin. */
     stock: StockLine[];
+    /** A write-down run (ADR 0032, #121): its reason, and its two vouchers. */
+    write_down: {
+        id: string;
+        reason: string;
+        as_on: string;
+        /** This is the run's second voucher, dated the day it was posted. */
+        is_correction: boolean;
+        voucher: { id: string; number: string };
+        correction: { id: string; number: string } | null;
+    } | null;
     /** Why the stock was adjusted, on a stock adjustment only (ADR 0032). */
     adjustment: {
         reason: string;
@@ -83,6 +94,8 @@ type StockLine = {
     /** The unit for exactly one: "pc". */
     per_unit: string;
     value_paise: number | null;
+    /** A value written down or back, moving no quantity (ADR 0032, #121). */
+    value_only?: 'down' | 'up' | null;
 };
 
 type Props = {
@@ -176,6 +189,80 @@ export default function VoucherPage({
                                 {t('Reason')}
                             </dt>
                             <dd>{voucher.adjustment.reason}</dd>
+                        </>
+                    )}
+                    {voucher.write_down !== null && (
+                        <>
+                            <dt className="text-muted-foreground">
+                                {t('Write-down')}
+                            </dt>
+                            <dd>
+                                <Link
+                                    href={writeDownRoute.url(
+                                        voucher.write_down.id,
+                                    )}
+                                    className="underline underline-offset-4"
+                                >
+                                    {t(
+                                        'Written down to net realisable value on :date',
+                                        {
+                                            date: formatCalendarDate(
+                                                voucher.write_down.as_on,
+                                                locale,
+                                            ),
+                                        },
+                                    )}
+                                </Link>
+                                <span className="block">
+                                    {t('Reason: :reason', {
+                                        reason: voucher.write_down.reason,
+                                    })}
+                                </span>
+                            </dd>
+                            {voucher.write_down.is_correction ? (
+                                <>
+                                    <dt className="text-muted-foreground">
+                                        {t('Corrects')}
+                                    </dt>
+                                    <dd>
+                                        <Link
+                                            href={show.url(
+                                                voucher.write_down.voucher.id,
+                                            )}
+                                            className="underline underline-offset-4"
+                                        >
+                                            {voucher.write_down.voucher.number}
+                                        </Link>
+                                        <span className="block text-muted-foreground">
+                                            {t(
+                                                'The share of units that left after the write-down’s day, back from cost of goods sold.',
+                                            )}
+                                        </span>
+                                    </dd>
+                                </>
+                            ) : (
+                                voucher.write_down.correction !== null && (
+                                    <>
+                                        <dt className="text-muted-foreground">
+                                            {t('Corrected by')}
+                                        </dt>
+                                        <dd>
+                                            <Link
+                                                href={show.url(
+                                                    voucher.write_down
+                                                        .correction.id,
+                                                )}
+                                                className="underline underline-offset-4"
+                                            >
+                                                {
+                                                    voucher.write_down
+                                                        .correction.number
+                                                }
+                                            </Link>
+                                        </dd>
+                                    </>
+                                )
+                            )}
                         </>
                     )}
                     {voucher.narration !== null && (
@@ -414,22 +501,26 @@ function StockTable({ number, lines }: { number: string; lines: StockLine[] }) {
                                     {line.godown}
                                 </td>
                                 <td className="px-3 py-2 text-right whitespace-nowrap tabular-nums">
-                                    {/* In or out, as a balance says Dr or Cr. */}
-                                    {line.quantity.startsWith('-')
-                                        ? t(':quantity out', {
-                                              quantity: formatQuantity(
-                                                  line.quantity.slice(1),
-                                                  line.unit,
-                                                  line.per_unit,
-                                              ),
-                                          })
-                                        : t(':quantity in', {
-                                              quantity: formatQuantity(
-                                                  line.quantity,
-                                                  line.unit,
-                                                  line.per_unit,
-                                              ),
-                                          })}
+                                    {/* In or out, as a balance says Dr or Cr; a value written down or back is neither. */}
+                                    {line.value_only === 'down'
+                                        ? t('Value written down')
+                                        : line.value_only === 'up'
+                                          ? t('Value written back')
+                                          : line.quantity.startsWith('-')
+                                            ? t(':quantity out', {
+                                                  quantity: formatQuantity(
+                                                      line.quantity.slice(1),
+                                                      line.unit,
+                                                      line.per_unit,
+                                                  ),
+                                              })
+                                            : t(':quantity in', {
+                                                  quantity: formatQuantity(
+                                                      line.quantity,
+                                                      line.unit,
+                                                      line.per_unit,
+                                                  ),
+                                              })}
                                 </td>
                                 {showValue && (
                                     <td className="px-3 py-2 text-right tabular-nums">
