@@ -266,7 +266,9 @@ function WriteDownForm({
         <Form
             noValidate
             {...store.form()}
-            options={{ preserveScroll: true }}
+            // A refused save comes back to this page: keep the lines, the
+            // NRVs typed and the day they were shown for.
+            options={{ preserveScroll: true, preserveState: true }}
             className="grid gap-6"
         >
             {({ processing, errors }) => (

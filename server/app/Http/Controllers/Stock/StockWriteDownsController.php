@@ -61,6 +61,7 @@ final class StockWriteDownsController extends Controller
         $branches = array_values(array_filter($this->stock->adjustableBranches($user), fn (Branch $branch): bool => $this->writeDowns->may($user, $branch)));
         $branch = BranchOptions::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
         $today = TaxRates::today()->toDateString();
+        $offer = fn (): array => $branch === null ? ['lines' => [], 'more' => false, 'refused' => null] : $this->offer($user, $branch, $input, $today);
 
         return Inertia::render('stock/write-down-form', [
             'branches' => BranchOptions::of($branches),
@@ -70,8 +71,11 @@ final class StockWriteDownsController extends Controller
             // A new ID for each visit: sending the same run twice posts it once.
             'entryId' => (string) Str::uuid7(),
             'recent' => fn (): array => $branch === null ? [] : $this->recent($branch),
-            // Asked for with "Show items": the lines a run on that day would write down.
-            'offer' => Inertia::optional(fn (): array => $branch === null ? ['lines' => [], 'more' => false, 'refused' => null] : $this->offer($user, $branch, $input, $today)),
+            // Asked for with "Show items", which puts the day in the URL: the
+            // lines a run on that day would write down. Sent again with the
+            // page while the URL has the day, so a refused save, redirected
+            // back, keeps its lines and shows each refusal by its field.
+            'offer' => isset($input['as_on']) ? $offer : Inertia::optional($offer),
         ]);
     }
 

@@ -80,6 +80,9 @@ beforeEach(function () {
     foreach ($set as $name => $value) {
         $this->{$name} = $value;
     }
+
+    // Found under the business's row-level security, so outside it too.
+    $this->shampooId = $this->context->run($this->tenant, fn (): string => wdVariant($this->shampoo)->id);
 });
 
 function wdItem(User $admin, string $name, string $unit, int $cost, int $price): Item
@@ -177,7 +180,7 @@ it('offers what is below cost at NRV, and writes it down today: Dr the write-dow
         expect($offer['more'])->toBeFalse()
             ->and($offer['lines'])->toHaveCount(1)
             ->and($offer['lines'][0])->toMatchArray([
-                'variant_id' => wdVariant($this->shampoo)->id,
+                'variant_id' => $this->shampooId,
                 'item' => 'Old shampoo',
                 'held_on_date' => '10',
                 'held_now' => '10',
@@ -198,7 +201,7 @@ it('offers what is below cost at NRV, and writes it down today: Dr the write-dow
             ->and($voucher->total_paise)->toBe(31_430)
             ->and(wdLines($voucher))->toBe([['stock_nrv_written_down', 31_430, 0], ['stock', 0, 31_430]])
             // No quantity moves: only the value.
-            ->and(wdMoves($voucher))->toBe([[wdVariant($this->shampoo)->id, '0.000', -31_430]])
+            ->and(wdMoves($voucher))->toBe([[$this->shampooId, '0.000', -31_430]])
             ->and($run->correction_voucher_id)->toBeNull()
             ->and(wdOnHand($this->gwalior, $this->shampoo))->toBe([10_000, 68_570]);
 
@@ -280,7 +283,7 @@ it('dates a backdated run on its day for what was held then, and brings the depa
             ->and($correction?->narration)->toBe('Write-down WD/26-27/00001: the share of units that left after 20 Dec 2026, back from cost of goods sold')
             ->and($correction?->total_paise)->toBe(12_572)
             ->and(wdLines($correction))->toBe([['stock', 12_572, 0], ['cost_of_goods_sold', 0, 12_572]])
-            ->and(wdMoves($correction))->toBe([[wdVariant($this->shampoo)->id, '0.000', 12_572]]);
+            ->and(wdMoves($correction))->toBe([[$this->shampooId, '0.000', 12_572]]);
 
         $line = StockWriteDownLine::query()->sole();
         expect([$line->held_on_date, $line->held_now, $line->amount_paise, $line->corrected_paise])->toBe(['10.000', '6.000', 31_430, 12_572]);
@@ -336,7 +339,7 @@ it('refuses what isn’t below cost, what would be worth nothing, stock not held
 it('refuses a day in locked books, and anyone who can’t adjust stock and see its cost', function () {
     $this->context->run($this->tenant, function () {
         wdOpening($this->owner, $this->gwalior, [[$this->shampoo, '10', '100']]);
-        $rows = [['variant_id' => wdVariant($this->shampoo)->id, 'nrv' => '68.57']];
+        $rows = [['variant_id' => $this->shampooId, 'nrv' => '68.57']];
 
         app(FinancialYears::class)->lock($this->owner, $this->company, '2026-12-20');
         expect(array_keys(wdRefusals($this->owner, $this->gwalior, '2026-12-20', $rows)))->toBe(['as_on']);
@@ -376,7 +379,7 @@ it('has the database allow a move of no quantity only with a value, and only on 
             'line_no' => 9,
             'posting_date' => $voucher->posting_date->toDateString(),
             'godown_id' => $main->id,
-            'variant_id' => wdVariant($this->shampoo)->id,
+            'variant_id' => $this->shampooId,
             'quantity' => '0',
             'value_paise' => $value,
             'created_at' => now(),
@@ -401,7 +404,7 @@ it('shows value-only lines on the stock ledger as neither in nor out, labelled, 
     });
 
     $statement = $this->actingAs($this->owner)
-        ->get(route('stock.ledger', ['variant' => wdVariant($this->shampoo)->id, 'branch' => $this->gwalior->id, 'from' => '2026-12-01', 'to' => '2026-12-25']))
+        ->get(route('stock.ledger', ['variant' => $this->shampooId, 'branch' => $this->gwalior->id, 'from' => '2026-12-01', 'to' => '2026-12-25']))
         ->assertOk()
         ->viewData('page')['props']['statement'];
 
@@ -417,7 +420,7 @@ it('shows value-only lines on the stock ledger as neither in nor out, labelled, 
 
     // Without cost, the values stay hidden; the label still shows.
     $hidden = $this->actingAs($this->viewer)
-        ->get(route('stock.ledger', ['variant' => wdVariant($this->shampoo)->id, 'branch' => $this->gwalior->id, 'from' => '2026-12-01', 'to' => '2026-12-25']))
+        ->get(route('stock.ledger', ['variant' => $this->shampooId, 'branch' => $this->gwalior->id, 'from' => '2026-12-01', 'to' => '2026-12-25']))
         ->viewData('page')['props']['statement'];
     expect($hidden['lines'][0]['value_only'])->toBe('down')
         ->and($hidden['lines'][0]['value_paise'])->toBeNull();
@@ -526,7 +529,7 @@ it('offers lines by a partial reload, posts the form, and keeps both to those wh
         'reason' => 'Season over: selling below cost',
         'cost_basis' => 'percent',
         'cost' => '10',
-        'lines' => [['variant_id' => wdVariant($this->shampoo)->id, 'nrv' => '68.57']],
+        'lines' => [['variant_id' => $this->shampooId, 'nrv' => '68.57']],
     ];
 
     // Without cost, the form offers no branch and the save is refused.
@@ -535,8 +538,16 @@ it('offers lines by a partial reload, posts the form, and keeps both to those wh
     $this->actingAs($this->blind)->post(route('stock-write-downs.store'), $form)->assertSessionHasErrors('write_down');
     $this->actingAs($this->viewer)->post(route('stock-write-downs.store'), $form)->assertForbidden();
 
-    $this->actingAs($this->owner)->post(route('stock-write-downs.store'), [...$form, 'lines' => [['variant_id' => wdVariant($this->shampoo)->id, 'nrv' => '0']]])
-        ->assertSessionHasErrors('lines.0.nrv');
+    // A refused save goes back to the page it came from, whose URL has the
+    // day: the lines come with the page again, to show the refusal by them.
+    $shown = route('stock-write-downs.create', ['branch' => $this->gwalior->id, 'as_on' => '2026-12-25', 'cost_basis' => 'percent', 'cost' => '10']);
+    $this->actingAs($this->owner)->from($shown)->post(route('stock-write-downs.store'), [...$form, 'lines' => [['variant_id' => $this->shampooId, 'nrv' => '0']]])
+        ->assertSessionHasErrors('lines.0.nrv')
+        ->assertRedirect($shown);
+    $this->actingAs($this->owner)->get($shown)
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('offer.lines.0.variant_id', $this->shampooId)
+            ->where('offer.lines.0.offered_nrv_paise', 6_857));
 
     $this->actingAs($this->owner)->post(route('stock-write-downs.store'), $form)
         ->assertSessionHasNoErrors()
