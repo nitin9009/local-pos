@@ -17,6 +17,7 @@ The software is built on the answers below. Until a practising CA confirms them,
 | 8 | Place of supply for a buyer who isn't registered (IGST Act s.10(1)(ca)) | Confirm |
 | 9 | A registered buyer from another state who carries the goods away | Open |
 | 13 | Marking the original and copies (Rule 48) | Open |
+| 35 | A reprint from the counter app marked "DUPLICATE / REPRINT" | Open |
 | 14 | Tax undercharged by a counter that billed offline at an old rate | Open |
 | 15 | What a credit note prints, and its two marks (Rule 53) | Confirm |
 | 18 | Apparel's price slab: the band between the rates, and the version before 22 Sep 2025 | Confirm |
@@ -261,6 +262,14 @@ Each question gives the rule as the software applies it today, where it lives (d
 - *Questions:*
   - May the thermal receipt and the A4 copy printed at the same sale both say "Original for recipient"?
   - Is a "Copy" acceptable for a buyer's input tax credit when the original is lost?
+
+**35. A reprint from the counter app** (open)
+
+- *As planned for A1:* the counter app prints a bill's thermal receipt once, when it is saved, marked as question 13 describes. A reprint needs a deliberate action by the cashier, prints "DUPLICATE / REPRINT" on the receipt with the time, and is written to the audit log: who, when, which bill and how many times. No key press on a minimised or unfocused window can print. (In C0's test, a stray key press reprinted a bill, which is why.)
+- *Where:* ADR 0046 §7; question 13 for the back office's reprints ("Duplicate for transporter", "Triplicate for supplier", "Copy").
+- *Questions:*
+  - Is "DUPLICATE / REPRINT" a correct marking for a second thermal receipt under Rule 48, or should it use Rule 48's words ("Duplicate for transporter", "Triplicate for supplier") or "Copy", as the back office does?
+  - Does a reprinted receipt need anything else, such as the original's printing time?
 
 **14. Tax charged at an old rate by a counter that was offline** (open)
 

@@ -1,6 +1,11 @@
-# C0: crates and npm packages, for approval before A1
+# C0: crates and npm packages for A1
 
-Status: **for Nitin's approval.** Nothing here goes into A1 until approved. Every version is pinned exactly (`=` in `Cargo.toml`, an exact version in `package.json`), and both lock files are committed: `src-tauri/Cargo.lock` and `package-lock.json`.
+Status: **approved for A1 as listed (Nitin, 25 Dec 2026), on two conditions** (ADR 0046 §9):
+
+1. A1 adds a CI check for licences and advisories (cargo-deny or similar, asked for before it is added), with a policy that refuses GPL and AGPL and flags MPL.
+2. Each item listed for A1 in §4 and §5 is asked for when A1 reaches it: the licence-notice tool, `@tauri-apps/cli`, the updater plugin, and Perl on CI for OpenSSL.
+
+Every version is pinned exactly (`=` in `Cargo.toml`, an exact version in `package.json`), and both lock files are committed: `spikes/c0-tauri/src-tauri/Cargo.lock` and `spikes/c0-tauri/package-lock.json`.
 
 Nothing was installed globally. There was no `npm -g` and no `cargo install`. The crates were downloaded into the D: cargo home's registry cache (`D:\Software\rust\cargo\registry`), and the one npm package into `spikes/c0-tauri/node_modules`. The repository root's `package-lock.json` is unchanged.
 

@@ -18,7 +18,7 @@ What it tries, and where the result goes:
 - SQLCipher with FTS5 lookup timings;
 - a key in the TPM (CNG, Platform Crypto Provider), with DPAPI as the fallback.
 
-The written result, the TDR-6 ADR draft and the crate list for approval are in this folder's `docs/` (`result.md`, `0046-counter-app-shell-tauri.draft.md`, `crates.md`). They move into the repository's `docs/` only once approved.
+The written result is `docs/c0/result.md`, the decision ADR 0046 (provisional) and the approved crate list `docs/c0/crates.md`. This folder stays outside CI and the deploy: it isn't an npm workspace, Prettier skips it (`.prettierignore`), and `deploy/package.sh` packages `server/` only. Keep the test printer until A1's printing is done.
 
 ## Layout
 

@@ -1,7 +1,8 @@
 # C0 result: the Tauri spike on the dev PC
 
 - Date: 25 Dec 2026
-- Where: branch `spike/c0-tauri`, folder `spikes/c0-tauri/`. Throwaway and not pushed. Nothing in `server/` or `packages/ui` was changed.
+- Where: the throwaway code is in `spikes/c0-tauri/`, outside CI and the deploy. Nothing in `server/` or `packages/ui` was changed.
+- Decided on this result (Nitin, 25 Dec 2026): ADR 0046, provisional until the reference-PC measurements. It covers the default printer (§2.4), reprints, lost keys (§5.4), the crates (`docs/c0/crates.md`), the scan gap setting (§3.3), "Rs." on receipts and a budget per part of name search (§4.3).
 - **PC: the dev PC, not the reference PC.** An Intel Core Ultra laptop CPU (Family 6 Model 189, 8 logical processors) on Windows 11 Home 26300, with WebView2 159.0.4402.78. It is much faster than a low-end counter PC, so every timing below is a lower bound.
 - No receipt printer and no scanner are attached. Printing went to the "C0 Generic Text (FILE)" test printer (Generic / Text Only, port FILE:). Scanning was simulated with injected keystrokes.
 - Raw results are in `spikes/c0-tauri/results/`:
@@ -47,7 +48,7 @@ What was seen:
 
 ### 2.1 The encoder
 
-`src-tauri/src/escpos.rs` builds the receipt. It uses:
+`spikes/c0-tauri/src-tauri/src/escpos.rs` builds the receipt. It uses:
 
 - **Commands:**
   - ESC @ (initialise) and ESC t 0 (code page PC437);
@@ -61,12 +62,12 @@ What was seen:
 
 ### 2.2 The bytes
 
-- `results/receipt-58mm.bin` (1,098 bytes) and `results/receipt-80mm.bin` (1,383 bytes), with `.hex.txt` dumps. They are the same sample bill: three lines, 5% and 18%, ₹865.00 paid in cash with ₹1,000.00 tendered, and a UPI QR.
-- The app's own saved bill printed as `results/app-receipt-80mm.bin` (1,120 bytes): an invoice-cum-bill of supply with a nil-rated line.
+- `spikes/c0-tauri/results/receipt-58mm.bin` (1,098 bytes) and `receipt-80mm.bin` (1,383 bytes), with `.hex.txt` dumps. They are the same sample bill: three lines, 5% and 18%, ₹865.00 paid in cash with ₹1,000.00 tendered, and a UPI QR.
+- The app's own saved bill printed as `spikes/c0-tauri/results/app-receipt-80mm.bin` (1,120 bytes): an invoice-cum-bill of supply with a nil-rated line.
 
 ### 2.3 RAW through the spooler
 
-`src-tauri/src/printer.rs`:
+`spikes/c0-tauri/src-tauri/src/printer.rs`:
 
 1. `OpenPrinterW("C0 Generic Text (FILE)")`
 2. `StartDocPrinterW` with `DOC_INFO_1`: datatype `RAW`, and `pOutputFile` set so the FILE: port writes there without a dialog
@@ -100,7 +101,7 @@ This matters in a shop. The counter app prints every bill, so on a PC with this 
 
 ### 3.1 The method
 
-`src/scan.ts` (`ScanDetector`, pure, with 10 Vitest cases):
+`spikes/c0-tauri/src/scan.ts` (`ScanDetector`, pure, with 10 Vitest cases):
 
 - A keyboard-mode scanner types the whole code in one burst and ends with Enter.
 - **A scan is:** at least 6 printable keys, every gap between them and before the Enter at most 35 ms, no auto-repeat (`event.repeat`), and no Ctrl, Alt or Meta.
@@ -195,7 +196,7 @@ The slowest searches are short prefixes ("sh"), which match thousands of rows be
 
 ### 5.1 TPM through CNG's Microsoft Platform Crypto Provider (unelevated)
 
-`src-tauri/src/keys.rs`, run as the normal user. Nothing was elevated.
+`spikes/c0-tauri/src-tauri/src/keys.rs`, run as the normal user. Nothing was elevated.
 
 | Step | OK | ms | Detail |
 | --- | --- | --- | --- |
@@ -220,7 +221,7 @@ The slowest searches are short prefixes ("sh"), which match thousands of rows be
 
 This PC has a TPM, so a missing one couldn't be observed, and I didn't try to disable it.
 
-- `c0probe keys --no-tpm` skips the provider and shows the fallback working (`results/keys-no-tpm.json`).
+- `c0probe keys --no-tpm` skips the provider and shows the fallback working (`spikes/c0-tauri/results/keys-no-tpm.json`).
 - The app treats any failure to open the provider, create the key or wrap with it as "no TPM", and wraps with DPAPI instead. It records which it used (`"method": "tpm-pcp"` or `"dpapi"`) beside the database.
 - The exact error a TPM-less PC gives should be recorded on such a PC, or on the reference PC if it has none.
 

@@ -4,6 +4,20 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (C0, the Tauri spike)
+
+- **C0's result, on the dev PC** (`docs/c0/result.md`). The billing screen from `packages/ui` runs unchanged in WebView2. ESC/POS receipts for 58 and 80 mm pass through the Windows spooler as RAW, byte for byte. Scans are told from typing by timing. SQLCipher 4.21.0 with FTS5 finds a barcode in under 0.1 ms and a name in 1 to 10 ms among 50,000 items. The database key is wrapped by the TPM, with DPAPI as the fallback, unelevated. All figures are the dev PC's, not the reference PC's.
+- **ADR 0046: Tauri 2 for the counter app** (TDR-6), provisional until the reference-PC measurements, with the decisions for A1:
+  - the shop's default printer kept;
+  - reprints only by a deliberate action, marked and audited;
+  - lost keys covered by prompt pushing and a server-held backup;
+  - the scan gap setting;
+  - "Rs." on receipts;
+  - a budget per part of name search.
+- **The crates and npm package for A1** (`docs/c0/crates.md`), pinned with their licences, approved on two conditions: a CI check for licences and advisories, and each A1 tool asked for first.
+- **CA question 35:** is "DUPLICATE / REPRINT" the right marking for a counter app's reprint?
+- The throwaway spike's code stays in `spikes/c0-tauri/`, outside CI and the deploy. Prettier skips `spikes/`.
+
 ### Fixed (from #158's staging test)
 
 - **The write-down and write-back forms return every refusal at once.** The reason, the day and each line are checked together, so an empty reason no longer hides a line's refusal until the next save. A locked day comes back with the lines' refusals too.
