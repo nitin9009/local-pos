@@ -203,6 +203,7 @@ return [
         'decision' => 'what to do with it',
         'device_id' => 'device',
         'discount' => 'discount percentage',
+        'document' => 'document to print again',
         'document_date' => 'date',
         'effective_from' => 'date the rate takes effect',
         'email' => 'email address',

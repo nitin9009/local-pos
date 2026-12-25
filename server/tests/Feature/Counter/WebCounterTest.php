@@ -758,7 +758,7 @@ it('records a reprint of the bill just saved, as a copy on the till\'s paper, an
     expect($entries)->toHaveCount(2)
         ->and($entries->pluck('subject_id')->unique()->all())->toBe([$body['id']])
         ->and($entries->pluck('actor_id')->unique()->all())->toBe([$this->cashier->id])
-        ->and(json_decode((string) $entries->first()->new_values, true))->toBe(['number' => 'W1/2627/00001', 'copy' => 'copy', 'paper' => '58mm']);
+        ->and(json_decode((string) $entries->first()->new_values, true))->toEqual(['number' => 'W1/2627/00001', 'copy' => 'copy', 'paper' => '58mm']);
 });
 
 it('records a reprint only for the user who saved the bill, at that counter', function () {

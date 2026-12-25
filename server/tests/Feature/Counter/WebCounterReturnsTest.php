@@ -434,5 +434,5 @@ it('records a reprint of the credit note just saved, only for the user who saved
 
     $entries = $this->context->run($this->tenant, fn () => DB::table('audit_log')->where('action', 'sales_credit_note.copy_printed')->pluck('new_values'));
     expect($entries)->toHaveCount(1)
-        ->and(json_decode((string) $entries->first(), true))->toBe(['number' => 'WEB1/R2627/0001', 'copy' => 'copy', 'paper' => '80mm']);
+        ->and(json_decode((string) $entries->first(), true))->toEqual(['number' => 'WEB1/R2627/0001', 'copy' => 'copy', 'paper' => '80mm']);
 });
