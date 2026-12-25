@@ -42,6 +42,8 @@ type Line = {
     godown: string;
     /** Signed: in above zero, out below. */
     quantity: string;
+    /** A value written down or back: no quantity, neither in nor out (ADR 0032, #121). */
+    value_only: 'down' | 'up' | null;
     balance: string;
     /** Signed, as the quantity; null without the right to see costs. */
     value_paise: number | null;
@@ -423,12 +425,29 @@ export default function StockLedgerPage({
                                             <td className="hidden px-2 py-2 sm:table-cell">
                                                 {voucher}
                                             </td>
-                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                {out ? '' : size}
-                                            </td>
-                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                {out ? size : ''}
-                                            </td>
+                                            {line.value_only !== null ? (
+                                                <td
+                                                    colSpan={2}
+                                                    className="px-2 py-2 text-right text-muted-foreground"
+                                                >
+                                                    {line.value_only === 'down'
+                                                        ? t(
+                                                              'Value written down',
+                                                          )
+                                                        : t(
+                                                              'Value written back',
+                                                          )}
+                                                </td>
+                                            ) : (
+                                                <>
+                                                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                        {out ? '' : size}
+                                                    </td>
+                                                    <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                        {out ? size : ''}
+                                                    </td>
+                                                </>
+                                            )}
                                             <td
                                                 className={cn(
                                                     'px-2 py-2 text-right whitespace-nowrap tabular-nums',

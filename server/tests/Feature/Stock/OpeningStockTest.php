@@ -606,6 +606,7 @@ it('shows a voucher’s stock, and flags the difference in opening balances on t
                 'unit' => 'kg',
                 'per_unit' => 'kg',
                 'value_paise' => 112_500,
+                'value_only' => null,
             ]]));
 
     $this->actingAs($this->accountant)->get(route('trial-balance.index'))

@@ -24,12 +24,14 @@ use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
 use App\Models\StockAdjustment;
 use App\Models\StockMove;
+use App\Models\StockWriteDown;
 use App\Models\User;
 use App\Models\Voucher;
 use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
 use App\Parties\PartyList;
 use App\Sales\BillAccess;
+use App\Stock\Quantity;
 use App\Support\Decimal;
 use App\Support\FieldErrors;
 use App\Support\Refusals;
@@ -102,6 +104,11 @@ final class VouchersController extends Controller
         $adjustment = $voucher->kind === 'stock_adjustment'
             ? StockAdjustment::query()->where('voucher_id', $voucher->id)->first(['id', 'reason', 'note', 'itc_may_need_reversal'])
             : null;
+        // A write-down run (ADR 0032, #121): its reason, and the run's other voucher.
+        $writeDown = $voucher->kind === 'stock_write_down'
+            ? StockWriteDown::query()->where(fn ($query) => $query->where('voucher_id', $voucher->id)->orWhere('correction_voucher_id', $voucher->id))
+                ->with(['voucher:id,number', 'correctionVoucher:id,number'])->first()
+            : null;
 
         return Inertia::render('accounting/voucher', [
             'voucher' => [
@@ -143,9 +150,19 @@ final class VouchersController extends Controller
                     'unit' => DefaultMasters::shownSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
                     'per_unit' => DefaultMasters::shownPerSymbol($move->variant->item->baseUnit->system_key, $move->variant->item->baseUnit->symbol),
                     'value_paise' => $seeCost ? $move->value_paise : null,
+                    // A value written down or back moves no quantity (ADR 0032, #121).
+                    'value_only' => Quantity::toMilli($move->quantity) !== 0 ? null : ($move->value_paise < 0 ? 'down' : 'up'),
                 ])->values()->all(),
                 // The bill or credit note it posts, for those who may see it there (S8).
                 'document' => self::document($voucher, $user, $bills),
+                'write_down' => $writeDown === null ? null : [
+                    'id' => $writeDown->id,
+                    'reason' => $writeDown->reason,
+                    'as_on' => $writeDown->as_on->toDateString(),
+                    'is_correction' => $writeDown->correction_voucher_id === $voucher->id,
+                    'voucher' => ['id' => $writeDown->voucher->id, 'number' => $writeDown->voucher->number],
+                    'correction' => $writeDown->correctionVoucher === null ? null : ['id' => $writeDown->correctionVoucher->id, 'number' => $writeDown->correctionVoucher->number],
+                ],
                 'adjustment' => $adjustment === null ? null : [
                     'reason' => $adjustment->reasonLabel(),
                     'note' => $adjustment->note,
@@ -153,7 +170,7 @@ final class VouchersController extends Controller
                 ],
             ],
             // A sale is credited with a credit note, never reversed (ADR 0040), and a credit note isn't either (ADR 0041).
-            'canReverse' => ! $voucher->isReversal() && ! in_array($voucher->kind, ['sale', 'sale_return', 'shift_difference', 'cash_payment', 'cash_receipt'], true) && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
+            'canReverse' => ! $voucher->isReversal() && ! in_array($voucher->kind, ['sale', 'sale_return', 'shift_difference', 'cash_payment', 'cash_receipt', 'stock_write_down', 'stock_write_back'], true) && $voucher->reversal === null && $this->access->can($user, 'vouchers.reverse', $company),
             'reverseDefaults' => self::reverseDefaults($voucher, $company),
         ]);
     }

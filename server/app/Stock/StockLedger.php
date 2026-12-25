@@ -70,6 +70,29 @@ final readonly class StockLedger
         return array_values(array_map(fn (object $row): array => self::row((array) $row), $rows));
     }
 
+    /**
+     * Every variant with stock held at the branch on $asOn, worth something:
+     * what a write-down to net realisable value looks at. One query, at
+     * most $limit rows, by variant ID.
+     *
+     * @return list<array{variant_id: string, quantity: int, value_paise: int}>
+     */
+    public function held(Branch $branch, string $asOn, int $limit): array
+    {
+        $rows = $this->moves($branch)
+            ->where('stock_moves.posting_date', '<=', $asOn)
+            ->groupBy('stock_moves.variant_id')
+            ->havingRaw('sum(stock_moves.quantity) > 0')
+            ->havingRaw('sum(stock_moves.value_paise) > 0')
+            ->orderBy('stock_moves.variant_id')
+            ->limit($limit)
+            ->addSelect('stock_moves.variant_id')
+            ->get()
+            ->all();
+
+        return array_values(array_map(fn (object $row): array => self::row((array) $row), $rows));
+    }
+
     /** How many variants are below zero at the branch on $asOn: one query. */
     public function belowZeroCount(Branch $branch, string $asOn): int
     {

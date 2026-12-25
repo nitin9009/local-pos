@@ -1048,6 +1048,49 @@ describe('pay-outs and reports (S5-2)', () => {
         expect(await violations()).toEqual([]);
     });
 
+    it('lists each correction directly under the move it undoes, as the reports do', () => {
+        const undone: ShiftMove = {
+            ...posted,
+            correctable: false,
+            undone_by: { id: 'm-3', voucher: 'RV/26-27/00003' },
+        };
+        const later: ShiftMove = {
+            ...posted,
+            id: 'm-2',
+            voucher: 'CP/26-27/00004',
+            moved_at: '2026-12-23T17:00:00+05:30',
+        };
+        const correction: ShiftMove = {
+            id: 'm-3',
+            direction: 'in',
+            reason: 'correction',
+            amount_paise: 10_000,
+            note: null,
+            account: null,
+            voucher: 'RV/26-27/00003',
+            moved_at: '2026-12-23T17:05:00+05:30',
+            recorded_by: null,
+            correctable: false,
+            corrects_id: 'm-1',
+            undone_by: null,
+        };
+        gate(
+            shift({
+                open: openShift({ moves: [undone, later, correction] }),
+            }),
+            tools(),
+        );
+
+        const items = within(
+            screen.getByRole('list', { name: 'Cash moves in this shift' }),
+        ).getAllByRole('listitem');
+        expect(items.map((item) => item.id.replace(/^.*-move-/, ''))).toEqual([
+            'm-1',
+            'm-3',
+            'm-2',
+        ]);
+    });
+
     it('prints the X report from the shift bar, and goes back to billing', async () => {
         const print = vi.spyOn(window, 'print').mockImplementation(() => {});
         const reportTool = vi.fn(() => Promise.resolve(report));

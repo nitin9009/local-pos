@@ -69,6 +69,9 @@ final readonly class DocumentNumbering
         // Pay-outs and pay-ins from a shift's drawer (ADR 0042, S5-2).
         'cash_pay_voucher' => 'CP',
         'cash_rcpt_voucher' => 'CR',
+        // Stock written down to net realisable value, and back (ADR 0032, #121).
+        'writedown_voucher' => 'WD',
+        'writeback_voucher' => 'WB',
     ];
 
     /** A device's number more than this far past the series' last is flagged (and recorded). */

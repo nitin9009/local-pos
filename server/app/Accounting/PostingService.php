@@ -376,6 +376,110 @@ final readonly class PostingService
     }
 
     /**
+     * Posts a write-down of a branch's stock to net realisable value (ADR
+     * 0032 amendment of 25 Dec 2026, #121): a voucher of kind
+     * stock_write_down dated $asOn, never on a locked day, with a stock
+     * move of no quantity per variant at $godownId (Stock written down to
+     * net realisable value Dr, Stock Cr); and, where units held on the day
+     * have left since, a second voucher dated today giving their share
+     * back to Stock against Cost of goods sold, which already took them out
+     * at the old cost. Both in one transaction, keyed by $entryId.
+     *
+     * $plan runs inside the transaction once each variant's stock at the
+     * godown is held, and gives each line's write-down and departed share
+     * (both from NetRealisableValue); it may throw FieldErrors. Sent again,
+     * the vouchers already posted are returned and $plan isn't run.
+     *
+     * @param  list<string>  $variantIds
+     * @param  Closure(): list<array{variant_id: string, amount: int, corrected: int}>  $plan
+     * @return array{0: Voucher, 1: Voucher|null} the write-down, and the correction if any
+     *
+     * @throws AuthorizationException|InvalidArgumentException|FieldErrors with a translated reason
+     */
+    public function postStockWriteDown(User $actor, Branch $branch, string $godownId, string $entryId, string $asOn, string $narration, array $variantIds, Closure $plan): array
+    {
+        $this->refuseSupport();
+        $this->stock->assertCanAdjust($actor, $branch);
+        $company = Company::query()->findOrFail($branch->company_id);
+
+        return $this->db->connection()->transaction(function () use ($actor, $branch, $company, $godownId, $entryId, $asOn, $narration, $variantIds, $plan): array {
+            $locked = $this->shareLock($company);
+            $existing = $this->existing($locked, 'stock_write_down', $entryId, 'post');
+
+            if ($existing !== null) {
+                return [$existing, $this->existing($locked, 'stock_write_down_correction', $entryId, 'post')];
+            }
+
+            if (! Godown::query()->where('branch_id', $branch->id)->whereNull('archived_at')->whereKey($godownId)->exists()) {
+                throw new LogicException('A write-down values stock in a godown of its own branch.');
+            }
+
+            $day = TaxRates::day(trim($asOn));
+            $today = TaxRates::today()->toDateString();
+            $years = $this->years->years($locked);
+            $refusals = new Refusals;
+            $posting = $refusals->check('as_on', fn (): array => $this->postingDay($locked, $years, $day, false));
+            // A backdated run's correction is dated today: its day must be open too.
+            $correctionDay = $day === $today ? $posting : $refusals->check('as_on', fn (): array => $this->postingDay($locked, $years, $today, false));
+            $refusals->throwIfAny();
+            [$postingDate, $year] = $posting ?? throw new LogicException('No posting day.');
+
+            $this->holdStock($locked, array_map(fn (string $variantId): StockDraftLine => new StockDraftLine($godownId, $variantId, '0', 0), $variantIds));
+            $planned = $plan();
+            $keys = $this->systemAccounts($locked, ['stock', 'stock_nrv_written_down', 'cost_of_goods_sold']);
+            $written = array_sum(array_column($planned, 'amount'));
+            $corrected = array_sum(array_column($planned, 'corrected'));
+
+            if ($planned === [] || $written > self::MAX_PAISE) {
+                throw new LogicException('A write-down has lines, each worth something, within one voucher.');
+            }
+
+            $moves = array_map(fn (array $line): StockDraftLine => new StockDraftLine($godownId, $line['variant_id'], '0', -$line['amount']), $planned);
+            $lines = [new DraftLine($keys['stock_nrv_written_down'], $written, 0), new DraftLine($keys['stock'], 0, $written)];
+            $draft = new VoucherDraft('stock_write_down', 'stock_write_down', $entryId, $day, $lines, $narration, false, $moves);
+            $voucher = $this->write($locked, $year, $actor, Actor::user($actor->id), $draft->hash(), [
+                'kind' => 'stock_write_down',
+                'document_date' => $day,
+                'posting_date' => $postingDate,
+                'narration' => $narration,
+                'source_type' => 'stock_write_down',
+                'source_id' => $entryId,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines, null, $moves);
+            $voucher = $voucher instanceof Voucher ? $voucher : throw $voucher;
+
+            if ($corrected === 0) {
+                return [$voucher, null];
+            }
+
+            [$correctionDate, $correctionYear] = $correctionDay ?? throw new LogicException('No posting day for the correction.');
+            $back = array_values(array_map(
+                fn (array $line): StockDraftLine => new StockDraftLine($godownId, $line['variant_id'], '0', $line['corrected']),
+                array_filter($planned, fn (array $line): bool => $line['corrected'] > 0),
+            ));
+            $lines = [new DraftLine($keys['stock'], $corrected, 0), new DraftLine($keys['cost_of_goods_sold'], 0, $corrected)];
+            $narration = (string) __('Write-down :number: the share of units that left after :date, back from cost of goods sold', [
+                'number' => $voucher->number,
+                'date' => CarbonImmutable::parse($day, TaxRates::TIMEZONE)->format('j M Y'),
+            ]);
+            $draft = new VoucherDraft('stock_write_down', 'stock_write_down_correction', $entryId, $today, $lines, $narration, false, $back);
+            $correction = $this->write($locked, $correctionYear, $actor, Actor::user($actor->id), $draft->hash(), [
+                'kind' => 'stock_write_down',
+                'document_date' => $today,
+                'posting_date' => $correctionDate,
+                'narration' => $narration,
+                'source_type' => 'stock_write_down_correction',
+                'source_id' => $entryId,
+                'action' => 'post',
+                'reverses_voucher_id' => null,
+            ], $lines, null, $back);
+
+            return [$voucher, $correction instanceof Voucher ? $correction : throw $correction];
+        });
+    }
+
+    /**
      * Reverses a posted voucher with its mirror image, dated $date.
      *
      * @throws AuthorizationException|InvalidArgumentException with a translated reason
@@ -398,6 +502,11 @@ final readonly class PostingService
         // A shift's close is final (ADR 0042 §7): its difference stays with it.
         if ($original->kind === 'shift_difference') {
             throw new InvalidArgumentException((string) __('A shift’s cash difference isn’t reversed: it stays with the shift’s close. Post a journal to move it to another account.'));
+        }
+
+        // A write-down is never undone: a later run writes it back (ADR 0032, #121).
+        if (in_array($original->kind, ['stock_write_down', 'stock_write_back'], true)) {
+            throw new InvalidArgumentException((string) __('A write-down to net realisable value isn’t reversed. If the value has risen, a later run writes it back.'));
         }
 
         // A pay-out or pay-in is undone at its shift while it is open, so the

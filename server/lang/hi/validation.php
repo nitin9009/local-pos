@@ -250,6 +250,8 @@ return [
         'lines.*.party_id' => 'पार्टी',
         'lines.*.quantity' => 'मात्रा',
         'lines.*.rate' => 'रेट',
+        'lines.*.nrv' => 'बिक्री से मिलने वाली कीमत',
+        'cost_basis' => 'बेचने का ख़र्च कैसे दिया है',
         'lines.*.variant_id' => 'आइटम',
         'locale' => 'भाषा',
         'locked_through' => 'जिस दिन तक लॉक करना है',

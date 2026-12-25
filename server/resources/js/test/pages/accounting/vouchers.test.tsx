@@ -120,6 +120,7 @@ const voucher: ComponentProps<typeof VoucherPage> = {
             },
         ],
         stock: [],
+        write_down: null,
         adjustment: null,
     },
     canReverse: true,
@@ -443,6 +444,92 @@ describe('One voucher', () => {
         );
 
         expect(screen.getByText(/the system/)).toBeTruthy();
+    });
+
+    it('Labels a write-down’s value-only stock, links its run and the other voucher, and shows its reason', async () => {
+        const writeDown = {
+            ...voucher,
+            canReverse: false,
+            voucher: {
+                ...voucher.voucher,
+                kind: 'stock_write_down' as const,
+                number: 'WD/26-27/00001',
+                narration: 'Season over: selling below cost',
+                stock: [
+                    {
+                        line_no: 1,
+                        item: 'Old shampoo',
+                        variant: null,
+                        godown: 'Main godown',
+                        quantity: '0',
+                        unit: 'pcs',
+                        per_unit: 'pc',
+                        value_paise: -31_430,
+                        value_only: 'down' as const,
+                    },
+                ],
+                write_down: {
+                    id: 'run-1',
+                    reason: 'Season over: selling below cost',
+                    as_on: '2026-12-20',
+                    is_correction: false,
+                    voucher: { id: 'v-wd-1', number: 'WD/26-27/00001' },
+                    correction: { id: 'v-wd-2', number: 'WD/26-27/00002' },
+                },
+            },
+        };
+
+        expect(await violations(<VoucherPage {...writeDown} />)).toEqual([]);
+        const row = screen.getByText('Old shampoo').closest('tr');
+        expect(row?.textContent).toContain('Value written down');
+        expect(row?.textContent).not.toContain('0 pcs');
+        expect(row?.textContent).toContain('314.30');
+        expect(
+            screen
+                .getByRole('link', {
+                    name: 'Written down to net realisable value on 20 Dec 2026',
+                })
+                .getAttribute('href'),
+        ).toBe('/stock/write-downs/run-1');
+        expect(
+            screen.getByText('Reason: Season over: selling below cost'),
+        ).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'WD/26-27/00002' })
+                .getAttribute('href'),
+        ).toBe('/vouchers/v-wd-2');
+        expect(screen.queryByRole('button', { name: /Reverse/ })).toBeNull();
+        cleanup();
+
+        // The correction, dated today: the value comes back, and it names what it corrects.
+        render(
+            <VoucherPage
+                {...writeDown}
+                voucher={{
+                    ...writeDown.voucher,
+                    number: 'WD/26-27/00002',
+                    stock: writeDown.voucher.stock.map((line) => ({
+                        ...line,
+                        value_paise: 12_572,
+                        value_only: 'up' as const,
+                    })),
+                    write_down: {
+                        ...writeDown.voucher.write_down,
+                        is_correction: true,
+                    },
+                }}
+            />,
+        );
+        expect(
+            screen.getByText('Old shampoo').closest('tr')?.textContent,
+        ).toContain('Value written back');
+        expect(screen.getByText('Corrects')).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'WD/26-27/00001' })
+                .getAttribute('href'),
+        ).toBe('/vouchers/v-wd-1');
     });
 
     it('Shows the stock an opening stock entry moved, with its value only when costs may be seen', async () => {

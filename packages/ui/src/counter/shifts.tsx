@@ -1257,6 +1257,25 @@ export function MoveList({
     const listId = useId().replace(/:/g, '');
     const anchor = (id: string) => `${listId}-move-${id}`;
     const byId = new Map(moves.map((move) => [move.id, move]));
+    // Each correction directly under the move it undoes, as the X and Z
+    // reports list them; one whose move isn't listed stays where it was.
+    const correctionOf = new Map(
+        moves
+            .filter((move) => (move.corrects_id ?? null) !== null)
+            .map((move) => [move.corrects_id as string, move]),
+    );
+    const inOrder = moves.flatMap((move) => {
+        if (
+            (move.corrects_id ?? null) !== null &&
+            byId.has(move.corrects_id as string)
+        ) {
+            return [];
+        }
+
+        const correction = correctionOf.get(move.id);
+
+        return correction === undefined ? [move] : [move, correction];
+    });
     const [confirming, setConfirming] = useState<string | null>(null);
     // One UUID per correction asked for: a retry records it once.
     const correctionIds = useRef(new Map<string, string>());
@@ -1307,7 +1326,7 @@ export function MoveList({
             aria-label={t('Cash moves in this shift')}
             className="flex flex-col gap-1"
         >
-            {moves.map((move) => {
+            {inOrder.map((move) => {
                 const undone = move.undone_by ?? null;
                 const original =
                     move.corrects_id === undefined || move.corrects_id === null

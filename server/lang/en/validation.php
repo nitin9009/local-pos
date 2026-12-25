@@ -255,6 +255,8 @@ return [
         'lines.*.party_id' => 'party',
         'lines.*.quantity' => 'quantity',
         'lines.*.rate' => 'rate',
+        'lines.*.nrv' => 'net realisable value',
+        'cost_basis' => 'how the cost of selling is given',
         'lines.*.variant_id' => 'item',
         'locale' => 'language',
         'locked_through' => 'day to lock up to',

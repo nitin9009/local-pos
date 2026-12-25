@@ -118,6 +118,9 @@ final class TableGuards
         'shift_cash_move_decisions',
         // A company's directors (ADR 0044 D2): archived, never deleted.
         'company_directors',
+        // Stock written down to net realisable value, and back (ADR 0032, #121).
+        'stock_write_downs',
+        'stock_write_down_lines',
     ];
 
     /**
@@ -169,6 +172,8 @@ final class TableGuards
         'device_shift_settlements',
         'shift_cash_move_holds',
         'shift_cash_move_decisions',
+        'stock_write_downs',
+        'stock_write_down_lines',
     ];
 
     /** Tables with guard_delete (a table may be in both lists). */

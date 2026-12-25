@@ -225,6 +225,8 @@ final class StockController extends Controller
                     'voucher_id' => $move->voucher_id,
                     'number' => $move->voucher->number,
                     'kind' => $move->voucher->kind,
+                    // A value written down or back moves no quantity (ADR 0032, #121): neither in nor out.
+                    'value_only' => Quantity::toMilli($move->quantity) !== 0 ? null : ($move->value_paise < 0 ? 'down' : 'up'),
                     'link' => $canOpen,
                     'godown' => $move->godown->shownName(),
                     'quantity' => Quantity::fromMilli(Quantity::toMilli($move->quantity)),

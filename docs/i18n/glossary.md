@@ -112,6 +112,10 @@ Rules:
 | rate (per unit), cost | रेट, लागत | दर, लागत मूल्य |
 | stock adjustment | स्टॉक एडजस्टमेंट | भंडार समायोजन |
 | write off (stock), written off | राइट-ऑफ़ | बट्टे खाते डालना, अपलिखित |
+| write down (stock value), written down | राइट-डाउन | अवलिखित करना |
+| write back (a write-down) | राइट-बैक | पुनर्लिखित करना |
+| net realisable value (NRV) | बिक्री से मिलने वाली कीमत (NRV); "NRV" alone in tight spots, never in validation messages | शुद्ध वसूली योग्य मूल्य |
+| cost of selling (for NRV) | बेचने का ख़र्च | विक्रय लागत |
 | found extra (in a count) | ज़्यादा मिला | अधिशेष, आधिक्य |
 | average cost | औसत लागत | भारित औसत मूल्य |
 | expiry date, past its expiry | एक्सपायरी, एक्सपायरी निकल गई | समाप्ति तिथि, कालातीत |
