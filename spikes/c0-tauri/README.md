@@ -66,6 +66,10 @@ Run these from an ordinary PowerShell unless marked. None of them touches the 20
 
   This deletes `D:\Software\rust\rustup` and `D:\Software\rust\cargo`. No environment variable or PATH entry was ever set, so there is nothing else to undo. The two `$env:` lines last only for that PowerShell window.
 
+  Two things A1a added there go with it. To remove them on their own instead, with the same two `$env:` lines first:
+  - the toolchain `1.101.0` (about 630 MB), which rustup installed for `counter/src-tauri/rust-toolchain.toml`: `& 'D:\Software\rust\cargo\bin\rustup.exe' toolchain uninstall 1.101.0`;
+  - cargo-deny 0.22.3: `& 'D:\Software\rust\cargo\bin\cargo.exe' uninstall cargo-deny`.
+
 - **Visual Studio Build Tools 2026 (18.13.2, at `D:\Software\VSBuildTools`) and the Windows 11 SDK 10.0.28000 it installed.** Open the Visual Studio Installer, and on "Visual Studio Build Tools 2026" choose More → Uninstall. Or, elevated (UAC):
 
   ```powershell
@@ -85,6 +89,8 @@ Run these from an ordinary PowerShell unless marked. None of them touches the 20
 - **The spike's TPM key, database and wrapped key.** Before deleting the folder, run `spikes\c0-tauri\src-tauri\target\release\c0probe.exe cleanup`. It deletes the TPM key `LocalPOS-C0-spike-db-key` (kept in your user profile's key store) and the files in `results/`. No elevation needed.
 
 - **The spike app's WebView2 data:** delete `%LOCALAPPDATA%\in.localpos.c0spike` (about 34 MB), which WebView2 made when the app ran.
+
+- **The counter app's data folder** (A1a's first launch, 25 Dec 2026): `%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter` (about 11 MB: WebView2's data and the `logs` folder). Keep it while A1 is built; delete it when the counter app is no longer run on this PC. No elevation needed.
 
 - **The spike itself:** delete the branch `spike/c0-tauri` and the folder `spikes/c0-tauri`. Its build output (`src-tauri/target/`, about 2.8 GB, and `node_modules/`) is inside that folder and isn't committed.
 

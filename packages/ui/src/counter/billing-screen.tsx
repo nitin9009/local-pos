@@ -30,6 +30,7 @@ import {
 import type { BillKeeper, BillLine } from './bill';
 import { CASH_RECEIPT_LIMIT_PAISE } from './cash-limits';
 import { originalFor } from './copy-mark';
+import type { CopyMark } from './copy-mark';
 import { InvoicePage, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
@@ -37,6 +38,13 @@ import type { CounterAction } from './keys';
 import { ReceiptPreview, taxText, valueRows } from './receipt-preview';
 import { ReturnLimit, useRefundModes } from './refund-modes';
 import type { RefundSource } from './refund-modes';
+import {
+    mayPrintNow,
+    ReprintConfirm,
+    reprintMark,
+    useReprintAsk,
+} from './reprint';
+import type { RecordReprint } from './reprint';
 import type {
     BillDiscount,
     BuyerInput,
@@ -131,7 +139,13 @@ const NO_REFUNDS: RefundSource = {
  * F9 takes the payment and saves the bill (W2a): `save` answers with the
  * invoice and its number, or the reasons it was refused, and throws when
  * the server can't be reached; then nothing is printed and the bill stays.
- * A saved bill's receipt prints at once. The open bill is kept by `keeper`
+ * A saved bill's receipt prints at once while the window is in front and
+ * has the keyboard (`mayPrintNow`); otherwise it waits for "Print the
+ * bill". Focus goes to "New bill". "Print again" asks first, showing
+ * how many times the bill has printed, and records the reprint through
+ * `recordReprint` before it prints marked "DUPLICATE / REPRINT" with the
+ * server's time (A1b-1, ADR 0047 §5); without `recordReprint` it isn't
+ * offered. The open bill is kept by `keeper`
  * and comes back after a reload; its UUID goes with it, so saving it again
  * returns the same invoice.
  *
@@ -154,6 +168,7 @@ export function BillingScreen({
     findCustomers,
     keeper,
     print = browserPrint,
+    recordReprint,
     formatDate,
     onTakeReturn,
     onCleared,
@@ -170,6 +185,8 @@ export function BillingScreen({
     findCustomers: (text: string) => Promise<CustomerLookup>;
     keeper?: BillKeeper;
     print?: () => void;
+    /** Records a reprint before it prints; without it, "Print again" isn't offered. */
+    recordReprint?: RecordReprint;
     formatDate: (date: string) => string;
     /** Opens the return screen (W2b-1); without it, no return is offered. */
     onTakeReturn?: () => void;
@@ -205,11 +222,15 @@ export function BillingScreen({
     );
     const [saving, setSaving] = useState(false);
     const [saved, setSaved] = useState<SavedInvoice | null>(null);
-    // What prints, and a count so asking again prints again.
+    // What prints, and a count so asking again prints again. A reprint's
+    // receipt carries its marking.
     const [printJob, setPrintJob] = useState<{
         format: 'receipt' | PageSize;
         count: number;
+        copy?: CopyMark;
     } | null>(null);
+    // How many times the saved bill has printed: the original, then reprints.
+    const [prints, setPrints] = useState(0);
     const [paymentRefusal, setPaymentRefusal] = useState<string | null>(null);
     // The buyer's details the save refused, by field (Rule 46(f)).
     const [buyerErrors, setBuyerErrors] = useState<Record<string, string>>({});
@@ -357,8 +378,35 @@ export function BillingScreen({
         }
     }, [printJob, print]);
 
-    const printAs = (format: 'receipt' | PageSize) =>
-        setPrintJob((now) => ({ format, count: (now?.count ?? 0) + 1 }));
+    const printAs = (format: 'receipt' | PageSize, copy?: CopyMark) =>
+        setPrintJob((now) => ({
+            format,
+            count: (now?.count ?? 0) + 1,
+            copy,
+        }));
+
+    // The first print of the saved bill: the original.
+    const printOriginal = (format: 'receipt' | PageSize) => {
+        if (format === 'receipt') {
+            setPrints((now) => Math.max(now, 1));
+        }
+
+        printAs(format);
+    };
+
+    // Recorded first; throws, printing nothing, when it can't be.
+    const reprint = async () => {
+        if (saved === null || recordReprint === undefined) {
+            return;
+        }
+
+        const recorded = await recordReprint({
+            document: 'invoice',
+            id: saved.id,
+        });
+        setPrints(recorded.prints);
+        printAs('receipt', reprintMark(recorded));
+    };
 
     // The save's refusals: the bill's where the preview's show, the
     // payment's and the buyer's in the panel.
@@ -425,7 +473,13 @@ export function BillingScreen({
             if (answer.invoice !== null) {
                 keeper?.clear();
                 setSaved(answer.invoice);
-                printAs('receipt');
+                // Only into a window in front; else it waits for "Print the bill".
+                if (mayPrintNow()) {
+                    setPrints(1);
+                    printAs('receipt');
+                } else {
+                    setPrints(0);
+                }
                 setLines([]);
                 setSelected(-1);
                 setBillDiscount(null);
@@ -1296,10 +1350,16 @@ export function BillingScreen({
                     till={till}
                     modeLabels={modeLabels}
                     format={printJob?.format ?? 'receipt'}
-                    onPrint={printAs}
+                    copy={printJob?.copy}
+                    prints={prints}
+                    onPrint={printOriginal}
+                    onReprint={
+                        recordReprint === undefined ? undefined : reprint
+                    }
                     onNewBill={() => {
                         setSaved(null);
                         setPrintJob(null);
+                        setPrints(0);
                         focusScan();
                     }}
                     formatDate={formatDate}
@@ -1318,14 +1378,21 @@ export function BillingScreen({
  * A saved bill: its receipt on screen and on the roll, and an A4 or A5
  * copy when asked for (ADR 0035 §12). Only what prints is shown to the
  * printer, with its own page size. A bill to a registered buyer offers an
- * A4 copy to sign (ADR 0035 §11).
+ * A4 copy to sign (ADR 0035 §11). Focus starts on "New bill" (A1b-1).
+ *
+ * Not yet printed (the window wasn't in front), "Print the bill" prints
+ * the original. After that, "Print again" asks first and prints a copy
+ * once `onReprint` has recorded it.
  */
 function SavedBill({
     saved,
     till,
     modeLabels,
     format,
+    copy,
+    prints,
     onPrint,
+    onReprint,
     onNewBill,
     formatDate,
 }: {
@@ -1333,12 +1400,18 @@ function SavedBill({
     till: Till;
     modeLabels: Record<string, string>;
     format: 'receipt' | PageSize;
+    /** The receipt's marking when it was last printed as a reprint. */
+    copy: CopyMark | undefined;
+    prints: number;
     onPrint: (format: 'receipt' | PageSize) => void;
+    onReprint: ((what: 'receipt') => Promise<void>) | undefined;
     onNewBill: () => void;
     formatDate: (date: string) => string;
 }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const id = useId();
+    const again = useReprintAsk<'receipt'>(onReprint);
+    const original = originalFor(saved.bill.document_kind);
     const registered = (saved.bill.buyer?.gstin ?? null) !== null;
     const payments = saved.payments.map((payment) => ({
         modeLabel: modeLabels[payment.mode] ?? payment.mode,
@@ -1359,8 +1432,8 @@ function SavedBill({
                     : PAGE_STYLES[format]}
             </style>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
-                <div>
-                    <h2 id={id} className="text-sm font-medium" role="status">
+                <div role="status">
+                    <h2 id={id} className="text-sm font-medium">
                         {t('Saved: :number', { number: saved.number })}
                     </h2>
                     {registered && (
@@ -1370,18 +1443,39 @@ function SavedBill({
                             )}
                         </p>
                     )}
+                    {prints === 0 && (
+                        <p className="text-sm">
+                            {t(
+                                'Not printed: the counter wasn’t the window in front when the bill was saved.',
+                            )}
+                        </p>
+                    )}
                 </div>
                 <div className="flex flex-wrap gap-2">
+                    {prints === 0 ? (
+                        <button
+                            type="button"
+                            className={button}
+                            onClick={() => onPrint('receipt')}
+                        >
+                            {t('Print the bill')}
+                        </button>
+                    ) : (
+                        onReprint !== undefined && (
+                            <button
+                                type="button"
+                                className={button}
+                                aria-expanded={again.asking !== null}
+                                onClick={(event) =>
+                                    again.ask('receipt', event.currentTarget)
+                                }
+                            >
+                                {t('Print again')}
+                            </button>
+                        )
+                    )}
                     <button
                         type="button"
-                        className={button}
-                        onClick={() => onPrint('receipt')}
-                    >
-                        {t('Print again')}
-                    </button>
-                    <button
-                        type="button"
-                        autoFocus={registered}
                         className={registered ? primary : button}
                         onClick={() => onPrint('A4')}
                     >
@@ -1396,13 +1490,27 @@ function SavedBill({
                     </button>
                     <button
                         type="button"
-                        autoFocus={!registered}
+                        autoFocus
                         className={registered ? button : primary}
                         onClick={onNewBill}
                     >
                         {t('New bill')}
                     </button>
                 </div>
+                {again.asking !== null && (
+                    <ReprintConfirm
+                        counts={[
+                            tc(
+                                'This bill has printed :count time.|This bill has printed :count times.',
+                                prints,
+                            ),
+                        ]}
+                        busy={again.recording}
+                        refusal={again.refusal}
+                        onConfirm={() => void again.confirm()}
+                        onCancel={again.close}
+                    />
+                )}
             </div>
             <div className={cn(format !== 'receipt' && 'print:hidden')}>
                 <ReceiptPreview
@@ -1413,7 +1521,7 @@ function SavedBill({
                     number={saved.number}
                     payments={payments}
                     formatDate={formatDate}
-                    copy={originalFor(saved.bill.document_kind)}
+                    copy={copy ?? original}
                 />
             </div>
             {format !== 'receipt' && (
@@ -1426,7 +1534,7 @@ function SavedBill({
                     size={format}
                     formatDate={formatDate}
                     className="hidden print:block"
-                    copy={originalFor(saved.bill.document_kind)}
+                    copy={original}
                 />
             )}
         </section>

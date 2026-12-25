@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (A1b-1, reprints at the web counter)
+
+- **"Print again" at `/counter` asks first** (ADR 0047 §5). It shows how many times the bill or credit note has printed, with Cancel focused and Escape to cancel. "Yes, print again" records the copy on the server, then prints it marked "Copy" with "DUPLICATE / REPRINT · printed <time>" at the server's time. If the copy can't be recorded, nothing prints. In an exchange, each document reprinted is recorded.
+  - Only the user who saved the document, at that counter, can reprint it there (`POST /counter/copies`). Older documents, and other people's, are reprinted from Bills with `sales.reprint`.
+  - Each reprint is audited as `sales_invoice.copy_printed` or `sales_credit_note.copy_printed`, with the till's paper.
+- **After a save, focus goes to "New bill" or "New return"**, never to a print button. This includes a bill to a registered buyer, whose A4 copy is still one click away.
+- **A saved document prints by itself only while the counter is the window in front.** Otherwise the screen says it wasn't printed and offers "Print the bill" (or "Print the credit note", "Print both"), which prints the original.
+- **The reprint band now reads "DUPLICATE / REPRINT · printed <time>"**, in Bills too (ADR 0043 amended).
+- The saved bill's status is on its wrapper, not its heading (axe `aria-allowed-role`).
+
 ### Added (A1a, the counter app's shell)
 
 - **The counter app's skeleton** in `counter/` (ADR 0047): Tauri 2 and React on `packages/ui`, named "Local POS Counter" with the app ID `com.adaptiveenterprisesolutions.localpos.counter`. For now it opens one window that says the counter isn't set up yet, in English or Hindi.

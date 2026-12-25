@@ -10,7 +10,7 @@
 C0 chose Tauri 2 (ADR 0046) and left A1 a list of decisions to carry out: the shop's default printer kept, deliberate and audited reprints, lost database keys covered twice, licence checks in CI, the scan gap setting and a budget per part of name search. A1 is split into three pull requests:
 
 - **A1a**: the app's skeleton, this ADR and CI;
-- **A1b**: the print service, and the reprint rules on the web counter too;
+- **A1b**: the print service, and the reprint rules on the web counter too, in two parts: **A1b-1**, the reprint rules on `/counter` (server, shared screens, staging plan), and **A1b-2**, the app's print service in Rust with its tests;
 - **A1c**: the per-user installer, the signed updater and the licence notices.
 
 A1 closes when the app installs and opens on the dev PC. The figures that depend on hardware (A3's lookups, A5's save and print) are measured on the reference PC, which must be in hand before A3 starts (phase plan, checklist).
@@ -66,6 +66,12 @@ A1 closes when the app installs and opens on the dev PC. The figures that depend
   - after a save, the focus goes to the scan box or "New bill", never to "Print again".
 - **A reprint is marked and audited:** "DUPLICATE / REPRINT" with the time it printed, on the receipt; recorded on the counter with who, when, which bill and the count (A5), and pushed to the server as a `bill_reprinted` entry (A6). CA question 35 asks whether the marking is right.
 - **The web counter follows the same rules** (Nitin, 25 Dec 2026): focus after a save, the confirmation with the print count, and "DUPLICATE / REPRINT" with the time on `/counter`'s reprint. A1b carries a staging plan for it.
+  - **As built in A1b-1:** the shared screens (`packages/ui`) put the focus on "New bill" or "New return" after a save, never on a print button (the A4 copy for a registered buyer is a click away, as before). A saved document prints by itself only while the window is in front and has the keyboard (`mayPrintNow`: the page is visible and `document.hasFocus()`); otherwise "Print the bill" (or "Print the credit note", "Print both") prints the original once.
+  - "Print again" opens `ReprintConfirm`, an inline alert dialog with each document's print count and the marking. Focus starts on Cancel, and Escape cancels. "Yes, print again" records the copy first (`POST /counter/copies`, through `BillCopies::record()` as a `copy` on the till's paper, audited with the server's time); only then does the receipt print, marked "Copy" with "DUPLICATE / REPRINT · printed <time>". If it can't be recorded, nothing prints. An exchange records each document it reprints.
+  - Only the user who saved the document, at that counter, records a reprint there (others get 404); older documents and other people's are reprinted from Bills with `sales.reprint` (ADR 0043).
+  - The band reads "DUPLICATE / REPRINT · printed <time>" in Bills too (ADR 0043 amended).
+  - The browser can't be stopped from printing a page a user prints by hand (Ctrl+P), nor a minimised window from being sent keys; the web counter's guard is the confirmation and the record. The app's Rust gate (above) is A1b-2.
+  - A4 and A5 copies at `/counter` keep the original's marking, as ADR 0035 §11 has it, for the registered buyer to sign. Whether a second A4 or A5 should be a copy is an open question for Nitin and the CA.
 - **Tests:** a fake printer that fails partway (the default is still restored), a real job aborted on the C0 test printer, and a key press sent to a minimised window (nothing prints).
 
 ### 6. Bills waiting to be pushed (built in A6)

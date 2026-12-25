@@ -4,9 +4,11 @@ import { cn } from '../cn';
 import { useUiText } from '../text';
 import { CreditNotePage, CreditNoteReceipt } from './credit-note';
 import { originalFor } from './copy-mark';
+import type { CopyMark } from './copy-mark';
 import { InvoicePage, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { ReceiptPreview } from './receipt-preview';
+import { ReprintConfirm, useReprintAsk } from './reprint';
 import type {
     CounterCustomer,
     CounterLookup,
@@ -43,7 +45,12 @@ export type ExchangePrint = {
     format: 'receipt' | PageSize;
     /** Asking again prints again. */
     count: number;
+    /** A reprinted document's marking (A1b-1); none on an original. */
+    copies?: { note?: CopyMark; bill?: CopyMark };
 };
+
+/** How many times each of an exchange's documents has printed. */
+export type ExchangePrints = { note: number; bill: number };
 
 /**
  * A saved exchange: the credit note, then the new bill, on screen and in
@@ -51,12 +58,18 @@ export type ExchangePrint = {
  * the roll is cut or fed between the two. Either one prints again on its
  * own, the new bill too in case the break doesn't cut cleanly; A4 and A5
  * copies print both.
+ *
+ * Focus starts on "New return" (A1b-1). Not yet printed, "Print both"
+ * prints the originals; after that, each "Print …" asks first and prints
+ * copies once `onReprint` has recorded each document.
  */
 export function SavedExchangeView({
     saved,
     till,
     job,
+    prints,
     onPrint,
+    onReprint,
     onNewReturn,
     onClose,
     formatDate,
@@ -64,16 +77,30 @@ export function SavedExchangeView({
     saved: SavedExchange;
     till: Till;
     job: ExchangePrint | null;
+    prints: ExchangePrints;
     onPrint: (
         documents: ExchangePrint['documents'],
         format: ExchangePrint['format'],
     ) => void;
+    /** Records and prints a reprint; without it, none is offered. */
+    onReprint?: (documents: ExchangePrint['documents']) => Promise<void>;
     onNewReturn: () => void;
     onClose: () => void;
     formatDate: (date: string) => string;
 }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const id = useId();
+    const again = useReprintAsk<ExchangePrint['documents']>(onReprint);
+    const printed = prints.note > 0 || prints.bill > 0;
+    const asked = again.asking;
+    const noteCount = tc(
+        'This credit note has printed :count time.|This credit note has printed :count times.',
+        prints.note,
+    );
+    const billCount = tc(
+        'This bill has printed :count time.|This bill has printed :count times.',
+        prints.bill,
+    );
     const { note, invoice } = saved;
     const format = job?.format ?? 'receipt';
     const documents = job?.documents ?? 'both';
@@ -125,32 +152,61 @@ export function SavedExchangeView({
                             )}
                         </p>
                     )}
+                    {!printed && (
+                        <p className="text-sm">
+                            {t(
+                                'Not printed: the counter wasn’t the window in front when the exchange was saved.',
+                            )}
+                        </p>
+                    )}
                 </div>
                 <div className="flex flex-wrap gap-2">
+                    {!printed ? (
+                        <button
+                            type="button"
+                            className={button}
+                            onClick={() => onPrint('both', 'receipt')}
+                        >
+                            {t('Print both')}
+                        </button>
+                    ) : (
+                        onReprint !== undefined && (
+                            <>
+                                <button
+                                    type="button"
+                                    className={button}
+                                    aria-expanded={asked === 'both'}
+                                    onClick={(event) =>
+                                        again.ask('both', event.currentTarget)
+                                    }
+                                >
+                                    {t('Print both again')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className={button}
+                                    aria-expanded={asked === 'bill'}
+                                    onClick={(event) =>
+                                        again.ask('bill', event.currentTarget)
+                                    }
+                                >
+                                    {t('Print the new bill')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className={button}
+                                    aria-expanded={asked === 'note'}
+                                    onClick={(event) =>
+                                        again.ask('note', event.currentTarget)
+                                    }
+                                >
+                                    {t('Print the credit note')}
+                                </button>
+                            </>
+                        )
+                    )}
                     <button
                         type="button"
-                        className={button}
-                        onClick={() => onPrint('both', 'receipt')}
-                    >
-                        {t('Print both again')}
-                    </button>
-                    <button
-                        type="button"
-                        className={button}
-                        onClick={() => onPrint('bill', 'receipt')}
-                    >
-                        {t('Print the new bill')}
-                    </button>
-                    <button
-                        type="button"
-                        className={button}
-                        onClick={() => onPrint('note', 'receipt')}
-                    >
-                        {t('Print the credit note')}
-                    </button>
-                    <button
-                        type="button"
-                        autoFocus={registered}
                         className={registered ? primary : button}
                         onClick={() => onPrint('both', 'A4')}
                     >
@@ -165,7 +221,7 @@ export function SavedExchangeView({
                     </button>
                     <button
                         type="button"
-                        autoFocus={!registered}
+                        autoFocus
                         className={registered ? button : primary}
                         onClick={onNewReturn}
                     >
@@ -175,6 +231,18 @@ export function SavedExchangeView({
                         {t('Back to billing')}
                     </button>
                 </div>
+                {asked !== null && (
+                    <ReprintConfirm
+                        counts={[
+                            ...(asked === 'bill' ? [] : [noteCount]),
+                            ...(asked === 'note' ? [] : [billCount]),
+                        ]}
+                        busy={again.recording}
+                        refusal={again.refusal}
+                        onConfirm={() => void again.confirm()}
+                        onCancel={again.close}
+                    />
+                )}
             </div>
             <div className="flex flex-wrap items-start gap-4 print:block">
                 <div
@@ -190,6 +258,7 @@ export function SavedExchangeView({
                         counterName={till.name}
                         paper={till.paper}
                         formatDate={formatDate}
+                        copy={job?.copies?.note}
                     />
                 </div>
                 <div
@@ -206,7 +275,10 @@ export function SavedExchangeView({
                         number={invoice.number}
                         payments={payments}
                         formatDate={formatDate}
-                        copy={originalFor(invoice.bill.document_kind)}
+                        copy={
+                            job?.copies?.bill ??
+                            originalFor(invoice.bill.document_kind)
+                        }
                     />
                 </div>
             </div>

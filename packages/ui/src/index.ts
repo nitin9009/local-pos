@@ -26,7 +26,22 @@ export type { TextReplacements, UiText } from './text';
 export { BillingScreen, KeyHelp } from './counter/billing-screen';
 export type { ExchangeMode } from './counter/billing-screen';
 export { SavedExchangeView } from './counter/exchange';
-export type { ExchangePrint, ExchangeTools } from './counter/exchange';
+export type {
+    ExchangePrint,
+    ExchangePrints,
+    ExchangeTools,
+} from './counter/exchange';
+export {
+    mayPrintNow,
+    ReprintConfirm,
+    reprintMark,
+    useReprintAsk,
+} from './counter/reprint';
+export type {
+    RecordReprint,
+    ReprintDocument,
+    ReprintRecorded,
+} from './counter/reprint';
 export { ReturnLimit, useRefundModes } from './counter/refund-modes';
 export type { RefundSource } from './counter/refund-modes';
 export {

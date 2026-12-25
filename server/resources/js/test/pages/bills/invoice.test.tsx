@@ -147,7 +147,7 @@ describe('InvoiceView', () => {
         expect(area?.textContent).toContain('Duplicate for transporter');
         // In the browser's own time zone: 10:15 am in India, 4:45 am in CI's UTC.
         expect(area?.textContent).toMatch(
-            /Reprint · printed 24 Dec 2026, \d{1,2}:\d{2} [ap]m/,
+            /DUPLICATE \/ REPRINT · printed 24 Dec 2026, \d{1,2}:\d{2} [ap]m/,
         );
         expect(area?.textContent).not.toContain('Original for recipient');
         expect(document.body.textContent).toMatch(
