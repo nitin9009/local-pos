@@ -204,6 +204,8 @@ final class TranslationKeys
         return [
             ...self::files($base.'/resources/js', ['ts', 'tsx'], self::NOT_INTERFACE),
             ...self::files(dirname($base).'/packages/ui/src', ['ts', 'tsx'], self::NOT_INTERFACE),
+            // The counter app's screens (ADR 0047) use the same lang/hi.json.
+            ...self::files(dirname($base).'/counter/src', ['ts', 'tsx'], self::NOT_INTERFACE),
         ];
     }
 

@@ -263,6 +263,22 @@ return [
             'counter' => true,
         ],
 
+        // How a counter tells a barcode scanner from typing (ADR 0046 §10,
+        // ADR 0047): a scan's keys come at most this far apart. C0 measured
+        // simulated scanners at 4 to 15 ms a key; a slow or Bluetooth
+        // scanner may need more. The bounds are SCAN_GAP_MS in
+        // packages/ui (ScanGapSettingTest keeps them equal).
+        'counter.scan_max_gap_ms' => [
+            'label' => 'Longest gap between a barcode scanner’s keys (milliseconds, 20 to 80)',
+            'group' => 'billing',
+            'type' => 'int',
+            'default' => 35,
+            'scopes' => ['tenant', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => ['min:20', 'max:80'],
+            'counter' => true,
+        ],
+
         'einvoice.threshold_paise' => [
             'label' => 'E-invoicing applies once yearly turnover exceeds (₹)',
             'group' => 'einvoice',

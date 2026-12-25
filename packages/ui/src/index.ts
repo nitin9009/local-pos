@@ -19,6 +19,8 @@ export {
     signedQuantity,
     signedThousandths,
 } from './quantity';
+export { choose, translate } from './i18n';
+export type { Replacements } from './i18n';
 export { englishText, tk, UiTextProvider, useUiText } from './text';
 export type { TextReplacements, UiText } from './text';
 export { BillingScreen, KeyHelp } from './counter/billing-screen';
@@ -63,6 +65,17 @@ export {
 } from './counter/bill';
 export type { BillKeeper, BillLine, KeptBill } from './counter/bill';
 export { COUNTER_KEYS, counterAction, splitQuantity } from './counter/keys';
+export {
+    DEFAULT_SCAN,
+    SCAN_GAP_MS,
+    ScanDetector,
+    scanGapMs,
+} from './counter/scan-detector';
+export type {
+    ScanDecision,
+    ScanKey,
+    ScanSettings,
+} from './counter/scan-detector';
 export {
     CreditNotePage,
     CreditNoteReceipt,

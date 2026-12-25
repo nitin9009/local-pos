@@ -4,6 +4,27 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (A1a, the counter app's shell)
+
+- **The counter app's skeleton** in `counter/` (ADR 0047): Tauri 2 and React on `packages/ui`, named "Local POS Counter" with the app ID `com.adaptiveenterprisesolutions.localpos.counter`. For now it opens one window that says the counter isn't set up yet, in English or Hindi.
+  - One app per Windows user: a second launch focuses the open window.
+  - Its data folder is per Windows user, under `%LOCALAPPDATA%`.
+  - Commands are named twice (in `build.rs` and in the capability), with `core:default` only and a strict CSP.
+- **Redacted logs.** JSON lines, kept for 14 days. Fields named for a PIN, key, token, phone number or GSTIN are written as `[redacted]`, and the same values are found by shape in any other text. A test fails if any of them reaches a line, by field, in free text, from the screens or from a panic.
+- **The scan gap is a counter setting.** Settings → "Longest gap between a barcode scanner’s keys (milliseconds, 20 to 80)": default 35 ms, set for the business, a branch or a counter, and sent to counters in every pull. The detector moved into `packages/ui`, and the shared translation helpers with it.
+- **Name search budgets per part** (provisional): query 20 ms, IPC and JSON 10 ms, render 15 ms, with timing marks.
+- **ADR 0047.** It covers:
+  - the process model, the data folder and the logs;
+  - the print service's design for A1b, with the reprint rules on `/counter` too;
+  - the unpushed-bills setting (default 24 hours), with a quiet 1-hour indicator;
+  - the offline key escrow, with its runbook and threat model: the host holds only the public key;
+  - WebView2 through the bundled online bootstrapper.
+- **CI for the counter**, only when it or what it embeds changes:
+  - Rust on Windows: rustfmt, Clippy with warnings as errors, and the tests;
+  - cargo-deny 0.22.3 on Linux: GPL, AGPL and LGPL refused, MPL-2.0 flagged;
+  - the screens' types, ESLint and Vitest in the frontend job, built with no network.
+- The phase plan: A1 in three PRs, the reference PC's minimum spec (needed before A3), and the new wording for the unpushed-bills warning.
+
 ### Added (C0, the Tauri spike)
 
 - **C0's result, on the dev PC** (`docs/c0/result.md`). The billing screen from `packages/ui` runs unchanged in WebView2. ESC/POS receipts for 58 and 80 mm pass through the Windows spooler as RAW, byte for byte. Scans are told from typing by timing. SQLCipher 4.21.0 with FTS5 finds a barcode in under 0.1 ms and a name in 1 to 10 ms among 50,000 items. The database key is wrapped by the TPM, with DPAPI as the fallback, unelevated. All figures are the dev PC's, not the reference PC's.

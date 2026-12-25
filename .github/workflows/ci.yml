@@ -7,7 +7,8 @@ name: CI
 # Minutes: GitHub rounds each job up to a whole minute, so checks share as few
 # jobs as possible, and the tiny ones run on the 1-CPU ubuntu-slim runner (a
 # third of the price). Changes only to docs/ and Markdown skip the tests;
-# "CI passed" is the one check that decides.
+# the counter app's Rust runs only when counter/ or what it builds from
+# changes (ADR 0047). "CI passed" is the one check that decides.
 
 on:
   pull_request:
@@ -41,6 +42,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      counter: ${{ steps.diff.outputs.counter }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,10 +56,18 @@ jobs:
         run: |
           if [ "$EVENT" != "pull_request" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
+            echo "counter=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           files="$(git diff --name-only "$BASE_SHA"...HEAD)"
           printf '%s\n' "$files"
+          # The counter app (ADR 0047): its own folder, the shared screens and
+          # translations it embeds, the npm lock, and this workflow.
+          if printf '%s\n' "$files" | grep -qE '^(counter/|packages/ui/|server/lang/hi\.json$|package-lock\.json$|\.github/workflows/ci\.yml$)'; then
+            echo "counter=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "counter=false" >> "$GITHUB_OUTPUT"
+          fi
           # Any other file, or none at all, runs everything.
           if printf '%s\n' "$files" | grep -qvE '^docs/|\.md$'; then
             echo "code=true" >> "$GITHUB_OUTPUT"
@@ -247,6 +257,11 @@ jobs:
         with:
           sha: ${{ github.sha }}
 
+      # The counter app's screens build with no network too (ADR 0047);
+      # its Rust is built on Windows in the counter job.
+      - name: Build the counter's screens (offline)
+        run: bash scripts/offline.sh npm run build --workspace @local-pos/counter
+
       - name: Type check
         run: npm run types:check
 
@@ -323,19 +338,113 @@ jobs:
             bash deploy/tests/health-test.sh
           '
 
+  # The counter app's Rust (ADR 0047 §9), on Windows as it ships. Windows
+  # minutes cost double, so it runs only when the counter or what it embeds
+  # changes, and the screens' own checks (types, ESLint, Vitest) stay in the
+  # frontend job.
+  counter:
+    name: Counter app (Rust on Windows)
+    needs: changes
+    if: needs.changes.outputs.counter == 'true'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: counter/src-tauri
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # tauri::generate_context! embeds the built screens (frontendDist).
+      - name: Build the counter's screens
+        working-directory: .
+        run: |
+          npm ci
+          npm run build --workspace @local-pos/counter
+
+      - name: Install the pinned Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Cache Cargo downloads and build output
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            counter/src-tauri/target
+          key: counter-rust-${{ runner.os }}-${{ hashFiles('counter/src-tauri/Cargo.lock', 'counter/src-tauri/rust-toolchain.toml') }}
+          restore-keys: counter-rust-${{ runner.os }}-
+
+      - name: Formatting (rustfmt)
+        run: cargo fmt --check
+
+      - name: Lints (Clippy; warnings fail)
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      # Includes the test that no PIN, key, token, phone number or GSTIN
+      # reaches a log line.
+      - name: Tests
+        run: cargo test --locked
+
+  # Licences and advisories for the counter's crates (ADR 0046 §9): GPL,
+  # AGPL and LGPL fail, MPL-2.0 is flagged. Linux is enough: cargo-deny reads
+  # the Windows build's crates from Cargo.lock without compiling them.
+  counter-deny:
+    name: Counter crates (licences and advisories)
+    needs: changes
+    if: needs.changes.outputs.counter == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: counter/src-tauri
+    env:
+      CARGO_DENY_VERSION: 0.22.3
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install the pinned Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      - name: Cache cargo-deny
+        id: deny-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-deny
+          key: cargo-deny-${{ env.CARGO_DENY_VERSION }}-${{ runner.os }}-${{ hashFiles('counter/src-tauri/rust-toolchain.toml') }}
+
+      - name: Install cargo-deny (pinned, --locked)
+        if: steps.deny-cache.outputs.cache-hit != 'true'
+        run: cargo install cargo-deny --locked --version "$CARGO_DENY_VERSION"
+
+      - name: Licences, advisories, bans and sources
+        run: cargo deny --color never check
+
+      - name: MPL-2.0 crates (allowed, flagged)
+        run: |
+          mpl="$(cargo deny --color never list -l license -f human | grep '^MPL' || true)"
+          if [ -n "$mpl" ]; then
+            echo "::warning title=MPL-2.0 crates (file-level copyleft, used unchanged)::$mpl"
+          fi
+
   # The one check that decides: every job passed, or was skipped because only
-  # docs/ and Markdown changed.
+  # docs/ and Markdown changed (or, for the counter jobs, nothing it builds).
   passed:
     name: CI passed
     if: always()
-    needs: [changes, backend, frontend]
+    needs: [changes, backend, frontend, counter, counter-deny]
     runs-on: ubuntu-slim
     timeout-minutes: 5
     steps:
       - name: Every job passed or was skipped
         env:
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || needs.changes.result != 'success' }}
-          RESULTS: changes=${{ needs.changes.result }} backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }}
+          RESULTS: changes=${{ needs.changes.result }} backend=${{ needs.backend.result }} frontend=${{ needs.frontend.result }} counter=${{ needs.counter.result }} counter-deny=${{ needs.counter-deny.result }}
         run: |
           echo "$RESULTS"
           if [ "$FAILED" = "true" ]; then

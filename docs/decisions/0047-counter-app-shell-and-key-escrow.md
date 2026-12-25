@@ -1,0 +1,179 @@
+# 0047. The counter app's shell, its logs, printing design and the offline key escrow (A1)
+
+- Status: Accepted (Nitin, 25 Dec 2026). The budgets in §8 are provisional until the reference PC (A3, A9)
+- Date: 2026-12-25
+- Deciders: Nitin (product owner)
+- Relates to: ADR 0046 (Tauri 2, and its decisions §6 to §12, which this ADR carries out); ADRs 0019 (interface text), 0022 (devices), 0023 (cashier PINs), 0025 (settings), 0035 (web counter), 0037 (one device per counter, handovers), 0038 and 0039 (sync), 0043 (reprints in the back office); `docs/plan/phase-2.md` A1 to A9; `docs/c0/crates.md`
+
+## Context
+
+C0 chose Tauri 2 (ADR 0046) and left A1 a list of decisions to carry out: the shop's default printer kept, deliberate and audited reprints, lost database keys covered twice, licence checks in CI, the scan gap setting and a budget per part of name search. A1 is split into three pull requests:
+
+- **A1a**: the app's skeleton, this ADR and CI;
+- **A1b**: the print service, and the reprint rules on the web counter too;
+- **A1c**: the per-user installer, the signed updater and the licence notices.
+
+A1 closes when the app installs and opens on the dev PC. The figures that depend on hardware (A3's lookups, A5's save and print) are measured on the reference PC, which must be in hand before A3 starts (phase plan, checklist).
+
+## Decision
+
+### 1. Name and identity
+
+- Display name: **Local POS Counter** (the window title, the product name and, from A1c, the installer and Start menu entry).
+- App ID: **`com.adaptiveenterprisesolutions.localpos.counter`**.
+- The same reverse-domain prefix names the data folder (§3) and every key the app creates: browser storage keys (`com.adaptiveenterprisesolutions.localpos.counter.locale`), and from A3 the TPM and DPAPI key names (`….db-key.v1`, `….device-signing.v1`).
+- No other name changes: the repository, the server, the back office and the Composer and npm package names stay as they are.
+
+### 2. Process model and commands
+
+- **One app per Windows user.** `tauri-plugin-single-instance` (2.5.5, approved 25 Dec 2026) is registered first: a second launch hands over to the open app, which restores and focuses its window, and exits. Its arguments are never logged.
+- One window (`main`). The Rust process holds everything with a secret or a side effect: from A1b printing, from A3 the database and keys, from A6 sync. The screens are `counter/src`, built from `packages/ui`.
+- **Commands are the only bridge, and each is named twice:** in `build.rs` (the app manifest) and in `capabilities/default.json`. A command left out of either can't be called.
+  - The capability grants `core:default` and the app's own commands only: no file system, shell, HTTP or opener plugin.
+  - A1a has two commands: `app_info` (the version, nothing about the PC) and `client_log` (§4).
+  - A command never returns a key, token or PIN to the screens, and checks what it is sent. No generic command ("run this SQL", "read this file") is ever added.
+- **CSP:** `default-src 'self'; script-src 'self'`, with no `unsafe-eval` or `unsafe-inline` for scripts; `connect-src` only Tauri's IPC; `object-src`, `base-uri` and `form-action` `'none'`. Styles allow `'unsafe-inline'`, as in C0; A4 checks whether the billing screen works without it. `freezePrototype` is on.
+- `unsafe_code` is denied for the crate. A1b's spooler calls and A3's CNG calls allow it in their own module only, where it is reviewed.
+
+### 3. Data folder
+
+- `%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter\`, Tauri's app-local data folder: per Windows user, never shared, with the user profile's permissions (that user, SYSTEM and Administrators).
+- In it: `logs\` (§4); WebView2's profile (`EBWebView\`, Tauri's default); from A3 the database. Nothing is written beside the exe or in Program Files: the installer is per user (A1c).
+- A counter is one Windows user's app. Another Windows user on the same PC gets their own folder and keys, and would be a different device needing its own sign-up (ADR 0022, ADR 0037).
+
+### 4. Logs
+
+- JSON lines in `logs\counter-YYYY-MM-DD.log` (UTC days, UTC times). The newest 14 files are kept; a day's file stops at 5 MB after one line saying so. No new crate: `counter/src-tauri/src/log.rs`.
+- **Redacted before writing, two ways:**
+  - **By name:** a field named for a secret or a person's details is written as `[redacted]` whatever it holds: PIN, key, token, secret, password, phone, mobile, GSTIN, nonce, signature, OTP, code, email, address and similar, in any spelling (`cashierPin`, `device_key`, `refreshToken`).
+  - **By shape, in all other text** (messages, field values, panic messages): GSTINs in either case; 10 or more digits in any spacing (phone numbers, "+91 98765 43210"); long key-like strings (hex, base64, a JWT's parts); and the value after a word such as "PIN", "token", "Bearer" or "OTP" when it holds a digit or follows `:` or `=`.
+  - UUIDs are kept: they identify bills and devices and aren't secrets. A short number with nothing to say what it is (a bare PIN) can't be told from a quantity, so a PIN is only ever passed in a field named for it, and fields named for it are always redacted.
+- The screens never write logs themselves. `counter/src/log.ts` sends each line to `client_log`, which redacts it like any other; ESLint refuses `console.*` in `counter/src`. Uncaught errors and rejections are sent as messages only.
+- A panic hook logs through the same redaction.
+- **The test:** `no_pin_key_token_phone_or_gstin_reaches_a_log_line` fails if a PIN, key, token, phone number or customer's GSTIN reaches a line, by field name, nested, in free text or in a message, through the screens' path and the panic hook (CI's counter job).
+- Logs are for finding faults, never records. They hold no bill lines, no customer and no amounts beyond what a fault needs.
+
+### 5. Printing (built in A1b)
+
+- **Rust builds the ESC/POS bytes** (C0's encoder, hardened: "Rs." for the rupee sign, long names wrapped, never cut) and writes them RAW to the spooler with `OpenPrinterW`, `StartDocPrinterW`, `WritePrinter` and `EndDocPrinter`. A4 and A5 copies still print from the web view through the Windows dialog.
+- **The shop's default printer is kept** (ADR 0046 §6):
+  - before each job, read the default (`GetDefaultPrinterW`); afterwards, put it back (`SetDefaultPrinterW`) if it moved, and check again about 2 seconds later, because Windows' "Let Windows manage my default printer" moves it after the job completes;
+  - the restore runs on every path out of the print function, including errors. Release builds abort on a panic, so a guard that waits for unwinding isn't enough: a marker file holds the saved default while a job runs, and the next start puts the default back if the marker is still there;
+  - no admin rights, and "Let Windows manage my default printer" is never changed. One line in the counter's printer settings says the app keeps the shop's default printer unchanged.
+- **No print without the window and a deliberate action** (ADR 0046 §7):
+  - Rust refuses a print unless the main window is visible, not minimised, focused and the foreground window;
+  - a reprint is two steps: a confirmation that shows how many times the bill has printed ("Printed 2 times. Print a duplicate?"), then its confirm button. Rust issues a one-use token when the confirmation opens and accepts it only after a short delay with the window still focused, so held or injected keys can't open and confirm it in one burst;
+  - after a save, the focus goes to the scan box or "New bill", never to "Print again".
+- **A reprint is marked and audited:** "DUPLICATE / REPRINT" with the time it printed, on the receipt; recorded on the counter with who, when, which bill and the count (A5), and pushed to the server as a `bill_reprinted` entry (A6). CA question 35 asks whether the marking is right.
+- **The web counter follows the same rules** (Nitin, 25 Dec 2026): focus after a save, the confirmation with the print count, and "DUPLICATE / REPRINT" with the time on `/counter`'s reprint. A1b carries a staging plan for it.
+- **Tests:** a fake printer that fails partway (the default is still restored), a real job aborted on the C0 test printer, and a key press sent to a minimised window (nothing prints).
+
+### 6. Bills waiting to be pushed (built in A6)
+
+- **A setting replaces the fixed 24-hour warning:** `sync.unpushed_warning_hours`, per counter (scopes tenant, branch and counter), default 24, range 2 to 72. Beyond it the counter warns, plainly and until the bills go.
+- **The 1-hour notice stays, as a fixed, quiet status indicator, not a warning:** once a bill has waited an hour, the status bar shows how many wait and since when. It needs no action.
+- New bills stop only when the lease runs out (ADR 0022), as before.
+
+### 7. Lost database keys: the offline key escrow
+
+A counter's database key (32 random bytes) is wrapped by the PC's TPM, or by DPAPI where there is no TPM (A3). If the PC dies before its bills are pushed, the database file can be copied off its disk, but the key can't. ADR 0046 §8 covers this twice: prompt pushing (§6), and a backup of each device's database key. Nitin decided its form on 25 Dec 2026:
+
+- **The escrow's private key is never on the host.** Nitin generates it offline and keeps it encrypted, with a backup.
+- **The host holds only the escrow public key.**
+- **A restore is a runbook step** (below), after an owner or Admin of the business approves it in the app.
+- **Recovered bills go through the quarantine**, accepted or rejected by an Admin, never posted on their own.
+
+How it works:
+
+1. **On the device (A3).** When the database is created, and again whenever the escrow key changes, the app encrypts its database key to the escrow public key: RSA-4096 with OAEP and SHA-256, through Windows CNG (no new crate). The OAEP label is `com.adaptiveenterprisesolutions.localpos.counter.db-key.v1:<device ID>`, so a blob can't be moved onto another device's record. It sends the blob, the key's ID and the label through the device API.
+2. **On the server (its own PR, before A3).** The blob is stored insert-only against the device, with the escrow key's ID. The server can't open it. A new escrow key's ID in a pull tells devices to wrap again.
+3. **When a counter's PC dies with bills unpushed:**
+   1. The shop asks in the back office. An owner or Admin of the business approves a recovery for that device, audited.
+   2. Nitin runs the restore runbook below. The export command refuses a device without an approved recovery, and writes the platform audit log.
+   3. The recovered bills are uploaded into the quarantine (`sync_held_entries`), where an Admin accepts or rejects each one, as ADR 0039 already provides. Numbers already recorded by a handover go to the number quarantine (ADR 0037).
+   4. The recovered key and the copied database are deleted once the bills are in.
+
+**Runbook (the full text goes into `docs/runbooks/counter-key-escrow.md` with the server's escrow PR).** It uses OpenSSL 3 (Git for Windows' `openssl` is enough) on a PC that is offline while the private key is in use.
+
+- **Generate (once, and at each rotation):**
+
+  ```sh
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 \
+    -aes-256-cbc -out escrow-v1.key.pem          # asks for a passphrase
+  openssl pkey -in escrow-v1.key.pem -pubout -out escrow-v1.pub.pem
+  openssl pkey -pubin -in escrow-v1.pub.pem -outform DER | openssl dgst -sha256
+  ```
+
+  The last line is the key's fingerprint. Record it with the date; the server shows it beside the public key.
+- **Store:** the encrypted private key on two encrypted USB drives kept in different places. The passphrase lives in a password manager, with a sealed paper copy kept apart from the drives. The private key never goes on the host, into GitHub (not even as a secret), into chat, email or a cloud drive. Only `escrow-v1.pub.pem` goes to the server.
+- **Back up and check:** twice a year, and after each rotation, decrypt a test blob from each drive (encrypt 32 random bytes to the public key with the same command the device uses, then decrypt), and record the date.
+- **Rotate:** when a drive or the passphrase may be exposed, when someone who knew it leaves, and otherwise every two years:
+  1. Generate `escrow-v2` as above and publish its public key.
+  2. Devices wrap again on their next pull.
+  3. When the server reports no device still on v1 (or only revoked ones), destroy every copy of v1.
+  If v1 may be compromised, also revoke and hand over any device that can't re-wrap.
+- **Restore** (only after the approval above):
+  1. On the host, export the device's blob as a file: a Super Admin artisan command that checks the approval, writes `device-<id>.blob` and its label, and audits it. The blob is ciphertext.
+  2. On the offline PC:
+
+     ```sh
+     openssl pkeyutl -decrypt -inkey escrow-v1.key.pem -in device-<id>.blob \
+       -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 \
+       -pkeyopt rsa_mgf1_md:sha256 -pkeyopt rsa_oaep_label:<label in hex> \
+       -out db-key.bin
+     ```
+
+  3. Open the copied database with the counter's recovery mode (A9's install and recovery runbook) and the key. It exports the bills that weren't pushed, with their printed numbers, as a file.
+  4. An Admin uploads that file in the back office; the bills wait in the quarantine for their decision.
+  5. Delete `db-key.bin`, the blob and the copied database. Record the restore in the runbook's log.
+- **WebView2 and the installer:** see §10.
+
+**Threat model.**
+
+| Threat | What it exposes | Why it is bounded |
+| --- | --- | --- |
+| A counter's database file is copied (a backup, a stolen disk) | Nothing: it is encrypted, and its key is wrapped by that PC's TPM or that Windows user's DPAPI | The key can't be exported from the TPM. DPAPI needs that user's Windows sign-in. |
+| The whole counter PC is stolen while signed in to Windows | That counter's database: bills, the customers it billed, cashier PIN hashes (never PINs) | The same as any POS PC. Revoking the device wipes it on its next start (ADR 0022); a Windows password and BitLocker are advised. Nearly all of it is already on the server. |
+| The host is breached (database and files) | The escrow blobs and the public key, plus everything the server already holds | The blobs can't be opened without the offline private key. A breach plus stolen database files still opens nothing: the only data on a counter that the server lacks is its unpushed bills, minutes to hours of them. |
+| The escrow private key is stolen (a drive and its passphrase) | Any counter database whose file the thief also gets, through its blob | It needs the key, its passphrase, the host's blobs and the database files together. Rotation (above) closes it, and what it would open is mostly what the server already holds. |
+| A restore nobody asked for | One counter's database | The export command needs an owner's or Admin's approval and writes the platform audit log; the recovered bills post only when an Admin accepts them. The operator who holds the key and host access is trusted, as host access already gives them the synced data. |
+| A blob is put on another device's record | Would decrypt to a key that opens nothing there | The OAEP label binds each blob to its device ID and key version. |
+| Both copies of the private key are lost | No restore is possible until a new key is in place | The counters keep working, and only unpushed bills on a dead PC are at risk, as without the escrow. Generate a new key; devices wrap again. |
+| A key, PIN or token reaches a log | Whatever leaked | §4's redaction and its test, on every line. |
+
+### 8. Name search budgets (provisional)
+
+ADR 0046 §12 asked where name search's 4 to 45 ms (C0, dev PC) go. The search is split into three parts, each with a budget:
+
+- **query**: the SQLCipher FTS5 lookup, timed in Rust and returned with the answer. 20 ms.
+- **IPC and JSON**: the rest of the round trip. 10 ms.
+- **render**: from the answer to the list painted. 15 ms.
+
+Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the budgets and a timer that puts marks on the Performance timeline and names the parts over budget. A3 wires it into the search and measures on the reference PC; the budgets are set there, and A9 confirms them.
+
+### 9. Scanning, Rust, CI and tools
+
+- **The scan gap is a counter setting:** `counter.scan_max_gap_ms` (ADR 0025), "Longest gap between a barcode scanner's keys (milliseconds, 20 to 80)", default 35, with tenant, branch and counter scopes, sent to counters in every pull. The detector lives in `packages/ui` (`ScanDetector`, `scanGapMs`) for the app and the web counter, and keeps any value it is sent within 20 to 80. `ScanGapSettingTest` keeps the setting and `SCAN_GAP_MS` equal.
+- **Rust 1.101.0 is pinned** in `counter/src-tauri/rust-toolchain.toml`, with rustfmt and clippy.
+- **CI** (only when `counter/`, `packages/ui`, `server/lang/hi.json`, the npm lock or the CI workflow changes):
+  - a Windows job: the screens built, `cargo fmt --check`, Clippy with warnings as errors, and `cargo test`;
+  - a Linux job: `cargo deny check` (cargo-deny 0.22.3, installed with `cargo install --locked` and cached). It refuses GPL, AGPL and LGPL, a known vulnerability, a yanked crate or an unknown source, and lists MPL-2.0 crates as a warning (`deny.toml`).
+  - The screens' types, ESLint and Vitest run in the existing frontend job, and they build there with no network.
+  - A later PR may add a daily advisory run beside `security-audit.yml`.
+- **Translations:** the counter's screens use the server's `lang/hi.json`, bundled at build time; TranslationsTest checks `counter/src` too.
+- **Tools still to be asked for when A1c reaches them:** `@tauri-apps/cli`, `tauri-plugin-updater`, the licence-notice tool, and Perl on the Windows runner (for OpenSSL in A3).
+
+### 10. The installer and WebView2 (built in A1c)
+
+- An NSIS installer, per user (no admin), with the signed updater reading static files on the host.
+- **WebView2: the installer bundles Microsoft's online bootstrapper** (Tauri's `embedBootstrapper`, about 2 MB). On a PC without the Evergreen runtime it downloads and installs it, which needs the internet once.
+- **A build with the offline installer** (`offlineInstaller`, about 130 MB larger) **can be made on request**, for a shop that installs with no internet.
+- The release workflow runs by hand or on a tag, to spare Windows minutes.
+
+## Consequences
+
+- A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, recovery approval, the export command and the runbook file) comes before A3.
+- Rust is in CI now, on a Windows runner that costs double, so it runs only when the counter or what it embeds changes.
+- The log errs towards redacting too much: a long ID-like number or a 10-digit figure is hidden too. A fault that needs one must put it in a field with a neutral name and a value that isn't key-shaped, or be found another way.
+- The escrow adds one more key to guard, which Nitin holds offline. Losing it costs nothing a shop has today; leaking it costs little beyond what the server already holds (§7).
+- The reference PC must be in hand before A3: its timings set §8's budgets and A5's save-and-print figure.
