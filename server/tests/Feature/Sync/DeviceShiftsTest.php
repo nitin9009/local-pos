@@ -703,6 +703,26 @@ it('holds a petty expense to an account it may not post to, and an Admin posts i
         ->and($report['moves'][0]['flags'])->toEqualCanonicalizing(['account_not_chosen', 'without_right']);
 });
 
+it('flags, never refuses, a device’s undo of a director’s cash in that leaves their account in debit', function () {
+    $director = dshIn($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', null);
+    });
+    $named = ['director_id' => $director->id];
+    $capital = dshMove($this, 'owner_capital', 100_000, $named);
+    $drawings = dshMove($this, 'owner_drawings', 50_000, $named);
+    $undo = dshMove($this, 'correction', 1, ['corrects_id' => $capital['move_id']]);
+
+    expect(dshResults(dshPush($this, [['shift_open', dshOpen($this)], ['cash_move', $capital], ['cash_move', $drawings], ['cash_move', $undo]])))->toBe(array_fill(0, 4, 'stored'));
+
+    $reversal = dshIn($this, fn () => Voucher::query()->where('kind', 'reversal')->sole());
+
+    expect(dshFlags($this, $reversal->id))->toBe(['director_loan_debit'])
+        ->and(dshIn($this, fn () => VoucherFlag::query()->where('voucher_id', $reversal->id)->value('amount_paise')))->toBe(50_000)
+        ->and($reversal->narration)->toBe('Undone at Counter 1: Director’s loan: cash in (Vikram Rao) recorded by mistake');
+});
+
 it('undoes a posted pay-out by reversing its voucher, and a held one by settling it, on the device’s correction', function () {
     $stationery = dshAccount($this, 'stationery');
     dshIn($this, fn () => app(SettingsService::class)->set($this->owner, 'shifts.petty_expense_accounts', $this->company, [$stationery]));

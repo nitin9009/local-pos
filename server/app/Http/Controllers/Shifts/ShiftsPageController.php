@@ -119,10 +119,10 @@ final class ShiftsPageController extends Controller
     /** Undoes a move of the open shift: the safe's by its holder, one that posted by whoever may record it. */
     public function undo(Request $request, #[CurrentUser] User $user, string $shift, string $move): JsonResponse
     {
-        $input = $request->validate(['id' => ['required', 'uuid']]);
+        $input = $request->validate(['id' => ['required', 'uuid'], 'acknowledge' => ['nullable', 'boolean']]);
         $found = $this->shift($shift);
 
-        return $this->answer($user, $found, fn () => $this->shifts->undo($user, $found, strtolower((string) $input['id']), strtolower($move)));
+        return $this->answer($user, $found, fn () => $this->shifts->undo($user, $found, strtolower((string) $input['id']), strtolower($move), (bool) ($input['acknowledge'] ?? false)));
     }
 
     /** Approves a close on the Shifts page, as counted or with the approver's own recount. */

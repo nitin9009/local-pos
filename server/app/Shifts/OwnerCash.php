@@ -9,6 +9,7 @@ use App\Models\Account;
 use App\Models\Company;
 use App\Models\CompanyDirector;
 use App\Models\ShiftCashMove;
+use App\Models\Voucher;
 use App\Models\VoucherFlag;
 use App\Models\VoucherLine;
 use App\Settings\Settings;
@@ -224,6 +225,37 @@ final readonly class OwnerCash
         return $director instanceof CompanyDirector
             ? (string) __('Undone at :counter: :what (:director) recorded by mistake', ['counter' => $counterName, 'what' => $what, 'director' => $director->name])
             : (string) __('Undone at :counter: :what recorded by mistake', ['counter' => $counterName, 'what' => $what]);
+    }
+
+    /**
+     * What undoing a pay-in warns about: reversing a director's cash in
+     * takes back what the company owes them, so while a cash out stands it
+     * can leave their account in debit (Companies Act, 2013 s.185), as a
+     * cash out would. Only that check: an undo is neither a loan taken nor
+     * one repaid in cash. Empty for anything else. Provisional until the
+     * CA confirms (ADR 0044 amendment of 25 Dec 2026). Three queries.
+     *
+     * @param  string  $day  the reversal's day in India
+     * @return array<string, array{paise: int, warning: string}> flag => its amount and warning
+     */
+    public function undoChecks(Company $company, Voucher $original, string $day): array
+    {
+        if ($original->kind !== 'cash_receipt') {
+            return [];
+        }
+
+        // The pay-in's credit is the director's own account, if it was a director's.
+        $credit = VoucherLine::query()->where('company_id', $company->id)->where('voucher_id', $original->id)->where('credit_paise', '>', 0)->first();
+        $director = $credit === null ? null : CompanyDirector::query()->where('company_id', $company->id)->where('account_id', $credit->account_id)->first();
+
+        if ($director === null) {
+            return [];
+        }
+
+        return array_intersect_key(
+            self::checksOn(ShiftCashReasons::OWNER_DRAWINGS, $credit->credit_paise, $day, $director->name, $this->owedTo($company, $director, $day)),
+            [VoucherFlag::DIRECTOR_LOAN_DEBIT => true],
+        );
     }
 
     /** What the reason is called for this company, in the reader's language. */

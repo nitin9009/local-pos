@@ -1261,6 +1261,18 @@ export function MoveList({
     // One UUID per correction asked for: a retry records it once.
     const correctionIds = useRef(new Map<string, string>());
     const [busy, setBusy] = useState(false);
+    // What undoing it warns about (a director's account left in debit), and its tick.
+    const [warning, setWarning] = useState<{
+        move: string;
+        text: string;
+    } | null>(null);
+    const [acknowledged, setAcknowledged] = useState(false);
+
+    const stopConfirming = () => {
+        setConfirming(null);
+        setWarning(null);
+        setAcknowledged(false);
+    };
 
     const correct = async (move: ShiftMove) => {
         const id = correctionIds.current.get(move.id) ?? uuid7();
@@ -1272,10 +1284,18 @@ export function MoveList({
             const answer =
                 move.voucher === null
                     ? await tools.moveCash({ id, corrects_id: move.id })
-                    : await tools.undo(shiftId, move.id, id);
+                    : await tools.undo(
+                          shiftId,
+                          move.id,
+                          id,
+                          warning?.move === move.id && acknowledged,
+                      );
+            const errors = apply(answer);
 
-            if (apply(answer) === null) {
-                setConfirming(null);
+            if (errors === null) {
+                stopConfirming();
+            } else if (errors.acknowledge !== undefined) {
+                setWarning({ move: move.id, text: errors.acknowledge });
             }
         } finally {
             setBusy(false);
@@ -1368,10 +1388,41 @@ export function MoveList({
                                                   'Reverse its voucher and record the opposite move?',
                                               )}
                                     </span>
+                                    {warning?.move === move.id && (
+                                        <span className="flex basis-full flex-col gap-1 rounded-md border border-border p-3">
+                                            <span
+                                                id={`${anchor(move.id)}-warning`}
+                                                role="status"
+                                                className="font-medium"
+                                            >
+                                                {warning.text}
+                                            </span>
+                                            <label className="flex items-center gap-2">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={acknowledged}
+                                                    aria-describedby={`${anchor(move.id)}-warning`}
+                                                    onChange={(event) =>
+                                                        setAcknowledged(
+                                                            event.target
+                                                                .checked,
+                                                        )
+                                                    }
+                                                />
+                                                {t(
+                                                    'I understand: undo it anyway',
+                                                )}
+                                            </label>
+                                        </span>
+                                    )}
                                     <button
                                         type="button"
                                         className={button}
-                                        disabled={busy}
+                                        disabled={
+                                            busy ||
+                                            (warning?.move === move.id &&
+                                                !acknowledged)
+                                        }
                                         onClick={() => void correct(move)}
                                     >
                                         {t('Yes, undo it')}
@@ -1379,7 +1430,7 @@ export function MoveList({
                                     <button
                                         type="button"
                                         className={button}
-                                        onClick={() => setConfirming(null)}
+                                        onClick={stopConfirming}
                                     >
                                         {t('No')}
                                     </button>
@@ -1388,7 +1439,10 @@ export function MoveList({
                                 <button
                                     type="button"
                                     className={button}
-                                    onClick={() => setConfirming(move.id)}
+                                    onClick={() => {
+                                        stopConfirming();
+                                        setConfirming(move.id);
+                                    }}
                                 >
                                     {t('Undo')}
                                 </button>

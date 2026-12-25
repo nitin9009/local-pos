@@ -548,3 +548,22 @@ The web sends each director's balance as of today (`loan_balances_paise`, by dir
 - **One rule, three places.** `OwnerCash::checksOn()` works out the warnings from a balance already known. The web counter and the Shifts page (through `ShiftState`), a device's push (`DeviceShiftEntries`) and an Admin's decision (`HeldPayOuts`, with the decide form's warnings per director in `DevicesController`) all use it. The balances are read by `Ledgers::accountBalances()` in one query. `OwnerCash::sharedNote()` adds D6's line. The X and Z reports' debit label becomes "Director's loan account left in debit".
 - **The test device** names a director by name (`"director"`) or ID (`"director_id"`). `shift-directors` takes `--var director=<name>` and ends with a move naming no director, which is held as `director_not_named`.
 - **Staging data.** QA Cutoff Co's shared account still holds what S7b-3b posted (₹1,600 Dr). It shows D6's notice until a journal splits it.
+
+## Amendment, 25 Dec 2026: undoing a director's cash in (#155's staging test)
+
+Provisional until the CA confirms (CA pack question 28).
+
+**Context.** An undo reverses a pay-out or pay-in at its shift. Undoing a director's cash in takes back what the company owes them. While a cash out stands, that can leave the director's account in debit, which is the same position D4 warns about for a cash out. Before this amendment the undo gave no warning and set no flag.
+
+**Decision.**
+
+- **The check.** `OwnerCash::undoChecks()` applies to a pay-in whose credit is a director's own loan account. It runs D4's debit check on that director's balance as on the reversal's day (`PostingService::shiftUndoDay()`), counting the pay-in's amount as going out. It applies only that check: an undo is neither a loan taken nor one repaid in cash. Undoing a cash out only adds to what is owed, so it never warns.
+- **On the web** (the counter and the Shifts page), the undo confirmation shows the warning, with D6's note while the shared account isn't nil. The undo needs the second tick ("I understand: undo it anyway"). The reversal is flagged `director_loan_debit`, with the debit, and the correction's audit entry records `owner_cash_warnings` and `owner_cash_acknowledged`.
+- **From a counter app**, a correction is never refused; its reversal is flagged the same way.
+- Proprietors' and partners' own cash gets no such check (C4).
+
+**Consequences.**
+
+- `PostingService::reverseShiftCashMove()` takes flags and writes them with a new reversal only, as `postShiftCashMove()` does.
+- `POST /shifts/{shift}/moves/{move}/undo` accepts `acknowledge`.
+- The X and Z reports list each correction directly under the move it undoes.

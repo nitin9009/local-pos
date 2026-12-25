@@ -225,6 +225,20 @@ function ShiftReportBody({
             .filter((move) => (move.corrects_id ?? null) !== null)
             .map((move) => [move.corrects_id as string, move]),
     );
+    // Each correction directly under the move it undoes; one whose move
+    // isn't listed stays where it was.
+    const inOrder = report.moves.flatMap((move) => {
+        if (
+            (move.corrects_id ?? null) !== null &&
+            byId.has(move.corrects_id as string)
+        ) {
+            return [];
+        }
+
+        const correction = correctionOf.get(move.id);
+
+        return correction === undefined ? [move] : [move, correction];
+    });
 
     const standing = report.move_totals.filter(
         (total) =>
@@ -496,7 +510,7 @@ function ShiftReportBody({
             {report.moves.length > 0 && (
                 <Section title={t('Cash moves')}>
                     <ul className="space-y-1">
-                        {report.moves.map((move) => {
+                        {inOrder.map((move) => {
                             const correction = correctionOf.get(move.id);
                             const original =
                                 (move.corrects_id ?? null) === null

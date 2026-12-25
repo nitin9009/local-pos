@@ -1319,6 +1319,7 @@
     "I know: add these balances to the opening balances already there": "मुझे पता है: ये बैलेंस पहले से मौजूद ओपनिंग बैलेंस में जोड़ें",
     "I know: add this stock to the opening stock already there": "मुझे पता है: यह स्टॉक पहले से मौजूद ओपनिंग स्टॉक में जोड़ें",
     "I understand: record it anyway": "मैं समझता हूँ: फिर भी दर्ज करें",
+    "I understand: undo it anyway": "मैं समझता हूँ: फिर भी पलटें",
     "IGST": "IGST",
     "IGST (₹)": "IGST (₹)",
     "IGST :rate%": "IGST :rate%",

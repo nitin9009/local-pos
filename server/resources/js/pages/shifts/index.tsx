@@ -398,12 +398,10 @@ function OpenShiftCard({
                                 }),
                                 { id: request.id },
                             ),
-                        undo: (shiftId, moveId, id) =>
+                        undo: (shiftId, moveId, id, acknowledge) =>
                             send(
                                 undoRoute.url({ shift: shiftId, move: moveId }),
-                                {
-                                    id,
-                                },
+                                { id, acknowledge: acknowledge === true },
                             ),
                     }}
                     formatDateTime={formatWhen}

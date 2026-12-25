@@ -561,8 +561,16 @@ export type ShiftTools = {
     ) => Promise<ShiftAnswer>;
     /** A pay-out or pay-in that posts, on the open shift. */
     pay: (shiftId: string, request: ShiftPayRequest) => Promise<ShiftAnswer>;
-    /** Undoes a move: `id` names the opposite move. */
-    undo: (shiftId: string, moveId: string, id: string) => Promise<ShiftAnswer>;
+    /**
+     * Undoes a move: `id` names the opposite move. `acknowledge` is the
+     * tick under a warning the undo gave (a director's account in debit).
+     */
+    undo: (
+        shiftId: string,
+        moveId: string,
+        id: string,
+        acknowledge?: boolean,
+    ) => Promise<ShiftAnswer>;
     /** The X report of an open shift, or the Z report of a closed one. */
     report: (shiftId: string) => Promise<ShiftReportData>;
     /** The counter's shift as it is now. */

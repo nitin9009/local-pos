@@ -584,6 +584,50 @@ it('words an undo’s reason by the move’s own label: a director’s cash name
         ->toBe('Undone at Web counter 1: Director’s loan: cash out (Vikram Rao) recorded by mistake');
 });
 
+it('warns before undoing a director’s cash in that leaves their account in debit, and flags the reversal', function () {
+    $director = rpRun($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', null);
+    });
+    $shift = rpOpen($this, $this->owner);
+    $capital = [...rpPay('owner_capital', 100_000, 'Change'), 'director_id' => $director->id];
+    // Owed ₹1,000, then ₹500 after the cash out: no warning for either.
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), $capital)->assertOk();
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), [...rpPay('owner_drawings', 50_000, 'For home'), 'director_id' => $director->id])->assertOk();
+
+    // Taking back the ₹1,000 while the ₹500 out stands leaves him ₹500 in debit.
+    $undo = ['id' => (string) Str::uuid7()];
+    $this->actingAs($this->owner)->postJson(route('shifts.undo', ['shift' => $shift, 'move' => $capital['id']]), $undo)
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.acknowledge', fn (string $warning): bool => str_starts_with($warning, 'This leaves Vikram Rao’s loan account in debit by ₹500: the company would be lending to a director.'));
+    expect(rpRun($this, fn () => Voucher::query()->where('kind', 'reversal')->count()))->toBe(0);
+
+    $this->actingAs($this->owner)->postJson(route('shifts.undo', ['shift' => $shift, 'move' => $capital['id']]), [...$undo, 'acknowledge' => true])->assertOk();
+
+    rpRun($this, function () use ($undo) {
+        $reversal = Voucher::query()->where('kind', 'reversal')->sole();
+
+        expect(VoucherFlag::query()->where('voucher_id', $reversal->id)->get(['flag', 'amount_paise'])->toArray())->toBe([['flag' => 'director_loan_debit', 'amount_paise' => 50_000]])
+            ->and(DB::table('audit_log')->where('action', 'shift.cash_moved')->get()->map(fn (object $row): array => json_decode((string) $row->new_values, true))->firstWhere('move_id', $undo['id']))
+            ->toMatchArray(['owner_cash_warnings' => ['director_loan_debit'], 'owner_cash_acknowledged' => true]);
+    });
+});
+
+it('undoes a director’s cash out without a warning: it only adds to what is owed', function () {
+    $director = rpRun($this, function () {
+        app(SettingsService::class)->set($this->owner, 'business.constitution', $this->company, 'private_company');
+
+        return app(CompanyDirectors::class)->add($this->owner, $this->company, 'Vikram Rao', null);
+    });
+    $shift = rpOpen($this, $this->owner);
+    $drawings = [...rpPay('owner_drawings', 50_000, 'For home', acknowledge: true), 'director_id' => $director->id];
+    $this->actingAs($this->owner)->postJson(route('shifts.pay', ['shift' => $shift]), $drawings)->assertOk();
+    $this->actingAs($this->owner)->postJson(route('shifts.undo', ['shift' => $shift, 'move' => $drawings['id']]), ['id' => (string) Str::uuid7()])->assertOk();
+
+    expect(rpRun($this, fn () => VoucherFlag::query()->join('vouchers', 'vouchers.id', '=', 'voucher_flags.voucher_id')->where('vouchers.kind', 'reversal')->count()))->toBe(0);
+});
+
 it('shows the X report to approvers while counting is blind, and to the holder too once it isn’t', function () {
     $shift = rpOpen($this, $this->cashier);
 

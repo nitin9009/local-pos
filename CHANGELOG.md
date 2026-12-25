@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (from #155's staging test)
+
+- **Undoing a director's cash in can leave their account in debit.** If a cash out still stands, the undo now gives the s.185 debit warning in its confirmation. On the web it needs the tick "I understand: undo it anyway". The reversal is flagged `director_loan_debit` with the debit. A counter app's undo is flagged and never refused. This is provisional until the CA confirms (ADR 0044 amendment of 25 Dec 2026, CA pack question 28).
+- **X and Z reports:** each correction is listed directly under the move it undoes.
+- **Phase plan:** #122 (DPDP erasure) is scheduled for Phase 3/4, to finish by 31 Mar 2027. #102 was already done in #116.
+
 ### Fixed (from #154's staging test)
 
 - **The Shifts page now marks undone moves** as the web counter does. It had its own copy of the moves list, which ignored the undo data. Both now use the shared `MoveList`: struck through, "Undone · RV/…", and links between the move and its correction.

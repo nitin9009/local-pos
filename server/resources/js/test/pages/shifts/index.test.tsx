@@ -385,6 +385,148 @@ describe('ShiftsPage', () => {
         );
         expect(await violations()).toEqual([]);
     });
+    it('shows what an undo warns about in its confirmation, and sends the tick with the same move', async () => {
+        const warning =
+            'This leaves Vikram Rao’s loan account in debit by ₹500: the company would be lending to a director.';
+        vi.mocked(jsonCall)
+            .mockResolvedValueOnce({
+                status: 422,
+                data: { errors: { acknowledge: [warning] } },
+            } as never)
+            .mockResolvedValueOnce({
+                status: 200,
+                data: { shift: null, errors: null },
+            } as never);
+        const [first] = branch.open[0]?.moves ?? [];
+        render(
+            <ShiftsPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                branch={{
+                    ...branch,
+                    open: [
+                        {
+                            ...(branch.open[0] as (typeof branch.open)[0]),
+                            moves: [
+                                {
+                                    ...(first as NonNullable<typeof first>),
+                                    id: 'm-3',
+                                    direction: 'in',
+                                    reason: 'owner_capital',
+                                    amount_paise: 100_000,
+                                    voucher: 'CR/26-27/00006',
+                                },
+                            ],
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Yes, undo it' }));
+        await settle();
+
+        const list = screen.getByRole('list', {
+            name: 'Cash moves in this shift',
+        });
+        expect(within(list).getByRole('status').textContent).toBe(warning);
+        const yes = screen.getByRole('button', { name: 'Yes, undo it' });
+        expect((yes as HTMLButtonElement).disabled).toBe(true);
+        expect(await violations()).toEqual([]);
+
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'I understand: undo it anyway',
+            }),
+        );
+        fireEvent.click(yes);
+        await settle();
+
+        const [refused, accepted] = vi.mocked(jsonCall).mock.calls;
+        expect(refused?.[1]).toMatchObject({
+            body: { acknowledge: false },
+        });
+        // The same correction, now ticked: a retry records it once.
+        expect(accepted?.[1]).toMatchObject({
+            body: {
+                id: (refused?.[1] as { body: { id: string } }).body.id,
+                acknowledge: true,
+            },
+        });
+        expect(accepted?.[0]).toContain('/shifts/s-2/moves/m-3/undo');
+    });
+
+    it('lists each correction in the report directly under the move it undoes', async () => {
+        const move = {
+            note: null,
+            account: null,
+            by: 'Asha Owner',
+            day: '2026-12-23',
+            flags: [],
+        };
+        vi.mocked(jsonCall).mockResolvedValue({
+            status: 200,
+            data: {
+                report: {
+                    ...zReport,
+                    moves: [
+                        {
+                            ...move,
+                            id: 'm-1',
+                            reason: 'owner_capital',
+                            direction: 'in',
+                            amount_paise: 100_000,
+                            voucher: 'CR/26-27/00006',
+                            at: '2026-12-23T12:00:00+05:30',
+                            corrects_id: null,
+                        },
+                        {
+                            ...move,
+                            id: 'm-2',
+                            reason: 'owner_drawings',
+                            direction: 'out',
+                            amount_paise: 50_000,
+                            voucher: 'CP/26-27/00008',
+                            at: '2026-12-23T12:02:00+05:30',
+                            corrects_id: null,
+                        },
+                        {
+                            ...move,
+                            id: 'm-3',
+                            reason: 'correction',
+                            direction: 'out',
+                            amount_paise: 100_000,
+                            voucher: 'RV/26-27/00005',
+                            at: '2026-12-23T12:05:00+05:30',
+                            corrects_id: 'm-1',
+                        },
+                    ],
+                    by_directors: true,
+                },
+            },
+        } as never);
+        render(
+            <ShiftsPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                branch={branch}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: /^Z report of Web counter 1/ }),
+        );
+        await settle();
+
+        const report = screen.getByRole('article', { name: 'Z report' });
+        const text = report.textContent ?? '';
+        const cashIn = text.indexOf('CR/26-27/00006');
+        const correction = text.indexOf('Undoes Director’s loan: cash in');
+        const cashOut = text.indexOf('CP/26-27/00008');
+        expect(cashIn).toBeGreaterThan(-1);
+        expect(correction).toBeGreaterThan(cashIn);
+        expect(cashOut).toBeGreaterThan(correction);
+    });
+
     it('records a pay-out on a shift someone else holds, then reloads the branch', async () => {
         vi.mocked(jsonCall).mockResolvedValue({
             status: 200,
