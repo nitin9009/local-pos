@@ -2933,6 +2933,7 @@
     "Undo a pay-out or pay-in with Undo beside it.": "दिया या जमा किया कैश उसके पास वाले पलटें बटन से पलटें।",
     "Undoes :what ₹:amount of :when": ":when का :what ₹:amount पलटता है",
     "Undone": "पलटा गया",
+    "Undone at :counter: :what (:director) recorded by mistake": ":counter पर पलटा: :what (:director) ग़लती से दर्ज हुआ था",
     "Undone at :counter: :what recorded by mistake": ":counter पर पलटा: :what ग़लती से दर्ज हुआ था",
     "Undone · :voucher": "पलटा गया · :voucher",
     "Unit": "यूनिट",

@@ -418,10 +418,11 @@ final readonly class DeviceShiftEntries
         /** @var Voucher $original */
         $original = Voucher::query()->findOrFail($voucherId);
 
-        return $this->posting->reverseShiftCashMove($original, (string) __('Undone at :counter: :what recorded by mistake', [
-            'counter' => $counter->name,
-            'what' => OwnerCash::label($corrected->reason, $this->ownerCash->byDirectors($counter->branch->company ?? throw new \LogicException('A branch belongs to a company.'))),
-        ]), $device);
+        return $this->posting->reverseShiftCashMove($original, $this->ownerCash->undoReason(
+            $counter->branch->company ?? throw new \LogicException('A branch belongs to a company.'),
+            $counter->name,
+            $corrected,
+        ), $device);
     }
 
     private function ownerAccountArchived(Company $company, string $reason): bool

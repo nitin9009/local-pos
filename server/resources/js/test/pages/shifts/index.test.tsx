@@ -136,6 +136,56 @@ async function settle() {
     }
 }
 
+const zReport = {
+    final: true,
+    company: { name: 'Gwalior Stores', gstin: null },
+    branch: 'Lashkar',
+    counter: 'Web counter 1',
+    paper: 'a4',
+    business_date: '2026-12-23',
+    opened_at: '2026-12-23T10:00:00+05:30',
+    opened_by: 'Ravi Cashier',
+    closed_at: '2026-12-23T16:00:00+05:30',
+    closed_by: 'Ravi Cashier',
+    printed_at: '2026-12-23T18:00:00+05:30',
+    float_paise: 200_000,
+    handovers: [],
+    bills: { count: 0, total_paise: 0, discount_paise: 0 },
+    credit_notes: { count: 0, total_paise: 0 },
+    exchanges: { count: 0, paid_paise: 0, refunded_paise: 0 },
+    cleared: {
+        count: 0,
+        total_paise: 0,
+        lines: 0,
+        most_lines: 0,
+    },
+    modes: [{ mode: 'cash', taken_paise: 0, refunded_paise: 0 }],
+    moves: [],
+    move_totals: [],
+    expected,
+    count: {
+        cash_paise: 228_900,
+        upi_paise: null,
+        card_paise: null,
+        difference_paise: -1_000,
+        blind: true,
+    },
+    close: {
+        needs_approval: true,
+        tolerance_paise: 0,
+        voucher: null,
+        counted_paise: 228_900,
+    },
+    approval: {
+        by: 'Asha Owner',
+        at: '2026-12-23T17:00:00+05:30',
+        self_approved: true,
+        recounted: false,
+        voucher: 'CD/26-27/00001',
+    },
+    after_close: [],
+};
+
 describe('ShiftsPage', () => {
     it('shows the open shifts, the closes waiting and the closed shifts, with no accessibility violations', async () => {
         render(
@@ -170,57 +220,7 @@ describe('ShiftsPage', () => {
         vi.mocked(jsonCall).mockResolvedValue({
             status: 200,
             data: {
-                report: {
-                    final: true,
-                    company: { name: 'Gwalior Stores', gstin: null },
-                    branch: 'Lashkar',
-                    counter: 'Web counter 1',
-                    paper: 'a4',
-                    business_date: '2026-12-23',
-                    opened_at: '2026-12-23T10:00:00+05:30',
-                    opened_by: 'Ravi Cashier',
-                    closed_at: '2026-12-23T16:00:00+05:30',
-                    closed_by: 'Ravi Cashier',
-                    printed_at: '2026-12-23T18:00:00+05:30',
-                    float_paise: 200_000,
-                    handovers: [],
-                    bills: { count: 0, total_paise: 0, discount_paise: 0 },
-                    credit_notes: { count: 0, total_paise: 0 },
-                    exchanges: { count: 0, paid_paise: 0, refunded_paise: 0 },
-                    cleared: {
-                        count: 0,
-                        total_paise: 0,
-                        lines: 0,
-                        most_lines: 0,
-                    },
-                    modes: [
-                        { mode: 'cash', taken_paise: 0, refunded_paise: 0 },
-                    ],
-                    moves: [],
-                    move_totals: [],
-                    expected,
-                    count: {
-                        cash_paise: 228_900,
-                        upi_paise: null,
-                        card_paise: null,
-                        difference_paise: -1_000,
-                        blind: true,
-                    },
-                    close: {
-                        needs_approval: true,
-                        tolerance_paise: 0,
-                        voucher: null,
-                        counted_paise: 228_900,
-                    },
-                    approval: {
-                        by: 'Asha Owner',
-                        at: '2026-12-23T17:00:00+05:30',
-                        self_approved: true,
-                        recounted: false,
-                        voucher: 'CD/26-27/00001',
-                    },
-                    after_close: [],
-                },
+                report: zReport,
             },
         } as never);
         render(
@@ -250,6 +250,141 @@ describe('ShiftsPage', () => {
         expect(screen.getByRole('heading', { name: 'Shifts' })).toBeTruthy();
     });
 
+    it('marks an undone move and its correction, as the counter does, and undoes through the shift', async () => {
+        vi.mocked(jsonCall).mockResolvedValue({
+            status: 200,
+            data: { shift: null, errors: null },
+        } as never);
+        const [first] = branch.open[0]?.moves ?? [];
+        render(
+            <ShiftsPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                branch={{
+                    ...branch,
+                    open: [
+                        {
+                            ...(branch.open[0] as (typeof branch.open)[0]),
+                            moves: [
+                                {
+                                    ...(first as NonNullable<typeof first>),
+                                    correctable: false,
+                                    undone_by: {
+                                        id: 'm-2',
+                                        voucher: 'RV/26-27/00004',
+                                    },
+                                },
+                                {
+                                    id: 'm-2',
+                                    direction: 'in',
+                                    reason: 'correction',
+                                    amount_paise: 10_000,
+                                    note: null,
+                                    account: null,
+                                    voucher: 'RV/26-27/00004',
+                                    moved_at: '2026-12-23T17:05:00+05:30',
+                                    recorded_by: null,
+                                    correctable: false,
+                                    corrects_id: 'm-1',
+                                    undone_by: null,
+                                },
+                                {
+                                    ...(first as NonNullable<typeof first>),
+                                    id: 'm-3',
+                                    voucher: 'CP/26-27/00002',
+                                },
+                            ],
+                        },
+                    ],
+                }}
+            />,
+        );
+
+        const list = screen.getByRole('list', {
+            name: 'Cash moves in this shift',
+        });
+        const [undone, correction] = within(list).getAllByRole('listitem');
+        expect(
+            within(undone as HTMLElement)
+                .getByRole('link', { name: 'Undone · RV/26-27/00004' })
+                .getAttribute('href'),
+        ).toBe(`#${(correction as HTMLElement).id}`);
+        expect(
+            within(correction as HTMLElement)
+                .getByRole('link', { name: /^Undoes Petty expense ₹100 of / })
+                .getAttribute('href'),
+        ).toBe(`#${(undone as HTMLElement).id}`);
+        expect(
+            within(list).getAllByRole('button', { name: 'Undo' }),
+        ).toHaveLength(1);
+        expect(await violations()).toEqual([]);
+
+        fireEvent.click(within(list).getByRole('button', { name: 'Undo' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Yes, undo it' }));
+        await settle();
+        expect(vi.mocked(jsonCall).mock.calls[0]?.[0]).toContain(
+            '/shifts/s-2/moves/m-3/undo',
+        );
+    });
+
+    it('pairs an undone move with its correction in the report', async () => {
+        vi.mocked(jsonCall).mockResolvedValue({
+            status: 200,
+            data: {
+                report: {
+                    ...zReport,
+                    moves: [
+                        {
+                            id: 'm-1',
+                            reason: 'owner_capital',
+                            direction: 'in',
+                            amount_paise: 100_000,
+                            note: 'Staging undo test',
+                            account: null,
+                            voucher: 'CR/26-27/00005',
+                            by: 'Asha Owner',
+                            at: '2026-12-23T12:00:00+05:30',
+                            day: '2026-12-23',
+                            corrects_id: null,
+                            flags: [],
+                        },
+                        {
+                            id: 'm-2',
+                            reason: 'correction',
+                            direction: 'out',
+                            amount_paise: 100_000,
+                            note: null,
+                            account: null,
+                            voucher: 'RV/26-27/00004',
+                            by: 'Asha Owner',
+                            at: '2026-12-23T12:05:00+05:30',
+                            day: '2026-12-23',
+                            corrects_id: 'm-1',
+                            flags: [],
+                        },
+                    ],
+                    by_directors: true,
+                },
+            },
+        } as never);
+        render(
+            <ShiftsPage
+                branches={[{ id: 'b-1', name: 'Lashkar' }]}
+                branch={branch}
+            />,
+        );
+
+        fireEvent.click(
+            screen.getByRole('button', { name: /^Z report of Web counter 1/ }),
+        );
+        await settle();
+
+        const report = screen.getByRole('article', { name: 'Z report' });
+        expect(report.textContent).toContain('Undone · RV/26-27/00004');
+        expect(report.textContent).toMatch(
+            /Undoes Director’s loan: cash in ₹1,000 of /,
+        );
+        expect(await violations()).toEqual([]);
+    });
     it('records a pay-out on a shift someone else holds, then reloads the branch', async () => {
         vi.mocked(jsonCall).mockResolvedValue({
             status: 200,

@@ -4,7 +4,7 @@ import {
     CASH_EXPENSE_WARNING_PAISE,
     LOAN_CASH_LIMIT_PAISE,
     EmptyState,
-    moveReasonLabel,
+    MoveList,
     PayForm,
     ShiftReportView,
     UiTextProvider,
@@ -15,9 +15,8 @@ import type {
     ShiftAnswer,
     ShiftReportData,
 } from '@local-pos/ui';
-import { uuid7 } from '@local-pos/ui';
 import { Clock } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import BranchPicker from '@/components/branch-picker';
 import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
@@ -329,29 +328,6 @@ function OpenShiftCard({
 }) {
     const { t } = useTrans();
     const [paying, setPaying] = useState(false);
-    const [confirming, setConfirming] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    // One UUID per undo asked for: a retry records it once.
-    const undoIds = useRef(new Map<string, string>());
-
-    const undo = async (moveId: string) => {
-        const id = undoIds.current.get(moveId) ?? uuid7();
-        undoIds.current.set(moveId, id);
-        setBusy(true);
-
-        try {
-            const answer = await send(
-                undoRoute.url({ shift: shift.id, move: moveId }),
-                { id },
-            );
-
-            if (apply(answer) === null) {
-                setConfirming(null);
-            }
-        } finally {
-            setBusy(false);
-        }
-    };
 
     return (
         <li className="flex flex-col gap-3 rounded-xl border p-4">
@@ -409,69 +385,31 @@ function OpenShiftCard({
                 />
             )}
             {shift.moves.length > 0 && (
-                <ul
-                    aria-label={t('Cash moves in this shift')}
-                    className="flex flex-col gap-1 text-sm"
-                >
-                    {shift.moves.map((move) => (
-                        <li
-                            key={move.id}
-                            className="flex flex-wrap items-center gap-2"
-                        >
-                            <span>
-                                {t(':what ₹:amount, :when', {
-                                    what:
-                                        moveReasonLabel(
-                                            move.reason,
-                                            move.direction,
-                                            t,
-                                            byDirectors,
-                                        ) +
-                                        (move.account === null
-                                            ? ''
-                                            : `: ${move.account}`),
-                                    amount: formatRupees(move.amount_paise),
-                                    when: formatWhen(move.moved_at),
-                                })}
-                                {move.note !== null && ` · ${move.note}`}
-                                {move.voucher !== null && ` · ${move.voucher}`}
-                            </span>
-                            {move.correctable &&
-                                (confirming === move.id ? (
-                                    <span className="flex flex-wrap items-center gap-2">
-                                        <span>
-                                            {t(
-                                                'Reverse its voucher and record the opposite move?',
-                                            )}
-                                        </span>
-                                        <Button
-                                            size="sm"
-                                            variant="secondary"
-                                            disabled={busy}
-                                            onClick={() => void undo(move.id)}
-                                        >
-                                            {t('Yes, undo it')}
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="ghost"
-                                            onClick={() => setConfirming(null)}
-                                        >
-                                            {t('No')}
-                                        </Button>
-                                    </span>
-                                ) : (
-                                    <Button
-                                        size="sm"
-                                        variant="secondary"
-                                        onClick={() => setConfirming(move.id)}
-                                    >
-                                        {t('Undo')}
-                                    </Button>
-                                ))}
-                        </li>
-                    ))}
-                </ul>
+                <MoveList
+                    shiftId={shift.id}
+                    moves={shift.moves}
+                    tools={{
+                        // Here every undo goes through the shift's undo: the safe's moves too.
+                        moveCash: (request) =>
+                            send(
+                                undoRoute.url({
+                                    shift: shift.id,
+                                    move: request.corrects_id ?? '',
+                                }),
+                                { id: request.id },
+                            ),
+                        undo: (shiftId, moveId, id) =>
+                            send(
+                                undoRoute.url({ shift: shiftId, move: moveId }),
+                                {
+                                    id,
+                                },
+                            ),
+                    }}
+                    formatDateTime={formatWhen}
+                    apply={apply}
+                    byDirectors={byDirectors}
+                />
             )}
         </li>
     );

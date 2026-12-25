@@ -1232,7 +1232,12 @@ function CashMoveForm({
     );
 }
 
-function MoveList({
+/**
+ * A shift's cash moves, with Undo where allowed. An undone move stays,
+ * struck through and marked with its reversal, linked to its correction
+ * and back. Shared by the counter's shift bar and the Shifts page.
+ */
+export function MoveList({
     shiftId,
     moves,
     tools,
