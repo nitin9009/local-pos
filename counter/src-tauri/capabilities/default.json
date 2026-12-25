@@ -3,5 +3,14 @@
     "identifier": "default",
     "description": "The counter's one window: Tauri's core defaults and the app's own commands, each named (ADR 0047 §2). Nothing else: no file system, shell, HTTP or opener access from the screens.",
     "windows": ["main"],
-    "permissions": ["core:default", "allow-app-info", "allow-client-log"]
+    "permissions": [
+        "core:default",
+        "allow-app-info",
+        "allow-client-log",
+        "allow-printers",
+        "allow-save-printer",
+        "allow-begin-print",
+        "allow-print-test",
+        "allow-print-receipt"
+    ]
 }

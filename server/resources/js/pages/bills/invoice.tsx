@@ -9,13 +9,12 @@ import {
 import type {
     CopyKind,
     DocumentKind,
-    PageSize,
     PreviewBill,
     ReceiptHeader,
 } from '@local-pos/ui';
 import { useMemo } from 'react';
 import { INVOICE_KIND_LABELS } from '@/components/bills/bill-types';
-import CopyPrinter from '@/components/bills/copy-printer';
+import CopyPrinter, { pageSize } from '@/components/bills/copy-printer';
 import DeviceFigures from '@/components/bills/device-figures';
 import type { DeviceFiguresData } from '@/components/bills/device-figures';
 import type { DocumentAround } from '@/components/bills/document-details';
@@ -178,7 +177,7 @@ export default function InvoiceView({ document }: Props) {
                             paper === 'a4' || paper === 'a5' ? (
                                 <>
                                     <style>
-                                        {PAGE_STYLES[paper as PageSize]}
+                                        {PAGE_STYLES[pageSize(paper)]}
                                     </style>
                                     <InvoicePage
                                         header={document.header}
@@ -186,7 +185,7 @@ export default function InvoiceView({ document }: Props) {
                                         number={document.number}
                                         counterName={document.counter.name}
                                         payments={payments}
-                                        size={paper as PageSize}
+                                        size={pageSize(paper)}
                                         formatDate={formatDate}
                                         copy={copy}
                                     />

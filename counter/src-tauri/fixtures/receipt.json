@@ -1,0 +1,72 @@
+{
+    "header": {
+        "name": "Asha Stores",
+        "legal_name": "Asha Stores Private Limited",
+        "gstin": "27AAACA1234A1Z5",
+        "address": "12 MG Road, Pune 411001",
+        "state_code": "27",
+        "state_name": "Maharashtra",
+        "intra_state_levy": "SGST"
+    },
+    "number": "W1/26-27/00042",
+    "date": "25 Dec 2026, 11:45 am",
+    "document_kind": "tax_invoice",
+    "lines": [
+        {
+            "name": "Herbal shampoo 200 ml",
+            "hsn": "33051090",
+            "quantity": "2 pcs",
+            "per_unit": "pc",
+            "price_paise": 10000,
+            "total_paise": 20000,
+            "rate": "18"
+        },
+        {
+            "name": "Basmati rice, premium long grain, 5 kg bag",
+            "hsn": "10063020",
+            "quantity": "1 pc",
+            "per_unit": "pc",
+            "price_paise": 54500,
+            "total_paise": 54500,
+            "rate": "5"
+        },
+        {
+            "name": "Mint toothpaste 100 g",
+            "hsn": "33061020",
+            "quantity": "3 pcs",
+            "per_unit": "pc",
+            "price_paise": 4000,
+            "total_paise": 12000,
+            "rate": "18"
+        }
+    ],
+    "tax_summary": [
+        {
+            "rate": "5",
+            "taxable_paise": 51904,
+            "cgst_paise": 1298,
+            "sgst_paise": 1298,
+            "igst_paise": 0
+        },
+        {
+            "rate": "18",
+            "taxable_paise": 27120,
+            "cgst_paise": 2440,
+            "sgst_paise": 2440,
+            "igst_paise": 0
+        }
+    ],
+    "totals": {
+        "discount_paise": 0,
+        "taxable_paise": 79024,
+        "cgst_paise": 3738,
+        "sgst_paise": 3738,
+        "igst_paise": 0,
+        "round_off_paise": 0,
+        "total_paise": 86500
+    },
+    "payments": [
+        { "mode": "cash", "amount_paise": 86500, "tendered_paise": 100000 }
+    ],
+    "upi_uri": "upi://pay?pa=ashastores@examplebank&pn=Asha%20Stores&am=865.00&cu=INR"
+}

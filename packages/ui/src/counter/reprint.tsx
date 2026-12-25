@@ -30,6 +30,13 @@ export type RecordReprint = (
     document: ReprintDocument,
 ) => Promise<ReprintRecorded>;
 
+/**
+ * Thrown by an `onReprint` that was refused for a reason the user should
+ * read (already translated), such as the counter app's printer being off.
+ * Anything else thrown shows the general "couldn't be recorded" sentence.
+ */
+export class ReprintRefusal extends Error {}
+
 /** A reprint's marking: a plain copy, with the band's time. */
 export function reprintMark(recorded: ReprintRecorded): CopyMark {
     return { kind: 'copy', printed: recorded.printed };
@@ -83,11 +90,13 @@ export function useReprintAsk<T extends string>(
         try {
             await onReprint(asking);
             close();
-        } catch {
+        } catch (error) {
             setRefusal(
-                t(
-                    'The reprint couldn’t be recorded, so nothing was printed. Try again.',
-                ),
+                error instanceof ReprintRefusal
+                    ? error.message
+                    : t(
+                          'The reprint couldn’t be recorded, so nothing was printed. Try again.',
+                      ),
             );
         } finally {
             setRecording(false);

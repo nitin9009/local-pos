@@ -2,11 +2,12 @@
 //! screens from `counter/src`, with Rust behind a short list of commands.
 //!
 //! A1a is the shell: one app per Windows user, the data folder, the redacted
-//! log and two commands. Printing (A1b), the local database and keys (A3) and
-//! sync (A6) add their own modules and commands, each named in `build.rs` and
-//! allowed in `capabilities/default.json`.
+//! log and two commands. A1b-2 adds the print service (`print`). The local
+//! database and keys (A3) and sync (A6) add their own modules and commands,
+//! each named in `build.rs` and allowed in `capabilities/default.json`.
 
 pub mod log;
+pub mod print;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -76,9 +77,26 @@ pub fn run() {
                 Value::String(app.package_info().version.to_string()),
             );
             log::write(log::Level::Info, "app", "Counter app started", &fields);
+
+            // The print service; a default printer left moved by a job the
+            // app never finished is put back first (ADR 0047 §5).
+            #[cfg(windows)]
+            {
+                let service = print::service(&data);
+                service.restore_after_restart();
+                app.manage(service);
+            }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![app_info, client_log])
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            client_log,
+            print::printers,
+            print::save_printer,
+            print::begin_print,
+            print::print_test,
+            print::print_receipt
+        ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");
 }

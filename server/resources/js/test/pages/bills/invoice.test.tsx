@@ -153,6 +153,15 @@ describe('InvoiceView', () => {
         expect(document.body.textContent).toMatch(
             /1 copy printed, the last on 24 Dec 2026, \d{1,2}:\d{2} [ap]m\./,
         );
+        // On screen too, under its own heading, not only for the printer.
+        const shown = screen.getByRole('region', {
+            name: 'The copy as printed',
+        });
+        expect(shown.contains(area)).toBe(true);
+        expect(area?.closest('.hidden')).toBeNull();
+        expect(
+            within(shown).getByRole('article', { name: 'A4 copy' }),
+        ).toBeTruthy();
     });
 
     it('prints nothing when the copy is refused, and shows why by its field', async () => {

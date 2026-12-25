@@ -25,7 +25,7 @@ export async function log(
     }
 }
 
-/** Uncaught errors and rejections, as messages only (never the page's data). */
+/** Uncaught errors, rejections and CSP violations, as messages only (never the page's data). */
 export function logUncaught(target: Window): void {
     target.addEventListener('error', (event) => {
         void log('error', 'Uncaught error in the counter screens', {
@@ -40,6 +40,16 @@ export function logUncaught(target: Window): void {
                 event.reason instanceof Error
                     ? event.reason.message
                     : String(event.reason),
+        });
+    });
+    // A blocked script, style or connection means the CSP and the app disagree
+    // (ADR 0047 §2): logged, so a release never fails silently.
+    target.addEventListener('securitypolicyviolation', (event) => {
+        void log('error', 'The content security policy blocked something', {
+            directive: event.effectiveDirective,
+            blocked: event.blockedURI,
+            source: event.sourceFile,
+            line: event.lineNumber,
         });
     });
 }

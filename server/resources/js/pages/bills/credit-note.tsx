@@ -5,11 +5,11 @@ import {
     PAGE_STYLES,
     UiTextProvider,
 } from '@local-pos/ui';
-import type { CopyKind, CreditNote, PageSize } from '@local-pos/ui';
+import type { CopyKind, CreditNote } from '@local-pos/ui';
 import { useMemo } from 'react';
 import { NOTE_KIND_LABELS } from '@/components/bills/bill-types';
 import type { NoteKind } from '@/components/bills/bill-types';
-import CopyPrinter from '@/components/bills/copy-printer';
+import CopyPrinter, { pageSize } from '@/components/bills/copy-printer';
 import DeviceFigures from '@/components/bills/device-figures';
 import type { DeviceFiguresData } from '@/components/bills/device-figures';
 import type { DocumentAround } from '@/components/bills/document-details';
@@ -123,13 +123,13 @@ export default function CreditNoteView({ document }: Props) {
                             paper === 'a4' || paper === 'a5' ? (
                                 <>
                                     <style>
-                                        {PAGE_STYLES[paper as PageSize]}
+                                        {PAGE_STYLES[pageSize(paper)]}
                                     </style>
                                     <CreditNotePage
                                         note={note}
                                         levy={document.levy}
                                         counterName={document.counter.name}
-                                        size={paper as PageSize}
+                                        size={pageSize(paper)}
                                         formatDate={formatDate}
                                         copy={copy}
                                     />

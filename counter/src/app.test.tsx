@@ -35,13 +35,17 @@ describe('the counter shell', () => {
 
     beforeEach(() => {
         invoke.mockReset();
-        invoke.mockResolvedValue({ version: '0.1.0' });
+        invoke.mockImplementation(async (command: string) =>
+            command === 'printers'
+                ? { printers: [], chosen: null, paper: '80mm' }
+                : { version: '0.1.0' },
+        );
     });
 
     it('says it isn’t set up yet, and shows its version', async () => {
         render(<App storage={memoryStorage()} />);
 
-        expect(screen.getByRole('status').textContent).toContain(
+        expect(screen.getAllByRole('status')[0]?.textContent).toContain(
             'This counter isn’t set up yet.',
         );
         expect(await screen.findByText('Version 0.1.0')).toBeTruthy();
