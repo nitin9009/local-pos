@@ -34,6 +34,7 @@ export type {
 export {
     mayPrintNow,
     ReprintConfirm,
+    ReprintRefusal,
     reprintMark,
     useReprintAsk,
 } from './counter/reprint';

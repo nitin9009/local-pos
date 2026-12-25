@@ -4,13 +4,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { LOCALES, saveLocale, storedLocale, textFor } from './i18n';
 import type { Locale } from './i18n';
 import { log } from './log';
+import { PrinterSettings } from './printer-settings';
 
 type AppInfo = { version: string };
 
 /**
  * The counter's shell (A1a, ADR 0047). Signing up with a code from the back
  * office (A2), the local database (A3) and billing (A4) come next; until then
- * it says so, in the chosen language, and shows its version.
+ * it says so, in the chosen language, and shows its version. The receipt
+ * printer can be chosen and tested already (A1b-2).
  */
 export function App({ storage = localStorage }: { storage?: Storage }) {
     const [locale, setLocale] = useState<Locale>(() => storedLocale(storage));
@@ -56,6 +58,7 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
                         )}
                     </p>
                 </div>
+                <PrinterSettings />
                 <div
                     role="group"
                     aria-label={t('Language')}

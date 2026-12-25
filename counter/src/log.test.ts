@@ -35,7 +35,7 @@ describe('the screens’ log', () => {
         expect(invoke).toHaveBeenCalledTimes(1);
     });
 
-    it('logs uncaught errors and rejections by message only', () => {
+    it('logs uncaught errors, rejections and CSP violations by message only', () => {
         invoke.mockResolvedValue(undefined);
         const target = new EventTarget() as unknown as Window;
         logUncaught(target);
@@ -62,6 +62,25 @@ describe('the screens’ log', () => {
             level: 'error',
             message: 'Unhandled rejection in the counter screens',
             fields: { message: 'rejected' },
+        });
+
+        target.dispatchEvent(
+            Object.assign(new Event('securitypolicyviolation'), {
+                effectiveDirective: 'script-src',
+                blockedURI: 'inline',
+                sourceFile: 'index.html',
+                lineNumber: 1,
+            }),
+        );
+        expect(invoke).toHaveBeenCalledWith('client_log', {
+            level: 'error',
+            message: 'The content security policy blocked something',
+            fields: {
+                directive: 'script-src',
+                blocked: 'inline',
+                source: 'index.html',
+                line: 1,
+            },
         });
     });
 });

@@ -28,8 +28,24 @@ serde_json = "=1.0.157"
 # One app per Windows user: a second launch focuses the open window (ADR 0047 §2).
 tauri-plugin-single-instance = "=2.5.5"
 
+# Microsoft's Win32 bindings for printing (A1b-2, ADR 0047 §5): the spooler, the
+# default printer, the window's state, random tokens and the local time. The
+# version Tauri 2.13.1 already uses (C0 named 0.61.3; 0.62.2 adds no package
+# to Cargo.lock). LibraryLoader is for the minimised-window test's window only.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_Printing",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 [lints.rust]
-# Win32 calls (A1b's printing, A3's keys) allow it per module, where reviewed.
+# Win32 calls allow it per module, where reviewed: print::win (A1b), A3's keys.
 unsafe_code = "deny"
 
 [profile.release]

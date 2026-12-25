@@ -357,3 +357,11 @@ The counter app lives in `counter/`; its lock file is `counter/src-tauri/Cargo.l
 A Windows build of A1a compiles 225 crates (`cargo deny list`). Besides the rows above, `cc` moved from 1.15.0 to 1.16.0 (build time only, MIT OR Apache-2.0). The same five MPL-2.0 crates as in §3 are flagged by CI.
 
 On the dev PC (no global installs): cargo-deny 0.22.3 went into the D: cargo home (`D:\Software\rust\cargo\bin`), and rustup added the toolchain named `1.101.0` (the version already installed as stable) because `rust-toolchain.toml` pins it by number.
+
+## 8. Added in A1b-2
+
+| Crate | Version | Licence | What it is for |
+| --- | --- | --- | --- |
+| windows | 0.62.2 | MIT OR Apache-2.0 | The print service's Win32 calls (ADR 0047 §5): the spooler, the default printer, the list of printers, the foreground window, `BCryptGenRandom` and the local time. Features: `Win32_Foundation`, `Win32_Graphics_Gdi` (needed by `OpenPrinterW`), `Win32_Graphics_Printing`, `Win32_Security`, `Win32_Security_Cryptography`, `Win32_System_LibraryLoader` (the minimised-window test only), `Win32_System_SystemInformation` and `Win32_UI_WindowsAndMessaging`. |
+
+§1 named 0.61.3, "the same version Tauri uses". Tauri 2.13.1 actually compiles 0.62.2; pinning 0.61.3 added nine packages to the lock file, so A1b-2 pins 0.62.2, which adds no package (one line in `Cargo.lock`). A3's CNG and DPAPI calls will add features to this same crate.

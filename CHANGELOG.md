@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (A1b-2, the counter app's print service)
+
+- **The counter app prints receipts itself** (ADR 0047 §5), RAW to the chosen receipt printer, on 58 or 80 mm paper. The printer and paper are chosen on a new "Receipt printer" panel, which also prints a test receipt.
+- **The shop's default printer is kept.** The app reads it before each print and puts it back afterwards, on every way out, and again 2 seconds later. If the app stops mid-job, it puts the default back when it next starts. "Let Windows manage my default printer" is never changed.
+- **No print without the window and a deliberate action.** Every print needs a one-use token, issued and taken while the app's window is visible, not minimised, focused and in front. A reprint asks first, shows the print count and waits 600 ms before it can be confirmed.
+- **A reprinted receipt is marked** "COPY" and "DUPLICATE / REPRINT", with the time and the print number. The drawer opens only for the original.
+- Tests: a printer that fails partway (the default is still put back), a key sent to a minimised window (nothing prints), and a job aborted on the test printer (run on the dev PC).
+
+### Fixed (Bills)
+
+- **After "Print a copy", Bills shows the copy as printed**, with its copy label and "DUPLICATE / REPRINT" band, under "The copy as printed", until the page is left. Before, the marked copy was only in the print.
+- An A4 or A5 copy from Bills now prints at its own page size and is labelled "A4 copy" or "A5 copy".
+
 ### Changed (A1b-1, reprints at the web counter)
 
 - **"Print again" at `/counter` asks first** (ADR 0047 §5). It shows how many times the bill or credit note has printed, with Cancel focused and Escape to cancel. "Yes, print again" records the copy on the server, then prints it marked "Copy" with "DUPLICATE / REPRINT · printed <time>" at the server's time. If the copy can't be recorded, nothing prints. In an exchange, each document reprinted is recorded.
