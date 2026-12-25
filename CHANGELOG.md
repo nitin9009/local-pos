@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (A1c, the counter app's installer)
+
+- **A per-user installer for the counter app** (ADR 0047 §10): NSIS, no admin rights, installed into the Windows user's `%LOCALAPPDATA%`. On a PC without WebView2 it fetches Microsoft's bootstrapper while installing.
+- **A release workflow** (by hand, or on a tag `counter-v<version>`) builds the installer on Windows and attaches it, with its SHA-256, to a draft GitHub Release. It never uploads to the server.
+- `counter/scripts/bundler-tools.ps1` fetches the NSIS tools the build uses, pinned by SHA-256.
+
 ### Added (A1b-2, the counter app's print service)
 
 - **The counter app prints receipts itself** (ADR 0047 §5), RAW to the chosen receipt printer, on 58 or 80 mm paper. The printer and paper are chosen on a new "Receipt printer" panel, which also prints a test receipt.

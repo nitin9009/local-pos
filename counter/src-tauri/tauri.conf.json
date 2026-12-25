@@ -4,6 +4,7 @@
     "version": "0.1.0",
     "identifier": "com.adaptiveenterprisesolutions.localpos.counter",
     "build": {
+        "beforeBuildCommand": "npm run build",
         "frontendDist": "../dist"
     },
     "app": {
@@ -25,7 +26,19 @@
         }
     },
     "bundle": {
-        "active": false,
-        "icon": ["icons/icon.png", "icons/icon.ico"]
+        "active": true,
+        "targets": ["nsis"],
+        "icon": ["icons/icon.png", "icons/icon.ico"],
+        "windows": {
+            "webviewInstallMode": {
+                "type": "downloadBootstrapper",
+                "silent": true
+            },
+            "nsis": {
+                "installMode": "currentUser",
+                "languages": ["English"],
+                "displayLanguageSelector": false
+            }
+        }
     }
 }

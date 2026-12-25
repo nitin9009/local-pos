@@ -177,7 +177,7 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
   - The screens' types, ESLint and Vitest run in the existing frontend job, and they build there with no network.
   - A later PR may add a daily advisory run beside `security-audit.yml`.
 - **Translations:** the counter's screens use the server's `lang/hi.json`, bundled at build time; TranslationsTest checks `counter/src` too.
-- **Tools still to be asked for when A1c reaches them:** `@tauri-apps/cli`, `tauri-plugin-updater`, the licence-notice tool, and Perl on the Windows runner (for OpenSSL in A3).
+- **Tools still to be asked for when A1c reaches them:** `tauri-plugin-updater`, the licence-notice tool, and Perl on the Windows runner (for OpenSSL in A3). `@tauri-apps/cli` 2.13.1 was approved on 25 Dec 2026 (`docs/c0/crates.md` §9).
 
 ### 10. The installer and WebView2 (built in A1c)
 
@@ -185,6 +185,12 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
 - **WebView2: the installer bundles Microsoft's online bootstrapper** (Tauri's `embedBootstrapper`, about 2 MB). On a PC without the Evergreen runtime it downloads and installs it, which needs the internet once.
 - **A build with the offline installer** (`offlineInstaller`, about 130 MB larger) **can be made on request**, for a shop that installs with no internet.
 - The release workflow runs by hand or on a tag, to spare Windows minutes.
+- **As built in A1c (so far):**
+  - `tauri.conf.json` bundles one target, NSIS, with `installMode: currentUser`: the installer asks for no admin rights and installs into `%LOCALAPPDATA%\Local POS Counter`. English only for now.
+  - **WebView2 uses `downloadBootstrapper`, not `embedBootstrapper` as written above.** Embedding makes the build download Microsoft's bootstrapper, which wasn't approved; with `downloadBootstrapper` the installer fetches the same bootstrapper from Microsoft at install time, only on a PC without WebView2 (Windows 11 has it). Either way such a PC needs the internet once. Switching to embedding is one setting, and a build-time download to approve.
+  - `counter/scripts/bundler-tools.ps1` puts NSIS 3.13 and Tauri's NSIS plugin where the bundler looks, checked by SHA-256 (`docs/c0/crates.md` §9).
+  - `.github/workflows/counter-release.yml` (by hand, or on a tag `counter-v<version>` matching `tauri.conf.json`) builds on Windows and attaches the installer and `SHA256SUMS` to a **draft** GitHub Release. It never uploads to the host (Nitin, 25 Dec 2026). Publishing to `/counter-updates/` is a separate manual workflow behind a GitHub environment that needs Nitin's approval; until it exists, Nitin uploads by hand. A pull request that changes how the installer is built runs the build only.
+  - **The update files on the host** (design approved by Nitin, 25 Dec 2026): `~/apps/local-pos/shared/counter-updates/`, linked into each release as `public/counter-updates` by `deploy/remote.sh`, with an `.htaccess` that keeps `latest.json` from being cached and turns listings off; served directly by LiteSpeed at `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json`. The last 3 versions are kept.
 
 ## Consequences
 
