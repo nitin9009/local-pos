@@ -10,6 +10,7 @@
 set -uo pipefail
 
 SCRIPT="$1"
+HTACCESS="$(dirname "$SCRIPT")/counter-updates.htaccess"
 WORK="$(mktemp -d)"
 export LOCALPOS_APP_ROOT="$WORK/app"
 export HOME="$WORK/home"
@@ -46,7 +47,7 @@ make_release() { # sha [path-to-leave-out] -> uploads/<sha>.tar.gz, prints check
   local sha="$1" omit="${2:-}" src="$WORK/src-$1"
   rm -rf "$src"
   mkdir -p "$src/public/build" "$src/vendor/composer" "$src/storage/logs" "$src/bootstrap/cache" \
-    "$src/config" "$src/routes" "$src/resources/views" "$src/lang/hi" "$src/database/data/hsn"
+    "$src/config" "$src/routes" "$src/resources/views" "$src/lang/hi" "$src/database/data/hsn" "$src/deploy"
   echo "$sha" > "$src/REVISION"
   echo '<?php' > "$src/vendor/composer/platform_check.php"
   touch "$src/artisan" "$src/composer.json" "$src/vendor/autoload.php" "$src/bootstrap/app.php" \
@@ -54,6 +55,7 @@ make_release() { # sha [path-to-leave-out] -> uploads/<sha>.tar.gz, prints check
     "$src/public/build/manifest.json" "$src/resources/views/app.blade.php" "$src/lang/hi.json" \
     "$src/lang/hi/auth.php" "$src/lang/hi/passwords.php" "$src/lang/hi/validation.php" \
     "$src/database/data/hsn/HSN_MSTR.csv" "$src/database/data/hsn/SAC_MSTR.csv"
+  cp "$HTACCESS" "$src/deploy/counter-updates.htaccess"
   [[ -z "$omit" ]] || rm -rf "${src:?}/$omit"
   tar -czf "$LOCALPOS_APP_ROOT/uploads/$sha.tar.gz" -C "$src" .
   sha256sum "$LOCALPOS_APP_ROOT/uploads/$sha.tar.gz" | cut -d' ' -f1
@@ -85,6 +87,16 @@ check "storage linked to shared" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/s
 check ".env linked to shared" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/.env) == $LOCALPOS_APP_ROOT/shared/.env ]]'
 check "public/storage link" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/public/storage) == ../storage/app/public ]]'
 check "archive removed" '[[ ! -e $LOCALPOS_APP_ROOT/uploads/$A.tar.gz ]]'
+UPDATES="$LOCALPOS_APP_ROOT/shared/counter-updates"
+check "counter-updates made in shared, mode 755 (ADR 0047 §10)" '[[ -d $UPDATES && $(stat -c %a $UPDATES) == 755 ]]'
+check "public/counter-updates linked to it" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/public/counter-updates) == $UPDATES ]]'
+check "its .htaccess is the repository's, mode 644" 'cmp -s $HTACCESS $UPDATES/.htaccess && [[ $(stat -c %a $UPDATES/.htaccess) == 644 ]]'
+check "the storage link is unchanged" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$A/public/storage) == ../storage/app/public ]]'
+# Uploaded by hand between deploys, and a hand-edited .htaccess.
+echo '{"version":"0.1.0"}' > "$UPDATES/latest.json"
+echo 'installer' > "$UPDATES/Local POS Counter_0.1.0_x64-setup.exe"
+chmod 750 "$UPDATES"
+echo 'Options +Indexes' > "$UPDATES/.htaccess"
 check "OPcache refresh file touched" '[[ -f $HOME/.lsphp_restart.txt ]]'
 
 echo "== 2. deploy B"
@@ -92,11 +104,17 @@ sum=$(make_release "$B"); run prepare "$B" "$sum" && run activate "$B"
 check "current is B" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
 check "previous is A" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/previous)) == $A ]]'
 check "links are relative" '[[ $(readlink $LOCALPOS_APP_ROOT/current) == releases/$B ]]'
+check "uploaded update files survive a deploy" '[[ $(cat $UPDATES/latest.json) == "{\"version\":\"0.1.0\"}" && -f "$UPDATES/Local POS Counter_0.1.0_x64-setup.exe" ]]'
+check "an existing folder keeps its mode" '[[ $(stat -c %a $UPDATES) == 750 ]]'
+check "the .htaccess is put back from the release" 'cmp -s $HTACCESS $UPDATES/.htaccess'
+check "B links the same folder" '[[ $(readlink $LOCALPOS_APP_ROOT/releases/$B/public/counter-updates) == $UPDATES ]]'
+chmod 755 "$UPDATES"
 
 echo "== 3. rollback to previous"
 run rollback
 check "current is A after rollback" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $A ]]'
 check "previous is B after rollback" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/previous)) == $B ]]'
+check "update files survive a rollback" '[[ -f $UPDATES/latest.json && -f "$UPDATES/Local POS Counter_0.1.0_x64-setup.exe" ]]'
 echo "== 4. rollback to explicit B"
 run rollback "$B"
 check "current is B again" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
@@ -137,6 +155,7 @@ check "the error names the missing path" 'sum=$(make_release "$C" lang/hi); out=
 sum=$(make_release "$C" public/build/manifest.json)
 check "prepare fails without built assets" '! run prepare "$C" "$sum" 2>/dev/null'
 check "current unchanged after the failed checks" '[[ $(basename $(readlink $LOCALPOS_APP_ROOT/current)) == $B ]]'
+check "a release without the counter-updates .htaccess never goes live" 'sum=$(make_release "$C" deploy/counter-updates.htaccess); out=$(run prepare "$C" "$sum" 2>&1); grep -q "missing: .*deploy/counter-updates.htaccess" <<< "$out"'
 check "verify-release passes on a complete release" 'run verify-release "$LOCALPOS_APP_ROOT/releases/$B" >/dev/null'
 
 echo "== 7. missing owner user is rejected"
@@ -160,6 +179,7 @@ check "7 SHA releases remain (5 newest + current A + previous B)" '[[ $count == 
 check "current A kept" '[[ -d $LOCALPOS_APP_ROOT/releases/$A ]]'
 check "previous B kept" '[[ -d $LOCALPOS_APP_ROOT/releases/$B ]]'
 check "unknown directory never deleted" '[[ -d $LOCALPOS_APP_ROOT/releases/not-a-release ]]'
+check "update files survive a prune" '[[ $(ls -A $UPDATES | LC_ALL=C sort | tr "\n" " ") == ".htaccess Local POS Counter_0.1.0_x64-setup.exe latest.json " ]]'
 
 echo "== 10. usage error"
 check "unknown command fails" '! run nonsense 2>/dev/null'

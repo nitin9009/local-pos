@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter app's update folder on the server)
+
+- **Each deploy keeps a folder for the counter app's update files** (ADR 0047 §10): `~/apps/local-pos/shared/counter-updates/`, made once if missing (755) and served as `/counter-updates/`. Deploys never empty, move or delete what is uploaded there.
+- Its `.htaccess` lives in the repository (`deploy/counter-updates.htaccess`) and is copied in on every deploy: no folder listing, no scripts, and `latest.json` never cached. A release without it never goes live.
+
 ### Added (A1b-2, the counter app's print service)
 
 - **The counter app prints receipts itself** (ADR 0047 §5), RAW to the chosen receipt printer, on 58 or 80 mm paper. The printer and paper are chosen on a new "Receipt printer" panel, which also prints a test receipt.

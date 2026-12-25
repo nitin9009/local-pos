@@ -1,0 +1,25 @@
+# The counter app's update files (ADR 0047 §10), served by LiteSpeed from
+# ~/apps/local-pos/shared/counter-updates, which each release links in as
+# public/counter-updates. deploy/remote.sh copies this file there on every
+# deploy: change it in the repository (deploy/counter-updates.htaccess), never
+# on the server.
+
+# No folder listing, and nothing here runs as a script.
+Options -Indexes -ExecCGI
+RemoveHandler .php .phtml .phar .cgi .pl .py .sh .shtml
+<FilesMatch "\.(?i:php[0-9]*|phtml|phar|cgi|pl|py|sh|shtml)$">
+    Require all denied
+</FilesMatch>
+
+AddType application/json .json
+AddType application/octet-stream .exe
+Header always set X-Content-Type-Options "nosniff"
+
+# latest.json says which version is current: never cached, so a counter sees
+# a new release as soon as it is uploaded. The installers it names never
+# change once uploaded and may be cached.
+<Files "latest.json">
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header always unset ETag
+    FileETag None
+</Files>
