@@ -177,7 +177,8 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
   - The screens' types, ESLint and Vitest run in the existing frontend job, and they build there with no network.
   - A later PR may add a daily advisory run beside `security-audit.yml`.
 - **Translations:** the counter's screens use the server's `lang/hi.json`, bundled at build time; TranslationsTest checks `counter/src` too.
-- **Tools still to be asked for when A1c reaches them:** `tauri-plugin-updater`, the licence-notice tool, and Perl on the Windows runner (for OpenSSL in A3). `@tauri-apps/cli` 2.13.1 was approved on 25 Dec 2026 (`docs/c0/crates.md` §9).
+- **Tools still to be asked for when A1c reaches them:** the licence-notice tool. `@tauri-apps/cli` 2.13.1 (25 Dec 2026) and `tauri-plugin-updater` 2.14.1 (26 Dec 2026) are approved (`docs/c0/crates.md` §9).
+- **Perl for A3:** the Windows runner has Git's MSYS Perl first on bash's PATH (5.44.0, "cygwin"), which OpenSSL's build refuses for MSVC, and Strawberry Perl at `C:\Strawberry\perl\bin\perl.exe`. A3's build calls Strawberry's explicitly (Nitin, 26 Dec 2026); the release workflow records its version.
 
 ### 10. The installer and WebView2 (built in A1c)
 
@@ -190,7 +191,17 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
   - **WebView2 uses `downloadBootstrapper`, not `embedBootstrapper` as written above.** Embedding makes the build download Microsoft's bootstrapper, which wasn't approved; with `downloadBootstrapper` the installer fetches the same bootstrapper from Microsoft at install time, only on a PC without WebView2 (Windows 11 has it). Either way such a PC needs the internet once. Switching to embedding is one setting, and a build-time download to approve.
   - `counter/scripts/bundler-tools.ps1` puts NSIS 3.13 and Tauri's NSIS plugin where the bundler looks, checked by SHA-256 (`docs/c0/crates.md` §9).
   - `.github/workflows/counter-release.yml` (by hand, or on a tag `counter-v<version>` matching `tauri.conf.json`) builds on Windows and attaches the installer and `SHA256SUMS` to a **draft** GitHub Release. It never uploads to the host (Nitin, 25 Dec 2026). Publishing to `/counter-updates/` is a separate manual workflow behind a GitHub environment that needs Nitin's approval; until it exists, Nitin uploads by hand. A pull request that changes how the installer is built runs the build only.
+  - **Signed updates** (`counter/src-tauri/src/update.rs`): `tauri-plugin-updater` 2.14.1, default features off, `native-tls` (Windows' own HTTPS) and `system-proxy` only. The screens reach it only through two commands of ours, `check_update` and `install_update`; the capability grants none of the plugin's own (a test checks).
+    - One endpoint, HTTPS only: `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json`. The dangerous options stay off, and downgrades aren't allowed (tests check `tauri.conf.json`).
+    - `requireSignedVersion` is on from the first release: the signature must name the version announced, so a crafted `latest.json` can't pair a higher version with an older signed installer.
+    - The public key is in `tauri.conf.json`; the private key and its password are only Nitin's, offline and in the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. A test fails until the public key is there.
+    - Installing needs the window in front (§5's rule, since it closes the app), downloads, verifies and runs the installer passively (a progress bar, no questions, no admin); the new version opens by itself. A failed download or signature leaves the running version as it was.
+    - The "App updates" panel checks only when asked. A5 must add a warning before installing while bills wait to be pushed.
   - **The update files on the host** (design approved by Nitin, 25 Dec 2026): `~/apps/local-pos/shared/counter-updates/`, linked into each release as `public/counter-updates` by `deploy/remote.sh`, with an `.htaccess` that keeps `latest.json` from being cached and turns listings off; served directly by LiteSpeed at `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json`. The last 3 versions are kept.
+
+### 11. Later items
+
+- **Reproducible builds, before A9.** Two builds of the same commit differ (this PC's 0.1.0 installer was 1,318,002 bytes, CI's 1,316,925). That's accepted for now (Nitin, 26 Dec 2026); before the final release check, builds should be made reproducible, or the difference explained, so an installer can be traced to its commit.
 
 ## Consequences
 

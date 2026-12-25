@@ -9,6 +9,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **A per-user installer for the counter app** (ADR 0047 §10): NSIS, no admin rights, installed into the Windows user's `%LOCALAPPDATA%`. On a PC without WebView2 it fetches Microsoft's bootstrapper while installing.
 - **A release workflow** (by hand, or on a tag `counter-v<version>`) builds the installer on Windows and attaches it, with its SHA-256, to a draft GitHub Release. It never uploads to the server.
 - `counter/scripts/bundler-tools.ps1` fetches the NSIS tools the build uses, pinned by SHA-256.
+- **Signed updates** (`tauri-plugin-updater` 2.14.1): an "App updates" panel checks `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json` when asked, and installs only an installer signed by the update key for the version announced. Installing closes the app, runs the installer with a progress bar and opens the new version; a failed download or signature changes nothing.
 
 ### Added (A1b-2, the counter app's print service)
 

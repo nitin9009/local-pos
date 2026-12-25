@@ -295,7 +295,7 @@ impl PrintService {
 // The app's window and the commands.
 
 /// The counter's window: Tauri's view of it, and Windows' foreground.
-struct AppWindow(tauri::WebviewWindow);
+pub(crate) struct AppWindow(pub(crate) tauri::WebviewWindow);
 
 impl WindowState for AppWindow {
     fn facts(&self) -> WindowFacts {

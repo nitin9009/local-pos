@@ -40,5 +40,17 @@
                 "displayLanguageSelector": false
             }
         }
+    },
+    "plugins": {
+        "updater": {
+            "endpoints": [
+                "https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json"
+            ],
+            "pubkey": "",
+            "requireSignedVersion": true,
+            "windows": {
+                "installMode": "passive"
+            }
+        }
     }
 }

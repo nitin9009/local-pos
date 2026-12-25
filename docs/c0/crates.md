@@ -389,3 +389,17 @@ The files, from the addresses tauri-bundler 2.11.1 holds, with its hashes:
 **The first installer** (25 Dec 2026, version 0.1.0, unsigned): `Local POS Counter_0.1.0_x64-setup.exe`, 1,318,002 bytes. makensis gave one warning, `choowHowToInstall`, a misspelling in Tauri's own template that its source notes and that changes nothing.
 
 On the dev PC: Node 24.22.3 with npm 11.19.1 (CI's versions) in `D:\Software\nvm\v24.22.3`, 107 MB, not the active Node; it wrote the lock file. npm 11's `install -w counter` stops on this tree with "Cannot read properties of null (reading 'location')" (a workspace filter bug), so the lock file was written with `--package-lock-only` and installed with a plain `npm install`, which added only the CLI and its binary.
+
+### The updater (approved by Nitin, 26 Dec 2026)
+
+`tauri-plugin-updater` 2.14.1 (Apache-2.0 OR MIT), with `default-features = false` and the features `native-tls` and `system-proxy`. Version 3 is in alpha. Its crates were downloaded into `D:\Software\rust\cargo\registry` (`cargo fetch` takes every platform's; only the Windows ones compile).
+
+It adds **41 crates** to a Windows build (227 before, 268 after; none removed): 38 in the app, 3 at build time only. All permissive, none MPL, GPL or LGPL:
+
+| Licence | Crates |
+| --- | --- |
+| MIT OR Apache-2.0 (as written, in either order, or `MIT/Apache-2.0`) | atomic-waker 1.1.2, autocfg 1.5.2 (build), futures-channel, futures-core, futures-io, futures-macro (build), futures-sink, futures-task, futures-util (all 0.3.34), hashbrown 0.12.3, httparse 1.10.1, hyper-tls 0.6.0, indexmap 1.9.3, ipnet 2.12.3, native-tls 0.2.18, once_cell 1.21.4, reqwest 0.13.5, rustls-pki-types 1.16.0, tauri-plugin 2.8.1 (build), tauri-plugin-updater 2.14.1, tempfile 3.27.0, windows-registry 0.101.0, windows-result 0.101.0, windows-strings 0.101.0, zeroize 1.9.2 |
+| MIT | http-body 1.1.0, http-body-util 0.1.5, hyper 1.13.1, hyper-util 0.1.22, minisign-verify 0.3.2, schannel 0.1.31, slab 0.4.12, tokio-native-tls 0.3.1, tokio-util 0.7.20, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service 0.3.3, try-lock 0.2.5, want 0.3.2 |
+| Apache-2.0 | sync_wrapper 1.0.3 |
+
+`native-tls` on Windows is `schannel`, the system's own TLS, so no `rustls`, `ring` or OpenSSL comes in for updates. `hashbrown` 0.12, `indexmap` 1.9 and the `windows-*` 0.101 crates are second versions beside ones already in the tree; `deny.toml` reports duplicates and doesn't refuse them. The cargo-deny result is in the PR (CI's "Counter crates" job).

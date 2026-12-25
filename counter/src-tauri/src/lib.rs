@@ -2,12 +2,14 @@
 //! screens from `counter/src`, with Rust behind a short list of commands.
 //!
 //! A1a is the shell: one app per Windows user, the data folder, the redacted
-//! log and two commands. A1b-2 adds the print service (`print`). The local
+//! log and two commands. A1b-2 adds the print service (`print`), A1c signed
+//! updates (`update`). The local
 //! database and keys (A3) and sync (A6) add their own modules and commands,
 //! each named in `build.rs` and allowed in `capabilities/default.json`.
 
 pub mod log;
 pub mod print;
+pub mod update;
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -65,6 +67,10 @@ pub fn run() {
             );
             focus_main_window(app);
         }))
+        // Signed updates from our host (ADR 0047 §10), reached only through
+        // update::check_update and update::install_update.
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(update::Pending::default())
         .setup(|app| {
             // %LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter:
             // per Windows user, never shared between users (ADR 0047 §3).
@@ -95,7 +101,9 @@ pub fn run() {
             print::save_printer,
             print::begin_print,
             print::print_test,
-            print::print_receipt
+            print::print_receipt,
+            update::check_update,
+            update::install_update
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");
