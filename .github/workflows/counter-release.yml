@@ -61,13 +61,15 @@ jobs:
       - name: Install npm packages
         run: npm ci
 
-      # OpenSSL, built from source for SQLCipher from A3, needs a native Perl
-      # to configure (docs/c0/crates.md §5). This records the runner's.
+      # OpenSSL, built from source for SQLCipher from A3, needs a native
+      # Windows Perl to configure (docs/c0/crates.md §5). Bash finds Git's
+      # MSYS Perl first, which OpenSSL refuses for an MSVC build; the native
+      # one is Strawberry Perl. This records both.
       - name: Perl on this runner
         run: |
-          command -v perl
-          perl -e 'print "Perl $^V on $^O\n"'
           where.exe perl || true
+          perl -e 'print "First on bash PATH: Perl $^V on $^O\n"'
+          /c/Strawberry/perl/bin/perl.exe -e 'print "Strawberry: Perl $^V on $^O\n"'
 
       - name: Install the pinned Rust (rust-toolchain.toml)
         working-directory: counter/src-tauri
