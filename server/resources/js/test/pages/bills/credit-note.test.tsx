@@ -173,5 +173,10 @@ describe('CreditNoteView', () => {
         expect(area?.textContent).toMatch(
             /DUPLICATE \/ REPRINT · printed 24 Dec 2026, \d{1,2}:\d{2} [ap]m/,
         );
+        // Shown on screen until the page is left, not only for the printer.
+        expect(
+            screen.getByRole('region', { name: 'The copy as printed' }),
+        ).toBeTruthy();
+        expect(area?.closest('.hidden')).toBeNull();
     });
 });

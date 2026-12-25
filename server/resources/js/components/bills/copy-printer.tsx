@@ -1,5 +1,5 @@
 import { COPY_LABELS } from '@local-pos/ui';
-import type { CopyKind, CopyMark } from '@local-pos/ui';
+import type { CopyKind, CopyMark, PageSize } from '@local-pos/ui';
 import type { ReactNode } from 'react';
 import { useEffect, useId, useState } from 'react';
 import FormErrors from '@/components/form-errors';
@@ -12,6 +12,11 @@ import { jsonCall } from '@/lib/json';
 import { selectClass } from '@/lib/select';
 
 export type Printed = { count: number; last: string | null };
+
+/** The page a copy's paper (`a4`, `a5`) prints on, as the shared pages name it. */
+export function pageSize(paper: string): PageSize {
+    return paper === 'a5' ? 'A5' : 'A4';
+}
 
 const PAPERS: Record<string, string> = {
     '80mm': tk('80 mm thermal'),
@@ -35,6 +40,10 @@ const PRINT_ONLY_COPY =
  * server first; the page then opens the print dialog with the copy's
  * marking and the "DUPLICATE / REPRINT · printed …" band at the server's time. A
  * cancelled dialog can't be detected: the copy still counts.
+ *
+ * The last copy printed stays on screen too, under "The copy as printed",
+ * with its marking and band, until the page is left (A1b-2): whoever
+ * prints sees what the paper says, not only the original above.
  */
 export default function CopyPrinter({
     allowed,
@@ -215,12 +224,27 @@ export default function CopyPrinter({
                           )}
                 </p>
             </section>
-            {/* Outside the section, which never prints. */}
+            {/* Outside the section, which never prints. On screen as well
+                as on paper: the marked copy, until the page is left. */}
             {printing !== null && (
-                <div className="hidden print:block" data-print-area>
-                    <style>{PRINT_ONLY_COPY}</style>
-                    {render(printing.copy, printing.paper)}
-                </div>
+                <section
+                    aria-labelledby={`${id}-printed`}
+                    className="space-y-2"
+                >
+                    <h2
+                        id={`${id}-printed`}
+                        className="font-semibold print:hidden"
+                    >
+                        {t('The copy as printed')}
+                    </h2>
+                    <div
+                        className="w-fit max-w-full overflow-x-auto rounded-md border p-3 print:overflow-visible print:border-0 print:p-0"
+                        data-print-area
+                    >
+                        <style>{PRINT_ONLY_COPY}</style>
+                        {render(printing.copy, printing.paper)}
+                    </div>
+                </section>
             )}
         </>
     );
