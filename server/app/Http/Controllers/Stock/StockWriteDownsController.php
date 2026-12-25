@@ -86,7 +86,7 @@ final class StockWriteDownsController extends Controller
         $today = TaxRates::today()->toDateString();
         $offer = fn (): array => $branch === null ? ['lines' => [], 'more' => false, 'refused' => null] : $this->offer($user, $branch, $input, $today, $back);
 
-        return Inertia::render($back ? 'stock/write-back-form' : 'stock/write-down-form', [
+        $props = [
             'branches' => BranchOptions::of($branches),
             'branchId' => $branch?->id,
             'today' => $today,
@@ -99,7 +99,10 @@ final class StockWriteDownsController extends Controller
             // page while the URL has the day, so a refused save, redirected
             // back, keeps its lines and shows each refusal by its field.
             'offer' => isset($input['as_on']) ? $offer : Inertia::optional($offer),
-        ]);
+        ];
+
+        // Page names stay literal, so InertiaPagesTest finds each one.
+        return $back ? Inertia::render('stock/write-back-form', $props) : Inertia::render('stock/write-down-form', $props);
     }
 
     private function save(Request $request, User $user, bool $back): RedirectResponse
