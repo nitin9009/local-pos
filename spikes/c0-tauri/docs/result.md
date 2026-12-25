@@ -16,8 +16,8 @@
 | --- | --- |
 | Does `packages/ui`'s billing screen run in WebView2? | **Yes, unchanged.** Scan, search, totals, F9 payment, save and the receipt preview all worked from the keyboard. |
 | ESC/POS on 58 and 80 mm? | **Yes.** 58 mm: 1,098 bytes (32 columns). 80 mm: 1,383 bytes (48 columns). The app's own receipt: 1,120 bytes. |
-| Does the spooler pass RAW bytes through? | **Yes: byte for byte identical**, every time (three jobs). About 250 to 330 ms from opening the printer to closing the job. |
-| Default printer | **It moved to the test printer on every print** ("Let Windows manage my default printer" is on). I put it back to Microsoft Print to PDF each time and didn't change the setting. See §2.4. |
+| Does the spooler pass RAW bytes through? | **Yes: byte for byte identical**, every time (four jobs). About 250 to 330 ms from opening the printer to closing the job. |
+| Default printer | **It moved to the test printer on every print** ("Let Windows manage my default printer" is on). I put it back to Microsoft Print to PDF each time, though once 14 minutes late, and didn't change the setting. See §2.4. |
 | Scan or typing? | **By timing**: 6 or more keys, each gap at most 35 ms, ending with Enter, no auto-repeat or chords. A burst at scanner speed was always a scan, and typing at 60 and 150 ms a key never was. Caught at the window, so a scan works wherever the focus is. |
 | SQLCipher build and licence | **SQLCipher 4.21.0 Community** (SQLite 3.54.1), with OpenSSL 4.1.0 as the crypto provider, all compiled from source by `rusqlite` 0.44.0. Licences: SQLCipher BSD-3-Clause style (Zetetic), SQLite public domain, OpenSSL Apache-2.0. |
 | FTS5 lookup, 50,000 items (dev PC, not the reference PC) | Barcode or SKU `=`: under 0.1 ms at p95. Name search: 1 to 8 ms at p50 and 3 to 10 ms at p95. Round trip from the billing screen through Tauri's IPC: 4 to 45 ms. NFR-2 asks for under 50 ms on the lowest supported PC. |
@@ -78,12 +78,15 @@ What was seen:
 | 58 mm sample | 1,098 | 1,098 | identical | 249 ms |
 | 80 mm sample | 1,383 | 1,383 | identical | 277 ms |
 | App bill C0/26-27/00001 (80 mm) | 1,120 | 1,120 | identical | (in the app) |
+| The same bill again, by "Print again" (by accident, §2.4) | 1,120 | 1,120 | identical | (in the app) |
 
 The spooler passed RAW data through untouched with the Generic / Text Only driver. The time includes the spooler's own work; a real USB printer adds its transfer time. NFR-2 wants a bill saved and sent to the printer in under 1 s. Here, saving was in memory and sending took about 0.3 s, so it should be re-measured on the reference PC with a real printer.
 
 ### 2.4 The default printer moved on every print
 
-"Let Windows manage my default printer" is on (`LegacyDefaultPrinterMode` = 0), so Windows makes the most recently used printer the default. **Every spike print made the test printer the default.** I put Microsoft Print to PDF back after each one and checked it (`SetDefaultPrinter` returned 0, three times), as you asked, without changing the setting.
+"Let Windows manage my default printer" is on (`LegacyDefaultPrinterMode` = 0), so Windows makes the most recently used printer the default. **Every spike print made the test printer the default.** I put Microsoft Print to PDF back after each one and checked it (`SetDefaultPrinter` returned 0 each time), as you asked, without changing the setting.
+
+**One print I didn't notice at first.** At 12:10 the first `SendInput` attempt (§3) sent keys to the spike's window while it was minimized. The bill was saved and the focus was on the billing screen's "Print again" button, so a simulated Enter pressed it and the bill printed a second time. I found it at 12:24, when the final check showed the test printer as the default again, and the receipt file's time showed the reprint. From 12:10 to 12:24 the test printer was the default; I put Microsoft Print to PDF back at 12:24 and it held over the following minute. The window-driving script now restores a minimized window before sending, and it refuses to send unless the spike is in front.
 
 This matters in a shop. The counter app prints every bill, so on a PC with this setting on, the receipt printer becomes the default for everything, and a Word or browser print would go to the thermal printer. Options for A1, for you to choose:
 
@@ -254,7 +257,7 @@ This PC has a TPM, so a missing one couldn't be observed, and I didn't try to di
 
 Everything is in the spike folder, except the items below. The README's "How to remove the C0 tools" covers each.
 
-- **The default printer** moved to the test printer three times, and I put back Microsoft Print to PDF each time. It is Microsoft Print to PDF now.
+- **The default printer** moved to the test printer four times: two probe prints, the app's bill, and its accidental reprint (§2.4). I put back Microsoft Print to PDF each time; after the reprint it was 14 minutes late. It is Microsoft Print to PDF now.
 - **A TPM key** named `LocalPOS-C0-spike-db-key` belongs to the spike app and stays until removed (`c0probe cleanup` deletes it, with the app's database and wrapped key). The probe's own test keys were deleted.
 - **A WebView2 data folder** for the spike app, at `%LOCALAPPDATA%\in.localpos.c0spike` (34 MB). Every WebView2 app makes one.
 - **Downloaded crates** in the D: cargo home's cache (`D:\Software\rust\cargo\registry`). Build output in `spikes/c0-tauri/src-tauri/target` (ignored by git).
