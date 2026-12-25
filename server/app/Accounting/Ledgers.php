@@ -177,7 +177,7 @@ final class Ledgers
                 $query->where('posting_date', '>', $after[0] ?? '')
                     ->orWhere(fn (Builder $query) => $query->where('posting_date', $after[0] ?? '')->where('id', '>', $after[1] ?? ''));
             }))
-            ->with('voucher:id,number,kind,document_date,reported_late,narration')
+            ->with('voucher:id,number,kind,source_type,document_date,reported_late,narration')
             ->orderBy('posting_date')
             ->orderBy('id')
             ->limit($size)

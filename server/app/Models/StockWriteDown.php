@@ -17,7 +17,7 @@ use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
 /**
  * A run that writes a branch's stock down to net realisable value, or
  * (PR 2) back up (ADR 0032 amendment of 25 Dec 2026, #121): written by
- * App\Stock\StockWriteDowns with its vouchers, in one transaction. Its ID
+ * App\Stock\StockWriteDowns (or StockWriteBacks) with its vouchers, in one transaction. Its ID
  * is the entry's, the vouchers' source ID. Never changed or deleted.
  *
  * @property string $id
@@ -79,6 +79,23 @@ class StockWriteDown extends Model
     public function lines(): HasMany
     {
         return $this->hasMany(StockWriteDownLine::class, 'write_down_id')->orderBy('line_no');
+    }
+
+    /**
+     * The runs this one is linked to, oldest first, with their vouchers: a
+     * write-down's write-backs, or the write-downs a write-back draws on.
+     * One query.
+     *
+     * @return Collection<int, StockWriteDown>
+     */
+    public function linkedRuns(): Collection
+    {
+        $lines = StockWriteDownLine::query()->where('write_down_id', $this->id);
+        $linked = $this->kind === self::WRITE_BACK
+            ? StockWriteDownLine::query()->whereIn('id', $lines->whereNotNull('writes_back_line_id')->select('writes_back_line_id'))->select('write_down_id')
+            : StockWriteDownLine::query()->whereIn('writes_back_line_id', $lines->select('id'))->select('write_down_id');
+
+        return self::query()->whereIn('id', $linked)->with('voucher:id,number')->orderBy('as_on')->orderBy('id')->get();
     }
 
     protected function performUpdate(Builder $query): never

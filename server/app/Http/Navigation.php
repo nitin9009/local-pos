@@ -49,6 +49,7 @@ final class Navigation
         ['Stock', 'Adjust stock', 'stock-adjustments.create', 'clipboard-pen', 'stock.adjust'],
         ['Stock', 'Stock adjustments', 'stock-adjustments.index', 'clipboard-list', 'stock.view'],
         ['Stock', 'Write down to net realisable value', 'stock-write-downs.create', 'trending-down', 'stock.adjust'],
+        ['Stock', 'Write back a write-down', 'stock-write-backs.create', 'trending-up', 'stock.adjust'],
         ['Accounts', 'Chart of accounts', 'accounts.index', 'book-open', 'accounts.view'],
         ['Accounts', 'Financial years', 'financial-years.index', 'calendar', 'accounts.view'],
         ['Accounts', 'Vouchers', 'vouchers.index', 'notebook-pen', 'accounts.view'],

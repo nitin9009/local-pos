@@ -64,6 +64,8 @@ const shampoo = {
     selling_price_paise: 7_619,
     selling_cost_paise: 762,
     offered_nrv_paise: 6_857,
+    // 4 of the 10 out since 20 Dec.
+    outflows_since: [[4_000, 10_000]] as [number, number][],
 };
 
 const form: ComponentProps<typeof WriteDownFormPage> = {
@@ -220,6 +222,62 @@ describe('The write-down form', () => {
         );
     });
 
+    it('follows weighted average for the departed share: stock bought since dilutes it', () => {
+        render(
+            <WriteDownFormPage
+                {...form}
+                offer={{
+                    // 10 bought after the day, then 15 of the 20 out: 3/4 departed.
+                    lines: [
+                        {
+                            ...shampoo,
+                            held_now: '5',
+                            outflows_since: [[15_000, 20_000]],
+                        },
+                    ],
+                    more: false,
+                    refused: null,
+                }}
+            />,
+        );
+        showFor('2026-12-20');
+
+        expect(cells('Old shampoo').slice(6, 8)).toEqual(['314.30', '235.73']);
+    });
+
+    it('takes a refusal away from under an NRV once the NRV changes', () => {
+        formState.errors = {
+            'lines.0.nrv':
+                'This isn’t below its cost of ₹100 / pc on that day, so there is nothing to write down.',
+        };
+        render(<WriteDownFormPage {...form} />);
+        showFor('2026-12-25');
+        const nrv = screen.getByLabelText(
+            'Net realisable value of Old shampoo per pc, in rupees',
+        );
+        fireEvent.change(nrv, { target: { value: '120' } });
+        fireEvent.submit(nrv.closest('form') as HTMLFormElement);
+
+        // Refused as sent: shown under the field and in the list at the top.
+        expect(document.getElementById('nrv-v-1-error')?.textContent).toBe(
+            'This isn’t below its cost of ₹100 / pc on that day, so there is nothing to write down.',
+        );
+        expect(
+            screen.getAllByText(
+                'This isn’t below its cost of ₹100 / pc on that day, so there is nothing to write down.',
+            ),
+        ).toHaveLength(2);
+
+        // Changed to a value below cost: the refusal no longer applies.
+        fireEvent.change(nrv, { target: { value: '60' } });
+        expect(document.getElementById('nrv-v-1-error')).toBeNull();
+        expect(
+            screen.queryByText(
+                'This isn’t below its cost of ₹100 / pc on that day, so there is nothing to write down.',
+            ),
+        ).toBeNull();
+    });
+
     it('says why there is no branch, and lists earlier runs', () => {
         render(<WriteDownFormPage {...form} branches={[]} branchId={null} />);
         expect(
@@ -290,8 +348,10 @@ const run: ComponentProps<typeof WriteDownPage> = {
                 value_at_nrv_paise: 68_570,
                 amount_paise: 31_430,
                 corrected_paise: 12_572,
+                writes_back: null,
             },
         ],
+        linked: [],
     },
 };
 

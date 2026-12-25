@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Stock\NetRealisableValue;
 use App\Stock\Quantity;
 use App\Stock\StockAccess;
+use App\Stock\StockWriteBacks;
 use App\Stock\StockWriteDowns;
 use App\Support\Decimal;
 use App\Support\FieldErrors;
@@ -48,9 +49,31 @@ final class StockWriteDownsController extends Controller
         private readonly StockAccess $stock,
         private readonly ItemAccess $items,
         private readonly StockWriteDowns $writeDowns,
+        private readonly StockWriteBacks $writeBacks,
     ) {}
 
     public function create(Request $request, #[CurrentUser] User $user): Response
+    {
+        return $this->form($request, $user, false);
+    }
+
+    /** Stock → Write back a write-down (#121 part 2). */
+    public function createBack(Request $request, #[CurrentUser] User $user): Response
+    {
+        return $this->form($request, $user, true);
+    }
+
+    public function store(Request $request, #[CurrentUser] User $user): RedirectResponse
+    {
+        return $this->save($request, $user, false);
+    }
+
+    public function storeBack(Request $request, #[CurrentUser] User $user): RedirectResponse
+    {
+        return $this->save($request, $user, true);
+    }
+
+    private function form(Request $request, User $user, bool $back): Response
     {
         $input = $request->validate([
             'branch' => ['nullable', 'uuid'],
@@ -58,19 +81,19 @@ final class StockWriteDownsController extends Controller
             'cost_basis' => ['nullable', 'in:amount,percent'],
             'cost' => ['nullable', 'string', 'max:20'],
         ]);
-        $branches = array_values(array_filter($this->stock->adjustableBranches($user), fn (Branch $branch): bool => $this->writeDowns->may($user, $branch)));
+        $branches = array_values(array_filter($this->stock->adjustableBranches($user), fn (Branch $branch): bool => $back ? $this->writeBacks->may($user, $branch) : $this->writeDowns->may($user, $branch)));
         $branch = BranchOptions::pick($branches, isset($input['branch']) ? (string) $input['branch'] : null);
         $today = TaxRates::today()->toDateString();
-        $offer = fn (): array => $branch === null ? ['lines' => [], 'more' => false, 'refused' => null] : $this->offer($user, $branch, $input, $today);
+        $offer = fn (): array => $branch === null ? ['lines' => [], 'more' => false, 'refused' => null] : $this->offer($user, $branch, $input, $today, $back);
 
-        return Inertia::render('stock/write-down-form', [
+        return Inertia::render($back ? 'stock/write-back-form' : 'stock/write-down-form', [
             'branches' => BranchOptions::of($branches),
             'branchId' => $branch?->id,
             'today' => $today,
             'canSeeCost' => $this->items->canSeeCost($user),
             // A new ID for each visit: sending the same run twice posts it once.
             'entryId' => (string) Str::uuid7(),
-            'recent' => fn (): array => $branch === null ? [] : $this->recent($branch),
+            'recent' => fn (): array => $branch === null ? [] : $this->recent($branch, $back ? StockWriteDown::WRITE_BACK : StockWriteDown::WRITE_DOWN),
             // Asked for with "Show items", which puts the day in the URL: the
             // lines a run on that day would write down. Sent again with the
             // page while the URL has the day, so a refused save, redirected
@@ -79,7 +102,7 @@ final class StockWriteDownsController extends Controller
         ]);
     }
 
-    public function store(Request $request, #[CurrentUser] User $user): RedirectResponse
+    private function save(Request $request, User $user, bool $back): RedirectResponse
     {
         $input = $request->validate([
             'branch_id' => ['required', 'uuid'],
@@ -96,7 +119,7 @@ final class StockWriteDownsController extends Controller
 
         try {
             [$costPaise, $costPercent] = self::sellingCost($input);
-            $run = $this->writeDowns->post(
+            $arguments = [
                 $user,
                 $branch,
                 strtolower((string) $input['entry_id']),
@@ -105,17 +128,22 @@ final class StockWriteDownsController extends Controller
                 $costPaise,
                 $costPercent,
                 is_array($input['lines']) ? array_values($input['lines']) : [],
-            );
+            ];
+            $run = $back ? $this->writeBacks->post(...$arguments) : $this->writeDowns->post(...$arguments);
         } catch (FieldErrors $e) {
             return back()->withErrors($e->errors);
         } catch (AuthorizationException|InvalidArgumentException $e) {
-            return back()->withErrors(['write_down' => $e->getMessage()]);
+            return back()->withErrors([$back ? 'write_back' : 'write_down' => $e->getMessage()]);
         }
 
         $run->load('voucher:id,number', 'correctionVoucher:id,number');
-        Inertia::flash('toast', ['type' => 'success', 'message' => $run->correctionVoucher === null
-            ? __('Stock written down as :number.', ['number' => $run->voucher->number])
-            : __('Stock written down as :number, with :correction for the units that left since.', ['number' => $run->voucher->number, 'correction' => $run->correctionVoucher->number])]);
+        $words = ['number' => $run->voucher->number, 'correction' => $run->correctionVoucher?->number];
+        Inertia::flash('toast', ['type' => 'success', 'message' => match (true) {
+            $back && $run->correctionVoucher === null => __('Stock written back as :number.', $words),
+            $back => __('Stock written back as :number, with :correction for the units that left since.', $words),
+            $run->correctionVoucher === null => __('Stock written down as :number.', $words),
+            default => __('Stock written down as :number, with :correction for the units that left since.', $words),
+        }]);
 
         return to_route('stock-write-downs.show', $run->id);
     }
@@ -126,6 +154,7 @@ final class StockWriteDownsController extends Controller
         $run = StockWriteDown::query()->with([
             'branch:id,name,company_id', 'creator:id,name', 'voucher:id,number,posting_date', 'correctionVoucher:id,number,posting_date',
             'lines.variant:id,item_id,options', 'lines.variant.item:id,name,base_unit_id', 'lines.variant.item.baseUnit:id,symbol,system_key',
+            'lines.writesBack:id,write_down_id', 'lines.writesBack.writeDown:id,as_on,voucher_id', 'lines.writesBack.writeDown.voucher:id,number',
         ])->findOrFail($writeDown);
         abort_unless($this->stock->canView($user, $run->branch), 403);
         $seeCost = $this->items->canSeeCost($user);
@@ -145,6 +174,12 @@ final class StockWriteDownsController extends Controller
                 'posted_at' => $run->created_at?->toIso8601String(),
                 'voucher' => ['id' => $run->voucher->id, 'number' => $run->voucher->number, 'posting_date' => $run->voucher->posting_date->toDateString()],
                 'correction' => $run->correctionVoucher === null ? null : ['id' => $run->correctionVoucher->id, 'number' => $run->correctionVoucher->number, 'posting_date' => $run->correctionVoucher->posting_date->toDateString()],
+                // Linked both ways (#121 part 2): a write-down's write-backs, or the write-downs a write-back draws on.
+                'linked' => $run->linkedRuns()->map(fn (StockWriteDown $linked): array => [
+                    'id' => $linked->id,
+                    'number' => $linked->voucher->number,
+                    'as_on' => $linked->as_on->toDateString(),
+                ])->values()->all(),
                 'lines' => $run->lines->map(function (StockWriteDownLine $line) use ($cost): array {
                     $unit = $line->variant->item->baseUnit;
                     $held = Quantity::toMilli($line->held_on_date);
@@ -165,6 +200,11 @@ final class StockWriteDownsController extends Controller
                         'value_at_nrv_paise' => $cost(NetRealisableValue::worth($line->nrv_paise, $held)),
                         'amount_paise' => $cost($line->amount_paise),
                         'corrected_paise' => $cost($line->corrected_paise),
+                        // A write-back's line: the write-down it writes back.
+                        'writes_back' => $line->writesBack === null ? null : [
+                            'id' => $line->writesBack->writeDown->id,
+                            'number' => $line->writesBack->writeDown->voucher->number,
+                        ],
                     ];
                 })->values()->all(),
             ],
@@ -179,11 +219,14 @@ final class StockWriteDownsController extends Controller
      * @param  array<string, mixed>  $input
      * @return array{lines: list<array<string, mixed>>, more: bool, refused: array<string, string>|null}
      */
-    private function offer(User $user, Branch $branch, array $input, string $today): array
+    private function offer(User $user, Branch $branch, array $input, string $today, bool $back): array
     {
         try {
             [$costPaise, $costPercent] = self::sellingCost($input);
-            $offer = $this->writeDowns->offer($user, $branch, (string) ($input['as_on'] ?? $today), $costPaise, $costPercent);
+            $asOn = (string) ($input['as_on'] ?? $today);
+            $offer = $back
+                ? $this->writeBacks->offer($user, $branch, $asOn, $costPaise, $costPercent)
+                : $this->writeDowns->offer($user, $branch, $asOn, $costPaise, $costPercent);
         } catch (FieldErrors $e) {
             return ['lines' => [], 'more' => false, 'refused' => $e->errors];
         } catch (InvalidArgumentException $e) {
@@ -230,10 +273,11 @@ final class StockWriteDownsController extends Controller
      *
      * @return list<array<string, mixed>>
      */
-    private function recent(Branch $branch): array
+    private function recent(Branch $branch, string $kind): array
     {
         return array_values(StockWriteDown::query()
             ->where('branch_id', $branch->id)
+            ->where('kind', $kind)
             ->orderByDesc('id')
             ->limit(self::RECENT)
             ->with(['voucher:id,number', 'correctionVoucher:id,number'])

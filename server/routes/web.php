@@ -374,6 +374,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Writing stock down to net realisable value: stock.adjust somewhere; the service checks the branch and see_cost_and_margin.
         Route::get('stock/write-downs/create', [StockWriteDownsController::class, 'create'])->middleware('can:stock.adjust')->name('stock-write-downs.create');
         Route::post('stock/write-downs', [StockWriteDownsController::class, 'store'])->middleware(['can:stock.adjust', 'throttle:30,1'])->name('stock-write-downs.store');
+        // Writing it back when NRV has risen (#121 part 2): the same rights.
+        Route::get('stock/write-backs/create', [StockWriteDownsController::class, 'createBack'])->middleware('can:stock.adjust')->name('stock-write-backs.create');
+        Route::post('stock/write-backs', [StockWriteDownsController::class, 'storeBack'])->middleware(['can:stock.adjust', 'throttle:30,1'])->name('stock-write-backs.store');
         Route::get('stock/adjustments/create', [StockAdjustmentsController::class, 'create'])->middleware('can:stock.adjust')->name('stock-adjustments.create');
         Route::post('stock/adjustments', [StockAdjustmentsController::class, 'store'])->middleware(['can:stock.adjust', 'throttle:60,1'])->name('stock-adjustments.store');
         Route::get('opening-stock', [OpeningStockController::class, 'create'])->middleware('can:stock.adjust')->name('opening-stock.create');

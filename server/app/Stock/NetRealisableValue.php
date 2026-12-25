@@ -96,21 +96,95 @@ final class NetRealisableValue
     }
 
     /**
-     * The departed units' share of $amountPaise: held on the day, less what
-     * is still held (at most what was held on the day, at least nil), pro
-     * rata, half up.
+     * The moves out among $outflows (each [posting date, quantity out,
+     * quantity on hand before it], in thousandths, in posting order) dated
+     * after $after and on or before $through, as [out, on hand before].
      *
-     * @param  int  $heldOnDateMilli  above nil
-     * @param  int  $heldNowMilli  may be nil or below
+     * @param  list<array{0: string, 1: int, 2: int}>  $outflows
+     * @return list<array{0: int, 1: int}>
      */
-    public static function departedShare(int $amountPaise, int $heldOnDateMilli, int $heldNowMilli): int
+    public static function between(array $outflows, string $after, string $through): array
     {
-        if ($heldOnDateMilli <= 0) {
-            throw new InvalidArgumentException('A write-down is of stock held on the day.');
+        $found = [];
+
+        foreach ($outflows as [$date, $out, $before]) {
+            if ($date > $after && $date <= $through) {
+                $found[] = [$out, $before];
+            }
         }
 
-        $departed = $heldOnDateMilli - max(min($heldNowMilli, $heldOnDateMilli), 0);
+        return $found;
+    }
 
-        return $departed === $heldOnDateMilli ? $amountPaise : Ratio::halfUp($amountPaise, $departed, $heldOnDateMilli);
+    /**
+     * What is left of $amountPaise spread over the stock on hand after the
+     * moves out $outflows ([quantity out, quantity on hand before], in
+     * posting order). Under weighted average each move out takes its share
+     * of the value on hand (AdjustmentValue), so it takes the same share of
+     * a write-down or write-back in it: out ÷ on hand, half up, once a move.
+     * A move that takes all there is, or more, takes all that is left.
+     * Stock coming in takes nothing; it only spreads what is left wider.
+     *
+     * @param  list<array{0: int, 1: int}>  $outflows
+     */
+    public static function surviving(int $amountPaise, array $outflows): int
+    {
+        foreach ($outflows as [$out, $before]) {
+            if ($amountPaise <= 0) {
+                return 0;
+            }
+
+            if ($out >= $before) {
+                return 0;
+            }
+
+            $amountPaise -= Ratio::halfUp($amountPaise, $out, $before);
+        }
+
+        return max($amountPaise, 0);
+    }
+
+    /**
+     * The departed units' share of $amountPaise: what the moves out since
+     * the day took of it (surviving()). For a backdated run, that share
+     * went out at the stock's value before it, so it goes through Cost of
+     * goods sold.
+     *
+     * @param  list<array{0: int, 1: int}>  $outflows  since the run's day, through today
+     */
+    public static function departedShare(int $amountPaise, array $outflows): int
+    {
+        return $amountPaise - self::surviving($amountPaise, $outflows);
+    }
+
+    /**
+     * What is left to write back of one write-down line on a day (#121
+     * part 2): its amount, less each write-back of it, each less what the
+     * moves out since its own day took of it (surviving()). Weighted average
+     * doesn't track units: stock bought since spreads a write-down over more
+     * units, and each move out then takes its share of it. Never below nil.
+     *
+     * @param  list<array{0: int, 1: int}>  $outflows  since the write-down's day, through the day
+     * @param  list<array{0: int, 1: list<array{0: int, 1: int}>}>  $backs  each write-back of it: [amount, the moves out since its day, through the day]
+     */
+    public static function leftToWriteBack(int $amountPaise, array $outflows, array $backs): int
+    {
+        $left = self::surviving($amountPaise, $outflows);
+
+        foreach ($backs as [$back, $since]) {
+            $left -= self::surviving($back, $since);
+        }
+
+        return max($left, 0);
+    }
+
+    /**
+     * Written back on the day: the rise of NRV × the quantity held over the
+     * stock's value, at most what is left of its write-downs, never below
+     * nil. So stock never goes back above its cost.
+     */
+    public static function writeBack(int $valuePaise, int $milli, int $nrvPaise, int $leftPaise): int
+    {
+        return max(min(self::worth($nrvPaise, $milli) - $valuePaise, $leftPaise), 0);
     }
 }

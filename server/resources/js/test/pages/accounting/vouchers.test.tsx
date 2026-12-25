@@ -470,6 +470,8 @@ describe('One voucher', () => {
                 ],
                 write_down: {
                     id: 'run-1',
+                    kind: 'write_down' as const,
+                    linked: [],
                     reason: 'Season over: selling below cost',
                     as_on: '2026-12-20',
                     is_correction: false,
@@ -532,6 +534,111 @@ describe('One voucher', () => {
         ).toBe('/vouchers/v-wd-1');
     });
 
+    it('Heads a write-back and each correction by what it does, and links a write-back to the write-down it writes back', async () => {
+        const writeBack = {
+            ...voucher,
+            canReverse: false,
+            voucher: {
+                ...voucher.voucher,
+                kind: 'stock_write_back' as const,
+                number: 'WB/26-27/00001',
+                narration: 'Prices back up after the season',
+                stock: [
+                    {
+                        line_no: 1,
+                        item: 'Old shampoo',
+                        variant: null,
+                        godown: 'Main godown',
+                        quantity: '0',
+                        unit: 'pcs',
+                        per_unit: 'pc',
+                        value_paise: 11_430,
+                        value_only: 'up' as const,
+                    },
+                ],
+                write_down: {
+                    id: 'run-2',
+                    kind: 'write_back' as const,
+                    linked: [{ id: 'v-wd-1', number: 'WD/26-27/00001' }],
+                    reason: 'Prices back up after the season',
+                    as_on: '2026-12-23',
+                    is_correction: false,
+                    voucher: { id: 'v-wb-1', number: 'WB/26-27/00001' },
+                    correction: { id: 'v-wb-2', number: 'WB/26-27/00002' },
+                },
+            },
+        };
+
+        expect(await violations(<VoucherPage {...writeBack} />)).toEqual([]);
+        expect(
+            screen.getByRole('heading', {
+                name: 'Stock written back WB/26-27/00001',
+            }),
+        ).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', {
+                    name: 'Written back to net realisable value on 23 Dec 2026',
+                })
+                .getAttribute('href'),
+        ).toBe('/stock/write-downs/run-2');
+        expect(screen.getByText('Writes back')).toBeTruthy();
+        expect(
+            screen
+                .getByRole('link', { name: 'WD/26-27/00001' })
+                .getAttribute('href'),
+        ).toBe('/vouchers/v-wd-1');
+        cleanup();
+
+        // Its correction takes value out, and is headed as a correction.
+        render(
+            <VoucherPage
+                {...writeBack}
+                voucher={{
+                    ...writeBack.voucher,
+                    kind: 'stock_write_back_correction',
+                    number: 'WB/26-27/00002',
+                    stock: writeBack.voucher.stock.map((line) => ({
+                        ...line,
+                        value_paise: -4_572,
+                        value_only: 'down' as const,
+                    })),
+                    write_down: {
+                        ...writeBack.voucher.write_down,
+                        is_correction: true,
+                    },
+                }}
+            />,
+        );
+        expect(
+            screen.getByRole('heading', {
+                name: 'Write-back correction WB/26-27/00002',
+            }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'The share of units that left after the write-back’s day, taken to cost of goods sold.',
+            ),
+        ).toBeTruthy();
+        cleanup();
+
+        // A write-down's correction writes value back, and says so.
+        render(
+            <VoucherPage
+                {...writeBack}
+                voucher={{
+                    ...writeBack.voucher,
+                    kind: 'stock_write_down_correction',
+                    number: 'WD/26-27/00002',
+                }}
+            />,
+        );
+        expect(
+            screen.getByRole('heading', {
+                name: 'Write-down correction WD/26-27/00002',
+            }),
+        ).toBeTruthy();
+    });
     it('Shows the stock an opening stock entry moved, with its value only when costs may be seen', async () => {
         const stockLine = {
             line_no: 1,

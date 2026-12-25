@@ -210,15 +210,50 @@ Nitin answered the backlog question on 24 and 25 Dec 2026. The answers are **pro
   - reversing and reposting the later sales: a sale is never reversed;
   - dating the whole write-down today, for what is held now: this loses the day, which is the point of a year-end run;
   - writing down only the quantity held now, dated the day: the day's stock would be overstated.
-- **An approximation:** units bought after the day count as still held, so a run that meets both sales and purchases since the day brings back less than the strict share. CA question 33 asks about it.
+- **An approximation:** units bought after the day count as still held, so a run that meets both sales and purchases since the day brings back less than the strict share. CA question 33 asks about it. *Replaced by the next amendment: the share now follows weighted average move by move.*
 
 **Write-backs (PR 2).** Same method, the other way.
 
 - A write-back credits the same account, up to the original write-down and never above cost, as its own voucher linked to the write-down line it writes back (`writes_back_line_id`). A backdated write-back is corrected through Cost of goods sold in the same way.
-- **The cap under weighted average:** the write-down still on the units held now is the write-down × held now ÷ held on its day, less earlier write-backs. This is an approximation; CA question 31 asks about it.
+- **The cap under weighted average:** the write-down still on the units held now is the write-down × held now ÷ held on its day, less earlier write-backs. This is an approximation; CA question 31 asks about it. *Replaced by the next amendment: what is left follows weighted average move by move.*
 - **Accounting basis:** a write-back reduces the expense. Ind AS 2 para 33 limits a reversal to the amount of the original write-down, and para 34 recognises it as a reduction in the amount of inventories recognised as an expense in the period of the reversal. AS 2 has no explicit paragraph on reversals; we follow the same practice, and the CA should confirm.
 
 **GST and income tax.**
 
 - **GST:** a write-down in value isn't a loss of goods. The goods are still held, so s.17(5)(h) ITC reversal doesn't apply, unlike a write-off (CA question 32).
 - **Income tax:** ICDS II also values inventory at the lower of cost and NRV. CA question 34 asks whether the books' treatment, including write-backs, needs any adjustment for income tax.
+
+## Amendment (25 Dec 2026): writing back a write-down, and the departed share under weighted average (#121 part 2)
+
+Built as agreed with Nitin on 25 Dec 2026, **provisional until the CA confirms** (CA questions 31 and 33). This amendment also replaces two approximations in the amendment above: "still held" by quantity held then and now, both for a backdated run's correction and for the write-back's cap.
+
+**The departed share follows weighted average, move by move.** Under weighted average (`AdjustmentValue`), each move out takes value on hand × quantity out ÷ quantity on hand. So it takes the same share of any write-down or write-back in that value. Stock coming in takes none, but it spreads what is left over more units.
+
+- **What is left** of an amount after a day is that amount less, for each move out since (in posting order, a voucher's moves of a variant counted as one), its share: out ÷ on hand before it, rounded half up, once a move (`NetRealisableValue::surviving`). A move that takes all there is, or more, takes all that is left.
+- **The departed share** of a backdated run is the amount less what is left today (`NetRealisableValue::departedShare`). It goes through Cost of goods sold, dated today, as before.
+- **Why it changed:** the earlier "held then less held now" brings back too little when stock was bought since the day, and lets a write-back put stock above its cost. Example: 10 written down by ₹314.30, then 10 bought, then 15 sold. Three quarters of the write-down left with the 15, so ₹235.73 comes back, not ₹157.15. The 5 left are then worth ₹421.43, as they would be had the write-down been posted on its day. Without purchases since the day, both give the same figures. So nothing posted on staging changes.
+- **Reads:** `StockLedger::outflows` lists each variant's moves out after a day, with the quantity on hand before each, in two queries (on hand at the day, then the vouchers since). The offer sends each line's moves out since the day (`outflows_since`), so the form's preview matches the save (`surviving` in `resources/js/lib/nrv.ts`).
+
+**The write-back.** `App\Stock\StockWriteBacks`, posted by `PostingService::postStockWriteBack`. It has the same rights as a write-down: `stock.adjust` at the branch and `see_cost_and_margin`. Support never writes back. The page is Stock → Write back a write-down (`/stock/write-backs/create`), and a run is shown on the write-down's run page.
+
+- **What is offered:** each variant written down at the branch on or before the day, held then with quantity and value above nil, with something left of its write-downs. The NRV offered is worked out as for a write-down, and any line's NRV may be changed. A line whose offered NRV isn't above its value is still listed, so a higher NRV can be typed.
+- **What is left of a write-down** on the day: its amount less each of its write-backs, each less what the moves out since its own day took of it (`NetRealisableValue::leftToWriteBack`).
+- **The write-back per line:** the smaller of the rise in value (NRV × quantity held less the value on the day) and what is left of the item's write-downs. So the carrying value never goes above cost.
+- **Several write-downs:** the newest is written back first. One stored line per write-down drawn on, each linked to it by `writes_back_line_id`.
+- **Refused, line by line:**
+  - nothing held on the day;
+  - nothing left of the item's write-downs on the day: "Nothing is left of this item's write-downs to write back on that day.";
+  - an NRV not above the value: "This isn't above its value of ₹30 / pc on that day, so there is nothing to write back.".
+- **Refused for the run:** a missing reason ("Say why the stock is being written back."), a day after today, or a day in locked books.
+- **The voucher:** kind `stock_write_back`, in the `writeback_voucher` series (`WB`). It posts Dr Stock, Cr Stock written down to net realisable value, with value-only moves up.
+  - **A backdated write-back** posts a second WB voucher, dated today (source type `stock_write_back_correction`). It posts Dr Cost of goods sold, Cr Stock, for the departed share: those units went out at the written-down value.
+  - **The audit entry** is `stock.written_back`, with the write-down numbers it writes back.
+  - **Never reversed:** `PostingService::reverse` refuses it ("A write-back isn't reversed…"). If the value falls again, a new write-down follows.
+- **One order per item:** a write-down or write-back of an item is refused if any run of that item at the branch is dated after the chosen day ("This item was written down or back on 23 Dec 2026. Date this run on that day or later."). Each run is valued on the stock as it was after the runs before it.
+
+**Links and labels.**
+
+- **Links both ways:** a run's page and its voucher page list the write-downs a write-back writes back, or a write-down's write-backs (`StockWriteDown::linkedRuns`, one query). Each line of a write-back names its write-down.
+- **A correction voucher keeps its run's kind,** but is labelled by what it does (`Voucher::shownKind`): "Write-down correction" (value back) and "Write-back correction" (value out). This applies on the vouchers list, the voucher page, the ledgers and the stock ledger. The stock summary's footnote now mentions write-downs and write-backs.
+
+**Still to confirm with the CA:** question 31 (following Ind AS 2 paras 33 and 34 under AS 2, and the cap as built) and question 33 (the correction, now strict under weighted average).

@@ -398,20 +398,57 @@ final readonly class PostingService
      */
     public function postStockWriteDown(User $actor, Branch $branch, string $godownId, string $entryId, string $asOn, string $narration, array $variantIds, Closure $plan): array
     {
+        return $this->postNrvRun(false, $actor, $branch, $godownId, $entryId, $asOn, $narration, $variantIds, $plan);
+    }
+
+    /**
+     * Posts a write-back of stock written down (ADR 0032 amendment of 25 Dec
+     * 2026, #121 part 2): a voucher of kind stock_write_back dated $asOn,
+     * never on a locked day, with a stock move of no quantity per variant
+     * (Stock Dr, Stock written down to net realisable value Cr); and, where
+     * units held on the day have left since, a second voucher dated today
+     * taking their share out of Stock to Cost of goods sold, since they went
+     * out at the written-down value. As postStockWriteDown otherwise.
+     *
+     * @param  list<string>  $variantIds
+     * @param  Closure(): list<array{variant_id: string, amount: int, corrected: int}>  $plan
+     * @return array{0: Voucher, 1: Voucher|null} the write-back, and the correction if any
+     *
+     * @throws AuthorizationException|InvalidArgumentException|FieldErrors with a translated reason
+     */
+    public function postStockWriteBack(User $actor, Branch $branch, string $godownId, string $entryId, string $asOn, string $narration, array $variantIds, Closure $plan): array
+    {
+        return $this->postNrvRun(true, $actor, $branch, $godownId, $entryId, $asOn, $narration, $variantIds, $plan);
+    }
+
+    /**
+     * A write-down ($back false) or a write-back ($back true), and its
+     * correction through Cost of goods sold.
+     *
+     * @param  list<string>  $variantIds
+     * @param  Closure(): list<array{variant_id: string, amount: int, corrected: int}>  $plan
+     * @return array{0: Voucher, 1: Voucher|null}
+     *
+     * @throws AuthorizationException|InvalidArgumentException|FieldErrors
+     */
+    private function postNrvRun(bool $back, User $actor, Branch $branch, string $godownId, string $entryId, string $asOn, string $narration, array $variantIds, Closure $plan): array
+    {
         $this->refuseSupport();
         $this->stock->assertCanAdjust($actor, $branch);
         $company = Company::query()->findOrFail($branch->company_id);
+        $kind = $back ? 'stock_write_back' : 'stock_write_down';
+        $correctionSource = $kind.'_correction';
 
-        return $this->db->connection()->transaction(function () use ($actor, $branch, $company, $godownId, $entryId, $asOn, $narration, $variantIds, $plan): array {
+        return $this->db->connection()->transaction(function () use ($back, $kind, $correctionSource, $actor, $branch, $company, $godownId, $entryId, $asOn, $narration, $variantIds, $plan): array {
             $locked = $this->shareLock($company);
-            $existing = $this->existing($locked, 'stock_write_down', $entryId, 'post');
+            $existing = $this->existing($locked, $kind, $entryId, 'post');
 
             if ($existing !== null) {
-                return [$existing, $this->existing($locked, 'stock_write_down_correction', $entryId, 'post')];
+                return [$existing, $this->existing($locked, $correctionSource, $entryId, 'post')];
             }
 
             if (! Godown::query()->where('branch_id', $branch->id)->whereNull('archived_at')->whereKey($godownId)->exists()) {
-                throw new LogicException('A write-down values stock in a godown of its own branch.');
+                throw new LogicException('A write-down or write-back values stock in a godown of its own branch.');
             }
 
             $day = TaxRates::day(trim($asOn));
@@ -427,22 +464,26 @@ final readonly class PostingService
             $this->holdStock($locked, array_map(fn (string $variantId): StockDraftLine => new StockDraftLine($godownId, $variantId, '0', 0), $variantIds));
             $planned = $plan();
             $keys = $this->systemAccounts($locked, ['stock', 'stock_nrv_written_down', 'cost_of_goods_sold']);
-            $written = array_sum(array_column($planned, 'amount'));
+            $amount = array_sum(array_column($planned, 'amount'));
             $corrected = array_sum(array_column($planned, 'corrected'));
 
-            if ($planned === [] || $written > self::MAX_PAISE) {
-                throw new LogicException('A write-down has lines, each worth something, within one voucher.');
+            if ($planned === [] || $amount > self::MAX_PAISE) {
+                throw new LogicException('A write-down or write-back has lines, each worth something, within one voucher.');
             }
 
-            $moves = array_map(fn (array $line): StockDraftLine => new StockDraftLine($godownId, $line['variant_id'], '0', -$line['amount']), $planned);
-            $lines = [new DraftLine($keys['stock_nrv_written_down'], $written, 0), new DraftLine($keys['stock'], 0, $written)];
-            $draft = new VoucherDraft('stock_write_down', 'stock_write_down', $entryId, $day, $lines, $narration, false, $moves);
+            // A write-down takes value out of Stock; a write-back puts it back.
+            $sign = $back ? 1 : -1;
+            $moves = array_map(fn (array $line): StockDraftLine => new StockDraftLine($godownId, $line['variant_id'], '0', $sign * $line['amount']), $planned);
+            $lines = $back
+                ? [new DraftLine($keys['stock'], $amount, 0), new DraftLine($keys['stock_nrv_written_down'], 0, $amount)]
+                : [new DraftLine($keys['stock_nrv_written_down'], $amount, 0), new DraftLine($keys['stock'], 0, $amount)];
+            $draft = new VoucherDraft($kind, $kind, $entryId, $day, $lines, $narration, false, $moves);
             $voucher = $this->write($locked, $year, $actor, Actor::user($actor->id), $draft->hash(), [
-                'kind' => 'stock_write_down',
+                'kind' => $kind,
                 'document_date' => $day,
                 'posting_date' => $postingDate,
                 'narration' => $narration,
-                'source_type' => 'stock_write_down',
+                'source_type' => $kind,
                 'source_id' => $entryId,
                 'action' => 'post',
                 'reverses_voucher_id' => null,
@@ -454,28 +495,35 @@ final readonly class PostingService
             }
 
             [$correctionDate, $correctionYear] = $correctionDay ?? throw new LogicException('No posting day for the correction.');
-            $back = array_values(array_map(
-                fn (array $line): StockDraftLine => new StockDraftLine($godownId, $line['variant_id'], '0', $line['corrected']),
+            // Units that left since went out at the old value: a write-down gives
+            // their share back to Stock, a write-back takes it out again.
+            $correction = array_values(array_map(
+                fn (array $line): StockDraftLine => new StockDraftLine($godownId, $line['variant_id'], '0', -$sign * $line['corrected']),
                 array_filter($planned, fn (array $line): bool => $line['corrected'] > 0),
             ));
-            $lines = [new DraftLine($keys['stock'], $corrected, 0), new DraftLine($keys['cost_of_goods_sold'], 0, $corrected)];
-            $narration = (string) __('Write-down :number: the share of units that left after :date, back from cost of goods sold', [
+            $lines = $back
+                ? [new DraftLine($keys['cost_of_goods_sold'], $corrected, 0), new DraftLine($keys['stock'], 0, $corrected)]
+                : [new DraftLine($keys['stock'], $corrected, 0), new DraftLine($keys['cost_of_goods_sold'], 0, $corrected)];
+            $words = [
                 'number' => $voucher->number,
                 'date' => CarbonImmutable::parse($day, TaxRates::TIMEZONE)->format('j M Y'),
-            ]);
-            $draft = new VoucherDraft('stock_write_down', 'stock_write_down_correction', $entryId, $today, $lines, $narration, false, $back);
-            $correction = $this->write($locked, $correctionYear, $actor, Actor::user($actor->id), $draft->hash(), [
-                'kind' => 'stock_write_down',
+            ];
+            $narration = $back
+                ? (string) __('Write-back :number: the share of units that left after :date, taken to cost of goods sold', $words)
+                : (string) __('Write-down :number: the share of units that left after :date, back from cost of goods sold', $words);
+            $draft = new VoucherDraft($kind, $correctionSource, $entryId, $today, $lines, $narration, false, $correction);
+            $written = $this->write($locked, $correctionYear, $actor, Actor::user($actor->id), $draft->hash(), [
+                'kind' => $kind,
                 'document_date' => $today,
                 'posting_date' => $correctionDate,
                 'narration' => $narration,
-                'source_type' => 'stock_write_down_correction',
+                'source_type' => $correctionSource,
                 'source_id' => $entryId,
                 'action' => 'post',
                 'reverses_voucher_id' => null,
-            ], $lines, null, $back);
+            ], $lines, null, $correction);
 
-            return [$voucher, $correction instanceof Voucher ? $correction : throw $correction];
+            return [$voucher, $written instanceof Voucher ? $written : throw $written];
         });
     }
 
@@ -505,8 +553,13 @@ final readonly class PostingService
         }
 
         // A write-down is never undone: a later run writes it back (ADR 0032, #121).
-        if (in_array($original->kind, ['stock_write_down', 'stock_write_back'], true)) {
+        if ($original->kind === 'stock_write_down') {
             throw new InvalidArgumentException((string) __('A write-down to net realisable value isn’t reversed. If the value has risen, a later run writes it back.'));
+        }
+
+        // Nor is a write-back: if the value falls again, a new write-down follows.
+        if ($original->kind === 'stock_write_back') {
+            throw new InvalidArgumentException((string) __('A write-back isn’t reversed. If the value has fallen again, write the stock down to net realisable value.'));
         }
 
         // A pay-out or pay-in is undone at its shift while it is open, so the

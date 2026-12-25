@@ -369,7 +369,7 @@ export default function StockSummaryPage({
                 {canSeeCost && summary.rows.length > 0 && (
                     <p className="text-sm text-muted-foreground">
                         {t(
-                            'Value is what the stock cost when it came in, less what has gone out.',
+                            'Value is what the stock cost when it came in, less what has gone out and any write-down to net realisable value, plus any write-back.',
                         )}
                     </p>
                 )}

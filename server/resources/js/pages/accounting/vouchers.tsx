@@ -25,7 +25,10 @@ export type VoucherKind =
     | 'cash_payment'
     | 'cash_receipt'
     | 'stock_write_down'
-    | 'stock_write_back';
+    | 'stock_write_back'
+    // Shown for a run's correction through Cost of goods sold (Voucher::shownKind).
+    | 'stock_write_down_correction'
+    | 'stock_write_back_correction';
 
 type Book = {
     company_id: string;
@@ -63,6 +66,8 @@ const KIND_LABELS: Record<VoucherKind, string> = {
     cash_receipt: tk('Cash paid in'),
     stock_write_down: tk('Stock written down'),
     stock_write_back: tk('Stock written back'),
+    stock_write_down_correction: tk('Write-down correction'),
+    stock_write_back_correction: tk('Write-back correction'),
 };
 
 export function kindLabel(kind: VoucherKind): string {
