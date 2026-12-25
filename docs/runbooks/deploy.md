@@ -38,6 +38,7 @@ push to main → Deploy workflow (GitHub Actions)
 | `~/apps/local-pos/shared/.env` | The only `.env`. Never in git |
 | `~/apps/local-pos/shared/deploy.env` | `PHP_BIN=` path of the PHP 8.4 CLI |
 | `~/apps/local-pos/shared/storage/` | Logs and framework files, kept across releases |
+| `~/apps/local-pos/shared/counter-updates/` | The counter app's update files (ADR 0047 §10), served at `/counter-updates/`. Made once (755) by the first deploy that needs it, and linked into each release as `public/counter-updates`. Uploaded by hand; deploys never empty, move or delete files in it, and only replace its `.htaccess` from `deploy/counter-updates.htaccess` |
 | `~/apps/local-pos/uploads/` | Archives waiting to be unpacked |
 
 **Migrations are never rolled back.** A rollback only switches the symlink. Every migration must work with the release before it (expand/contract, `CLAUDE.md`).

@@ -27,6 +27,9 @@
 #   previous          symlink -> releases/<sha>
 #   shared/.env       the only .env, never in git
 #   shared/storage/   logs, sessions, uploads: kept across releases
+#   shared/counter-updates/  the counter app's update files (ADR 0047 §10),
+#                     served as public/counter-updates; uploaded by hand,
+#                     never emptied, moved or deleted by this script
 #   shared/deploy.env optional settings, e.g. PHP_BIN=/opt/alt/php84/usr/bin/php
 #   uploads/          archives waiting to be unpacked
 
@@ -54,6 +57,7 @@ REQUIRED_RELEASE_PATHS=(
     public/index.php public/build/manifest.json resources/views/app.blade.php
     lang/hi.json lang/hi/auth.php lang/hi/passwords.php lang/hi/validation.php
     database/data/hsn/HSN_MSTR.csv database/data/hsn/SAC_MSTR.csv
+    deploy/counter-updates.htaccess
 )
 
 log() { printf '[deploy] %s\n' "$*"; }
@@ -172,6 +176,7 @@ cmd_prepare() {
     ln -s "$SHARED/storage" "$release/storage"
     ln -sfn "$SHARED/.env" "$release/.env"
     ln -sfn ../storage/app/public "$release/public/storage"
+    link_counter_updates "$release"
     mkdir -p "$release/bootstrap/cache"
 
     # Composer's platform check: the release's own minimum PHP version.
@@ -371,6 +376,20 @@ cmd_health() {
 
     rm -f "$body"
     die "release $sha is not healthy on https://$host/up (checked from the server)"
+}
+
+# The counter app's update files (ADR 0047 §10). The shared folder is made
+# once (755) and never emptied: only its .htaccess is replaced, from the
+# release, on every deploy. The release serves it as public/counter-updates.
+link_counter_updates() {
+    local release="$1" folder="$SHARED/counter-updates"
+    if [[ ! -d "$folder" ]]; then
+        mkdir -m 755 "$folder"
+        log "created $folder"
+    fi
+    cp "$release/deploy/counter-updates.htaccess" "$folder/.htaccess"
+    chmod 644 "$folder/.htaccess"
+    ln -sfn "$folder" "$release/public/counter-updates"
 }
 
 # Fails unless <dir> holds every path a release needs. Used by prepare,
