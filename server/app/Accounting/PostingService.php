@@ -458,11 +458,12 @@ final readonly class PostingService
             $posting = $refusals->check('as_on', fn (): array => $this->postingDay($locked, $years, $day, false));
             // A backdated run's correction is dated today: its day must be open too.
             $correctionDay = $day === $today ? $posting : $refusals->check('as_on', fn (): array => $this->postingDay($locked, $years, $today, false));
+            $this->holdStock($locked, array_map(fn (string $variantId): StockDraftLine => new StockDraftLine($godownId, $variantId, '0', 0), $variantIds));
+            // The lines' refusals come back with the day's, all at once.
+            $planned = $refusals->check('lines', $plan);
             $refusals->throwIfAny();
             [$postingDate, $year] = $posting ?? throw new LogicException('No posting day.');
-
-            $this->holdStock($locked, array_map(fn (string $variantId): StockDraftLine => new StockDraftLine($godownId, $variantId, '0', 0), $variantIds));
-            $planned = $plan();
+            $planned ??= throw new LogicException('No lines planned.');
             $keys = $this->systemAccounts($locked, ['stock', 'stock_nrv_written_down', 'cost_of_goods_sold']);
             $amount = array_sum(array_column($planned, 'amount'));
             $corrected = array_sum(array_column($planned, 'corrected'));

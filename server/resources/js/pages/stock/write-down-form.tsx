@@ -178,6 +178,8 @@ function WriteDownForm({
     const [left, setLeft] = useState<Set<string>>(new Set());
     // Each line's NRV as last sent: a refusal under it goes once it changes.
     const [sent, setSent] = useState<Record<string, string> | null>(null);
+    // Showing the items again puts the last save's refusals away until the next save.
+    const [errorsAway, setErrorsAway] = useState(false);
     const asked = `${day}|${basis}|${cost}`;
     const lines = (offer?.lines ?? []).filter(
         (line) => !left.has(line.variant_id),
@@ -185,6 +187,7 @@ function WriteDownForm({
     const fresh = offer !== undefined && shownFor === asked;
 
     const showItems = () => {
+        setErrorsAway(true);
         setAsOn(day);
         setNrv({});
         setLeft(new Set());
@@ -205,19 +208,25 @@ function WriteDownForm({
 
     const typedNrv = (line: OfferLine): string =>
         nrv[line.variant_id] ?? typedRupees(line.offered_nrv_paise);
-    // A line's refusal stays only while its NRV is what was sent.
+    // A line's refusals stay only while its NRV is what was sent.
     const stale = (line: OfferLine): boolean =>
         sent !== null && sent[line.variant_id] !== typedNrv(line);
-    const shownErrors = (errors: Record<string, string>) =>
-        Object.fromEntries(
-            Object.entries(errors).filter(([key]) => {
-                const match = /^lines\.(\d+)\.nrv$/.exec(key);
-                const line =
-                    match === null ? undefined : lines[Number(match[1])];
+    // The last save's refusals still standing: none once the items are shown
+    // again, and none of a line whose NRV has changed since.
+    const shownErrors = (
+        errors: Record<string, string>,
+    ): Record<string, string> =>
+        errorsAway
+            ? {}
+            : Object.fromEntries(
+                  Object.entries(errors).filter(([key]) => {
+                      const match = /^lines\.(\d+)\./.exec(key);
+                      const line =
+                          match === null ? undefined : lines[Number(match[1])];
 
-                return line === undefined || !stale(line);
-            }),
-        );
+                      return line === undefined || !stale(line);
+                  }),
+              );
 
     const totals = lines.reduce(
         (sum, line) => {
@@ -237,13 +246,14 @@ function WriteDownForm({
         // Each line's NRV as sent, so a refusal under it goes once it changes.
         <div
             className="contents"
-            onSubmitCapture={() =>
+            onSubmitCapture={() => {
+                setErrorsAway(false);
                 setSent(
                     Object.fromEntries(
                         lines.map((line) => [line.variant_id, typedNrv(line)]),
                     ),
-                )
-            }
+                );
+            }}
         >
             <Form
                 noValidate
@@ -253,143 +263,135 @@ function WriteDownForm({
                 options={{ preserveScroll: true, preserveState: true }}
                 className="grid gap-6"
             >
-                {({ processing, errors }) => (
-                    <>
-                        <FormErrors
-                            errors={{
-                                ...(offer?.refused ?? {}),
-                                ...shownErrors(errors),
-                            }}
-                        />
-                        <input
-                            type="hidden"
-                            name="branch_id"
-                            value={branchId}
-                        />
-                        <input type="hidden" name="entry_id" value={entry} />
+                {({ processing, errors: received }) => {
+                    const errors = shownErrors(received);
 
-                        <div
-                            className="grid max-w-xl gap-4"
-                            onChange={(event) => {
-                                // The date field keeps its own value: follow it.
-                                const target = event.target as HTMLInputElement;
-
-                                if (target.id === 'as-on') {
-                                    setDay(target.value);
-                                }
-                            }}
-                        >
-                            <DateField
-                                id="as-on"
-                                name="as_on"
-                                label={t('Value the stock as on')}
-                                max={today}
-                                defaultValue={today}
-                                shown={(date) => t('On :date', { date })}
-                                error={errors.as_on ?? offer?.refused?.as_on}
+                    return (
+                        <>
+                            <FormErrors
+                                errors={{
+                                    ...(offer?.refused ?? {}),
+                                    ...errors,
+                                }}
                             />
-                            <div className="grid gap-2">
-                                <Label htmlFor="cost">
-                                    {t('Cost of selling, taken off the price')}
-                                </Label>
-                                <div className="flex gap-2">
-                                    <select
-                                        aria-label={t(
-                                            'How the cost of selling is given',
-                                        )}
-                                        name="cost_basis"
-                                        value={basis}
-                                        onChange={(event) =>
-                                            setBasis(
-                                                event.target.value === 'amount'
-                                                    ? 'amount'
-                                                    : 'percent',
-                                            )
-                                        }
-                                        className={selectClass}
-                                    >
-                                        <option value="percent">
-                                            {t('A share of the price (%)')}
-                                        </option>
-                                        <option value="amount">
-                                            {t('An amount per unit (₹)')}
-                                        </option>
-                                    </select>
-                                    <Input
-                                        id="cost"
-                                        name="cost"
-                                        inputMode="decimal"
-                                        value={cost}
-                                        onChange={(event) =>
-                                            setCost(event.target.value)
-                                        }
-                                        aria-describedby="cost-help cost-error"
-                                        className="max-w-32"
-                                    />
-                                </div>
-                                <p
-                                    id="cost-help"
-                                    className="text-sm text-muted-foreground"
-                                >
-                                    {t(
-                                        'The price is the item’s sale price without GST. Leave the cost empty for none.',
-                                    )}
-                                </p>
-                                <InputError
-                                    id="cost-error"
-                                    message={
-                                        errors.cost ?? offer?.refused?.cost
+                            <input
+                                type="hidden"
+                                name="branch_id"
+                                value={branchId}
+                            />
+                            <input
+                                type="hidden"
+                                name="entry_id"
+                                value={entry}
+                            />
+
+                            <div
+                                className="grid max-w-xl gap-4"
+                                onChange={(event) => {
+                                    // The date field keeps its own value: follow it.
+                                    const target =
+                                        event.target as HTMLInputElement;
+
+                                    if (target.id === 'as-on') {
+                                        setDay(target.value);
+                                    }
+                                }}
+                            >
+                                <DateField
+                                    id="as-on"
+                                    name="as_on"
+                                    label={t('Value the stock as on')}
+                                    max={today}
+                                    defaultValue={today}
+                                    shown={(date) => t('On :date', { date })}
+                                    error={
+                                        errors.as_on ?? offer?.refused?.as_on
                                     }
                                 />
+                                <div className="grid gap-2">
+                                    <Label htmlFor="cost">
+                                        {t(
+                                            'Cost of selling, taken off the price',
+                                        )}
+                                    </Label>
+                                    <div className="flex gap-2">
+                                        <select
+                                            aria-label={t(
+                                                'How the cost of selling is given',
+                                            )}
+                                            name="cost_basis"
+                                            value={basis}
+                                            onChange={(event) =>
+                                                setBasis(
+                                                    event.target.value ===
+                                                        'amount'
+                                                        ? 'amount'
+                                                        : 'percent',
+                                                )
+                                            }
+                                            className={selectClass}
+                                        >
+                                            <option value="percent">
+                                                {t('A share of the price (%)')}
+                                            </option>
+                                            <option value="amount">
+                                                {t('An amount per unit (₹)')}
+                                            </option>
+                                        </select>
+                                        <Input
+                                            id="cost"
+                                            name="cost"
+                                            inputMode="decimal"
+                                            value={cost}
+                                            onChange={(event) =>
+                                                setCost(event.target.value)
+                                            }
+                                            aria-describedby="cost-help cost-error"
+                                            className="max-w-32"
+                                        />
+                                    </div>
+                                    <p
+                                        id="cost-help"
+                                        className="text-sm text-muted-foreground"
+                                    >
+                                        {t(
+                                            'The price is the item’s sale price without GST. Leave the cost empty for none.',
+                                        )}
+                                    </p>
+                                    <InputError
+                                        id="cost-error"
+                                        message={
+                                            errors.cost ?? offer?.refused?.cost
+                                        }
+                                    />
+                                </div>
+                                <div>
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={showItems}
+                                    >
+                                        {t('Show items below cost')}
+                                    </Button>
+                                </div>
                             </div>
-                            <div>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={showItems}
-                                >
-                                    {t('Show items below cost')}
-                                </Button>
-                            </div>
-                        </div>
 
-                        {offer !== undefined && shownFor !== null && !fresh && (
-                            <p role="status" className="text-sm">
-                                {t(
-                                    'The date or the cost of selling has changed. Show the items again before posting.',
-                                )}
-                            </p>
-                        )}
-
-                        {fresh &&
-                            offer.refused === null &&
-                            offer.lines.length === 0 && (
-                                <p role="status" className="text-sm">
-                                    {t(
-                                        'Nothing held on :date is worth less than its cost at these prices.',
-                                        {
-                                            date: formatCalendarDate(
-                                                asOn,
-                                                locale,
-                                            ),
-                                        },
-                                    )}
-                                </p>
-                            )}
-
-                        {fresh && lines.length > 0 && (
-                            <>
-                                {offer.more && (
+                            {offer !== undefined &&
+                                shownFor !== null &&
+                                !fresh && (
                                     <p role="status" className="text-sm">
                                         {t(
-                                            'Only the first 500 items are shown. Post these, then show the items again.',
+                                            'The date or the cost of selling has changed. Show the items again before posting.',
                                         )}
                                     </p>
                                 )}
-                                {asOn !== today && (
-                                    <p className="max-w-3xl text-sm">
+
+                            {fresh &&
+                                offer.refused === null &&
+                                offer.lines.length === 0 && (
+                                    <p role="status" className="text-sm">
                                         {t(
-                                            'This is backdated: units held on :date that have left since went out at their old cost. Their share comes back from cost of goods sold on a second voucher dated today.',
+                                            'Nothing held on :date is worth less than its cost at these prices.',
                                             {
                                                 date: formatCalendarDate(
                                                     asOn,
@@ -399,306 +401,340 @@ function WriteDownForm({
                                         )}
                                     </p>
                                 )}
-                                <div className="overflow-x-auto rounded-md border">
-                                    <table className="w-full text-sm">
-                                        <caption className="sr-only">
-                                            {t('Items to write down')}
-                                        </caption>
-                                        <thead className="bg-muted/50 text-left">
-                                            <tr>
-                                                <th className="px-2 py-2">
-                                                    {t('Item')}
-                                                </th>
-                                                <th className="px-2 py-2 text-right">
-                                                    {t('Held on the day')}
-                                                </th>
-                                                <th className="px-2 py-2 text-right">
-                                                    {t('Held now')}
-                                                </th>
-                                                <th className="px-2 py-2 text-right">
-                                                    {t('Cost')}
-                                                </th>
-                                                <th className="px-2 py-2 text-right">
-                                                    {t('Price without GST')}
-                                                </th>
-                                                <th className="px-2 py-2">
-                                                    {t(
-                                                        'Net realisable value (₹)',
-                                                    )}
-                                                </th>
-                                                <th className="px-2 py-2 text-right">
-                                                    {t('Written down')}
-                                                </th>
-                                                <th className="px-2 py-2 text-right">
-                                                    {t(
-                                                        'Back from cost of goods sold',
-                                                    )}
-                                                </th>
-                                                <th className="px-2 py-2">
-                                                    <span className="sr-only">
-                                                        {t('Actions')}
-                                                    </span>
-                                                </th>
-                                            </tr>
-                                        </thead>
-                                        <tbody>
-                                            {lines.map((line, i) => {
-                                                const held = signedThousandths(
-                                                    line.held_on_date,
-                                                );
-                                                const rate =
-                                                    held === null || held <= 0
-                                                        ? null
-                                                        : ratioHalfUp(
-                                                              line.value_on_date_paise,
-                                                              1000,
-                                                              held,
-                                                          );
-                                                const found = writeDownFigures(
-                                                    line,
-                                                    nrvOf(line),
-                                                );
-                                                const name =
-                                                    line.variant === null
-                                                        ? line.item
-                                                        : `${line.item} (${line.variant})`;
-                                                const nrvId = `nrv-${line.variant_id}`;
 
-                                                return (
-                                                    <tr
-                                                        key={line.variant_id}
-                                                        className="border-t align-top"
-                                                    >
-                                                        <td className="px-2 py-2">
-                                                            {line.item}
-                                                            {line.variant !==
-                                                                null && (
-                                                                <span className="block text-muted-foreground">
-                                                                    {
-                                                                        line.variant
+                            {fresh && lines.length > 0 && (
+                                <>
+                                    {offer.more && (
+                                        <p role="status" className="text-sm">
+                                            {t(
+                                                'Only the first 500 items are shown. Post these, then show the items again.',
+                                            )}
+                                        </p>
+                                    )}
+                                    {asOn !== today && (
+                                        <p className="max-w-3xl text-sm">
+                                            {t(
+                                                'This is backdated: units held on :date that have left since went out at their old cost. Their share comes back from cost of goods sold on a second voucher dated today.',
+                                                {
+                                                    date: formatCalendarDate(
+                                                        asOn,
+                                                        locale,
+                                                    ),
+                                                },
+                                            )}
+                                        </p>
+                                    )}
+                                    <div className="overflow-x-auto rounded-md border">
+                                        <table className="w-full text-sm">
+                                            <caption className="sr-only">
+                                                {t('Items to write down')}
+                                            </caption>
+                                            <thead className="bg-muted/50 text-left">
+                                                <tr>
+                                                    <th className="px-2 py-2">
+                                                        {t('Item')}
+                                                    </th>
+                                                    <th className="px-2 py-2 text-right">
+                                                        {t('Held on the day')}
+                                                    </th>
+                                                    <th className="px-2 py-2 text-right">
+                                                        {t('Held now')}
+                                                    </th>
+                                                    <th className="px-2 py-2 text-right">
+                                                        {t('Cost')}
+                                                    </th>
+                                                    <th className="px-2 py-2 text-right">
+                                                        {t('Price without GST')}
+                                                    </th>
+                                                    <th className="px-2 py-2">
+                                                        {t(
+                                                            'Net realisable value (₹)',
+                                                        )}
+                                                    </th>
+                                                    <th className="px-2 py-2 text-right">
+                                                        {t('Written down')}
+                                                    </th>
+                                                    <th className="px-2 py-2 text-right">
+                                                        {t(
+                                                            'Back from cost of goods sold',
+                                                        )}
+                                                    </th>
+                                                    <th className="px-2 py-2">
+                                                        <span className="sr-only">
+                                                            {t('Actions')}
+                                                        </span>
+                                                    </th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                                {lines.map((line, i) => {
+                                                    const held =
+                                                        signedThousandths(
+                                                            line.held_on_date,
+                                                        );
+                                                    const rate =
+                                                        held === null ||
+                                                        held <= 0
+                                                            ? null
+                                                            : ratioHalfUp(
+                                                                  line.value_on_date_paise,
+                                                                  1000,
+                                                                  held,
+                                                              );
+                                                    const found =
+                                                        writeDownFigures(
+                                                            line,
+                                                            nrvOf(line),
+                                                        );
+                                                    const name =
+                                                        line.variant === null
+                                                            ? line.item
+                                                            : `${line.item} (${line.variant})`;
+                                                    const nrvId = `nrv-${line.variant_id}`;
+
+                                                    return (
+                                                        <tr
+                                                            key={
+                                                                line.variant_id
+                                                            }
+                                                            className="border-t align-top"
+                                                        >
+                                                            <td className="px-2 py-2">
+                                                                {line.item}
+                                                                {line.variant !==
+                                                                    null && (
+                                                                    <span className="block text-muted-foreground">
+                                                                        {
+                                                                            line.variant
+                                                                        }
+                                                                    </span>
+                                                                )}
+                                                                <input
+                                                                    type="hidden"
+                                                                    name={`lines[${i}][variant_id]`}
+                                                                    value={
+                                                                        line.variant_id
                                                                     }
-                                                                </span>
-                                                            )}
-                                                            <input
-                                                                type="hidden"
-                                                                name={`lines[${i}][variant_id]`}
-                                                                value={
-                                                                    line.variant_id
-                                                                }
-                                                            />
-                                                        </td>
-                                                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                            {formatQuantity(
-                                                                line.held_on_date,
-                                                                line.unit,
-                                                                line.per_unit,
-                                                            )}
-                                                        </td>
-                                                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                            {formatQuantity(
-                                                                line.held_now,
-                                                                line.unit,
-                                                                line.per_unit,
-                                                            )}
-                                                        </td>
-                                                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                            {rate === null
-                                                                ? ''
-                                                                : t(
-                                                                      '₹:amount / :unit',
-                                                                      {
-                                                                          amount: formatRupees(
-                                                                              rate,
-                                                                          ),
-                                                                          unit: line.per_unit,
-                                                                      },
-                                                                  )}
-                                                        </td>
-                                                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                            {t(
-                                                                '₹:amount / :unit',
-                                                                {
-                                                                    amount: formatRupees(
-                                                                        line.selling_price_paise,
-                                                                    ),
-                                                                    unit: line.per_unit,
-                                                                },
-                                                            )}
-                                                            <span className="block text-muted-foreground">
+                                                                />
+                                                            </td>
+                                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                                {formatQuantity(
+                                                                    line.held_on_date,
+                                                                    line.unit,
+                                                                    line.per_unit,
+                                                                )}
+                                                            </td>
+                                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                                {formatQuantity(
+                                                                    line.held_now,
+                                                                    line.unit,
+                                                                    line.per_unit,
+                                                                )}
+                                                            </td>
+                                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                                {rate === null
+                                                                    ? ''
+                                                                    : t(
+                                                                          '₹:amount / :unit',
+                                                                          {
+                                                                              amount: formatRupees(
+                                                                                  rate,
+                                                                              ),
+                                                                              unit: line.per_unit,
+                                                                          },
+                                                                      )}
+                                                            </td>
+                                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
                                                                 {t(
-                                                                    'less ₹:amount',
+                                                                    '₹:amount / :unit',
                                                                     {
                                                                         amount: formatRupees(
-                                                                            line.selling_cost_paise,
+                                                                            line.selling_price_paise,
                                                                         ),
-                                                                    },
-                                                                )}
-                                                            </span>
-                                                        </td>
-                                                        <td className="px-2 py-2">
-                                                            <Input
-                                                                id={nrvId}
-                                                                name={`lines[${i}][nrv]`}
-                                                                data-field={`lines.${i}.nrv`}
-                                                                inputMode="decimal"
-                                                                aria-label={t(
-                                                                    'Net realisable value of :item per :unit, in rupees',
-                                                                    {
-                                                                        item: name,
                                                                         unit: line.per_unit,
                                                                     },
                                                                 )}
-                                                                aria-describedby={`${nrvId}-error`}
-                                                                value={
-                                                                    nrv[
-                                                                        line
-                                                                            .variant_id
-                                                                    ] ??
-                                                                    typedRupees(
-                                                                        line.offered_nrv_paise,
-                                                                    )
-                                                                }
-                                                                onChange={(
-                                                                    event,
-                                                                ) =>
-                                                                    setNrv(
-                                                                        (
-                                                                            current,
-                                                                        ) => ({
-                                                                            ...current,
-                                                                            [line.variant_id]:
-                                                                                event
-                                                                                    .target
-                                                                                    .value,
-                                                                        }),
-                                                                    )
-                                                                }
-                                                                className="w-28"
-                                                            />
-                                                            <InputError
-                                                                id={`${nrvId}-error`}
-                                                                message={
-                                                                    (stale(line)
-                                                                        ? undefined
-                                                                        : errors[
-                                                                              `lines.${i}.nrv`
-                                                                          ]) ??
-                                                                    errors[
-                                                                        `lines.${i}.variant_id`
-                                                                    ]
-                                                                }
-                                                            />
-                                                        </td>
-                                                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                            {found === null
-                                                                ? ''
-                                                                : found.amount >
-                                                                    0
-                                                                  ? formatRupees(
-                                                                        found.amount,
-                                                                    )
-                                                                  : t(
-                                                                        'Not below cost',
-                                                                    )}
-                                                        </td>
-                                                        <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
-                                                            {found === null ||
-                                                            found.amount <= 0
-                                                                ? ''
-                                                                : formatRupees(
-                                                                      found.corrected,
-                                                                  )}
-                                                        </td>
-                                                        <td className="px-2 py-2">
-                                                            <Button
-                                                                type="button"
-                                                                variant="ghost"
-                                                                size="sm"
-                                                                onClick={() =>
-                                                                    setLeft(
-                                                                        (
-                                                                            current,
-                                                                        ) =>
-                                                                            new Set(
-                                                                                [
-                                                                                    ...current,
-                                                                                    line.variant_id,
-                                                                                ],
+                                                                <span className="block text-muted-foreground">
+                                                                    {t(
+                                                                        'less ₹:amount',
+                                                                        {
+                                                                            amount: formatRupees(
+                                                                                line.selling_cost_paise,
                                                                             ),
-                                                                    )
-                                                                }
-                                                                aria-label={t(
-                                                                    'Leave out :item',
-                                                                    {
-                                                                        item: name,
-                                                                    },
-                                                                )}
-                                                            >
-                                                                {t('Leave out')}
-                                                            </Button>
-                                                        </td>
-                                                    </tr>
-                                                );
-                                            })}
-                                        </tbody>
-                                        <tfoot>
-                                            <tr className="border-t font-medium">
-                                                <td
-                                                    colSpan={6}
-                                                    className="px-2 py-2"
-                                                >
-                                                    {t('Total')}
-                                                </td>
-                                                <td className="px-2 py-2 text-right tabular-nums">
-                                                    {formatRupees(
-                                                        totals.amount,
-                                                    )}
-                                                </td>
-                                                <td className="px-2 py-2 text-right tabular-nums">
-                                                    {formatRupees(
-                                                        totals.corrected,
-                                                    )}
-                                                </td>
-                                                <td />
-                                            </tr>
-                                        </tfoot>
-                                    </table>
-                                </div>
+                                                                        },
+                                                                    )}
+                                                                </span>
+                                                            </td>
+                                                            <td className="px-2 py-2">
+                                                                <Input
+                                                                    id={nrvId}
+                                                                    name={`lines[${i}][nrv]`}
+                                                                    data-field={`lines.${i}.nrv`}
+                                                                    inputMode="decimal"
+                                                                    aria-label={t(
+                                                                        'Net realisable value of :item per :unit, in rupees',
+                                                                        {
+                                                                            item: name,
+                                                                            unit: line.per_unit,
+                                                                        },
+                                                                    )}
+                                                                    aria-describedby={`${nrvId}-error`}
+                                                                    value={
+                                                                        nrv[
+                                                                            line
+                                                                                .variant_id
+                                                                        ] ??
+                                                                        typedRupees(
+                                                                            line.offered_nrv_paise,
+                                                                        )
+                                                                    }
+                                                                    onChange={(
+                                                                        event,
+                                                                    ) =>
+                                                                        setNrv(
+                                                                            (
+                                                                                current,
+                                                                            ) => ({
+                                                                                ...current,
+                                                                                [line.variant_id]:
+                                                                                    event
+                                                                                        .target
+                                                                                        .value,
+                                                                            }),
+                                                                        )
+                                                                    }
+                                                                    className="w-28"
+                                                                />
+                                                                <InputError
+                                                                    id={`${nrvId}-error`}
+                                                                    message={
+                                                                        errors[
+                                                                            `lines.${i}.nrv`
+                                                                        ] ??
+                                                                        errors[
+                                                                            `lines.${i}.variant_id`
+                                                                        ]
+                                                                    }
+                                                                />
+                                                            </td>
+                                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                                {found === null
+                                                                    ? ''
+                                                                    : found.amount >
+                                                                        0
+                                                                      ? formatRupees(
+                                                                            found.amount,
+                                                                        )
+                                                                      : t(
+                                                                            'Not below cost',
+                                                                        )}
+                                                            </td>
+                                                            <td className="px-2 py-2 text-right whitespace-nowrap tabular-nums">
+                                                                {found ===
+                                                                    null ||
+                                                                found.amount <=
+                                                                    0
+                                                                    ? ''
+                                                                    : formatRupees(
+                                                                          found.corrected,
+                                                                      )}
+                                                            </td>
+                                                            <td className="px-2 py-2">
+                                                                <Button
+                                                                    type="button"
+                                                                    variant="ghost"
+                                                                    size="sm"
+                                                                    onClick={() =>
+                                                                        setLeft(
+                                                                            (
+                                                                                current,
+                                                                            ) =>
+                                                                                new Set(
+                                                                                    [
+                                                                                        ...current,
+                                                                                        line.variant_id,
+                                                                                    ],
+                                                                                ),
+                                                                        )
+                                                                    }
+                                                                    aria-label={t(
+                                                                        'Leave out :item',
+                                                                        {
+                                                                            item: name,
+                                                                        },
+                                                                    )}
+                                                                >
+                                                                    {t(
+                                                                        'Leave out',
+                                                                    )}
+                                                                </Button>
+                                                            </td>
+                                                        </tr>
+                                                    );
+                                                })}
+                                            </tbody>
+                                            <tfoot>
+                                                <tr className="border-t font-medium">
+                                                    <td
+                                                        colSpan={6}
+                                                        className="px-2 py-2"
+                                                    >
+                                                        {t('Total')}
+                                                    </td>
+                                                    <td className="px-2 py-2 text-right tabular-nums">
+                                                        {formatRupees(
+                                                            totals.amount,
+                                                        )}
+                                                    </td>
+                                                    <td className="px-2 py-2 text-right tabular-nums">
+                                                        {formatRupees(
+                                                            totals.corrected,
+                                                        )}
+                                                    </td>
+                                                    <td />
+                                                </tr>
+                                            </tfoot>
+                                        </table>
+                                    </div>
 
-                                <div className="grid max-w-xl gap-2">
-                                    <Label htmlFor="reason">
-                                        {t('Reason')}
-                                    </Label>
-                                    <textarea
-                                        id="reason"
-                                        name="reason"
-                                        maxLength={500}
-                                        rows={3}
-                                        aria-describedby="reason-help reason-error"
-                                        className="rounded-md border border-input bg-transparent px-3 py-2 text-sm"
-                                    />
-                                    <p
-                                        id="reason-help"
-                                        className="text-sm text-muted-foreground"
-                                    >
-                                        {t(
-                                            'Shown on the vouchers and kept in the audit log, such as “Year-end valuation: old season stock”.',
-                                        )}
-                                    </p>
-                                    <InputError
-                                        id="reason-error"
-                                        message={errors.reason}
-                                    />
-                                </div>
-                                <div>
-                                    <Button type="submit" disabled={processing}>
-                                        {t('Write down and post')}
-                                    </Button>
-                                </div>
-                            </>
-                        )}
-                    </>
-                )}
+                                    <div className="grid max-w-xl gap-2">
+                                        <Label htmlFor="reason">
+                                            {t('Reason')}
+                                        </Label>
+                                        <textarea
+                                            id="reason"
+                                            name="reason"
+                                            maxLength={500}
+                                            rows={3}
+                                            aria-describedby="reason-help reason-error"
+                                            className="rounded-md border border-input bg-transparent px-3 py-2 text-sm"
+                                        />
+                                        <p
+                                            id="reason-help"
+                                            className="text-sm text-muted-foreground"
+                                        >
+                                            {t(
+                                                'Shown on the vouchers and kept in the audit log, such as “Year-end valuation: old season stock”.',
+                                            )}
+                                        </p>
+                                        <InputError
+                                            id="reason-error"
+                                            message={errors.reason}
+                                        />
+                                    </div>
+                                    <div>
+                                        <Button
+                                            type="submit"
+                                            disabled={processing}
+                                        >
+                                            {t('Write down and post')}
+                                        </Button>
+                                    </div>
+                                </>
+                            )}
+                        </>
+                    );
+                }}
             </Form>
         </div>
     );

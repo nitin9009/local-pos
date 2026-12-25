@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (from #158's staging test)
+
+- **The write-down and write-back forms return every refusal at once.** The reason, the day and each line are checked together, so an empty reason no longer hides a line's refusal until the next save. A locked day comes back with the lines' refusals too.
+- **Refusals no longer outlive what they refused.** Showing the items again (after changing the day or the cost of selling) puts all of the last save's refusals away. Changing a line's NRV removes all of that line's refusals, not only the NRV's. This applies to both forms.
+
 ### Added (#121, part 2)
 
 - **Stock → Write back a write-down.** This is provisional until the CA confirms (ADR 0032 amendment of 25 Dec 2026, CA pack questions 31 and 33).
