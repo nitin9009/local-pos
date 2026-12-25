@@ -1,0 +1,40 @@
+# The counter app (ADR 0046, ADR 0047). Every version is pinned exactly (=),
+# Cargo.lock is committed, and each crate is listed in docs/c0/crates.md.
+# CI checks licences and advisories with cargo-deny (deny.toml).
+[package]
+name = "local-pos-counter"
+version = "0.1.0"
+description = "Local POS Counter"
+edition = "2021"
+rust-version = "1.101"
+publish = false
+default-run = "local-pos-counter"
+
+[lib]
+name = "local_pos_counter"
+path = "src/lib.rs"
+
+[[bin]]
+name = "local-pos-counter"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = [] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+# One app per Windows user: a second launch focuses the open window (ADR 0047 §2).
+tauri-plugin-single-instance = "=2.5.5"
+
+[lints.rust]
+# Win32 calls (A1b's printing, A3's keys) allow it per module, where reviewed.
+unsafe_code = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

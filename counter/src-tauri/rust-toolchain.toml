@@ -1,0 +1,6 @@
+# The counter's Rust, pinned (ADR 0047 §9). The same on the dev PC and in CI.
+[toolchain]
+channel = "1.101.0"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc"]
+profile = "minimal"

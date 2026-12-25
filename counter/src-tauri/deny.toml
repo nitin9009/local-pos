@@ -1,0 +1,54 @@
+# Licences, advisories, bans and sources for the counter's crates
+# (ADR 0046 §9, ADR 0047 §9). CI runs `cargo deny check` on every pull
+# request that changes counter/, and lists MPL-2.0 crates as warnings.
+
+[graph]
+# The app ships for Windows only: judge the crates a Windows build compiles.
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+# RustSec: a vulnerability or a yanked crate fails the check. An unmaintained
+# notice fails it for our own direct dependencies only; deeper in Tauri's
+# tree it is reported, to be raised upstream rather than block a release.
+yanked = "deny"
+unmaintained = "workspace"
+ignore = []
+
+[licenses]
+# Permissive licences, plus MPL-2.0: file-level copyleft that asks only for
+# changes to those files to be published (we change none). GPL, AGPL and
+# LGPL are not listed, so any crate under them fails the check.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# Kept for crates still to come (SQLCipher's tree in A3): unused is fine.
+unused-allowed-license = "allow"
+
+[licenses.private]
+# The app itself: proprietary and never published (publish = false).
+ignore = true
+
+[bans]
+# Tauri pulls two versions of some Windows crates; reported, not refused.
+multiple-versions = "warn"
+wildcards = "deny"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

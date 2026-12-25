@@ -59,6 +59,7 @@ The figures are in `docs/c0/result.md`. They come from the dev PC, not the refer
    - **Prompt pushing stays,** with a warning at the counter when bills have waited unpushed beyond a setting (default 24 hours).
    - **A server-held backup of each device's database key:** wrapped for the server, and released only after an owner or Admin signs in and approves, audited.
    - A1's design carries the threat model: what a stolen database file plus a server breach exposes, compared with what the server already holds.
+   - Refined by ADR 0047 §7 (Nitin, 25 Dec 2026): the backup is an offline key escrow. The host holds only its public key; the private key stays with Nitin, encrypted, with a backup; a restore is a runbook step after an owner or Admin approves it in the app, and recovered bills go through the quarantine.
 9. **The crates and npm package in `docs/c0/crates.md` are approved for A1, on two conditions.**
    - A1 adds a CI check for licences and advisories (cargo-deny or similar, asked for first), with a policy that refuses GPL and AGPL and flags MPL.
    - Each item listed there for A1 is asked for when it is reached: the licence-notice tool, `@tauri-apps/cli` (it downloads NSIS or WiX), the updater plugin, and Perl on CI for OpenSSL.

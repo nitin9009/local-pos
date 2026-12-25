@@ -2,7 +2,7 @@
 
 Status: **approved for A1 as listed (Nitin, 25 Dec 2026), on two conditions** (ADR 0046 §9):
 
-1. A1 adds a CI check for licences and advisories (cargo-deny or similar, asked for before it is added), with a policy that refuses GPL and AGPL and flags MPL.
+1. A1 adds a CI check for licences and advisories (cargo-deny or similar, asked for before it is added), with a policy that refuses GPL and AGPL and flags MPL. **Done in A1a:** cargo-deny 0.22.3, approved 25 Dec 2026 (§7).
 2. Each item listed for A1 in §4 and §5 is asked for when A1 reaches it: the licence-notice tool, `@tauri-apps/cli`, the updater plugin, and Perl on CI for OpenSSL.
 
 Every version is pinned exactly (`=` in `Cargo.toml`, an exact version in `package.json`), and both lock files are committed: `spikes/c0-tauri/src-tauri/Cargo.lock` and `spikes/c0-tauri/package-lock.json`.
@@ -344,3 +344,16 @@ By licence expression:
 | zerovec-derive | 0.11.7 | Unicode-3.0 | build time |  |
 | zlib-rs | 0.6.10 | Zlib | build time |  |
 | zmij | 1.0.23 | MIT | in the app |  |
+
+## 7. Added in A1a (approved by Nitin, 25 Dec 2026)
+
+The counter app lives in `counter/`; its lock file is `counter/src-tauri/Cargo.lock`. A1a takes only what it needs from §1: `tauri`, `tauri-build`, `serde` and `serde_json`. `rusqlite`, `windows` and `qrcode` join when A1b, A3 and A4 use them.
+
+| Crate or tool | Version | Licence | What it is for |
+| --- | --- | --- | --- |
+| tauri-plugin-single-instance | 2.5.5 | Apache-2.0 OR MIT | One app per Windows user: a second launch focuses the open window (ADR 0047 §2). It brings `tracing` 0.1.45, `tracing-core` 0.1.37 and `tracing-attributes` 0.1.32 (all MIT) into a Windows build. Its Linux D-Bus crates (`zbus` and others) appear in the lock file but aren't compiled for Windows. |
+| cargo-deny | 0.22.3 | MIT OR Apache-2.0 | CI only, not shipped: licences, advisories, bans and sources (`counter/src-tauri/deny.toml`). Installed with `cargo install cargo-deny --locked --version 0.22.3`. |
+
+A Windows build of A1a compiles 225 crates (`cargo deny list`). Besides the rows above, `cc` moved from 1.15.0 to 1.16.0 (build time only, MIT OR Apache-2.0). The same five MPL-2.0 crates as in §3 are flagged by CI.
+
+On the dev PC (no global installs): cargo-deny 0.22.3 went into the D: cargo home (`D:\Software\rust\cargo\bin`), and rustup added the toolchain named `1.101.0` (the version already installed as stable) because `rust-toolchain.toml` pins it by number.
