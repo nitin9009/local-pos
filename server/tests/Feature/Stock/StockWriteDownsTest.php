@@ -520,6 +520,8 @@ it('offers lines by a partial reload, posts the form, and keeps both to those wh
     $partial(['as_on' => '2026-12-25', 'cost_basis' => 'percent', 'cost' => '100'])
         ->assertJsonPath('props.offer.lines', [])
         ->assertJsonPath('props.offer.refused.cost', 'Enter a share below 100, such as 5 or 2.5.');
+    // The partial reload's headers would stay on the requests below.
+    $this->flushHeaders();
 
     $entry = (string) Str::uuid7();
     $form = [
