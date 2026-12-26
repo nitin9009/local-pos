@@ -148,7 +148,7 @@ it('records every synced table, each row with exactly its columns and their type
 
     foreach (pullAnswers() as $index => ['answer' => $answer]) {
         foreach ($answer['changes'] ?? [] as $name => $rows) {
-            expect(SyncTables::PAYLOAD)->toHaveKey($name, "page {$index}");
+            expect(array_key_exists($name, SyncTables::PAYLOAD))->toBeTrue("page {$index}: {$name} isn't a synced table");
             $columns = SyncTables::PAYLOAD[$name]['columns'];
             $seen[$name] = true;
 
