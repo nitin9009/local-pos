@@ -50,6 +50,7 @@ it('pins the privilege matrix', function () {
             'stock_adjustments' => ['SELECT', 'INSERT'],
             'stock_write_downs' => ['SELECT', 'INSERT'],
             'stock_write_down_lines' => ['SELECT', 'INSERT'],
+            'device_key_escrows' => ['SELECT', 'INSERT'],
             'sales_invoices' => ['SELECT', 'INSERT'],
             'sales_invoice_lines' => ['SELECT', 'INSERT'],
             'sales_invoice_payments' => ['SELECT', 'INSERT'],

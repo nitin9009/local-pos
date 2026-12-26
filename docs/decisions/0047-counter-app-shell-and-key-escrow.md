@@ -144,6 +144,28 @@ How it works:
   5. Delete `db-key.bin`, the blob and the copied database. Record the restore in the runbook's log.
 - **WebView2 and the installer:** see §10.
 
+**As built (the server's escrow PR, 26 Dec 2026).** Nitin approved this on 26 Dec 2026. The order of work became: this PR, then A3-1 and A3-2, then A2. Recovery approval, the export command and the restore runbook come in one PR before A9.
+
+- **The public key ships in the repository**, as `server/resources/escrow/escrow-<id>.pub.pem`, and is compiled into the app.
+  - `config/escrow.php` lists each key's fingerprint (the SHA-256 of its DER SubjectPublicKeyInfo) and names the current key. It names none until Nitin's v1 is in place.
+  - The pull names only the current key's ID, never a key, so a server can't hand a counter its own key. Changing the current key is a pull request, released with an app that carries the key.
+  - `EscrowKeysTest` fails on a file holding a private key, a key other than RSA-4096, a wrong fingerprint, or a current key that isn't listed.
+- **`POST /api/v1/device/key-escrow`** (the `device` ability, through `App\Devices\KeyEscrows`) takes `escrow_key_id`, `db_key_id` (the device's own UUID for its database key), `label` and `blob` (base64 of 512 bytes).
+  - It refuses with field errors (422) a key that isn't current, a label other than `…db-key.v1:<this device's ID>`, or anything but 512 bytes. While no key is current, it answers 409 `no_escrow_key`.
+  - It is rate-limited to 10 a minute per address and 10 an hour per proven device.
+- **`device_key_escrows` is insert-only: one row per device, escrow key and database key** (unique). Resending the same three is answered `already_held` (200), and the first blob is kept: OAEP is randomised, so a second wrap of the same key differs. A new database key or a new escrow key adds a row; nothing is replaced, and the newest row for a device wins.
+  - The runtime user has SELECT and INSERT only, behind the UPDATE, DELETE and TRUNCATE guards (`NEVER_UPDATE`, `NEVER_DELETE`).
+  - CHECKs tie the label to the row's `device_id`, and keep the key ID, the blob's length and alphabet, and its hash in shape.
+  - The blob is stored as base64 text, not `bytea`, since PDO binds parameters as text.
+- **Never a blob in a log, an answer or the audit log.**
+  - Each stored blob is audited as `device.key_escrowed`, by the device, with the device, the key IDs and the blob's SHA-256.
+  - The answer carries the same. The model hides the blob.
+- **A pull's first page carries `escrow: {key_id, stored_db_key_ids}`**: the current key, and which of this device's database keys the server holds on it. A device whose key isn't listed sends its blob (A2: "the escrow blob reaches the server" is on A2's exit list).
+- **`php artisan escrow:status`** checks the keys, then lists each business's active devices with whether a blob is held on the current key. Rotation (above) uses it.
+- **`sync:test-device escrow <device ID> [--db-key=N]`** sends a test blob from the staging test device. Its blob is 512 random bytes, not a real wrap, so restore is tested with the restore PR.
+- **The runbook** is `docs/runbooks/counter-key-escrow.md`. Nitin generates the key with Git for Windows' OpenSSL, in PowerShell, on an offline PC, straight onto an encrypted drive. The commands were tried on a throwaway key, which was then deleted.
+- **An OpenSSL or SQLCipher security fix means a new app release** (Nitin, 26 Dec 2026). Both are compiled into the counter app (A3-1, vendored through rusqlite's `bundled-sqlcipher-vendored-openssl`), so nothing on the PC updates them. A fix that affects how the app uses them is released as a new app version, through the signed updater (§10).
+
 **Threat model.**
 
 | Threat | What it exposes | Why it is bounded |
@@ -179,6 +201,16 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
 - **Translations:** the counter's screens use the server's `lang/hi.json`, bundled at build time; TranslationsTest checks `counter/src` too.
 - **A1c's tools are approved** (`docs/c0/crates.md` §9): `@tauri-apps/cli` 2.13.1 (25 Dec 2026), `tauri-plugin-updater` 2.14.1 and `cargo-about` 0.9.3 (26 Dec 2026).
 - **Perl for A3:** the Windows runner has Git's MSYS Perl first on bash's PATH (5.44.0, "cygwin"), which OpenSSL's build refuses for MSVC, and Strawberry Perl at `C:\Strawberry\perl\bin\perl.exe`. A3's build calls Strawberry's explicitly (Nitin, 26 Dec 2026). On windows-2025 (26 Dec 2026) it is Perl 5.42.0 on MSWin32; the release workflow prints it on every run.
+- **The bundled OpenSSL: no real shop below 4.1.2** (Nitin, 26 Dec 2026).
+  - **The decision.** A3-1 pins `openssl-src` 400.1.0+4.1.0, the newest published. As a hard rule, no release goes to a real shop until `openssl-src` carries OpenSSL 4.1.2 or newer. Moving to it is its own small PR. An OpenSSL or SQLCipher security fix means a new app release (§7, as built).
+  - **The check.** The release workflow's first step, `counter/scripts/check-openssl.mjs`, refuses a release whose `Cargo.lock` carries an older `openssl-src`.
+    - "Test release" lets one through as a pre-release titled "TEST, not for shops", which is never published to the host while a real shop uses the app (runbook `counter-release.md` §3 and §4).
+    - Pull-request builds pass with a warning: they are unsigned and never released.
+  - **Why 4.1.2.** OpenSSL published 19 advisories affecting 4.1.0 between 10 Nov and 22 Dec 2026 (`secadv/20261110`, `20261117`, `20261124`, `20261201`, `20261222`).
+    - All are fixed in 4.1.1, except the last three (22 Dec), which are fixed in 4.1.2. OpenSSL scheduled 4.1.2 for 26 Jan 2027.
+    - Read in full against what SQLCipher 4.21.0 calls, none is reachable from the app. SQLCipher calls AES-256-CBC through `EVP_CipherInit_ex`, `EVP_CipherUpdate` and `EVP_CipherFinal_ex`; HMAC through `EVP_MAC`; `PKCS5_PBKDF2_HMAC`; `RAND_bytes` and `RAND_add`; and the error and version calls. On Windows nothing else links OpenSSL: the updater's HTTPS is Windows' own (schannel).
+    - The advisories are in QUIC (5), TLS, DTLS, ECH and DANE (5), X.509, PEM, CRL, ASN.1 and CMS (5), the AES-GCM-SIV and AES-SIV modes (3), and `EVP_EncodeBlock` (1).
+    - The rule stands anyway: reachability is judged against today's code, and a release for shops shouldn't carry known-vulnerable code.
 
 ### 10. The installer and WebView2 (built in A1c)
 
@@ -210,7 +242,7 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
 
 ## Consequences
 
-- A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, recovery approval, the export command and the runbook file) comes before A3.
+- A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).
 - Rust is in CI now, on a Windows runner that costs double, so it runs only when the counter or what it embeds changes.
 - The log errs towards redacting too much: a long ID-like number or a 10-digit figure is hidden too. A fault that needs one must put it in a field with a neutral name and a value that isn't key-shaped, or be found another way.
 - The escrow adds one more key to guard, which Nitin holds offline. Losing it costs nothing a shop has today; leaking it costs little beyond what the server already holds (§7).

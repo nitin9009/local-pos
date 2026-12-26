@@ -6,6 +6,7 @@ use App\Audit\AuditSource;
 use App\Audit\AuthenticationAuditor;
 use App\Authorization\PermissionCatalogue;
 use App\Authorization\TenantAccess;
+use App\Http\Middleware\AuthenticateDevice;
 use App\Invitations\OwnerInvitations;
 use App\Models\Account;
 use App\Models\AccountGroup;
@@ -20,6 +21,7 @@ use App\Models\CounterSession;
 use App\Models\CounterShift;
 use App\Models\CustomerGroup;
 use App\Models\Device;
+use App\Models\DeviceKeyEscrow;
 use App\Models\DeviceToken;
 use App\Models\EinvoiceCoverage;
 use App\Models\EinvoiceCoverageWithdrawal;
@@ -121,6 +123,7 @@ class AppServiceProvider extends ServiceProvider
             'tenant_invitation' => TenantInvitation::class,
             'counter' => Counter::class,
             'device' => Device::class,
+            'device_key_escrow' => DeviceKeyEscrow::class,
             'cashier_pin' => CashierPin::class,
             'counter_session' => CounterSession::class,
             'support_session' => SupportSession::class,
@@ -213,6 +216,14 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('sync-push', fn (Request $request): array => [
             Limit::perMinute(60)->by('sync-push-ip:'.$request->ip()),
             Limit::perMinute(30)->by('sync-push-device:'.$request->string('device_id')->limit(64, '')),
+        ]);
+
+        // Key escrow (ADR 0047 §7): a device sends a blob only when its
+        // database key is new, so a few an hour is plenty. Per address, and
+        // per device the guard proved (the route's throttle runs after it).
+        RateLimiter::for('key-escrow', fn (Request $request): array => [
+            Limit::perMinute(10)->by('key-escrow-ip:'.$request->ip()),
+            Limit::perHour(10)->by('key-escrow-device:'.(($device = $request->attributes->get(AuthenticateDevice::ATTRIBUTE)) instanceof Device ? $device->id : 'none')),
         ]);
 
         RateLimiter::for('device-auth', fn (Request $request): array => [

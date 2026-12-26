@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Sync;
 
 use App\Counter\CounterSessions;
+use App\Devices\KeyEscrows;
 use App\Models\Counter;
 use App\Models\Device;
 use App\Models\Tenant;
@@ -29,8 +30,8 @@ use stdClass;
  * began with: the overlap window, sized by the database, so a late commit
  * is never missed and a long transaction elsewhere costs nothing.
  *
- * Queries per page are fixed: the snapshot, the cashiers and settings on a
- * pull's first page, and at most one per table.
+ * Queries per page are fixed: the snapshot, the cashiers, settings and
+ * escrow on a pull's first page, and at most one per table.
  */
 final class SyncPull
 {
@@ -42,6 +43,7 @@ final class SyncPull
         private readonly Settings $settings,
         private readonly SettingsCatalogue $catalogue,
         private readonly Repository $config,
+        private readonly KeyEscrows $escrows,
     ) {}
 
     /**
@@ -67,6 +69,9 @@ final class SyncPull
             $position = $position->begin($this->clock->snapshot());
             $page['cashiers'] = $this->sessions->cashiersFor($device);
             $page['settings'] = $this->settingsFor($this->counterOf($device));
+            // The escrow key to wrap the database key to, and which of the
+            // device's keys the server holds for it (ADR 0047 §7).
+            $page['escrow'] = $this->escrows->forPull($device);
         }
 
         [$changes, $position, $more] = $this->walk($position);

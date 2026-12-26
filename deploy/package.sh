@@ -21,6 +21,8 @@ echo "$sha" > REVISION
 # exclude below holds even if storage/ is ever added. lang/ carries the Hindi
 # (ADR 0019); without it every string falls back to English.
 # resources/sync-scenarios carries sync:test-device's scenarios: no secrets.
+# resources/escrow carries the escrow public keys (ADR 0047 §7); a private
+# key's name (*.key.pem) is excluded even if one is ever put there.
 # deploy/counter-updates.htaccess is copied into shared/counter-updates by
 # remote.sh on every deploy (ADR 0047 §10).
 tar -czf "$archive" \
@@ -28,8 +30,9 @@ tar -czf "$archive" \
     --exclude='bootstrap/cache/config.php' \
     --exclude='bootstrap/cache/routes-*.php' \
     --exclude='storage/app/sync-test' \
+    --exclude='resources/escrow/*.key.pem' \
     REVISION artisan composer.json composer.lock \
-    app bootstrap config database lang public resources/sync-scenarios resources/views routes vendor \
+    app bootstrap config database lang public resources/escrow resources/sync-scenarios resources/views routes vendor \
     -C "$repo" deploy/counter-updates.htaccess
 
 echo "packaged $(du -h "$archive" | cut -f1) for $sha"

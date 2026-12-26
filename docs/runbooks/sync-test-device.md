@@ -80,6 +80,21 @@ Shift entries (`shift_open`, `shift_handover`, `cash_move`, `bill_cleared`, `shi
 
 Nothing new is stored or posted, and the answer is the same.
 
+### Key escrow (ADR 0047 §7)
+
+```bash
+/usr/local/bin/php artisan sync:test-device escrow <device ID> [--db-key=1]
+```
+
+It pulls once, and prints which escrow key the pull names and how many of the device's database keys the server holds on it. Then it sends a key escrow for test database key number `--db-key` (default 1), and prints the server's answer.
+
+- With a key in place, the first send answers `201`, `"status": "stored"`.
+- Sending the same number again answers `200`, `"status": "already_held"`, and the server keeps the first blob.
+- A new number is a new database key: `201` again, and a second row.
+- Before any key is in place, the answer is `409`, `"status": "no_escrow_key"`.
+
+The blob is 512 random bytes, not a real wrap, so nothing can be restored from it. `php artisan escrow:status` lists the device and how many keys are held for it (runbook `counter-key-escrow.md` §1).
+
 ## 4. Revoke and hand over
 
 To test a replacement, or to test again after a device was forgotten:

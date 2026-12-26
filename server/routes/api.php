@@ -3,6 +3,7 @@
 use App\Devices\DeviceAbility;
 use App\Http\Controllers\Api\CounterController;
 use App\Http\Controllers\Api\DeviceAuthController;
+use App\Http\Controllers\Api\KeyEscrowController;
 use App\Http\Controllers\Api\SyncController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,6 +26,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     Route::get('device', [DeviceAuthController::class, 'show'])
         ->middleware(['device:'.DeviceAbility::DEVICE, 'throttle:120,1'])
         ->name('device.show');
+
+    // The device's database key, wrapped to the escrow key (ADR 0047 §7).
+    // After the guard, so the limit counts per proven device too.
+    Route::post('device/key-escrow', [KeyEscrowController::class, 'store'])
+        ->middleware(['device:'.DeviceAbility::DEVICE, 'throttle:key-escrow'])
+        ->name('device.key-escrow');
 
     // Cashier PIN sign-in and counter sessions (ADR 0023). Sign-in is limited
     // here per device and IP; CounterSessions also locks cashiers and pauses
