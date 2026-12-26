@@ -2,7 +2,7 @@
 
 The counter app's installer and signed updates (ADR 0047 §10). Builds run on Windows only. Nothing here touches the database, and nothing uploads to the server except the steps you do by hand in §4.
 
-**Status (26 Dec 2026):** Nitin's public key is in `tauri.conf.json`, and the release workflow signs and writes `latest.json`. Publishing stays by hand (§4) until the approval workflow exists.
+**Status (26 Dec 2026):** Nitin's public key is in `tauri.conf.json`, and the release workflow signs and writes `latest.json`, from `main` only, after Nitin approves the run in the `counter-release` environment (§1a). The first release run on `main` is the signing test. Publishing stays by hand (§4) until the approval workflow exists.
 
 ## 1. The update-signing key (once, by Nitin)
 
@@ -16,19 +16,50 @@ npx tauri signer generate -w "$env:USERPROFILE\.tauri\local-pos-counter-updates.
 
 - It asks for a password twice. Don't pass `-p`, so the password stays out of the shell history.
 - It writes `local-pos-counter-updates.key` (the private key, encrypted with the password) and `local-pos-counter-updates.key.pub` (the public key).
-- Check that `gh auth status` shows nitin9009, then add the two secrets:
+- Back up the `.key` file and the password in your password manager, plus an offline copy.
+- Send only the contents of the `.pub` file (`Get-Content "$env:USERPROFILE\.tauri\local-pos-counter-updates.key.pub"`). The public key only checks signatures; it can't make them. It goes into `plugins.updater.pubkey` in `counter/src-tauri/tauri.conf.json`.
+
+### 1a. The `counter-release` environment (once, by Nitin)
+
+The signing secrets live only in this GitHub environment. The environment is open to `main` only, and every run waits for Nitin's approval, so no other branch or pull request can sign an update. Create it **before** the first release run: a job naming an environment that doesn't exist creates it with no protection.
+
+1. GitHub → `nitin9009/local-pos` → **Settings** → **Environments** → **New environment**. Name it `counter-release` and choose **Configure environment**.
+2. **Deployment protection rules:**
+   - tick **Required reviewers** and add `nitin9009`;
+   - leave **Prevent self-review** unticked: you start the runs yourself, and it would stop you approving them;
+   - choose **Save protection rules**.
+3. **Deployment branches and tags:**
+   - choose **Selected branches and tags**, then **Add deployment branch or tag rule**;
+   - **Ref type** Branch, **Name pattern** `main`;
+   - choose **Add rule**.
+4. Leave **Environment secrets** and **Environment variables** empty here; the next step adds the secrets.
+
+Then, in PowerShell, check that `gh auth status` shows nitin9009, and add the two secrets to the environment:
+
+```powershell
+Get-Content -Raw "$env:USERPROFILE\.tauri\local-pos-counter-updates.key" | gh secret set TAURI_SIGNING_PRIVATE_KEY --env counter-release --repo nitin9009/local-pos
+gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --env counter-release --repo nitin9009/local-pos
+```
+
+- The second command prompts for the password, so it stays out of the shell history.
+- PowerShell adds a line break when it pipes the key into `gh`. The release job removes it: the key is base64 and has none of its own.
+
+Check them (names only; values are never shown):
+
+```powershell
+gh secret list --env counter-release --repo nitin9009/local-pos
+gh secret list --repo nitin9009/local-pos
+```
+
+- The first lists `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+- The second (the repository's own secrets, which every branch's runs can read) must not list them. If it does, delete those copies:
 
   ```powershell
-  Get-Content -Raw "$env:USERPROFILE\.tauri\local-pos-counter-updates.key" | gh secret set TAURI_SIGNING_PRIVATE_KEY --repo nitin9009/local-pos
-  gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo nitin9009/local-pos
+  gh secret delete TAURI_SIGNING_PRIVATE_KEY --repo nitin9009/local-pos
+  gh secret delete TAURI_SIGNING_PRIVATE_KEY_PASSWORD --repo nitin9009/local-pos
   ```
 
-  The second command prompts for the value.
-
-- Back up the `.key` file and the password offline, apart from each other.
-- Send only the contents of the `.pub` file. It goes into `plugins.updater.pubkey` in `counter/src-tauri/tauri.conf.json`.
-
-**If the key is lost**, installed apps can't take another update: make a new key, release a version with the new public key, and reinstall that version by hand on every counter. **If it leaks**, do the same, and replace both secrets.
+**If the key is lost**, installed apps can't take another update: make a new key, release a version with the new public key, and reinstall that version by hand on every counter. **If it leaks**, do the same, and replace both secrets in the environment.
 
 ## 2. Build and install on the dev PC
 
@@ -77,9 +108,10 @@ Commit `counter/src-tauri/THIRD-PARTY-NOTICES.txt` with the change. A new licenc
 ## 3. A release (by hand)
 
 1. Raise `version` in `counter/src-tauri/tauri.conf.json` (and `package.version` in `counter/src-tauri/Cargo.toml` to match) in a pull request, and merge it.
-2. GitHub → Actions → **Counter release** → Run workflow on `main`. Alternatively, push a tag `counter-v<version>`; it must match the version, or the run stops.
+2. GitHub → Actions → **Counter release** → **Run workflow** on `main`. There's no tag trigger: a tag can point at a commit that isn't on `main`.
 3. The run:
    - builds the installer on Windows, unsigned;
+   - waits for your approval: the release job shows **Review deployments**; tick `counter-release` and choose **Approve and deploy**;
    - signs it in the release job, the only place the signing secrets reach, with the version in the signature;
    - checks the signature as the app will, and writes `latest.json`;
    - attaches all four files to a **draft** release named "Local POS Counter <version>":

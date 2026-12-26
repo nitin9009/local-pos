@@ -2,22 +2,22 @@ name: Counter release
 
 # Builds the counter app's per-user installer (ADR 0047 §10), signs it for
 # updates, and attaches the installer, its .sig, latest.json and SHA256SUMS
-# to a draft GitHub Release named after tauri.conf.json's version. By hand,
-# or on a tag counter-v<version> that must match it. Windows minutes cost
-# double, so it never runs on every push.
+# to a draft GitHub Release named after tauri.conf.json's version. Run by
+# hand on main (Actions → Counter release → Run workflow). Windows minutes
+# cost double, so it never runs on every push.
 #
 # It never uploads to the host. Publishing the files to
 # pos.adaptiveenterprisesolutions.com/counter-updates/ is a separate, manual
 # step behind Nitin's approval (runbook counter-release.md §4).
 #
 # A pull request that changes how the installer is built runs the build only,
-# to prove it, unsigned. The signing key is used only by the release job,
-# which never runs for a pull request.
+# to prove it, unsigned. The signing secrets live in the GitHub environment
+# counter-release, which only main may use and which waits for Nitin's
+# approval on every run; only the release job names it. There is no tag
+# trigger: a tag can point at a commit that isn't on main.
 
 on:
   workflow_dispatch:
-  push:
-    tags: ['counter-v*']
   pull_request:
     paths:
       - .github/workflows/counter-release.yml
@@ -49,16 +49,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: The version, and the tag if there is one
+      - name: The version
         id: version
         run: |
           version="$(node -p "require('./counter/src-tauri/tauri.conf.json').version")"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "Version $version"
-          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "counter-v$version" ]; then
-            echo "::error::The tag ${GITHUB_REF_NAME} doesn't match tauri.conf.json's version ($version)."
-            exit 1
-          fi
 
       - uses: actions/setup-node@v7
         with:
@@ -150,7 +146,10 @@ jobs:
   release:
     name: Draft GitHub Release
     needs: build
-    if: github.event_name != 'pull_request'
+    # Main only, by hand. The environment refuses any other branch as well,
+    # and holds the run until Nitin approves it.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: counter-release
     runs-on: ubuntu-slim
     timeout-minutes: 15
     permissions:
@@ -179,7 +178,8 @@ jobs:
           name: counter-${{ needs.build.outputs.version }}
           path: release
 
-      # The secrets reach this step only. The signature names the version
+      # The secrets (the counter-release environment's) reach this step only.
+      # The signature names the version
       # (requireSignedVersion). The key file is base64 with no line breaks;
       # a copy pasted or piped into the secret may end with one, which the
       # signer refuses.

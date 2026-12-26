@@ -11,8 +11,8 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added (A1c, the counter app's installer)
 
 - **A per-user installer for the counter app** (ADR 0047 §10): NSIS, no admin rights, installed into the Windows user's `%LOCALAPPDATA%`. On a PC without WebView2 it fetches Microsoft's bootstrapper while installing.
-- **A release workflow** (by hand, or on a tag `counter-v<version>`) builds the installer on Windows, signs it for updates, and attaches the installer, its `.sig`, `latest.json` and `SHA256SUMS` to a draft GitHub Release. It never uploads to the server.
-  - The signing key is used only by the release job, which never runs for a pull request; pull-request builds stay unsigned.
+- **A release workflow** (by hand, on `main`) builds the installer on Windows, signs it for updates, and attaches the installer, its `.sig`, `latest.json` and `SHA256SUMS` to a draft GitHub Release. It never uploads to the server.
+  - The signing secrets live only in the GitHub environment `counter-release`, open to `main` only, and each run waits for Nitin's approval. Only the release job uses it; pull-request builds stay unsigned.
   - `counter/scripts/update-manifest.mjs` checks the signature as the app will (the public key, the installer's bytes and the version it was signed for) before writing `latest.json`.
 - `counter/scripts/bundler-tools.ps1` fetches the NSIS tools the build uses, pinned by SHA-256.
 - **Third-party notices beside the app** (`THIRD-PARTY-NOTICES.txt`): every Rust crate the app ships (cargo-about 0.9.3), the npm packages in its screens, and the installer's NSIS. CI fails if a crate ships without its notice; the release regenerates the file and refuses one that differs from the reviewed copy.
