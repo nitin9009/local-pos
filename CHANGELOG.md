@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Documentation (staging idle timeout)
 
 - The deploy runbook notes that staging uses a 12-hour idle timeout for testing, and that production must keep 30 minutes (ADR 0017).
+
 ### Added (A1c, the counter app's installer)
 
 - **A per-user installer for the counter app** (ADR 0047 §10): NSIS, no admin rights, installed into the Windows user's `%LOCALAPPDATA%`. On a PC without WebView2 it fetches Microsoft's bootstrapper while installing.
