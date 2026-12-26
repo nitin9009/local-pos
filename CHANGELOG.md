@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (Carbon 3.17.0)
+
+- **`nesbot/carbon` 3.16.0 → 3.17.0**, for two advisories published on 26 Dec 2026 that failed `composer audit` in CI: GHSA-5cvh-686p-h46c (medium, quadratic CPU time in `Carbon::translateTimeString()` on long localised dates and durations) and GHSA-3hfg-7jjg-93f8 (low, quadratic time in `CarbonInterval::createFromFormat()`). Our code calls neither directly. Nothing else in `composer.lock` changed.
+
 ### Added (the counter's encrypted database, A3-1)
 
 - **The counter app keeps its data in an encrypted SQLite database** (ADR 0047 §7, as built, A3-1): `counter.db` in the app's data folder, SQLCipher 4.21.0 with SQLite 3.54.1 and OpenSSL 4.1.0, compiled from source into the app (`rusqlite` 0.44.0). The file has no readable header or text, and is refused without its key.
