@@ -115,6 +115,8 @@ echo 'PHP_BIN=/usr/local/bin/php' > ~/apps/local-pos/shared/deploy.env
 | `MAIL_*` | the cPanel mailbox (SMTP host, port 465, `MAIL_SCHEME=smtps`, username, password). **Needed for invitations** (ADR 0020): with `MAIL_MAILER=log` they are only written to the log. Set `MAIL_FROM_ADDRESS` to that mailbox |
 | `INVITATION_TTL_HOURS` | optional; how long invitation links work, in hours: 1 to 168, 72 by default. A platform security limit, not a business setting (ADR 0020). Outside that range the app refuses to boot |
 
+**Staging only:** `SESSION_LIFETIME=720` (12 hours idle, for testing since 26 Dec 2026); the absolute limit stays `720` and counter PIN sessions stay at 5 minutes. Production must keep `SESSION_LIFETIME=30` (ADR 0017, ASVS 3.3.2).
+
 Then:
 
 ```bash
