@@ -3,6 +3,9 @@
 .env.*
 !.env.example
 *.pem
+# Escrow public keys only (ADR 0047 §7); EscrowKeysTest fails on a private key here.
+!server/resources/escrow/escrow-v*.pub.pem
+!server/tests/Fixtures/escrow/escrow-v*.pub.pem
 *.key
 id_rsa*
 id_ed25519*

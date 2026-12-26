@@ -69,6 +69,8 @@ class PrivilegeGuard
         // Stock written down to net realisable value, and back (ADR 0032, #121).
         'stock_write_downs' => ['SELECT', 'INSERT'],
         'stock_write_down_lines' => ['SELECT', 'INSERT'],
+        // The offline key escrow's blobs, stored as received (ADR 0047 §7).
+        'device_key_escrows' => ['SELECT', 'INSERT'],
         // Issued invoices are credited, never edited or deleted (ADR 0036).
         'sales_invoices' => ['SELECT', 'INSERT'],
         'sales_invoice_lines' => ['SELECT', 'INSERT'],

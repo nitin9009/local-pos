@@ -117,6 +117,7 @@ Multi-tenant retail POS and accounting product for Indian retailers. Nitin is th
   - The server stores only a device's public key (ECDSA P-256; the host has no sodium). Tokens come only from a signed, one-use challenge (`DeviceTokens`) and last an hour.
   - Device API routes go behind `device:<ability>` (`AuthenticateDevice`), never `auth:sanctum`; abilities live in `DeviceAbility`.
   - Before a device proves its key, refuse with the same `DeviceRefused` answer whatever the cause. Never log codes, nonces, signatures or tokens.
+  - A counter's database key escrow (ADR 0047 §7) is stored only through `App\Devices\KeyEscrows` (`POST /api/v1/device/key-escrow`, `device:device`): insert-only (`device_key_escrows`, one row per device, escrow key and database key; a new key adds a row), bound to the device by its label, for the current key only. Only escrow public keys come into the repository (`resources/escrow`, fingerprints in `config/escrow.php`); the private key stays offline with Nitin (runbook `counter-key-escrow.md`). Never log, return or audit a blob, only its SHA-256.
   - A counter has one approved device at a time (ADR 0037). A replacement is approved only after the old one is revoked and an Admin has recorded its last numbers through `CounterHandovers` (`devices.handover`, Admin only): one per document type in each open year, this year and the year before.
 - Counter sync (ADR 0038):
   - What a counter pulls is listed in `App\Sync\SyncTables`, and served only by `SyncPull` (`GET /api/v1/sync/pull`, `device:sync`).

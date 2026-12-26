@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Devices\DeviceTokens;
+use App\Devices\EscrowKeys;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
 use App\Models\DeviceShiftSettlement;
@@ -50,22 +51,24 @@ use RuntimeException;
  *   sync:test-device enrol <sign-up code> [--name=]
  *   sync:test-device push <device ID> <scenario> [--cashier=<email>] [--var=name=value]
  *   sync:test-device push <device ID> --replay
+ *   sync:test-device escrow <device ID> [--db-key=1]
  *   sync:test-device forget <device ID>
  */
 final class SyncTestDeviceCommand extends Command
 {
     /** @var string */
     protected $signature = 'sync:test-device
-        {action : enrol, push or forget}
-        {target : The sign-up code (enrol), or the device ID (push, forget)}
+        {action : enrol, push, escrow or forget}
+        {target : The sign-up code (enrol), or the device ID (push, escrow, forget)}
         {scenario? : For push: a file in resources/sync-scenarios, without .json}
         {--name=Staging test device : For enrol: the name the Devices page shows}
         {--cashier= : For push: the email of the cashier the bills name}
         {--replay : For push: send the last batch again, exactly as it was sent}
-        {--var=* : For push: name=value, filling {{name}} in the scenario}';
+        {--var=* : For push: name=value, filling {{name}} in the scenario}
+        {--db-key=1 : For escrow: which test database key to send, 1, 2, … (a new number is a new key)}';
 
     /** @var string */
-    protected $description = 'A test counter device for staging: enrol, push scenario files, forget its key';
+    protected $description = 'A test counter device for staging: enrol, push scenario files, send a key escrow, forget its key';
 
     public const FOLDER = 'app/sync-test';
 
@@ -81,8 +84,9 @@ final class SyncTestDeviceCommand extends Command
             return match ((string) $this->argument('action')) {
                 'enrol' => $this->enrol($kernel),
                 'push' => $this->push($kernel, $tenants, $scenarios),
+                'escrow' => $this->escrow($kernel),
                 'forget' => $this->forget(),
-                default => throw new InvalidArgumentException('The action is enrol, push or forget.'),
+                default => throw new InvalidArgumentException('The action is enrol, push, escrow or forget.'),
             };
         } catch (InvalidArgumentException|RuntimeException $e) {
             $this->error($e->getMessage());
@@ -238,6 +242,63 @@ final class SyncTestDeviceCommand extends Command
         }
 
         return $text;
+    }
+
+    /**
+     * Asks a pull which escrow key is current, then sends a key escrow for
+     * a test database key (ADR 0047 §7). The blob is 512 random bytes, not
+     * a real wrap: this checks what the server stores, not what restores.
+     * Sending the same --db-key again shows it is already held; a new
+     * number is a new key, and a new row.
+     */
+    private function escrow(Kernel $kernel): int
+    {
+        $deviceId = (string) $this->argument('target');
+        $generation = (string) $this->option('db-key');
+
+        if (preg_match('/^[1-9][0-9]{0,3}$/', $generation) !== 1) {
+            throw new InvalidArgumentException('--db-key is a number from 1 to 9999.');
+        }
+
+        [$key, $state] = $this->load($deviceId);
+        $auth = ['HTTP_AUTHORIZATION' => 'Bearer '.$this->token($kernel, $key, $state)];
+
+        [$status, $page] = $this->api($kernel, 'GET', '/api/v1/sync/pull', null, $auth, '');
+        $escrow = is_array($page['escrow'] ?? null) ? $page['escrow'] : [];
+        $current = is_string($escrow['key_id'] ?? null) ? $escrow['key_id'] : null;
+        $stored = is_array($escrow['stored_db_key_ids'] ?? null) ? $escrow['stored_db_key_ids'] : [];
+
+        if ($status !== 200) {
+            throw new RuntimeException("The pull was refused ({$status}).");
+        }
+
+        $this->line('The pull names escrow key '.($current ?? 'none').' and lists '.count($stored).' of this device’s database keys as held.');
+
+        $dbKeyId = self::testDbKeyId($deviceId, $generation);
+        [$status, $answer] = $this->api($kernel, 'POST', '/api/v1/device/key-escrow', [
+            // With no key in place, it still sends, to show the refusal.
+            'escrow_key_id' => $current ?? 'v1',
+            'db_key_id' => $dbKeyId,
+            'label' => EscrowKeys::label($deviceId),
+            'blob' => base64_encode(random_bytes(EscrowKeys::BLOB_BYTES)),
+        ], $auth);
+
+        $this->line("Database key {$generation} is {$dbKeyId}. The server answered {$status}.");
+        // The answer carries IDs, a status and the blob's hash: never the blob.
+        $this->line((string) json_encode($answer, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
+
+        return $status === 201 || $status === 200 ? self::SUCCESS : self::FAILURE;
+    }
+
+    /** A test database key's ID: the same for a device and number every time. */
+    public static function testDbKeyId(string $deviceId, string $generation): string
+    {
+        $hex = substr(hash('sha256', 'sync-test-db-key:'.strtolower($deviceId).':'.$generation), 0, 32);
+        // Version 8 (custom) and the RFC 4122 variant.
+        $hex[12] = '8';
+        $hex[16] = dechex(8 | (hexdec($hex[16]) & 3));
+
+        return vsprintf('%s-%s-%s-%s-%s', [substr($hex, 0, 8), substr($hex, 8, 4), substr($hex, 12, 4), substr($hex, 16, 4), substr($hex, 20, 12)]);
     }
 
     private function forget(): int

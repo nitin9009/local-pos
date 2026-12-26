@@ -13,6 +13,7 @@ use App\Models\Account;
 use App\Models\CounterShift;
 use App\Models\Device;
 use App\Models\DeviceBillHold;
+use App\Models\DeviceKeyEscrow;
 use App\Models\DeviceShiftSettlement;
 use App\Models\SalesCreditNote;
 use App\Models\SalesInvoice;
@@ -157,6 +158,36 @@ it('pushes a scenario signed with its key, replays it, and forgets its key', fun
     $this->artisan('sync:test-device', ['action' => 'push', 'target' => $device->id, 'scenario' => 'figures-differ'])
         ->expectsOutput('This server holds no key for that device: enrol a test device first.')
         ->assertFailed();
+});
+
+it('sends a key escrow: stored, then already held, and refused while no key is in place (ADR 0047 §7)', function () {
+    $device = stdEnrolled($this);
+
+    config(['escrow.current' => null]);
+    $this->artisan('sync:test-device', ['action' => 'escrow', 'target' => $device->id])
+        ->expectsOutput('The pull names escrow key none and lists 0 of this device’s database keys as held.')
+        ->expectsOutputToContain('The server answered 409.')
+        ->assertFailed();
+
+    config(['escrow.current' => 'v1', 'escrow.keys' => ['v1' => str_repeat('a', 64)]]);
+    $keyOne = SyncTestDeviceCommand::testDbKeyId($device->id, '1');
+
+    $this->artisan('sync:test-device', ['action' => 'escrow', 'target' => $device->id])
+        ->expectsOutput('The pull names escrow key v1 and lists 0 of this device’s database keys as held.')
+        ->expectsOutput("Database key 1 is {$keyOne}. The server answered 201.")
+        ->assertSuccessful();
+    $this->artisan('sync:test-device', ['action' => 'escrow', 'target' => $device->id])
+        ->expectsOutput('The pull names escrow key v1 and lists 1 of this device’s database keys as held.')
+        ->expectsOutput("Database key 1 is {$keyOne}. The server answered 200.")
+        ->assertSuccessful();
+    $this->artisan('sync:test-device', ['action' => 'escrow', 'target' => $device->id, '--db-key' => '2'])
+        ->expectsOutputToContain('The server answered 201.')
+        ->assertSuccessful();
+    $this->artisan('sync:test-device', ['action' => 'escrow', 'target' => $device->id, '--db-key' => '0'])
+        ->expectsOutput('--db-key is a number from 1 to 9999.')
+        ->assertFailed();
+
+    expect(app(TenantContext::class)->run($this->tenant, fn () => DeviceKeyEscrow::query()->where('device_id', $device->id)->count()))->toBe(2);
 });
 
 it('sends a credit note returning more than is left, which the server holds for Reject only (S7b-2)', function () {

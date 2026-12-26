@@ -121,6 +121,8 @@ final class TableGuards
         // Stock written down to net realisable value, and back (ADR 0032, #121).
         'stock_write_downs',
         'stock_write_down_lines',
+        // The offline key escrow's blobs (ADR 0047 §7).
+        'device_key_escrows',
     ];
 
     /**
@@ -174,6 +176,7 @@ final class TableGuards
         'shift_cash_move_decisions',
         'stock_write_downs',
         'stock_write_down_lines',
+        'device_key_escrows',
     ];
 
     /** Tables with guard_delete (a table may be in both lists). */

@@ -4,6 +4,23 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter key escrow, server side)
+
+- **The server stores each counter's database key, wrapped on the device to the escrow public key** (ADR 0047 §7). The server can't open a blob.
+  - `POST /api/v1/device/key-escrow` (the `device` ability) takes the escrow key's ID, the database key's ID, the label and the 512-byte blob.
+  - It is refused unless the key ID is the current one, the label names the device sending it, and the blob is exactly 512 bytes of base64.
+  - The same device, escrow key and database key is answered "already held", and the first blob is kept. A new database key adds a row and never replaces one.
+  - It is limited to 10 a minute per address and 10 an hour per device.
+  - Until an escrow key is configured, it answers 409 `no_escrow_key`.
+- **A new table, `device_key_escrows`**, insert-only, with SELECT and INSERT for the runtime user, guards against UPDATE, DELETE and TRUNCATE, and a database check that ties each label to its device. Each blob is audited as `device.key_escrowed` with its SHA-256, never the blob itself.
+- **A pull's first page names the current escrow key** and which of the device's database keys the server holds for it (`escrow`).
+- The escrow public keys live in `server/resources/escrow/`, with their fingerprints in `config/escrow.php`, which names none yet. The counter app will carry the same keys, compiled in.
+  - The release package carries `resources/escrow` and leaves out any `*.key.pem` there; the package test checks both.
+  - `.gitignore` still ignores every `.pem` except `escrow-v*.pub.pem` in that folder and its test fixtures. A test fails if any file there holds a private key.
+- `php artisan escrow:status` checks the keys and lists active devices with and without a blob. It never prints a blob.
+- `sync:test-device escrow <device ID> [--db-key=N]` sends a test blob from the staging test device.
+- **A new runbook, `docs/runbooks/counter-key-escrow.md`**: generating the RSA-4096 key offline with Git for Windows' OpenSSL, keeping it, checking it twice a year, and rotating it. Restore comes in a later PR, before A9.
+
 ### Documentation (A1 done)
 
 - The Phase 2 plan records A1 as done (#161 to #165), and the release runbook records the update test, passed on the dev PC on 26 Dec 2026: a broken signature and a version other than the one signed were refused, and the real update installed and reopened the app.
