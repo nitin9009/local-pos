@@ -1475,7 +1475,7 @@ function HeldItem({ entry }: { entry: HeldEntry }) {
                         <dd>{formatDate(entry.date, locale)}</dd>
                     </>
                 )}
-                <dt className="text-muted-foreground">{t('Received')}</dt>
+                <dt className="text-muted-foreground">{t('Received at')}</dt>
                 <dd>
                     <When iso={entry.received_at} />
                 </dd>

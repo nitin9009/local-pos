@@ -28,7 +28,9 @@ export default function PriceDetails({
                 <Detail term={t('Without tax')} strong>
                     {rupees(row.without_tax_paise)}
                 </Detail>
-                <Detail term={t('From')}>{sourceText(row, discount, t)}</Detail>
+                <Detail term={t('Price basis')}>
+                    {sourceText(row, discount, t)}
+                </Detail>
                 <Detail term={t('Normal price')}>
                     {rupees(row.normal_paise)}
                 </Detail>

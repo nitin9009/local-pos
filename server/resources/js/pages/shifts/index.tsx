@@ -449,7 +449,7 @@ function ClosedShifts({
     };
     const difference = (paise: number): string => {
         if (paise === 0) {
-            return t('Matches');
+            return t('No difference');
         }
 
         return paise < 0
