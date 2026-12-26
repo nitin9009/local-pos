@@ -117,6 +117,8 @@ echo 'PHP_BIN=/usr/local/bin/php' > ~/apps/local-pos/shared/deploy.env
 
 **Staging only:** `SESSION_LIFETIME=720` (12 hours idle, for testing since 26 Dec 2026); the absolute limit stays `720` and counter PIN sessions stay at 5 minutes. Production must keep `SESSION_LIFETIME=30` (ADR 0017, ASVS 3.3.2).
 
+**Check it:** `cd ~/apps/local-pos/current && /usr/local/bin/php artisan config:show session` must show `lifetime` 720 on staging and 30 on production (`absolute_lifetime` 720 on both). It shows the cached configuration, which is what is in effect: every deploy caches `.env` (`artisan optimize`), so after changing `.env` run `/usr/local/bin/php artisan config:cache` there, or the old value stays until the next deploy.
+
 Then:
 
 ```bash
