@@ -29,3 +29,6 @@ server/resources/js/components/ui/
 # Laravel and PHP files are formatted by Pint
 *.php
 server/resources/views/
+
+# cargo-about's template: its whitespace is the notices file's (A1c).
+counter/src-tauri/about.hbs

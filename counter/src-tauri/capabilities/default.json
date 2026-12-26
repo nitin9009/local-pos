@@ -11,6 +11,8 @@
         "allow-save-printer",
         "allow-begin-print",
         "allow-print-test",
-        "allow-print-receipt"
+        "allow-print-receipt",
+        "allow-check-update",
+        "allow-install-update"
     ]
 }

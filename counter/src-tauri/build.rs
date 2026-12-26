@@ -10,6 +10,8 @@ fn main() {
             "begin_print",
             "print_test",
             "print_receipt",
+            "check_update",
+            "install_update",
         ]),
     ))
     .expect("tauri-build failed");

@@ -5,6 +5,7 @@ import { LOCALES, saveLocale, storedLocale, textFor } from './i18n';
 import type { Locale } from './i18n';
 import { log } from './log';
 import { PrinterSettings } from './printer-settings';
+import { AppUpdates } from './updates';
 
 type AppInfo = { version: string };
 
@@ -59,6 +60,7 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
                     </p>
                 </div>
                 <PrinterSettings />
+                <AppUpdates />
                 <div
                     role="group"
                     aria-label={t('Language')}

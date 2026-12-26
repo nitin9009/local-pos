@@ -365,3 +365,49 @@ On the dev PC (no global installs): cargo-deny 0.22.3 went into the D: cargo hom
 | windows | 0.62.2 | MIT OR Apache-2.0 | The print service's Win32 calls (ADR 0047 §5): the spooler, the default printer, the list of printers, the foreground window, `BCryptGenRandom` and the local time. Features: `Win32_Foundation`, `Win32_Graphics_Gdi` (needed by `OpenPrinterW`), `Win32_Graphics_Printing`, `Win32_Security`, `Win32_Security_Cryptography`, `Win32_System_LibraryLoader` (the minimised-window test only), `Win32_System_SystemInformation` and `Win32_UI_WindowsAndMessaging`. |
 
 §1 named 0.61.3, "the same version Tauri uses". Tauri 2.13.1 actually compiles 0.62.2; pinning 0.61.3 added nine packages to the lock file, so A1b-2 pins 0.62.2, which adds no package (one line in `Cargo.lock`). A3's CNG and DPAPI calls will add features to this same crate.
+
+## 9. Added in A1c (approved by Nitin, 25 Dec 2026)
+
+| Package or tool | Version | Licence | What it is for |
+| --- | --- | --- | --- |
+| @tauri-apps/cli | 2.13.1 | Apache-2.0 OR MIT | Builds the installer (`tauri build`); a dev dependency of `counter/`, never shipped. npm installs one native binary for the machine: `@tauri-apps/cli-win32-x64-msvc` on Windows, `@tauri-apps/cli-linux-x64-gnu` in CI's Linux jobs. Its bundler is tauri-bundler 2.11.1. |
+| NSIS | 3.13 | zlib/libpng (some parts bzip2, CPL) | Compiles the installer. Fetched by `counter/scripts/bundler-tools.ps1` into `%LOCALAPPDATA%\tauri\NSIS-3.13`. Not shipped; the installer's stub is NSIS's own, under its zlib/libpng licence. |
+| nsis_tauri_utils | 0.6.1 | Apache-2.0 OR MIT | Tauri's NSIS plugin (process checks, the WebView2 download). Into `%LOCALAPPDATA%\tauri\NSIS-plugins\nsis_tauri_utils-0.6.1`. The x86-unicode DLL runs inside the installer. |
+
+The files, from the addresses tauri-bundler 2.11.1 holds, with its hashes:
+
+| File | From | Size | SHA-256 |
+| --- | --- | --- | --- |
+| `nsis-3.13.zip` | `https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip` | 2,363,925 bytes | `ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8` (SHA-1 `db14f8af2ea346b786c6ae19343f61aaf5e09b8e`, the one the bundler checks) |
+| `nsis_tauri_utils.zip` | `https://github.com/tauri-apps/nsis-tauri-utils/releases/download/nsis_tauri_utils-v0.6.1/nsis_tauri_utils.zip` | 61,899 bytes | `83aede92017ac290a7f2bd606b01950cab2c0e88093d5f2dc9d2ae83bd94db96` |
+| `Plugins/x86-unicode/nsis_tauri_utils.dll` | inside the above | | `fc918620b9b0cf5166bf2d341e961c60a10b27161f668225e6bff41e5371a8b9` |
+| `Plugins/amd64-unicode/nsis_tauri_utils.dll` | inside the above | | `5dc24f5ceb783d7e90bfbe62548cfbb059b1cb9ad7618cbdbfa28fa5d3b992d6` |
+| `Plugins/x86-ansi/nsis_tauri_utils.dll` | inside the above | | `f4987cf181a1b52dcdce0fc0ce5e1674bee9b6d10bda9bfd69e136b36d517014` |
+
+**Why a script fetches them.** On the dev PC the bundler's own download (its `ureq` client) timed out in six builds in a row (four on NSIS, two on the plugin), while curl fetched the same files in about 2 seconds. With the files in place the bundler downloads nothing. The script downloads from the same addresses, refuses a file whose SHA-256 differs, and checks the DLLs the bundler checks. CI's release workflow runs it too, so a build never depends on that client. Unpacked, the tools take 6.9 MB.
+
+**The first installer** (25 Dec 2026, version 0.1.0, unsigned): `Local POS Counter_0.1.0_x64-setup.exe`, 1,318,002 bytes. makensis gave one warning, `choowHowToInstall`, a misspelling in Tauri's own template that its source notes and that changes nothing.
+
+On the dev PC: Node 24.22.3 with npm 11.19.1 (CI's versions) in `D:\Software\nvm\v24.22.3`, 107 MB, not the active Node; it wrote the lock file. npm 11's `install -w counter` stops on this tree with "Cannot read properties of null (reading 'location')" (a workspace filter bug), so the lock file was written with `--package-lock-only` and installed with a plain `npm install`, which added only the CLI and its binary.
+
+### The updater (approved by Nitin, 26 Dec 2026)
+
+`tauri-plugin-updater` 2.14.1 (Apache-2.0 OR MIT), with `default-features = false` and the features `native-tls` and `system-proxy`. Version 3 is in alpha. Its crates were downloaded into `D:\Software\rust\cargo\registry` (`cargo fetch` takes every platform's; only the Windows ones compile).
+
+It adds **41 crates** to a Windows build (227 before, 268 after; none removed): 38 in the app, 3 at build time only. All permissive, none MPL, GPL or LGPL:
+
+| Licence | Crates |
+| --- | --- |
+| MIT OR Apache-2.0 (as written, in either order, or `MIT/Apache-2.0`) | atomic-waker 1.1.2, autocfg 1.5.2 (build), futures-channel, futures-core, futures-io, futures-macro (build), futures-sink, futures-task, futures-util (all 0.3.34), hashbrown 0.12.3, httparse 1.10.1, hyper-tls 0.6.0, indexmap 1.9.3, ipnet 2.12.3, native-tls 0.2.18, once_cell 1.21.4, reqwest 0.13.5, rustls-pki-types 1.16.0, tauri-plugin 2.8.1 (build), tauri-plugin-updater 2.14.1, tempfile 3.27.0, windows-registry 0.101.0, windows-result 0.101.0, windows-strings 0.101.0, zeroize 1.9.2 |
+| MIT | http-body 1.1.0, http-body-util 0.1.5, hyper 1.13.1, hyper-util 0.1.22, minisign-verify 0.3.2, schannel 0.1.31, slab 0.4.12, tokio-native-tls 0.3.1, tokio-util 0.7.20, tower 0.5.3, tower-http 0.6.11, tower-layer 0.3.3, tower-service 0.3.3, try-lock 0.2.5, want 0.3.2 |
+| Apache-2.0 | sync_wrapper 1.0.3 |
+
+`native-tls` on Windows is `schannel`, the system's own TLS, so no `rustls`, `ring` or OpenSSL comes in for updates. `hashbrown` 0.12, `indexmap` 1.9 and the `windows-*` 0.101 crates are second versions beside ones already in the tree; `deny.toml` reports duplicates and doesn't refuse them. cargo-deny 0.22.3 in CI (run 51861881818, 26 Dec 2026): advisories ok, bans ok, licences ok, sources ok. It warns of duplicates for getrandom, hashbrown, indexmap, miniz_oxide, syn, windows-link, windows-result, windows-strings and windows-sys, and flags the same five MPL-2.0 crates as before (cssparser, cssparser-macros, dtoa-short, option-ext, selectors); the updater adds none.
+
+### The licence-notice tool (approved by Nitin, 26 Dec 2026)
+
+| Tool | Version | Licence | What it is for |
+| --- | --- | --- | --- |
+| cargo-about | 0.9.3 | MIT OR Apache-2.0 | Writes the crates' part of `counter/src-tauri/THIRD-PARTY-NOTICES.txt` (ADR 0047 §10). Not shipped. Installed with `cargo install cargo-about --locked --version 0.9.3 --features cli`: in 0.9.3 the binary needs the `cli` feature, without which the install compiles and installs nothing. On the dev PC in `D:\Software\rust\cargo\bin` (14 MB); on the Windows runner at each release build, cached. |
+
+ClearlyDefined support was removed from cargo-about before 0.9, so it reads licence texts only from the crates' own files: nothing is fetched. The first file (26 Dec 2026) names all 169 crates the Windows app ships, 7 npm packages (`@tauri-apps/api`, `clsx`, `react`, `react-dom`, `scheduler`, `tailwind-merge`, and `tailwindcss` for the CSS it generates) and the installer's NSIS 3.13 and `nsis_tauri_utils` 0.6.1. `cargo metadata` would count 4 more crates (`tray-icon` and `futures-io`, which never compile, and `indexmap` 1.9.3 and `hashbrown` 0.12.3, which only `tauri-macros` uses in the compiler), so the CI check uses `cargo tree`, as cargo-about does.

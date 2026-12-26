@@ -27,5 +27,12 @@ export default defineConfig(
             'no-console': 'error',
         },
     },
+    {
+        // Build scripts run in Node (notices, A1c).
+        files: ['scripts/**/*.mjs'],
+        languageOptions: {
+            globals: globals.node,
+        },
+    },
     prettier,
 );

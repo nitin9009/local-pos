@@ -1,0 +1,228 @@
+name: Counter release
+
+# Builds the counter app's per-user installer (ADR 0047 §10), signs it for
+# updates, and attaches the installer, its .sig, latest.json and SHA256SUMS
+# to a draft GitHub Release named after tauri.conf.json's version. Run by
+# hand on main (Actions → Counter release → Run workflow). Windows minutes
+# cost double, so it never runs on every push.
+#
+# It never uploads to the host. Publishing the files to
+# pos.adaptiveenterprisesolutions.com/counter-updates/ is a separate, manual
+# step behind Nitin's approval (runbook counter-release.md §4).
+#
+# A pull request that changes how the installer is built runs the build only,
+# to prove it, unsigned. The signing secrets live in the GitHub environment
+# counter-release, which only main may use and which waits for Nitin's
+# approval on every run; only the release job names it. There is no tag
+# trigger: a tag can point at a commit that isn't on main.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/counter-release.yml
+      - counter/scripts/bundler-tools.ps1
+      - counter/src-tauri/tauri.conf.json
+      - counter/src-tauri/THIRD-PARTY-NOTICES.txt
+      - counter/src-tauri/about.toml
+      - counter/src-tauri/about.hbs
+      - counter/scripts/notices.mjs
+      - counter/scripts/update-manifest.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: counter-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the installer
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: The version
+        id: version
+        run: |
+          version="$(node -p "require('./counter/src-tauri/tauri.conf.json').version")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Version $version"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install npm packages
+        run: npm ci
+
+      # OpenSSL, built from source for SQLCipher from A3, needs a native
+      # Windows Perl to configure (docs/c0/crates.md §5). Bash finds Git's
+      # MSYS Perl first, which OpenSSL refuses for an MSVC build; the native
+      # one is Strawberry Perl. This records both.
+      - name: Perl on this runner
+        run: |
+          where.exe perl || true
+          perl -e 'print "First on bash PATH: Perl $^V on $^O\n"'
+          /c/Strawberry/perl/bin/perl.exe -e 'print "Strawberry: Perl $^V on $^O\n"'
+
+      - name: Install the pinned Rust (rust-toolchain.toml)
+        working-directory: counter/src-tauri
+        run: rustup toolchain install
+
+      - name: Cache Cargo downloads and the release build
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            counter/src-tauri/target
+          key: counter-release-${{ runner.os }}-${{ hashFiles('counter/src-tauri/Cargo.lock', 'counter/src-tauri/rust-toolchain.toml') }}
+          restore-keys: counter-release-${{ runner.os }}-
+
+      # The bundler's own download of these times out on some networks; the
+      # script fetches the same files and checks their SHA-256.
+      - name: The bundler's NSIS tools (pinned)
+        shell: pwsh
+        run: ./counter/scripts/bundler-tools.ps1
+
+      # cargo-about 0.9.3 (approved 26 Dec 2026), for the crates' notices.
+      # Its binary needs the cli feature.
+      - name: Cache cargo-about
+        id: cargo-about
+        uses: actions/cache@v6
+        with:
+          path: ~/.cargo/bin/cargo-about.exe
+          key: cargo-about-0.9.3-${{ runner.os }}
+
+      - name: Install cargo-about (pinned, --locked)
+        if: steps.cargo-about.outputs.cache-hit != 'true'
+        working-directory: counter/src-tauri
+        run: cargo install cargo-about --locked --version 0.9.3 --features cli
+
+      # The notices installed beside the app are made here, from this commit,
+      # and must match the reviewed copy in the repository.
+      # notices.mjs runs cargo-about offline, which reads every platform's
+      # crates from Cargo.lock: download them first, from crates.io.
+      - name: Third-party notices, regenerated and checked
+        run: |
+          (cd counter/src-tauri && cargo fetch --locked)
+          node counter/scripts/notices.mjs
+          node counter/scripts/check-notices.mjs
+          git diff --exit-code -- counter/src-tauri/THIRD-PARTY-NOTICES.txt \
+            || { echo "::error::THIRD-PARTY-NOTICES.txt differs from the committed one. Run node counter/scripts/notices.mjs and commit it."; exit 1; }
+
+      - name: Build the installer
+        working-directory: counter
+        run: npx tauri build --ci -- --locked
+
+      # Unsigned here: the release job signs it. Renamed without spaces for
+      # the update folder's URL; the signature covers the bytes, not the name.
+      - name: Gather the installer
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          mkdir -p release
+          cp "counter/src-tauri/target/release/bundle/nsis/Local POS Counter_${VERSION}_x64-setup.exe" \
+            "release/local-pos-counter_${VERSION}_x64-setup.exe"
+          sha256sum -- release/*
+
+      # Pinned by commit (v7.0.2), as Nitin asked for the release workflow.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: counter-${{ steps.version.outputs.version }}
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  release:
+    name: Draft GitHub Release
+    needs: build
+    # Main only, by hand. The environment refuses any other branch as well,
+    # and holds the run until Nitin approves it.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    environment: counter-release
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      # This job holds the signing key and contents: write, so every action
+      # in it is pinned by commit, and checkout keeps no token in .git.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+
+      # Only for the Tauri CLI's signer, exactly as locked; no package's
+      # install scripts run in the job that holds the key.
+      - name: Install npm packages (locked, no scripts)
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      # Pinned by commit (v8.0.2).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: counter-${{ needs.build.outputs.version }}
+          path: release
+
+      # The secrets (the counter-release environment's) reach this step only.
+      # The signature names the version
+      # (requireSignedVersion). The key file is base64 with no line breaks;
+      # a copy pasted or piped into the secret may end with one, which the
+      # signer refuses.
+      - name: Sign the installer
+        working-directory: counter
+        env:
+          SIGNING_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          SIGNING_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::The TAURI_SIGNING_PRIVATE_KEY secret is missing (runbook counter-release.md §1)."
+            exit 1
+          fi
+          password="${SIGNING_PASSWORD%$'\n'}"
+          password="${password%$'\r'}"
+          TAURI_SIGNING_PRIVATE_KEY="$(printf '%s' "$SIGNING_KEY" | tr -d '\r\n ')" \
+            TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$password" \
+            npx --no-install tauri signer sign --app-version "$VERSION" \
+            "../release/local-pos-counter_${VERSION}_x64-setup.exe" > /dev/null
+          ls -l ../release
+
+      # Checks the signature as the app will (our public key, the bytes, the
+      # version), then writes latest.json; a signature the app would refuse
+      # stops the release here.
+      - name: latest.json, after checking the signature
+        run: node counter/scripts/update-manifest.mjs "release/local-pos-counter_${VERSION}_x64-setup.exe"
+
+      - name: SHA256SUMS
+        working-directory: release
+        run: sha256sum -- *-setup.exe *-setup.exe.sig latest.json | tee SHA256SUMS
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="counter-v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "::error::A release named $tag already exists. Raise the version in tauri.conf.json first."
+            exit 1
+          fi
+          gh release create "$tag" release/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --draft \
+            --title "Local POS Counter $VERSION" \
+            --notes "Draft. Built from $GITHUB_SHA. Check SHA256SUMS, then publish to the host by hand: the installer first, latest.json last (runbook counter-release.md §4)."
