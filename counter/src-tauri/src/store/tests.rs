@@ -542,6 +542,10 @@ mod windows {
 
         let all = lines.all();
         assert!(all.contains("Escrow blob made"), "{all}");
+        assert!(
+            all.contains("\"escrow_id\":\"v1\""),
+            "the escrow ID survives redaction: {all}"
+        );
         assert!(all.contains("moved aside"), "{all}");
         for (what, secret) in [
             ("the key", key_hex.as_str()),
@@ -554,4 +558,24 @@ mod windows {
         }
         fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+#[test]
+fn every_start_says_whether_the_key_can_be_escrowed() {
+    let lines = Lines(RefCell::new(Vec::new()));
+    log_escrow_keys(&[], &lines.log());
+    log_escrow_keys(&["v1", "v2"], &lines.log());
+    let all = lines.all();
+    assert!(all.contains("\"level\":\"warn\""), "{all}");
+    assert!(
+        all.contains("No escrow key is compiled into this build: the database key isn't escrowed, and no escrow blob is made"),
+        "{all}"
+    );
+    assert!(all.contains("\"escrow_ids\":[\"v1\",\"v2\"]"), "{all}");
+}
+
+#[test]
+fn this_build_carries_no_escrow_key_yet() {
+    // Until the v1 key PR (ADR 0047 §7): that PR changes this test with it.
+    assert!(escrow::COMPILED_KEYS.is_empty());
 }

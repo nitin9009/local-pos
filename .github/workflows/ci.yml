@@ -62,9 +62,10 @@ jobs:
           files="$(git diff --name-only "$BASE_SHA"...HEAD)"
           printf '%s\n' "$files"
           # The counter app (ADR 0047): its own folder, the shared screens and
-          # translations it embeds, the escrow public keys it compiles in
-          # (A3-1), the npm lock, and this workflow.
-          if printf '%s\n' "$files" | grep -qE '^(counter/|packages/ui/|server/lang/hi\.json$|server/resources/escrow/|package-lock\.json$|\.github/workflows/ci\.yml$)'; then
+          # translations it embeds, the escrow public keys it compiles in and
+          # the test keys it refuses as escrow keys (A3-1), the npm lock, and
+          # this workflow.
+          if printf '%s\n' "$files" | grep -qE '^(counter/|packages/ui/|server/lang/hi\.json$|server/resources/escrow/|server/tests/Fixtures/escrow/|package-lock\.json$|\.github/workflows/ci\.yml$)'; then
             echo "counter=true" >> "$GITHUB_OUTPUT"
           else
             echo "counter=false" >> "$GITHUB_OUTPUT"

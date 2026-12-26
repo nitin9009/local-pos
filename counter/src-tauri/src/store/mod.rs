@@ -414,7 +414,7 @@ impl Store {
         log(
             Level::Info,
             "Escrow blob made",
-            fields(&[("escrow_key_id", Value::String(escrow_key_id.into()))]),
+            fields(&[("escrow_id", Value::String(escrow_key_id.into()))]),
         );
         Ok(Some(blob))
     }
@@ -746,9 +746,31 @@ pub fn start(dir: PathBuf) -> Arc<Local> {
             let _ = (&dir, &write);
             Opened::Failed("not_windows")
         };
+        if matches!(opened, Opened::Ready(_)) {
+            let ids: Vec<&str> = escrow::COMPILED_KEYS.iter().map(|(id, _)| *id).collect();
+            log_escrow_keys(&ids, &write);
+        }
         settling.settle(opened);
     });
     local
+}
+
+/// Says at every start whether this build can escrow the database key
+/// (ADR 0047 §7). With no escrow key compiled in, the key stays unescrowed
+/// and no blob is made; a release that carries the key makes it. Key IDs
+/// only, never a key.
+fn log_escrow_keys(ids: &[&str], log: Log<'_>) {
+    if ids.is_empty() {
+        log(
+            Level::Warn,
+            "No escrow key is compiled into this build: the database key isn't escrowed, and no escrow blob is made",
+            Map::new(),
+        );
+    } else {
+        let mut fields = Map::new();
+        fields.insert("escrow_ids".into(), Value::from(ids.to_vec()));
+        log(Level::Info, "Escrow keys compiled in", fields);
+    }
 }
 
 /// The database's state, for the screens: opening, ready, kept aside

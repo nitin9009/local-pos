@@ -28,11 +28,14 @@ fn main() {
 /// `escrow-v<N>.pub.pem` in `server/resources/escrow`, the same files the
 /// server lists in `config/escrow.php`. None is fine: the app then keeps its
 /// database key's blob unmade until a release carries the key the server
-/// names. A file holding a private key stops the build.
+/// names. A file holding a private key stops the build, and so does one of
+/// the server's test keys (`server/tests/Fixtures/escrow`): no build, debug
+/// or release, carries a test key as an escrow key.
 fn escrow_keys() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let dir = manifest.join("../../server/resources/escrow");
     println!("cargo:rerun-if-changed={}", dir.display());
+    let fixtures = test_keys(&manifest.join("../../server/tests/Fixtures/escrow"));
 
     let mut keys: Vec<(u32, PathBuf)> = Vec::new();
     if let Ok(entries) = fs::read_dir(&dir) {
@@ -61,6 +64,11 @@ fn escrow_keys() {
             "{} isn't a PEM public key.",
             path.display()
         );
+        assert!(
+            !fixtures.contains(&pem_body(&pem)),
+            "{} is one of the server's test keys (server/tests/Fixtures/escrow). Only a real escrow public key belongs there.",
+            path.display()
+        );
         println!("cargo:rerun-if-changed={}", path.display());
         let _ = writeln!(
             out,
@@ -72,6 +80,31 @@ fn escrow_keys() {
 
     let target = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("escrow_keys.rs");
     fs::write(target, out).expect("escrow_keys.rs can't be written");
+}
+
+/// The base64 bodies of the server's test keys, to refuse as escrow keys.
+fn test_keys(dir: &Path) -> Vec<String> {
+    println!("cargo:rerun-if-changed={}", dir.display());
+    let mut bodies = Vec::new();
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            if let Ok(pem) = fs::read_to_string(entry.path()) {
+                println!("cargo:rerun-if-changed={}", entry.path().display());
+                bodies.push(pem_body(&pem));
+            }
+        }
+    }
+    bodies
+}
+
+/// A PEM's base64 body without its armour or whitespace, so line endings
+/// and wrapping don't hide a copied key.
+fn pem_body(pem: &str) -> String {
+    pem.lines()
+        .filter(|line| !line.starts_with("-----"))
+        .flat_map(|line| line.chars())
+        .filter(|c| !c.is_whitespace())
+        .collect()
 }
 
 /// `escrow-v12.pub.pem` → 12. Anything else is not a key file.

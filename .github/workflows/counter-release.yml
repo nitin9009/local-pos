@@ -41,6 +41,7 @@ on:
       - counter/scripts/check-escrow.mjs
       - server/config/escrow.php
       - server/resources/escrow/**
+      - server/tests/Fixtures/escrow/**
       - counter/src-tauri/Cargo.lock
       - counter/scripts/bundler-tools.ps1
       - counter/src-tauri/tauri.conf.json
