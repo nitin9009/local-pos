@@ -2,7 +2,7 @@
 
 The counter app's installer and signed updates (ADR 0047 §10). Builds run on Windows only. Nothing here touches the database, and nothing uploads to the server except the steps you do by hand in §4.
 
-**Status (26 Dec 2026):** the release workflow builds and attaches the installer and `SHA256SUMS`. Signing (the `.sig`) and `latest.json` join it once Nitin's public key is in `tauri.conf.json`; until then §3 step 3 and §5 wait for it.
+**Status (26 Dec 2026):** Nitin's public key is in `tauri.conf.json`, and the release workflow signs and writes `latest.json`. Publishing stays by hand (§4) until the approval workflow exists.
 
 ## 1. The update-signing key (once, by Nitin)
 
@@ -51,17 +51,9 @@ cd counter
 npx tauri build -- --offline
 ```
 
-- **A signed build** (needed for updates) also needs the key in that window, typed rather than kept in history:
+- **The build is unsigned.** That's enough to install and use it. An update also needs its installer signed, and the release workflow does that (§3). To sign one by hand for the update test, see §5 step 3.
 
-  ```powershell
-  $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content -Raw "$env:USERPROFILE\.tauri\local-pos-counter-updates.key"
-  $secure = Read-Host 'Key password' -AsSecureString
-  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
-  ```
-
-  Close the window afterwards.
-
-- **The output** is in `counter\src-tauri\target\release\bundle\nsis\`: `Local POS Counter_<version>_x64-setup.exe`, plus a `.sig` beside it when signed.
+- **The output** is `counter\src-tauri\target\release\bundle\nsis\Local POS Counter_<version>_x64-setup.exe`. On the host it's named `local-pos-counter_<version>_x64-setup.exe`, with no spaces.
 
 **To install:** run the setup file. It asks for no admin rights. It installs into `%LOCALAPPDATA%\Local POS Counter`, adds "Local POS Counter" to the Start menu and opens the app.
 - The window shows the version at the bottom, a "Receipt printer" panel and an "App updates" panel.
@@ -86,31 +78,107 @@ Commit `counter/src-tauri/THIRD-PARTY-NOTICES.txt` with the change. A new licenc
 
 1. Raise `version` in `counter/src-tauri/tauri.conf.json` (and `package.version` in `counter/src-tauri/Cargo.toml` to match) in a pull request, and merge it.
 2. GitHub → Actions → **Counter release** → Run workflow on `main`. Alternatively, push a tag `counter-v<version>`; it must match the version, or the run stops.
-3. The run builds on Windows, signs, and attaches the installer, its `.sig`, `latest.json` and `SHA256SUMS` to a **draft** release named "Local POS Counter <version>". It uploads nothing to the server.
-4. Download the files. Check the installer: `Get-FileHash '<file>'` must equal its line in `SHA256SUMS`.
+3. The run:
+   - builds the installer on Windows, unsigned;
+   - signs it in the release job, the only place the signing secrets reach, with the version in the signature;
+   - checks the signature as the app will, and writes `latest.json`;
+   - attaches all four files to a **draft** release named "Local POS Counter <version>":
+     - `local-pos-counter_<version>_x64-setup.exe`;
+     - `local-pos-counter_<version>_x64-setup.exe.sig`;
+     - `latest.json`;
+     - `SHA256SUMS`.
+
+   It uploads nothing to the server. A pull request runs the build only, unsigned.
+4. Download the installer and `latest.json`. Check them in PowerShell: `Get-FileHash '<file>'` must equal each file's line in `SHA256SUMS`, ignoring case.
 
 ## 4. Publishing to the host (by hand, until the approval workflow exists)
 
 The folder is `~/apps/local-pos/shared/counter-updates/`, served at `https://pos.adaptiveenterprisesolutions.com/counter-updates/`. Deploys create it and keep its files.
 
-1. cPanel → File Manager → `apps/local-pos/shared/counter-updates/`.
-2. Upload the installer **first**, then `latest.json` **last**, replacing the old one. A counter that checks in between then never sees a `latest.json` pointing at a missing file.
-3. Delete installers older than the newest 3. Never delete or edit `.htaccess`: deploys put it back from `deploy/counter-updates.htaccess`.
-4. Open `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json`. It must show the new version, with `Cache-Control: no-store` in the response headers.
+1. cPanel → **File Manager** → `apps/local-pos/shared/counter-updates/`.
+2. **Upload the installer first:** `local-pos-counter_<version>_x64-setup.exe`. Wait until File Manager shows it complete, with the size from the release.
+3. **Upload `latest.json` last**, replacing the old one.
+   - A counter that checks in between still sees the old `latest.json`, which names an installer that's still there.
+   - The `.sig` file isn't uploaded: its contents are inside `latest.json`.
+4. **Keep the newest 3 installers.** Delete older `local-pos-counter_*_x64-setup.exe` files.
+   - Never delete, edit or replace `.htaccess`. Deploys put it back from `deploy/counter-updates.htaccess`.
+   - Nothing else belongs in the folder.
+5. **Check it.** Open `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json`.
+   - It must show the new `version`, and a `url` ending in the installer's name.
+   - In the browser's developer tools (Network), its response has `Cache-Control: no-store, no-cache, must-revalidate, max-age=0`.
+   - Opening the `url` starts the installer's download.
 
-**A bad release can't be withdrawn by putting an older one back**: the app installs only a newer, correctly signed version. Fix it by releasing a higher version.
+**A bad release can't be withdrawn by putting an older one back:** the app installs only a newer, correctly signed version. Fix it by releasing a higher version. To pause updates, put the previous `latest.json` back: counters already up to date see nothing newer.
 
 ## 5. Update test on the dev PC
 
-Needs signing wired (the public key in `tauri.conf.json`) and the folder on staging (§4).
+This proves, on staging's update folder:
+- a broken signature is refused;
+- a `latest.json` announcing a version other than the one signed is refused;
+- the real update installs and reopens the app.
 
-1. **Build and install the old version.** Build 0.1.0 signed (§2) and install it. "Check for updates" says "The update server couldn’t be reached…" while there is no `latest.json` on the host.
-2. **Build the new version.** In your working copy only, set `version` to 0.1.1 in `tauri.conf.json`, build signed, and make its `latest.json`; the release workflow writes the same format. Don't commit the version change.
-3. **A bad signature is refused.** Upload the 0.1.1 installer, then a `latest.json` whose `signature` has one character changed.
-   - In the app: "Check for updates" says "Version 0.1.1 is available.", but "Install and restart" says "The update wasn’t installed: … signature didn’t match. This version keeps running."
-   - The version at the bottom still reads 0.1.0.
-4. **A downgrade is refused.** Upload a `latest.json` that announces 0.1.2 but names the 0.1.1 installer and its true signature. The install is refused the same way, because the signature names 0.1.1.
-5. **The real update works.** Upload the correct `latest.json` for 0.1.1. "Check for updates" says "Version 0.1.1 is available."; "Install and restart" closes the app, shows the installer's progress bar with no questions, and opens the app again.
-   - The bottom now reads "Version 0.1.1".
-   - The log (`%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter\logs`) has "An update is available", "Installing an update" and then "Counter app started" with version 0.1.1.
-6. **Clean up.** Delete the test files from `shared/counter-updates/` (never `.htaccess`), and undo the version change (`git checkout counter/src-tauri/tauri.conf.json`). Uninstall the app if you want.
+Use the §2 PowerShell window, with the Rust settings set. Keep the test files in `counter\src-tauri\target\update-test`: `target` is ignored by git.
+
+1. **Install 0.1.0.**
+   - Build 0.1.0 (§2, `npx tauri build -- --offline` in `counter`) and run `counter\src-tauri\target\release\bundle\nsis\Local POS Counter_0.1.0_x64-setup.exe`.
+   - **See:** the app opens and shows "Version 0.1.0" at the bottom.
+   - Close the app.
+2. **Build 0.1.1, without committing it.**
+   - In `counter\src-tauri\tauri.conf.json`, change `"version": "0.1.0"` to `"version": "0.1.1"`.
+   - Build again, then copy the installer under its hosted name:
+
+   ```powershell
+   cd D:\php\htdocs\project\local-pos\counter
+   npx tauri build -- --offline
+   $dir = 'D:\php\htdocs\project\local-pos\counter\src-tauri\target\update-test'
+   New-Item -ItemType Directory -Force $dir
+   Copy-Item 'src-tauri\target\release\bundle\nsis\Local POS Counter_0.1.1_x64-setup.exe' "$dir\local-pos-counter_0.1.1_x64-setup.exe"
+   ```
+
+   - Don't run this installer yet.
+3. **Sign 0.1.1 with your key.** The signer never asks for the password: without one it assumes an empty password and fails. So read it into this window only:
+
+   ```powershell
+   $secure = Read-Host 'Key password' -AsSecureString
+   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure))
+   npx tauri signer sign -f "$env:USERPROFILE\.tauri\local-pos-counter-updates.key" --app-version 0.1.1 "$dir\local-pos-counter_0.1.1_x64-setup.exe"
+   Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD
+   ```
+
+   - **See:** "Your file was signed successfully", and `local-pos-counter_0.1.1_x64-setup.exe.sig` beside the installer.
+4. **Make the three test `latest.json` files.** Each goes in its own folder:
+
+   ```powershell
+   node scripts\update-manifest.mjs "$dir\local-pos-counter_0.1.1_x64-setup.exe" --broken-signature --out "$dir\1-broken\latest.json"
+   node scripts\update-manifest.mjs "$dir\local-pos-counter_0.1.1_x64-setup.exe" --announce 0.1.2 --out "$dir\2-announces-0.1.2\latest.json"
+   node scripts\update-manifest.mjs "$dir\local-pos-counter_0.1.1_x64-setup.exe" --out "$dir\3-real\latest.json"
+   ```
+
+   - **See:** each command says "The signature is ours and names 0.1.1." That proves your key matches the public key in the app.
+   - The first two also warn "FOR THE UPDATE TEST ONLY…" before it.
+5. **Upload the installer** (cPanel → File Manager → `apps/local-pos/shared/counter-updates/`): `local-pos-counter_0.1.1_x64-setup.exe` only.
+6. **A broken signature is refused.**
+   - Upload `1-broken\latest.json` as `latest.json`.
+   - In the app, choose **Check for updates**. **See:** "Version 0.1.1 is available." and an **Install and restart** button.
+   - Choose **Install and restart**. **See:** "Downloading and checking the update…", then "The update wasn’t installed: its download failed or its signature didn’t match. This version keeps running."
+   - The app stays open, still showing "Version 0.1.0".
+7. **A different version than the one signed is refused.**
+   - Upload `2-announces-0.1.2\latest.json` as `latest.json`, replacing the last one.
+   - **Check for updates**. **See:** "Version 0.1.2 is available."
+   - **Install and restart**. **See:** the same refusal. The app stays at "Version 0.1.0", because the signature names 0.1.1.
+8. **The real update installs.**
+   - Upload `3-real\latest.json` as `latest.json`, replacing the last one.
+   - **Check for updates**. **See:** "Version 0.1.1 is available."
+   - **Install and restart**. **See:** the app closes, and the installer shows a progress bar and asks nothing. The app opens again by itself, showing "Version 0.1.1".
+   - **Check for updates** again. **See:** "This is the latest version (0.1.1)."
+9. **Read the log.** Open today's `counter-<date>.log` in `%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter\logs`; the date is in UTC. In order, it shows:
+   - `"Counter app started"` with `"version":"0.1.0"`;
+   - `"An update is available"` with `"available":"0.1.1"`, then `"Installing an update"`, then `"An update wasn't installed"` with `"detail":"The signature verification failed"`;
+   - the same for `"available":"0.1.2"`, with a `detail` starting "The update was signed for version 0.1.1 but the update endpoint announced version 0.1.2.";
+   - `"An update is available"` and `"Installing an update"` for 0.1.1;
+   - `"Counter app started"` with `"version":"0.1.1"`.
+10. **Clean up.**
+    - In File Manager, delete `latest.json` and `local-pos-counter_0.1.1_x64-setup.exe` from `counter-updates/`. Leave `.htaccess`. Check that `https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json` shows the app's "Page not found" again.
+    - Undo the version change: `git checkout -- counter/src-tauri/tauri.conf.json`. `git status` must show nothing changed.
+    - Delete `counter\src-tauri\target\update-test`.
+    - Optionally, uninstall the app (§2), and delete its data folder.

@@ -27,7 +27,8 @@ export default defineConfig({
     },
     test: {
         environment: 'jsdom',
-        include: ['src/**/*.test.{ts,tsx}'],
+        // The release scripts' tests run in Node (their own environment line).
+        include: ['src/**/*.test.{ts,tsx}', 'scripts/**/*.test.mjs'],
         restoreMocks: true,
     },
 });
