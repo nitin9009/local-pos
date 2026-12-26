@@ -21,6 +21,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - `sync:test-device escrow <device ID> [--db-key=N]` sends a test blob from the staging test device.
 - **A new runbook, `docs/runbooks/counter-key-escrow.md`**: generating the RSA-4096 key offline with Git for Windows' OpenSSL, keeping it, checking it twice a year, and rotating it. Restore comes in a later PR, before A9.
 
+### Added (the counter app's bundled OpenSSL rule)
+
+- **No counter release goes to a real shop until its bundled OpenSSL is 4.1.2 or newer** (ADR 0047 §9, Nitin, 26 Dec 2026). A3-1 pins `openssl-src` 400.1.0+4.1.0, the newest published.
+- The Counter release workflow's first step, `counter/scripts/check-openssl.mjs`, fails a release whose `Cargo.lock` carries an older OpenSSL.
+  - **Test release**, a box on Run workflow, lets one through as a pre-release titled "TEST, not for shops", never published to the host while a real shop uses the app.
+  - Pull-request builds pass with a warning.
+- The 19 OpenSSL advisories affecting 4.1.0 (10 Nov to 22 Dec 2026) were read in full against what SQLCipher calls. None is reachable from the app, and the rule stands anyway (ADR 0047 §9).
+- The release runbook (§3, §4) records the rule and the test release.
+
 ### Documentation (A1 done)
 
 - The Phase 2 plan records A1 as done (#161 to #165), and the release runbook records the update test, passed on the dev PC on 26 Dec 2026: a broken signature and a version other than the one signed were refused, and the real update installed and reopened the app.

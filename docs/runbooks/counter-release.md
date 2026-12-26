@@ -107,6 +107,13 @@ Commit `counter/src-tauri/THIRD-PARTY-NOTICES.txt` with the change. A new licenc
 
 ## 3. A release (by hand)
 
+**The OpenSSL rule (Nitin, 26 Dec 2026; ADR 0047 §9).** No release goes to a real shop until the app's bundled OpenSSL is 4.1.2 or newer. OpenSSL is compiled into the app for SQLCipher (from A3-1), so only a new app release updates it. An OpenSSL or SQLCipher security fix means a new release.
+
+- The workflow's first check, before anything is built (`counter/scripts/check-openssl.mjs`), fails a release whose `Cargo.lock` carries an older `openssl-src`. The OpenSSL version is the part after `+`: `400.1.0+4.1.0` carries 4.1.0.
+- **Test release** (a box on **Run workflow**) lets an older OpenSSL through, for our own test PCs only. The draft is then a pre-release titled "Local POS Counter <version> (TEST, not for shops)". **Never publish a test release to the host (§4) while any real shop uses the counter app.** Its version is used up: the real release needs a higher one.
+- A pull request's build may carry an older OpenSSL, with a warning: it is unsigned and never released.
+- Moving to a newer `openssl-src` is its own small pull request.
+
 1. Raise `version` in `counter/src-tauri/tauri.conf.json` (and `package.version` in `counter/src-tauri/Cargo.toml` to match) in a pull request, and merge it.
 2. GitHub → Actions → **Counter release** → **Run workflow** on `main`. There's no tag trigger: a tag can point at a commit that isn't on `main`.
 3. The run:
@@ -126,6 +133,8 @@ Commit `counter/src-tauri/THIRD-PARTY-NOTICES.txt` with the change. A new licenc
 ## 4. Publishing to the host (by hand, until the approval workflow exists)
 
 The folder is `~/apps/local-pos/shared/counter-updates/`, served at `https://pos.adaptiveenterprisesolutions.com/counter-updates/`. Deploys create it and keep its files.
+
+Before anything else: if the release's title says **"TEST, not for shops"**, stop. While any real shop uses the counter app, a test release is never published here (§3).
 
 1. cPanel → **File Manager** → `apps/local-pos/shared/counter-updates/`.
 2. **Upload the installer first:** `local-pos-counter_<version>_x64-setup.exe`. Wait until File Manager shows it complete, with the size from the release.

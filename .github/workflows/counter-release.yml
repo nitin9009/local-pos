@@ -15,12 +15,25 @@ name: Counter release
 # counter-release, which only main may use and which waits for Nitin's
 # approval on every run; only the release job names it. There is no tag
 # trigger: a tag can point at a commit that isn't on main.
+#
+# A release for a real shop needs the bundled OpenSSL at 4.1.2 or newer
+# (ADR 0047 §9; counter/scripts/check-openssl.mjs). "Test release" lets an
+# older one through, and marks the draft "TEST, not for shops" as a
+# pre-release; it is never published to the host for a real shop (runbook
+# counter-release.md §3).
 
 on:
   workflow_dispatch:
+    inputs:
+      test_release:
+        description: 'Test release: allow an OpenSSL older than 4.1.2. Never for a real shop.'
+        type: boolean
+        default: false
   pull_request:
     paths:
       - .github/workflows/counter-release.yml
+      - counter/scripts/check-openssl.mjs
+      - counter/src-tauri/Cargo.lock
       - counter/scripts/bundler-tools.ps1
       - counter/src-tauri/tauri.conf.json
       - counter/src-tauri/THIRD-PARTY-NOTICES.txt
@@ -63,6 +76,20 @@ jobs:
 
       - name: Install npm packages
         run: npm ci
+
+      # Before anything is built: a release for a real shop carries OpenSSL
+      # 4.1.2 or newer. A pull request's build (unsigned, never released) and
+      # a test release may carry an older one, with a warning.
+      - name: Bundled OpenSSL (4.1.2 or newer for a real shop)
+        env:
+          EVENT: ${{ github.event_name }}
+          TEST_RELEASE: ${{ inputs.test_release }}
+        run: |
+          if [ "$EVENT" = pull_request ] || [ "$TEST_RELEASE" = true ]; then
+            node counter/scripts/check-openssl.mjs --allow-older
+          else
+            node counter/scripts/check-openssl.mjs
+          fi
 
       # OpenSSL, built from source for SQLCipher from A3, needs a native
       # Windows Perl to configure (docs/c0/crates.md §5). Bash finds Git's
@@ -211,18 +238,30 @@ jobs:
         working-directory: release
         run: sha256sum -- *-setup.exe *-setup.exe.sig latest.json | tee SHA256SUMS
 
+      # A test release is a pre-release whose title and notes say it is not
+      # for shops (ADR 0047 §9).
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          TEST_RELEASE: ${{ inputs.test_release }}
         run: |
           tag="counter-v$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             echo "::error::A release named $tag already exists. Raise the version in tauri.conf.json first."
             exit 1
           fi
+          title="Local POS Counter $VERSION"
+          notes="Draft. Built from $GITHUB_SHA. Check SHA256SUMS, then publish to the host by hand: the installer first, latest.json last (runbook counter-release.md §4)."
+          extra=()
+          if [ "$TEST_RELEASE" = true ]; then
+            title="$title (TEST, not for shops)"
+            notes="TEST RELEASE: its bundled OpenSSL may be older than 4.1.2. Install it only on our own test PCs, and never publish it to the host while a real shop uses the counter app (ADR 0047 §9). $notes"
+            extra=(--prerelease)
+          fi
           gh release create "$tag" release/* \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --draft \
-            --title "Local POS Counter $VERSION" \
-            --notes "Draft. Built from $GITHUB_SHA. Check SHA256SUMS, then publish to the host by hand: the installer first, latest.json last (runbook counter-release.md §4)."
+            "${extra[@]}" \
+            --title "$title" \
+            --notes "$notes"

@@ -201,6 +201,16 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
 - **Translations:** the counter's screens use the server's `lang/hi.json`, bundled at build time; TranslationsTest checks `counter/src` too.
 - **A1c's tools are approved** (`docs/c0/crates.md` §9): `@tauri-apps/cli` 2.13.1 (25 Dec 2026), `tauri-plugin-updater` 2.14.1 and `cargo-about` 0.9.3 (26 Dec 2026).
 - **Perl for A3:** the Windows runner has Git's MSYS Perl first on bash's PATH (5.44.0, "cygwin"), which OpenSSL's build refuses for MSVC, and Strawberry Perl at `C:\Strawberry\perl\bin\perl.exe`. A3's build calls Strawberry's explicitly (Nitin, 26 Dec 2026). On windows-2025 (26 Dec 2026) it is Perl 5.42.0 on MSWin32; the release workflow prints it on every run.
+- **The bundled OpenSSL: no real shop below 4.1.2** (Nitin, 26 Dec 2026).
+  - **The decision.** A3-1 pins `openssl-src` 400.1.0+4.1.0, the newest published. As a hard rule, no release goes to a real shop until `openssl-src` carries OpenSSL 4.1.2 or newer. Moving to it is its own small PR. An OpenSSL or SQLCipher security fix means a new app release (§7, as built).
+  - **The check.** The release workflow's first step, `counter/scripts/check-openssl.mjs`, refuses a release whose `Cargo.lock` carries an older `openssl-src`.
+    - "Test release" lets one through as a pre-release titled "TEST, not for shops", which is never published to the host while a real shop uses the app (runbook `counter-release.md` §3 and §4).
+    - Pull-request builds pass with a warning: they are unsigned and never released.
+  - **Why 4.1.2.** OpenSSL published 19 advisories affecting 4.1.0 between 10 Nov and 22 Dec 2026 (`secadv/20261110`, `20261117`, `20261124`, `20261201`, `20261222`).
+    - All are fixed in 4.1.1, except the last three (22 Dec), which are fixed in 4.1.2. OpenSSL scheduled 4.1.2 for 26 Jan 2027.
+    - Read in full against what SQLCipher 4.21.0 calls, none is reachable from the app. SQLCipher calls AES-256-CBC through `EVP_CipherInit_ex`, `EVP_CipherUpdate` and `EVP_CipherFinal_ex`; HMAC through `EVP_MAC`; `PKCS5_PBKDF2_HMAC`; `RAND_bytes` and `RAND_add`; and the error and version calls. On Windows nothing else links OpenSSL: the updater's HTTPS is Windows' own (schannel).
+    - The advisories are in QUIC (5), TLS, DTLS, ECH and DANE (5), X.509, PEM, CRL, ASN.1 and CMS (5), the AES-GCM-SIV and AES-SIV modes (3), and `EVP_EncodeBlock` (1).
+    - The rule stands anyway: reachability is judged against today's code, and a release for shops shouldn't carry known-vulnerable code.
 
 ### 10. The installer and WebView2 (built in A1c)
 
