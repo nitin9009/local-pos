@@ -2,7 +2,7 @@
 
 The counter app's installer and signed updates (ADR 0047 §10). Builds run on Windows only. Nothing here touches the database, and nothing uploads to the server except the steps you do by hand in §4.
 
-**Status (26 Dec 2026):** Nitin's public key is in `tauri.conf.json`, and the release workflow signs and writes `latest.json`, from `main` only, after Nitin approves the run in the `counter-release` environment (§1a). The first release run on `main` is the signing test. Publishing stays by hand (§4) until the approval workflow exists.
+**Status (26 Dec 2026):** Nitin's public key is in `tauri.conf.json`, and the release workflow signs and writes `latest.json`, from `main` only, after Nitin approves the run in the `counter-release` environment (§1a). The first release run on `main` (run #10, 26 Dec 2026) signed 0.1.0, and the update test passed the same day (§5). The draft "Local POS Counter 0.1.0" stays unpublished until the first real counter PC needs it. Publishing stays by hand (§4) until the approval workflow exists.
 
 ## 1. The update-signing key (once, by Nitin)
 
@@ -214,3 +214,13 @@ Use the §2 PowerShell window, with the Rust settings set. Keep the test files i
     - Undo the version change: `git checkout -- counter/src-tauri/tauri.conf.json`. `git status` must show nothing changed.
     - Delete `counter\src-tauri\target\update-test`.
     - Optionally, uninstall the app (§2), and delete its data folder.
+
+**Result, 26 Dec 2026 (dev PC, staging's update folder): passed.** 0.1.0 installed with the publisher "Adaptive Enterprise Solutions" and the notices beside the app. The 0.1.1 installer on the server matched the signed file byte for byte.
+
+| Step | `latest.json` | The app | The log's `detail` |
+| --- | --- | --- | --- |
+| 6 | Broken signature (0.1.1) | Refused; stayed at 0.1.0 | "The signature verification failed" |
+| 7 | Announces 0.1.2, with 0.1.1's installer | Refused; stayed at 0.1.0 | "The update was signed for version 0.1.1 but the update endpoint announced version 0.1.2…" |
+| 8 | The real one (0.1.1) | Installed with no questions and reopened as "Version 0.1.1" (8 seconds from install to start); then "This is the latest version (0.1.1)." | none: "Installing an update", then "Counter app started" for 0.1.1 |
+
+The server's test files were deleted afterwards (`latest.json` and the installer answer 404; the folder and `.htaccess` 403), and the test 0.1.1 was uninstalled.

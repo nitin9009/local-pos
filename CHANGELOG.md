@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Documentation (A1 done)
+
+- The Phase 2 plan records A1 as done (#161 to #165), and the release runbook records the update test, passed on the dev PC on 26 Dec 2026: a broken signature and a version other than the one signed were refused, and the real update installed and reopened the app.
+
 ### Documentation (staging idle timeout)
 
 - The deploy runbook notes that staging uses a 12-hour idle timeout for testing, and that production must keep 30 minutes (ADR 0017).
