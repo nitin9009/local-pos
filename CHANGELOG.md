@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (Hindi for short words with two meanings)
+
+- **The date filters' "From" now reads "से" in Hindi**, not "कीमत का आधार" ("price basis"). The English text is the translation key, and the price details used "From" for where a price comes from, so every date range's "From" (Bills, Credit notes, the ledger, stock adjustments and the stock ledger) showed the pricing words. The price details now say "Price basis" (कीमत का आधार).
+- A check of every short word used in more than one place found four more:
+  - a receipt's change line said "बदलें" ("change it"): it is now "Change given" (लौटाए);
+  - a shift with no difference on the Shifts page said "मिले हुए आइटम" ("items found"): it is now "No difference" (कोई अंतर नहीं);
+  - the first row of a counter app credit note's differing figures said "Note" (नोट): it is now "Credit note" (क्रेडिट नोट);
+  - when a device's entry arrived, on the Devices page, shared "Received" with a receipt's cash received: it is now "Received at" (मिलने का समय), and the receipt's "Received" is मिले.
+- **`ShortWordsTest`** watches about fifty short words that mean different things in different places (From, To, Change, Credit, Note, Received, Returned and others). For each one in use, `tests/Fixtures/i18n/short-words.json` says what it means, its Hindi and every file that uses it. A new file using one, or a change to its Hindi, fails the test until someone checks that the Hindi fits there too. The glossary has the rule and the new words.
+
 ### Security (Carbon 3.17.0)
 
 - **`nesbot/carbon` 3.16.0 → 3.17.0**, for two advisories published on 26 Dec 2026 that failed `composer audit` in CI: GHSA-5cvh-686p-h46c (medium, quadratic CPU time in `Carbon::translateTimeString()` on long localised dates and durations) and GHSA-3hfg-7jjg-93f8 (low, quadratic time in `CarbonInterval::createFromFormat()`). Our code calls neither directly. Nothing else in `composer.lock` changed.

@@ -391,7 +391,7 @@ export function ReceiptPreview({
                     ))}
                     {change !== null && change > 0 && (
                         <>
-                            <dt>{t('Change')}</dt>
+                            <dt>{t('Change given')}</dt>
                             <dd>₹{formatRupees(change)}</dd>
                         </>
                     )}

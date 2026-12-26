@@ -140,6 +140,46 @@ final class TranslationKeys
         return $keys;
     }
 
+    /**
+     * Where each key written in code is used: t()/tk()/tc() in the
+     * interface files and __()/trans_choice() in app/ and resources/views,
+     * each key with its files' paths from the repository root, sorted.
+     * The English text is the key (ADR 0019), so a word used in two
+     * meanings shares one Hindi; see the short words test.
+     *
+     * @return array<string, list<string>>
+     */
+    public static function usages(): array
+    {
+        $base = dirname(__DIR__, 2);
+        $root = str_replace('\\', '/', dirname($base)).'/';
+        $sources = [];
+
+        foreach (self::interfaceFiles($base) as $path) {
+            $sources[] = [$path, self::JS_CALL];
+        }
+        foreach ([...self::files($base.'/app', ['php']), ...self::files($base.'/resources/views', ['php'])] as $path) {
+            $sources[] = [$path, self::PHP_CALL];
+        }
+
+        $usages = [];
+        foreach ($sources as [$path, $pattern]) {
+            preg_match_all($pattern, (string) file_get_contents($path), $matches);
+            foreach ($matches[1] as $key) {
+                $usages[self::unescape($key)][str_replace($root, '', $path)] = true;
+            }
+        }
+
+        $sorted = [];
+        foreach ($usages as $key => $files) {
+            $files = array_keys($files);
+            sort($files);
+            $sorted[$key] = $files;
+        }
+
+        return $sorted;
+    }
+
     /** Literal attribute values that are not language (an example address). */
     private const LITERAL_ALLOWED = ['email@example.com'];
 
