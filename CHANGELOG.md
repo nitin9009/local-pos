@@ -15,6 +15,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
   Each search is logged once. The first screen timing on the dev PC found the timing logged again on every frame while an answer was shown (a new frame function on each render reran the effect); fixed before merge, with a test on the browser's own frames.
 - **Recorded pull answers** (`server/tests/Fixtures/sync/pull-answers.json`) drive the applier's tests. The server's `PullFixtureTest` holds them to what the pull sends, and `CounterSettingsFixtureTest` holds `counter-settings.json` to the settings catalogue, so a change on either side fails a test on the other.
 
+### Documentation (checking the session lifetime)
+
+- **The deploy runbook says how to check the session lifetime in effect:** `php artisan config:show session` shows `lifetime` 720 on staging and 30 on production. It reads the cached configuration, so a change to `.env` needs `php artisan config:cache` (or the next deploy) before it takes effect.
+
 ### Fixed (Hindi for short words with two meanings)
 
 - **The date filters' "From" now reads "से" in Hindi**, not "कीमत का आधार" ("price basis"). The English text is the translation key, and the price details used "From" for where a price comes from, so every date range's "From" (Bills, Credit notes, the ledger, stock adjustments and the stock ledger) showed the pricing words. The price details now say "Price basis" (कीमत का आधार).
