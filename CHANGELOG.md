@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (the escrow key's drives)
+
+- **The escrow private key goes on two plain USB drives, protected by its own passphrase** (ADR 0047 §7, Nitin, 26 Dec 2026). Windows 11 Home has no BitLocker To Go, and VeraCrypt isn't used.
+  - Runbook `counter-key-escrow.md` §1 now generates the key and encrypts it in one command: PKCS#8 with AES-256-CBC under scrypt (N = 16384, r = 8, p = 32). The unencrypted key never reaches a disk, and the key never touches `C:`.
+  - The passphrase is read into the PowerShell window only, checked twice, and handed to OpenSSL from there, never on a command line.
+  - §2 and the twice-yearly check (§3) are updated for the new format.
+  - Every command was run, as written, on a throwaway key, which was then deleted.
+
 ### Added (the counter key escrow, server side)
 
 - **The server stores each counter's database key, wrapped on the device to the escrow public key** (ADR 0047 §7). The server can't open a blob.

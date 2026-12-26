@@ -121,7 +121,7 @@ How it works:
   ```
 
   The last line is the key's fingerprint. Record it with the date; the server shows it beside the public key.
-- **Store:** the encrypted private key on two encrypted USB drives kept in different places. The passphrase lives in a password manager, with a sealed paper copy kept apart from the drives. The private key never goes on the host, into GitHub (not even as a secret), into chat, email or a cloud drive. Only `escrow-v1.pub.pem` goes to the server.
+- **Store:** the encrypted private key on two encrypted USB drives kept in different places (as built: plain drives, with the key under a scrypt passphrase; see below). The passphrase lives in a password manager, with a sealed paper copy kept apart from the drives. The private key never goes on the host, into GitHub (not even as a secret), into chat, email or a cloud drive. Only `escrow-v1.pub.pem` goes to the server.
 - **Back up and check:** twice a year, and after each rotation, decrypt a test blob from each drive (encrypt 32 random bytes to the public key with the same command the device uses, then decrypt), and record the date.
 - **Rotate:** when a drive or the passphrase may be exposed, when someone who knew it leaves, and otherwise every two years:
   1. Generate `escrow-v2` as above and publish its public key.
@@ -163,7 +163,14 @@ How it works:
 - **A pull's first page carries `escrow: {key_id, stored_db_key_ids}`**: the current key, and which of this device's database keys the server holds on it. A device whose key isn't listed sends its blob (A2: "the escrow blob reaches the server" is on A2's exit list).
 - **`php artisan escrow:status`** checks the keys, then lists each business's active devices with whether a blob is held on the current key. Rotation (above) uses it.
 - **`sync:test-device escrow <device ID> [--db-key=N]`** sends a test blob from the staging test device. Its blob is 512 random bytes, not a real wrap, so restore is tested with the restore PR.
-- **The runbook** is `docs/runbooks/counter-key-escrow.md`. Nitin generates the key with Git for Windows' OpenSSL, in PowerShell, on an offline PC, straight onto an encrypted drive. The commands were tried on a throwaway key, which was then deleted.
+- **The runbook** is `docs/runbooks/counter-key-escrow.md`. Nitin generates the key with Git for Windows' OpenSSL, in PowerShell, on an offline PC, straight onto the first USB drive. The commands were tried on a throwaway key, which was then deleted.
+- **Plain drives, protected by the key's own passphrase** (Nitin, 26 Dec 2026). This replaces "two encrypted USB drives" under Store, above. Nitin's PC runs Windows 11 Home, which has no BitLocker To Go, and VeraCrypt isn't installed.
+  - The private key is PKCS#8, encrypted with AES-256-CBC under a key that scrypt works out from the passphrase (N = 16384, r = 8, p = 32: 16 MiB, about 2 seconds a try).
+  - The key is encrypted in the same command that makes it (`genpkey | pkcs8 -topk8`). It never exists on disk unencrypted, or under `genpkey`'s own weaker default PBKDF2.
+  - Why scrypt and not PBKDF2: both work in Git for Windows' OpenSSL 3.5.4 (PBKDF2-HMAC-SHA512 at 2,000,000 iterations took about 1.7 seconds). Each scrypt guess needs 16 MiB of memory, which costs a graphics card far more than PBKDF2 does. The OpenSSL command line caps scrypt at 32 MiB when writing and when reading, so N stays at 16384 and p carries the work: about six times OWASP's minimum (N = 2^14, r = 8, p = 5).
+  - The passphrase comes from a password manager: at least 6 random words or 24 random characters. It is kept there, plus a sealed paper copy apart from the drives.
+  - The drives are two plain USB drives from a known brand, kept in different places. The key is written straight to the first with the PC offline, never to `C:`, and copied to the second.
+  - The twice-yearly check reads the passphrase into the PowerShell window only, and OpenSSL takes it from there (`-passin env:`), never from a command line.
 - **An OpenSSL or SQLCipher security fix means a new app release** (Nitin, 26 Dec 2026). Both are compiled into the counter app (A3-1, vendored through rusqlite's `bundled-sqlcipher-vendored-openssl`), so nothing on the PC updates them. A fix that affects how the app uses them is released as a new app version, through the signed updater (§10).
 
 **Threat model.**
