@@ -411,3 +411,24 @@ It adds **41 crates** to a Windows build (227 before, 268 after; none removed): 
 | cargo-about | 0.9.3 | MIT OR Apache-2.0 | Writes the crates' part of `counter/src-tauri/THIRD-PARTY-NOTICES.txt` (ADR 0047 §10). Not shipped. Installed with `cargo install cargo-about --locked --version 0.9.3 --features cli`: in 0.9.3 the binary needs the `cli` feature, without which the install compiles and installs nothing. On the dev PC in `D:\Software\rust\cargo\bin` (14 MB); on the Windows runner at each release build, cached. |
 
 ClearlyDefined support was removed from cargo-about before 0.9, so it reads licence texts only from the crates' own files: nothing is fetched. The first file (26 Dec 2026) names all 169 crates the Windows app ships, 7 npm packages (`@tauri-apps/api`, `clsx`, `react`, `react-dom`, `scheduler`, `tailwind-merge`, and `tailwindcss` for the CSS it generates) and the installer's NSIS 3.13 and `nsis_tauri_utils` 0.6.1. `cargo metadata` would count 4 more crates (`tray-icon` and `futures-io`, which never compile, and `indexmap` 1.9.3 and `hashbrown` 0.12.3, which only `tauri-macros` uses in the compiler), so the CI check uses `cargo tree`, as cargo-about does.
+
+## 10. Added in A3-1 (approved by Nitin, 26 Dec 2026)
+
+The encrypted local database (ADR 0047 §7, as built, A3-1). One line in `Cargo.toml`, `rusqlite = { version = "=0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }`, brings in what §1 listed for it:
+
+| Crate | Version | Licence | What it is for |
+| --- | --- | --- | --- |
+| rusqlite | 0.44.0 | MIT | SQLite from Rust, in the app |
+| libsqlite3-sys | 0.41.0 | MIT | Its C bindings; its build script compiles SQLCipher, in the app |
+| sqlcipher-src | 421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-libtomcrypt-1.18.2 | MIT AND BSD-3-Clause AND blessing AND WTFPL | Build time: SQLCipher 4.21.0's and SQLite 3.54.1's C sources, compiled into the exe. libtomcrypt (WTFPL) is in the crate but never compiled: SQLCipher uses OpenSSL here. `deny.toml` allows "blessing" and "WTFPL" for this crate only. |
+| openssl-src | 400.1.0+4.1.0 | MIT/Apache-2.0 | Build time: OpenSSL 4.1.0's C sources (Apache-2.0), compiled into the exe for SQLCipher. No release goes to a real shop below 4.1.2 (ADR 0047 §9). |
+| openssl-sys | 0.9.119 | MIT | Already in the lock file; now compiled for Windows, to link the OpenSSL above |
+| hashlink | 0.12.3 | MIT OR Apache-2.0 | rusqlite's statement cache, in the app |
+| fallible-iterator | 0.3.0 | MIT/Apache-2.0 | in the app |
+| fallible-streaming-iterator | 0.1.9 | MIT/Apache-2.0 | in the app |
+
+The lock file also gains three entries that never compile for Windows: `rsqlite-vfs`, `sqlite-wasm-rs` and a second `sqlcipher-src` (422.0.0, WebAssembly only). `windows` 0.62.2 needed no new feature: CNG, DPAPI and crypt32's key import are all in `Win32_Security_Cryptography`, and `LocalFree` in `Win32_Foundation`.
+
+SQLCipher's, SQLite's and OpenSSL's own licence texts go into section 4 of `THIRD-PARTY-NOTICES.txt`, read from these build crates' sources; cargo-about leaves build crates out.
+
+**Perl.** OpenSSL's build configures with a native Windows Perl. On the runners, `OPENSSL_SRC_PERL` names Strawberry Perl (`C:\Strawberry\perl\bin\perl.exe`), since bash finds Git's MSYS Perl first. On the dev PC, XAMPP's Perl 5.32.1 (`D:\php\perl\bin`) goes on the cargo process's PATH only, as in C0. No NASM: OpenSSL is built without assembly.

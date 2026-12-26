@@ -3,12 +3,13 @@
 //!
 //! A1a is the shell: one app per Windows user, the data folder, the redacted
 //! log and two commands. A1b-2 adds the print service (`print`), A1c signed
-//! updates (`update`). The local
-//! database and keys (A3) and sync (A6) add their own modules and commands,
-//! each named in `build.rs` and allowed in `capabilities/default.json`.
+//! updates (`update`), A3-1 the encrypted local database and its key
+//! (`store`). Sync (A6) adds its own module and commands, each named in
+//! `build.rs` and allowed in `capabilities/default.json`.
 
 pub mod log;
 pub mod print;
+pub mod store;
 pub mod update;
 
 use serde::Serialize;
@@ -84,6 +85,10 @@ pub fn run() {
             );
             log::write(log::Level::Info, "app", "Counter app started", &fields);
 
+            // The encrypted local database (A3-1), opened on its own thread;
+            // the screens ask for its state with `database_status`.
+            app.manage(store::start(data.clone()));
+
             // The print service; a default printer left moved by a job the
             // app never finished is put back first (ADR 0047 §5).
             #[cfg(windows)]
@@ -103,7 +108,8 @@ pub fn run() {
             print::print_test,
             print::print_receipt,
             update::check_update,
-            update::install_update
+            update::install_update,
+            store::database_status
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

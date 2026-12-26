@@ -35,8 +35,16 @@ allow = [
     "Zlib",
 ]
 confidence-threshold = 0.9
-# Kept for crates still to come (SQLCipher's tree in A3): unused is fine.
+# Kept for crates still to come: unused is fine.
 unused-allowed-license = "allow"
+
+# sqlcipher-src (A3-1, approved by Nitin, 26 Dec 2026): SQLite is in the
+# public domain with its "blessing", and the crate also carries libtomcrypt
+# (WTFPL), which the app never compiles: SQLCipher uses OpenSSL here. Both
+# are allowed for this one crate only, never for every crate.
+[[licenses.exceptions]]
+crate = "sqlcipher-src"
+allow = ["blessing", "WTFPL"]
 
 [licenses.private]
 # The app itself: proprietary and never published (publish = false).

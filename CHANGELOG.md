@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter's encrypted database, A3-1)
+
+- **The counter app keeps its data in an encrypted SQLite database** (ADR 0047 §7, as built, A3-1): `counter.db` in the app's data folder, SQLCipher 4.21.0 with SQLite 3.54.1 and OpenSSL 4.1.0, compiled from source into the app (`rusqlite` 0.44.0). The file has no readable header or text, and is refused without its key.
+- **Its key is 32 random bytes, wrapped by the PC's TPM** for that Windows user, or by DPAPI only when no TPM key can be made the first time. `db-key.json` records the method, and unwrapping only ever uses that one.
+- **A key that can't be unwrapped deletes nothing.** The database, its WAL and shared-memory files and `db-key.json` are moved aside together with one suffix (`.unopened-<UTC time>`). The screens say so plainly, in English and Hindi, and nothing else opens.
+- WAL mode, full syncs, temporary tables kept in memory, and migrations written by hand, counted by `user_version`. A file from a newer app is left alone.
+- **The escrow blob is made on the device** (RSA-4096 OAEP with SHA-256 and the device's label) and kept for A2 to send. The app builds in the escrow public keys in `server/resources/escrow`, and works with none.
+- **A3-1 went ahead before the escrow key was generated** (Nitin, 26 Dec 2026). The Counter release workflow now refuses a release for a real shop until a key is in place (`counter/scripts/check-escrow.mjs`); "Test release" lets one through as before. A server test key is never accepted as the escrow key: the check refuses it even for a test release, and the build stops. Every start logs which escrow keys the build carries, or warns that it carries none and the database key isn't escrowed. The key is due before the first release to a real shop.
+- The third-party notices now carry SQLCipher's, SQLite's and OpenSSL's licences, and their check fails if they don't name the versions built in.
+- CI's Rust job and the release build name Strawberry Perl for OpenSSL's build (`OPENSSL_SRC_PERL`). `cargo-deny` allows SQLite's "blessing" and libtomcrypt's WTFPL for `sqlcipher-src` only.
+- New crates, as approved: `rusqlite`, `libsqlite3-sys`, `sqlcipher-src`, `openssl-src`, `hashlink`, `fallible-iterator` and `fallible-streaming-iterator` (`docs/c0/crates.md` §10).
+
 ### Changed (the escrow key's drives)
 
 - **The escrow private key goes on two plain USB drives, protected by its own passphrase** (ADR 0047 §7, Nitin, 26 Dec 2026). Windows 11 Home has no BitLocker To Go, and VeraCrypt isn't used.

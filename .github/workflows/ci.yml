@@ -62,8 +62,10 @@ jobs:
           files="$(git diff --name-only "$BASE_SHA"...HEAD)"
           printf '%s\n' "$files"
           # The counter app (ADR 0047): its own folder, the shared screens and
-          # translations it embeds, the npm lock, and this workflow.
-          if printf '%s\n' "$files" | grep -qE '^(counter/|packages/ui/|server/lang/hi\.json$|package-lock\.json$|\.github/workflows/ci\.yml$)'; then
+          # translations it embeds, the escrow public keys it compiles in and
+          # the test keys it refuses as escrow keys (A3-1), the npm lock, and
+          # this workflow.
+          if printf '%s\n' "$files" | grep -qE '^(counter/|packages/ui/|server/lang/hi\.json$|server/resources/escrow/|server/tests/Fixtures/escrow/|package-lock\.json$|\.github/workflows/ci\.yml$)'; then
             echo "counter=true" >> "$GITHUB_OUTPUT"
           else
             echo "counter=false" >> "$GITHUB_OUTPUT"
@@ -347,7 +349,14 @@ jobs:
     needs: changes
     if: needs.changes.outputs.counter == 'true'
     runs-on: windows-2025
-    timeout-minutes: 30
+    # The first build compiles OpenSSL and SQLCipher from source (A3-1);
+    # the cache keeps them after that.
+    timeout-minutes: 45
+    # OpenSSL's build needs a native Windows Perl to configure: Strawberry,
+    # named here, since bash finds Git's MSYS Perl first, which OpenSSL
+    # refuses for an MSVC build (docs/c0/crates.md §5).
+    env:
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
     defaults:
       run:
         shell: bash

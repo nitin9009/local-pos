@@ -9,6 +9,11 @@
 // compile, and the compiler's features as the app's.) The app's own crate
 // is left out.
 //
+// The C libraries compiled in from build crates (sqlcipher-src and
+// openssl-src, A3-1) must be named in section 4 with the exact version the
+// Windows build uses, so a new SQLCipher or OpenSSL can't ship with an old
+// notice.
+//
 //   node counter/scripts/check-notices.mjs
 //
 // Regenerate the file with counter/scripts/notices.mjs when it fails.
@@ -46,14 +51,30 @@ export function listedCrates(notices) {
     return listed;
 }
 
-function main() {
-    const tree = execFileSync(
+/** Build crates whose C is compiled into the app, and the notice line each needs. */
+export const C_LIBRARY_CRATES = ['sqlcipher-src', 'openssl-src'];
+
+/** The "from <crate> <version>" lines section 4 must carry, from a build tree. */
+export function cLibraryLines(tree) {
+    const lines = new Set();
+    for (const line of tree.split(/\r?\n/)) {
+        const match = /^(\S+) v(\S+)/.exec(line.trim());
+        if (match && C_LIBRARY_CRATES.includes(match[1])) {
+            lines.add(`from ${match[1]} ${match[2]}`);
+        }
+    }
+
+    return [...lines].sort();
+}
+
+function cargoTree(edges) {
+    return execFileSync(
         'cargo',
         [
             'tree',
             '--locked',
             '--edges',
-            'normal,no-proc-macro',
+            edges,
             '--target',
             'x86_64-pc-windows-msvc',
             '--prefix',
@@ -63,10 +84,26 @@ function main() {
         ],
         { cwd: tauri, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
-    const shipped = shippedCrates(tree, 'local-pos-counter');
-    const listed = listedCrates(
-        readFileSync(join(tauri, 'THIRD-PARTY-NOTICES.txt'), 'utf8'),
+}
+
+function main() {
+    const notices = readFileSync(
+        join(tauri, 'THIRD-PARTY-NOTICES.txt'),
+        'utf8',
     );
+    const unnamed = cLibraryLines(cargoTree('normal,build')).filter(
+        (line) => !notices.includes(line),
+    );
+    if (unnamed.length > 0) {
+        console.error(
+            `THIRD-PARTY-NOTICES.txt doesn't name the C libraries the app compiles in, at these versions:\n  ${unnamed.join('\n  ')}\nRun node counter/scripts/notices.mjs and commit the file.`,
+        );
+        process.exit(1);
+    }
+
+    const tree = cargoTree('normal,no-proc-macro');
+    const shipped = shippedCrates(tree, 'local-pos-counter');
+    const listed = listedCrates(notices);
     const missing = shipped.filter((crate) => !listed.has(crate));
 
     if (missing.length > 0) {
@@ -76,7 +113,7 @@ function main() {
         process.exit(1);
     }
     console.log(
-        `THIRD-PARTY-NOTICES.txt names all ${shipped.length} crates the Windows app ships.`,
+        `THIRD-PARTY-NOTICES.txt names all ${shipped.length} crates the Windows app ships, and the C libraries it compiles in.`,
     );
 }
 

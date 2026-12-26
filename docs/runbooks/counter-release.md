@@ -112,6 +112,13 @@ Commit `counter/src-tauri/THIRD-PARTY-NOTICES.txt` with the change. A new licenc
 - The workflow's first check, before anything is built (`counter/scripts/check-openssl.mjs`), fails a release whose `Cargo.lock` carries an older `openssl-src`. The OpenSSL version is the part after `+`: `400.1.0+4.1.0` carries 4.1.0.
 - **Test release** (a box on **Run workflow**) lets an older OpenSSL through, for our own test PCs only. The draft is then a pre-release titled "Local POS Counter <version> (TEST, not for shops)". **Never publish a test release to the host (§4) while any real shop uses the counter app.** Its version is used up: the real release needs a higher one.
 - A pull request's build may carry an older OpenSSL, with a warning: it is unsigned and never released.
+
+**The escrow key rule (Nitin, 26 Dec 2026; ADR 0047 §7).** No release goes to a real shop until the escrow key is in place: `server/config/escrow.php` names a current key, and its `escrow-<id>.pub.pem` is in `server/resources/escrow`, so the app carries it compiled in. A3-1 went ahead before the key was generated (runbook `counter-key-escrow.md` §1).
+
+- The workflow's second check (`counter/scripts/check-escrow.mjs`) fails a release without one, and always fails one whose key file is one of the server's test keys (`server/tests/Fixtures/escrow`); `build.rs` refuses to compile one in as well.
+- **Test release** lets that through too, on the same terms as above: our own test PCs only, never published to the host while a real shop uses the app. A pull request's build passes with a warning.
+
+**Building needs a native Windows Perl** for OpenSSL's configuration (A3-1). The workflows name Strawberry Perl on the runner (`OPENSSL_SRC_PERL`). On the dev PC, put XAMPP's Perl on the cargo process's PATH only, in that PowerShell window: `$env:PATH = 'D:\php\perl\bin;' + $env:PATH` (never the machine's PATH). The first build compiles OpenSSL and SQLCipher from source, which takes a while.
 - Moving to a newer `openssl-src` is its own small pull request.
 
 1. Raise `version` in `counter/src-tauri/tauri.conf.json` (and `package.version` in `counter/src-tauri/Cargo.toml` to match) in a pull request, and merge it.

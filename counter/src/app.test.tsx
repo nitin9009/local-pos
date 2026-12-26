@@ -38,7 +38,9 @@ describe('the counter shell', () => {
         invoke.mockImplementation(async (command: string) =>
             command === 'printers'
                 ? { printers: [], chosen: null, paper: '80mm' }
-                : { version: '0.1.0' },
+                : command === 'database_status'
+                  ? { state: 'ready' }
+                  : { version: '0.1.0' },
         );
     });
 

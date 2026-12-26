@@ -31,6 +31,12 @@ tauri-plugin-single-instance = "=2.5.5"
 # commands. Default features off: Windows' own HTTPS (native-tls, schannel) and
 # the system proxy; no rustls or ring, and no zip (updates are the setup exe).
 tauri-plugin-updater = { version = "=2.14.1", default-features = false, features = ["native-tls", "system-proxy"] }
+# The local database (A3-1, ADR 0047): SQLCipher 4.21.0 Community, with
+# SQLite 3.54.1 and OpenSSL 4.1.0, compiled from source into the exe
+# (sqlcipher-src, openssl-src), so nothing is taken from the PC. Building it
+# needs a native Windows Perl (OPENSSL_SRC_PERL). No real shop gets a release
+# below OpenSSL 4.1.2 (ADR 0047 §9, counter/scripts/check-openssl.mjs).
+rusqlite = { version = "=0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
 
 # Microsoft's Win32 bindings for printing (A1b-2, ADR 0047 §5): the spooler, the
 # default printer, the window's state, random tokens and the local time. The
