@@ -20,7 +20,7 @@ $env:OPENSSL_SRC_PERL = 'D:\php\perl\bin\perl.exe'
 cargo test --release --offline --locked --no-run
 ```
 
-The last line it prints names the program: `target\release\deps\local_pos_counter-<16 hex digits>.exe`. Copy that file to the reference PC. It is a test build: never give it to a shop.
+Near the end it names the program, on the line for `src\lib.rs`: `target\release\build\local-pos-counter\<16 hex digits>\out\local_pos_counter-<16 hex digits>.exe` (this Cargo no longer puts test programs under `target\release\deps`; the `src\main.rs` one holds no tests). Copy that file to the reference PC. It is a test build: never give it to a shop.
 
 ## 2. The query alone (each PC)
 
@@ -35,7 +35,12 @@ It prints a table: each lookup's text, how many it found, how (barcode, SKU or n
 ## 3. The whole search, from the screen (each PC)
 
 1. Install the counter app from a test build (a pull request's installer, or a "Test release"; never a shop's release).
-2. Open it once, so it makes its database, then close it.
+2. Set the app's own data folder aside, so the test variants never mix with anything already there, then open the app once, so it makes a fresh database, and close it:
+
+   ```powershell
+   $data = "$env:LOCALAPPDATA\com.adaptiveenterprisesolutions.localpos.counter"
+   if (Test-Path $data) { Rename-Item $data "$data.before-timing" }
+   ```
 3. Put the 20,000 test variants in. This runs only with the variable set, and only into a database that has never pulled from a server:
 
    ```powershell
@@ -44,11 +49,25 @@ It prints a table: each lookup's text, how many it found, how (barcode, SKU or n
    Remove-Item Env:LOCAL_POS_SEED_TIMING
    ```
 
-4. Open the app. In **Find an item**, type each of these, one key at a time, as a cashier would: `sh`, `sham`, `herbal shampoo`, `asha basmati rice 5`, `चावल`, `बासमती चा`, `zzqx`, and the barcode `8900000000104`. After each, note **Search took … ms**.
+4. Open the app. In **Find an item**, type each of these, one key at a time, as a cashier would (paste the Hindi ones if the PC has no Hindi keyboard), wait a second, note **Search took … ms** under the box, then clear the box (Ctrl+A, Backspace):
+   - barcodes `8900000000104` and `8900000199990`, and the SKU `SKU-007777`: one item each;
+   - name beginnings `s`, `sh`, `sham`, then `herbal shampoo` and `asha basmati rice 5`;
+   - Hindi names `चावल` and `देसी घी`;
+   - `zzqx`, which finds nothing.
 5. Each search's parts are also in the app's log (`%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter\logs`), as `Item search timed` or, when a part is over its budget, `Item search over budget`, with `query_ms`, `ipc_ms` and `render_ms`. The log never holds what was typed.
 6. Note the slowest total, and any part over budget.
 
-The test variants stay until the counter's first real pull: the server can't read their placeholder cursor and answers "start again", and the full pull that follows drops every row it doesn't bring. To remove them before that, uninstall the app and delete its data folder (on a test PC only).
+7. Close the app and clear the test data: the seeded folder, the TPM key that wrapped its database key (only the key's name is read from `db-key.json`), and the original folder put back:
+
+   ```powershell
+   $data = "$env:LOCALAPPDATA\com.adaptiveenterprisesolutions.localpos.counter"
+   $name = (Get-Content -Raw "$data\db-key.json" | ConvertFrom-Json).tpm_key_name
+   if ($name) { certutil -user -csp 'Microsoft Platform Crypto Provider' -delkey $name }
+   Remove-Item -Recurse -Force $data
+   if (Test-Path "$data.before-timing") { Rename-Item "$data.before-timing" $data }
+   ```
+
+Left in place, the test variants would last only until the counter's first real pull: the server can't read their placeholder cursor and answers "start again", and the full pull that follows drops every row it doesn't bring.
 
 ## 4. Record the figures
 
@@ -57,3 +76,4 @@ Add a row per PC to the table below, then put the reference PC's figures in the 
 | PC | Date | Query p95, slowest lookup | Whole search, slowest | Over budget | Notes |
 | --- | --- | --- | --- | --- | --- |
 | Dev PC (not the reference PC) | 26 Dec 2026 | 4.98 ms (asha basmati rice 5); slowest run 10.85 ms | not yet measured | none | release build; ADR 0047 §8 has the table |
+| Dev PC (not the reference PC), first screen try | 27 Dec 2026 | — | one-letter name searches 65–92 ms (query 52–62 ms); two letters or more 15–44 ms; barcode 37 ms | query on one letter; bridge often over 10 ms, render up to 22 ms | a build with the per-frame timing log (fixed in #171), so indicative only; typed by a script, Hindi lines not matched |
