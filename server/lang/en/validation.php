@@ -203,7 +203,7 @@ return [
         'decision' => 'what to do with it',
         'device_id' => 'device',
         'blob' => 'wrapped database key',
-        'db_key_id' => 'database key ID',
+        'db_key_id' => 'database key reference',
         'escrow_key_id' => 'escrow key',
         'label' => 'key label',
         'discount' => 'discount percentage',

@@ -173,7 +173,7 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
     spClockAfterCommit();
     $page = spPull($this->token)->assertOk()->json();
 
-    expect(array_keys($page))->toBe(['cashiers', 'settings', 'changes', 'has_more', 'cursor', 'accepted_through'])
+    expect(array_keys($page))->toBe(['cashiers', 'settings', 'escrow', 'changes', 'has_more', 'cursor', 'accepted_through'])
         ->and($page['cashiers'])->toBe([[
             'membership_id' => $this->cashier->id,
             'name' => 'Chhaya Cashier',

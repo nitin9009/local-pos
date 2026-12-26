@@ -105,7 +105,7 @@ it('stores a blob as received, audited with its hash and never the blob', functi
         $entry = DB::table('audit_log')->where('action', 'device.key_escrowed')->sole();
 
         expect($entry->actor_type)->toBe('device')
-            ->and($entry->actor_id)->toBe($this->device->id)
+            ->and($entry->device_id)->toBe($this->device->id)
             ->and($entry->subject_type)->toBe('device_key_escrow')
             ->and($entry->subject_id)->toBe($row->id)
             ->and((string) $entry->new_values)->toContain($row->blob_sha256)
@@ -189,7 +189,7 @@ it('limits how often a device sends', function () {
     keSend($this->token, keBody($this->device))->assertStatus(429);
 });
 
-it('names the current key and the held database keys on a pull\'s first page only', function () {
+it('names the current key and the held database keys at the start of every pull', function () {
     $pull = fn (?string $cursor = null) => $this->getJson(route('api.v1.sync.pull', array_filter(['cursor' => $cursor])), ['Authorization' => "Bearer {$this->token}"])->assertOk();
 
     expect($pull()->json('escrow'))->toBe(['key_id' => 'v1', 'stored_db_key_ids' => []]);
@@ -198,8 +198,10 @@ it('names the current key and the held database keys on a pull\'s first page onl
     keSend($this->token, $body)->assertCreated();
     $first = $pull();
 
+    // A finished pull's cursor starts the next pull, which begins with it again.
     expect($first->json('escrow'))->toBe(['key_id' => 'v1', 'stored_db_key_ids' => [$body['db_key_id']]])
-        ->and($pull((string) $first->json('cursor'))->json())->not->toHaveKey('escrow');
+        ->and($first->json('has_more'))->toBeFalse()
+        ->and($pull((string) $first->json('cursor'))->json('escrow'))->toBe(['key_id' => 'v1', 'stored_db_key_ids' => [$body['db_key_id']]]);
 
     // A blob on another key isn't listed against the current one.
     config(['escrow.current' => 'v2']);
