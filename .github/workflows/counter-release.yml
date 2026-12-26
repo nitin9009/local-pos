@@ -111,8 +111,11 @@ jobs:
 
       # The notices installed beside the app are made here, from this commit,
       # and must match the reviewed copy in the repository.
+      # notices.mjs runs cargo-about offline, which reads every platform's
+      # crates from Cargo.lock: download them first, from crates.io.
       - name: Third-party notices, regenerated and checked
         run: |
+          (cd counter/src-tauri && cargo fetch --locked)
           node counter/scripts/notices.mjs
           node counter/scripts/check-notices.mjs
           git diff --exit-code -- counter/src-tauri/THIRD-PARTY-NOTICES.txt \

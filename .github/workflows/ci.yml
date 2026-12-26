@@ -380,6 +380,13 @@ jobs:
           key: counter-rust-${{ runner.os }}-${{ hashFiles('counter/src-tauri/Cargo.lock', 'counter/src-tauri/rust-toolchain.toml') }}
           restore-keys: counter-rust-${{ runner.os }}-
 
+      # Every crate the Windows app ships is named in the installed notices
+      # (A1c, ADR 0047 §10); regenerate with counter/scripts/notices.mjs.
+      # Before the tests, so a failing test never hides it.
+      - name: Every shipped crate has its notice
+        working-directory: .
+        run: node counter/scripts/check-notices.mjs
+
       - name: Formatting (rustfmt)
         run: cargo fmt --check
 
@@ -390,12 +397,6 @@ jobs:
       # reaches a log line.
       - name: Tests
         run: cargo test --locked
-
-      # Every crate the Windows app ships is named in the installed notices
-      # (A1c, ADR 0047 §10); regenerate with counter/scripts/notices.mjs.
-      - name: Every shipped crate has its notice
-        working-directory: .
-        run: node counter/scripts/check-notices.mjs
 
   # Licences and advisories for the counter's crates (ADR 0046 §9): GPL,
   # AGPL and LGPL fail, MPL-2.0 is flagged. Linux is enough: cargo-deny reads
