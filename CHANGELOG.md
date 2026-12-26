@@ -12,6 +12,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 - **Finding items:** a barcode or SKU by `=` on an index (a 12-digit UPC-A finds its EAN-13; SKUs upper-cased, as the server keeps them), then names by FTS5, every word a prefix, 20 at most. **Hindi names keep their vowel signs** (`categories 'L* N* Co M*'`): "का" finds "काजू", not "किताब", which FTS5's default would. Only what can be sold is found.
 - **Settings by type,** with the catalogue's defaults until a pull brings them, and the scan gap kept within 20 to 80 ms.
 - **Every search is timed in three parts** (ADR 0047 §8): Rust's query, the bridge and the list painted. The parts are logged (numbers only, never what was typed) and the total shown under "Find an item". The 20,000-variant timings on the dev PC are in ADR 0047 §8; the reference PC's come by runbook `counter-timing.md`, and A3-2 closes with them.
+  Each search is logged once. The first screen timing on the dev PC found the timing logged again on every frame while an answer was shown (a new frame function on each render reran the effect); fixed before merge, with a test on the browser's own frames.
 - **Recorded pull answers** (`server/tests/Fixtures/sync/pull-answers.json`) drive the applier's tests. The server's `PullFixtureTest` holds them to what the pull sends, and `CounterSettingsFixtureTest` holds `counter-settings.json` to the settings catalogue, so a change on either side fails a test on the other.
 
 ### Fixed (Hindi for short words with two meanings)

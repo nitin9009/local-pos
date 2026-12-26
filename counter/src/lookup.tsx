@@ -51,8 +51,17 @@ function optionText(options: Found['options']): string {
         : '';
 }
 
+/**
+ * The screen's next frame. One function for every render: a new one each
+ * render would rerun the timing effect after every render, logging the same
+ * search again on every frame.
+ */
+function onNextFrame(paint: () => void): void {
+    requestAnimationFrame(paint);
+}
+
 export function ItemLookup({
-    nextFrame = (paint: () => void) => requestAnimationFrame(paint),
+    nextFrame = onNextFrame,
 }: {
     nextFrame?: (paint: () => void) => void;
 }) {
@@ -63,6 +72,8 @@ export function ItemLookup({
     const [problem, setProblem] = useState<Problem | null>(null);
     const [timing, setTiming] = useState<SearchTiming | null>(null);
     const latest = useRef(0);
+    // The search whose timing was logged: each is logged once.
+    const logged = useRef<Shown | null>(null);
 
     const search = (next: string) => {
         setText(next);
@@ -99,9 +110,10 @@ export function ItemLookup({
     };
 
     useEffect(() => {
-        if (shown === null) {
+        if (shown === null || logged.current === shown) {
             return;
         }
+        logged.current = shown;
         nextFrame(() => {
             const parts = shown.timer.rendered();
             const over = overBudget(parts);

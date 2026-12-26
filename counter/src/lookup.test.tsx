@@ -37,15 +37,32 @@ function answer(
     return { by, found, query_ms: 3.2 };
 }
 
-function show(locale: 'en' | 'hi' = 'en') {
-    // The next frame comes at once, so the timing is logged in the test.
+function show(
+    locale: 'en' | 'hi' = 'en',
+    frames: 'at once' | 'real' = 'at once',
+) {
+    // The next frame comes at once, so the timing is logged in the test; a
+    // new function each render, as an inline prop is. 'real' leaves the
+    // app's own default, the browser's next frame.
     render(
         <UiTextProvider text={textFor(locale)}>
-            <ItemLookup nextFrame={(paint) => paint()} />
+            {frames === 'real' ? (
+                <ItemLookup />
+            ) : (
+                <ItemLookup nextFrame={(paint) => paint()} />
+            )}
         </UiTextProvider>,
     );
 
     return screen.getByRole('searchbox');
+}
+
+function searchesLogged(): number {
+    return invoke.mock.calls.filter(
+        ([command, args]) =>
+            command === 'client_log' &&
+            /^Item search /.test((args as { message: string }).message),
+    ).length;
 }
 
 async function type(box: HTMLElement, text: string) {
@@ -97,6 +114,27 @@ describe('finding an item', () => {
         expect(screen.getByRole('status').textContent).toMatch(
             /Search took \d+ ms/,
         );
+        expect(searchesLogged()).toBe(1);
+    });
+
+    it('logs each search once, however many frames the screen draws after it', async () => {
+        invoke.mockImplementation(async (command: string) =>
+            command === 'search_items' ? answer([rice]) : undefined,
+        );
+        const box = show('en', 'real');
+        await type(box, 'chawal');
+        await screen.findByRole('list');
+        // Several of the browser's frames go by with the answer on screen.
+        await act(async () => {
+            await new Promise((done) => setTimeout(done, 250));
+        });
+        expect(searchesLogged()).toBe(1);
+
+        await type(box, 'chawal 5');
+        await act(async () => {
+            await new Promise((done) => setTimeout(done, 250));
+        });
+        expect(searchesLogged()).toBe(2);
     });
 
     it('says when nothing matches, and clears when the box is emptied', async () => {
