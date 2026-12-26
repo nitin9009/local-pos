@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Documentation (checking the session lifetime)
+
+- **The deploy runbook says how to check the session lifetime in effect:** `php artisan config:show session` shows `lifetime` 720 on staging and 30 on production. It reads the cached configuration, so a change to `.env` needs `php artisan config:cache` (or the next deploy) before it takes effect.
+
 ### Fixed (Hindi for short words with two meanings)
 
 - **The date filters' "From" now reads "से" in Hindi**, not "कीमत का आधार" ("price basis"). The English text is the translation key, and the price details used "From" for where a price comes from, so every date range's "From" (Bills, Credit notes, the ledger, stock adjustments and the stock ledger) showed the pricing words. The price details now say "Price basis" (कीमत का आधार).
