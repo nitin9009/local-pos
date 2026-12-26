@@ -219,6 +219,44 @@ ADR 0046 §12 asked where name search's 4 to 45 ms (C0, dev PC) go. The search i
 
 Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the budgets and a timer that puts marks on the Performance timeline and names the parts over budget. A3 wires it into the search and measures on the reference PC; the budgets are set there, and A9 confirms them.
 
+**As built (A3-2, the local data, 26 Dec 2026).** As approved with A3's plan (Nitin, 26 Dec 2026). No new crate.
+
+- **The tables.** Migration 2 makes a local table for each payload in `SyncTables::PAYLOAD`, named for it, with its columns (`store/synced.rs`; decimals and JSON kept as text, booleans as 0 or 1), plus `cashiers` and `settings`. **No foreign keys** (ADR 0038 §7). `customers` leaves out `is_customer`.
+- **Applying a page** (`store/pull.rs`), all or nothing in one transaction with the cursor it ends at:
+  - rows upserted by ID; a variant whose item hasn't arrived is kept and not found until the item comes;
+  - archived rows kept with `archived_at`; `is_customer: false` deletes the customer;
+  - a pull's first page replaces the cashiers and settings in full, and keeps the escrow key's ID and the database key IDs the server holds (for A2);
+  - `accepted_through` kept for A6;
+  - **a full pull is the whole truth.** A first page with no cursor stored starts a new generation; every row a page brings is stamped with it, and when the full pull ends, rows of older generations are deleted. That keeps a counter right after a server restore (`sync:reset`), where the server has lost rows the counter still holds, while the counter keeps working during the pull. `full_resync` only forgets the cursor;
+  - a page that isn't what ADR 0038 §7 says (a missing column, a value of another type, an ID or decimal or date in another form) is refused whole, and the error names the table, row and column, never a value;
+  - a table or column this app doesn't know is skipped, and the table's name logged. A later migration that adds one must forget the cursor, so the next pull brings its rows;
+  - tombstones: none yet (ADR 0038 §3); their section comes with the first tombstoned table.
+- **Finding items** (`store/search.rs`, the `search_items` command):
+  - a code (printable ASCII, no spaces, up to 32 characters) by `=` on an index: the barcode in its stored form (`Barcodes::lookupForm`), then the SKU upper-cased (`ItemList::bySku`); a pack's barcode returns its pack;
+  - otherwise names through FTS5: each word a quoted prefix term (quotes doubled, so nothing typed is FTS5 syntax), all required, by rank, 20 at most, 8 words and 100 characters at most;
+  - **the tokenizer is `unicode61 remove_diacritics 2 categories 'L* N* Co M*'`**: Devanagari vowel signs, virama and candrabindu are marks (M*), kept inside words. A test shows FTS5's default finding "किताब" for "का"; with M* only "काजू" is found;
+  - the index is contentless (`contentless_delete`, rowid = the variant's rowid) and holds only variants that can be sold: the variant and its item there and unarchived. An entry is the item's name, its brand's and the option values, and the SKU. A page refreshes the entries of the items, variants and brands it touches; a full pull that drops rows rebuilds the index.
+- **Settings by type** (`store/settings.rs`): an accessor per counter setting, with the catalogue's default when a value is missing or of another type, and the scan gap kept within 20 to 80. `server/tests/Fixtures/counter-settings.json` holds the types, defaults and options; the server's `CounterSettingsFixtureTest` keeps it equal to `config/settings.php`, and the Rust tests keep the accessors equal to it.
+- **Recorded pull answers** (`server/tests/Fixtures/sync/pull-answers.json`): five answers in order, covering every synced table and column (a full pull over two pages with a child before its parent, an incremental pull with archives and a rename, `full_resync`, and a full pull after a restore). Server tests run in CI only, so the answers are written to the pull's contract rather than captured; the server's `PullFixtureTest` holds each one to what `SyncPull` sends today (the same keys on each kind of page, every table, each row's columns and types, the settings, cashier and escrow fields), so a change to the pull fails there until the answers, and the counter, follow it.
+- **Timing.** The search box (`counter/src/lookup.tsx`) times each search with `SearchTimer`: Rust's query time comes with the answer, and the render is measured on the next animation frame. Each search's parts are logged (numbers, how it was found and how many; never what was typed), as a warning when a part is over budget; the total is shown. Two ignored tests do the measuring (runbook `counter-timing.md`): `lookup_timings_with_20000_variants` (the query part, through the real applier into an encrypted database) and `seed_the_apps_database_for_timing` (puts the same variants into the app's own database for timing from the screen, only with `LOCAL_POS_SEED_TIMING=yes` and only into a database that has never pulled; the first real pull drops them).
+- **Dev PC figures** (not the reference PC; release build, 300 runs each, warm, 20,000 variants):
+
+| Lookup | Text | Found | p50 ms | p95 ms | max ms |
+| --- | --- | --- | --- | --- | --- |
+| barcode = | 8900000000104 | 1 | 0.057 | 0.060 | 0.15 |
+| barcode = | 8900000199907 | 1 | 0.056 | 0.058 | 0.08 |
+| SKU = | sku-012345 | 1 | 0.093 | 0.099 | 0.42 |
+| name, 2 letters | sh | 20 | 1.955 | 3.013 | 8.21 |
+| name, prefix | sham | 20 | 1.261 | 1.849 | 3.12 |
+| name, two words | herbal shampoo | 20 | 0.977 | 1.376 | 10.85 |
+| name, four words | asha basmati rice 5 | 10 | 3.387 | 4.977 | 6.46 |
+| name, nothing found | zzqx | 0 | 0.164 | 0.201 | 0.25 |
+| name, Devanagari | चावल | 20 | 0.623 | 0.898 | 4.65 |
+| name, Devanagari prefix | बासमती चा | 20 | 0.769 | 1.152 | 8.36 |
+| name, Devanagari brand | आशा | 20 | 0.671 | 0.780 | 1.22 |
+
+  Loading the 20,000 variants through the applier (100 pages of 500 rows, search index included) took 1.89 s; the encrypted file is 13,713,408 bytes. Every lookup's p95 is under 5 ms, a quarter of the query budget; the slowest single run was 10.85 ms. The whole search from the screen (query, bridge and render) is measured by the runbook's §3, on this PC and on the reference PC; **A3-2 closes with the reference PC's figures under 50 ms.**
+
 ### 9. Scanning, Rust, CI and tools
 
 - **The scan gap is a counter setting:** `counter.scan_max_gap_ms` (ADR 0025), "Longest gap between a barcode scanner's keys (milliseconds, 20 to 80)", default 35, with tenant, branch and counter scopes, sent to counters in every pull. The detector lives in `packages/ui` (`ScanDetector`, `scanGapMs`) for the app and the web counter, and keeps any value it is sent within 20 to 80. `ScanGapSettingTest` keeps the setting and `SCAN_GAP_MS` equal.

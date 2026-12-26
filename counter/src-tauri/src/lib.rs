@@ -109,7 +109,8 @@ pub fn run() {
             print::print_receipt,
             update::check_update,
             update::install_update,
-            store::database_status
+            store::database_status,
+            store::search_items
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

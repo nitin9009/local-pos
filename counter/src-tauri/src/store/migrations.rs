@@ -24,6 +24,121 @@ pub const MIGRATIONS: &[&str] = &[
          sent_at TEXT,
          PRIMARY KEY (escrow_key_id, db_key_id, device_id)
      ) WITHOUT ROWID;",
+    // 2 (A3-2): the pulled tables (store/synced.rs), the cashiers and the
+    // settings, and the name search. No foreign keys: a child can arrive a
+    // pull before its parent (ADR 0038 §7). Each row records the pull
+    // generation that last brought it, so a full pull can drop what the
+    // server no longer has (after a restore, say). The search index is
+    // contentless (rowid = item_variants.rowid) and holds only variants
+    // that can be sold: both they and their item are there, unarchived.
+    // Devanagari vowel signs and virama are marks (M*), kept inside words.
+    "CREATE TABLE units (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, symbol TEXT, uqc_code TEXT, decimals INTEGER, system_key TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE TABLE unit_conversions (
+         id TEXT PRIMARY KEY NOT NULL,
+         from_unit_id TEXT, to_unit_id TEXT, factor TEXT, system_key TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX unit_conversions_from ON unit_conversions (from_unit_id);
+     CREATE TABLE tax_rates (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, kind TEXT, slab_unit TEXT, system_key TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE TABLE tax_rate_versions (
+         id TEXT PRIMARY KEY NOT NULL,
+         tax_rate_id TEXT, effective_from TEXT, rate TEXT, cess_rate TEXT,
+         slab_threshold_paise INTEGER, rate_above TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX tax_rate_versions_rate ON tax_rate_versions (tax_rate_id, effective_from);
+     CREATE TABLE item_categories (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, parent_id TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE TABLE brands (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE TABLE items (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, kind TEXT, category_id TEXT, brand_id TEXT, hsn_code TEXT,
+         tax_rate_id TEXT, base_unit_id TEXT, prices_include_tax INTEGER, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX items_brand ON items (brand_id);
+     CREATE TABLE item_variants (
+         id TEXT PRIMARY KEY NOT NULL,
+         item_id TEXT, sku TEXT, options TEXT, mrp_paise INTEGER, sale_price_paise INTEGER,
+         is_default INTEGER, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX item_variants_item ON item_variants (item_id);
+     CREATE INDEX item_variants_sku ON item_variants (sku);
+     CREATE TABLE item_packs (
+         id TEXT PRIMARY KEY NOT NULL,
+         item_id TEXT, unit_id TEXT, factor TEXT, purpose TEXT, price_paise INTEGER, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX item_packs_item ON item_packs (item_id);
+     CREATE TABLE item_barcodes (
+         id TEXT PRIMARY KEY NOT NULL,
+         variant_id TEXT, pack_id TEXT, barcode TEXT, symbology TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX item_barcodes_barcode ON item_barcodes (barcode);
+     CREATE INDEX item_barcodes_variant ON item_barcodes (variant_id);
+     CREATE TABLE price_lists (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, discount_basis_points INTEGER, round_to_rupee INTEGER, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE TABLE price_list_prices (
+         id TEXT PRIMARY KEY NOT NULL,
+         price_list_id TEXT, variant_id TEXT, pack_id TEXT, price_paise INTEGER, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX price_list_prices_list ON price_list_prices (price_list_id, variant_id);
+     CREATE TABLE customer_groups (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, price_list_id TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE TABLE customers (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT, registration_type TEXT, gstin TEXT, state_code TEXT, customer_group_id TEXT,
+         phone TEXT, credit_limit_paise INTEGER, credit_days INTEGER, anonymised_at TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX customers_phone ON customers (phone);
+     CREATE INDEX customers_gstin ON customers (gstin);
+     CREATE TABLE company_directors (
+         id TEXT PRIMARY KEY NOT NULL,
+         company_id TEXT, name TEXT, archived_at TEXT,
+         sync_generation INTEGER NOT NULL
+     );
+     CREATE INDEX company_directors_company ON company_directors (company_id);
+     CREATE TABLE cashiers (
+         membership_id TEXT PRIMARY KEY NOT NULL,
+         name TEXT NOT NULL,
+         has_pin INTEGER NOT NULL,
+         pin_version INTEGER
+     ) WITHOUT ROWID;
+     CREATE TABLE settings (
+         key TEXT PRIMARY KEY NOT NULL,
+         value TEXT NOT NULL
+     ) WITHOUT ROWID;
+     CREATE VIRTUAL TABLE item_search USING fts5(
+         name, sku,
+         content = '', contentless_delete = 1,
+         tokenize = \"unicode61 remove_diacritics 2 categories 'L* N* Co M*'\",
+         prefix = '2 3'
+     );",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,13 +202,64 @@ mod tests {
         assert_eq!(migrate(&mut conn), Ok((0, latest())));
         assert_eq!(migrate(&mut conn), Ok((latest(), latest())));
         let tables: Vec<String> = conn
-            .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table'
+                 AND name NOT LIKE 'item\\_search\\_%' ESCAPE '\\' ORDER BY name",
+            )
             .unwrap()
             .query_map([], |row| row.get(0))
             .unwrap()
             .collect::<Result<_, _>>()
             .unwrap();
-        assert_eq!(tables, ["escrow_blobs", "meta"]);
+        let mut expected: Vec<&str> = crate::store::synced::TABLES
+            .iter()
+            .map(|table| table.name)
+            .collect();
+        expected.extend([
+            "cashiers",
+            "escrow_blobs",
+            "item_search",
+            "meta",
+            "settings",
+        ]);
+        expected.sort();
+        assert_eq!(tables, expected);
+    }
+
+    #[test]
+    fn each_pulled_table_has_the_columns_the_pull_sends() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        for table in crate::store::synced::TABLES {
+            let columns: Vec<String> = conn
+                .prepare(&format!(
+                    "SELECT name FROM pragma_table_info('{}')",
+                    table.name
+                ))
+                .unwrap()
+                .query_map([], |row| row.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            let mut expected = vec!["id".to_string()];
+            expected.extend(table.columns.iter().map(|(name, _)| name.to_string()));
+            expected.push("sync_generation".into());
+            assert_eq!(columns, expected, "{}", table.name);
+        }
+    }
+
+    #[test]
+    fn no_pulled_table_has_a_foreign_key() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        migrate(&mut conn).unwrap();
+        let keys: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_master m, pragma_foreign_key_list(m.name) WHERE m.type = 'table'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(keys, 0);
     }
 
     #[test]

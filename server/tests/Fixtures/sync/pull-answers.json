@@ -1,0 +1,578 @@
+{
+    "_about": "Pull answers (ADR 0038 §7) as GET /api/v1/sync/pull sends them, in order, for the counter app's applier tests (counter/src-tauri/src/store/pull/tests.rs). PullFixtureTest holds every answer to what SyncPull sends today: the same keys, every SyncTables table and column with its type, the settings marked for counters, the cashier and escrow fields. Cursors are placeholders; IDs are made up.",
+    "pages": [
+        {
+            "about": "A full pull begins: no cursor was sent. Cashiers, settings and the escrow key in full; the variant \"Kurta\" arrives before its item, which comes on the next page.",
+            "answer": {
+                "cashiers": [
+                    {
+                        "membership_id": "0194f3a0-0000-7000-8000-000000000001",
+                        "name": "Chhaya Cashier",
+                        "has_pin": true,
+                        "pin_version": 1
+                    },
+                    {
+                        "membership_id": "0194f3a0-0000-7000-8000-000000000002",
+                        "name": "Raju Verma",
+                        "has_pin": false,
+                        "pin_version": null
+                    }
+                ],
+                "settings": {
+                    "billing.series_format": "{CTR}/{FY}/{SEQ:5}",
+                    "billing.credit_note_series_format": "{CTR}/R{FY}/{SEQ:4}",
+                    "billing.bill_of_supply_series_format": "{CTR}/B{FY}/{SEQ:4}",
+                    "billing.rounding": "1.00",
+                    "billing.payment_modes": ["cash", "upi", "card"],
+                    "billing.upi_id": "",
+                    "shifts.required": true,
+                    "shifts.blind_count": true,
+                    "shifts.close_tolerance_paise": 0,
+                    "printing.paper": "80mm",
+                    "counter.scan_max_gap_ms": 35
+                },
+                "escrow": {
+                    "key_id": null,
+                    "stored_db_key_ids": []
+                },
+                "changes": {
+                    "units": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000003",
+                            "name": "Pieces",
+                            "symbol": "pc",
+                            "uqc_code": "PCS",
+                            "decimals": 0,
+                            "system_key": "pcs",
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000004",
+                            "name": "Kilogram",
+                            "symbol": "kg",
+                            "uqc_code": "KGS",
+                            "decimals": 3,
+                            "system_key": "kg",
+                            "archived_at": null
+                        }
+                    ],
+                    "tax_rates": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000005",
+                            "name": "GST 5%",
+                            "kind": "gst",
+                            "slab_unit": null,
+                            "system_key": "gst_5",
+                            "archived_at": null
+                        }
+                    ],
+                    "tax_rate_versions": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000006",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "effective_from": "2017-07-01",
+                            "rate": "5.000",
+                            "cess_rate": "0.000",
+                            "slab_threshold_paise": null,
+                            "rate_above": null
+                        }
+                    ],
+                    "item_categories": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000007",
+                            "name": "Grocery",
+                            "parent_id": null,
+                            "archived_at": null
+                        }
+                    ],
+                    "brands": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000008",
+                            "name": "Asha",
+                            "archived_at": null
+                        }
+                    ],
+                    "items": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000009",
+                            "name": "बासमती चावल",
+                            "kind": "goods",
+                            "category_id": "0194f3a0-0000-7000-8000-000000000007",
+                            "brand_id": "0194f3a0-0000-7000-8000-000000000008",
+                            "hsn_code": "1006",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "base_unit_id": "0194f3a0-0000-7000-8000-000000000004",
+                            "prices_include_tax": true,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000010",
+                            "name": "Toor Dal",
+                            "kind": "goods",
+                            "category_id": "0194f3a0-0000-7000-8000-000000000007",
+                            "brand_id": null,
+                            "hsn_code": "1006",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "base_unit_id": "0194f3a0-0000-7000-8000-000000000003",
+                            "prices_include_tax": true,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000011",
+                            "name": "Café Coffee Powder",
+                            "kind": "goods",
+                            "category_id": "0194f3a0-0000-7000-8000-000000000007",
+                            "brand_id": null,
+                            "hsn_code": "0901",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "base_unit_id": "0194f3a0-0000-7000-8000-000000000003",
+                            "prices_include_tax": true,
+                            "archived_at": null
+                        }
+                    ],
+                    "item_variants": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000012",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000009",
+                            "sku": "RICE-5KG",
+                            "options": {
+                                "Size": "5 kg"
+                            },
+                            "mrp_paise": 60000,
+                            "sale_price_paise": 55000,
+                            "is_default": true,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000013",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000010",
+                            "sku": "DAL-1KG",
+                            "options": [],
+                            "mrp_paise": 18000,
+                            "sale_price_paise": 16500,
+                            "is_default": true,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000014",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000011",
+                            "sku": null,
+                            "options": [],
+                            "mrp_paise": 25000,
+                            "sale_price_paise": 24000,
+                            "is_default": true,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000015",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000016",
+                            "sku": "KRT-M-BLU",
+                            "options": {
+                                "Size": "M",
+                                "Colour": "Blue"
+                            },
+                            "mrp_paise": 99900,
+                            "sale_price_paise": 89900,
+                            "is_default": true,
+                            "archived_at": null
+                        }
+                    ]
+                },
+                "has_more": true,
+                "cursor": "recorded-cursor-1",
+                "accepted_through": 0
+            }
+        },
+        {
+            "about": "The full pull ends. The kurta's item arrives; a pack and its barcode; a UPC-A code kept as EAN-13; a party who is no customer.",
+            "answer": {
+                "changes": {
+                    "unit_conversions": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000017",
+                            "from_unit_id": "0194f3a0-0000-7000-8000-000000000004",
+                            "to_unit_id": "0194f3a0-0000-7000-8000-000000000003",
+                            "factor": "1000.000",
+                            "system_key": null,
+                            "archived_at": null
+                        }
+                    ],
+                    "items": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000016",
+                            "name": "Cotton Kurta",
+                            "kind": "goods",
+                            "category_id": null,
+                            "brand_id": null,
+                            "hsn_code": "6211",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "base_unit_id": "0194f3a0-0000-7000-8000-000000000003",
+                            "prices_include_tax": true,
+                            "archived_at": null
+                        }
+                    ],
+                    "item_packs": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000018",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000010",
+                            "unit_id": "0194f3a0-0000-7000-8000-000000000003",
+                            "factor": "12.000",
+                            "purpose": "sale",
+                            "price_paise": 190000,
+                            "archived_at": null
+                        }
+                    ],
+                    "item_barcodes": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000019",
+                            "variant_id": "0194f3a0-0000-7000-8000-000000000012",
+                            "pack_id": null,
+                            "barcode": "8901234567890",
+                            "symbology": "ean13",
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000020",
+                            "variant_id": "0194f3a0-0000-7000-8000-000000000013",
+                            "pack_id": "0194f3a0-0000-7000-8000-000000000018",
+                            "barcode": "8901234500002",
+                            "symbology": "ean13",
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000021",
+                            "variant_id": "0194f3a0-0000-7000-8000-000000000015",
+                            "pack_id": null,
+                            "barcode": "0036000291452",
+                            "symbology": "upca",
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000022",
+                            "variant_id": "0194f3a0-0000-7000-8000-000000000013",
+                            "pack_id": null,
+                            "barcode": "8901234511114",
+                            "symbology": "ean13",
+                            "archived_at": null
+                        }
+                    ],
+                    "price_lists": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000023",
+                            "name": "Wholesale",
+                            "discount_basis_points": 500,
+                            "round_to_rupee": true,
+                            "archived_at": null
+                        }
+                    ],
+                    "price_list_prices": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000024",
+                            "price_list_id": "0194f3a0-0000-7000-8000-000000000023",
+                            "variant_id": "0194f3a0-0000-7000-8000-000000000013",
+                            "pack_id": null,
+                            "price_paise": 15500,
+                            "archived_at": null
+                        }
+                    ],
+                    "customer_groups": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000025",
+                            "name": "Wholesale buyers",
+                            "price_list_id": "0194f3a0-0000-7000-8000-000000000023",
+                            "archived_at": null
+                        }
+                    ],
+                    "customers": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000026",
+                            "is_customer": true,
+                            "name": "Asha Traders",
+                            "registration_type": "regular",
+                            "gstin": "27AAPFU0939F1ZV",
+                            "state_code": "27",
+                            "customer_group_id": "0194f3a0-0000-7000-8000-000000000025",
+                            "phone": "+919876500001",
+                            "credit_limit_paise": 5000000,
+                            "credit_days": 30,
+                            "anonymised_at": null,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000027",
+                            "is_customer": true,
+                            "name": "Meena Joshi",
+                            "registration_type": "consumer",
+                            "gstin": null,
+                            "state_code": "27",
+                            "customer_group_id": null,
+                            "phone": "+919876500002",
+                            "credit_limit_paise": null,
+                            "credit_days": null,
+                            "anonymised_at": null,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000028",
+                            "is_customer": false
+                        }
+                    ],
+                    "company_directors": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000029",
+                            "company_id": "0194f3a0-0000-7000-8000-000000000030",
+                            "name": "Ravi Kumar",
+                            "archived_at": null
+                        }
+                    ]
+                },
+                "has_more": false,
+                "cursor": "recorded-cursor-2",
+                "accepted_through": 0
+            }
+        },
+        {
+            "about": "The next pull, from the cursor kept: Raju is no longer a cashier here; settings changed; the escrow key is v1; the dal is renamed; the old barcode and the café's variant are archived; Meena stops being a customer.",
+            "answer": {
+                "cashiers": [
+                    {
+                        "membership_id": "0194f3a0-0000-7000-8000-000000000001",
+                        "name": "Chhaya Cashier",
+                        "has_pin": true,
+                        "pin_version": 2
+                    }
+                ],
+                "settings": {
+                    "billing.series_format": "{CTR}/{FY}/{SEQ:5}",
+                    "billing.credit_note_series_format": "{CTR}/R{FY}/{SEQ:4}",
+                    "billing.bill_of_supply_series_format": "{CTR}/B{FY}/{SEQ:4}",
+                    "billing.rounding": "0.50",
+                    "billing.payment_modes": ["cash", "upi", "card"],
+                    "billing.upi_id": "",
+                    "shifts.required": true,
+                    "shifts.blind_count": true,
+                    "shifts.close_tolerance_paise": 0,
+                    "printing.paper": "58mm",
+                    "counter.scan_max_gap_ms": 50
+                },
+                "escrow": {
+                    "key_id": "v1",
+                    "stored_db_key_ids": []
+                },
+                "changes": {
+                    "items": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000010",
+                            "name": "Arhar Dal (तुअर दाल)",
+                            "kind": "goods",
+                            "category_id": "0194f3a0-0000-7000-8000-000000000007",
+                            "brand_id": null,
+                            "hsn_code": "1006",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "base_unit_id": "0194f3a0-0000-7000-8000-000000000003",
+                            "prices_include_tax": true,
+                            "archived_at": null
+                        }
+                    ],
+                    "item_variants": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000014",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000011",
+                            "sku": null,
+                            "options": [],
+                            "mrp_paise": 25000,
+                            "sale_price_paise": 24000,
+                            "is_default": true,
+                            "archived_at": "2026-12-26T09:30:00Z"
+                        }
+                    ],
+                    "item_barcodes": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000022",
+                            "variant_id": "0194f3a0-0000-7000-8000-000000000013",
+                            "pack_id": null,
+                            "barcode": "8901234511114",
+                            "symbology": "ean13",
+                            "archived_at": "2026-12-26T09:30:00Z"
+                        }
+                    ],
+                    "customers": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000027",
+                            "is_customer": false
+                        }
+                    ]
+                },
+                "has_more": false,
+                "cursor": "recorded-cursor-3",
+                "accepted_through": 2
+            }
+        },
+        {
+            "about": "The server can't use the cursor (a restore reset the sync epoch): start again from nothing.",
+            "answer": {
+                "full_resync": true,
+                "accepted_through": 2
+            }
+        },
+        {
+            "about": "A new full pull, after a restore to before the kurta and Asha Traders were added: whatever it doesn't bring is dropped when it ends.",
+            "answer": {
+                "cashiers": [
+                    {
+                        "membership_id": "0194f3a0-0000-7000-8000-000000000001",
+                        "name": "Chhaya Cashier",
+                        "has_pin": true,
+                        "pin_version": 2
+                    }
+                ],
+                "settings": {
+                    "billing.series_format": "{CTR}/{FY}/{SEQ:5}",
+                    "billing.credit_note_series_format": "{CTR}/R{FY}/{SEQ:4}",
+                    "billing.bill_of_supply_series_format": "{CTR}/B{FY}/{SEQ:4}",
+                    "billing.rounding": "1.00",
+                    "billing.payment_modes": ["cash", "upi", "card"],
+                    "billing.upi_id": "",
+                    "shifts.required": true,
+                    "shifts.blind_count": true,
+                    "shifts.close_tolerance_paise": 0,
+                    "printing.paper": "80mm",
+                    "counter.scan_max_gap_ms": 35
+                },
+                "escrow": {
+                    "key_id": "v1",
+                    "stored_db_key_ids": []
+                },
+                "changes": {
+                    "units": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000003",
+                            "name": "Pieces",
+                            "symbol": "pc",
+                            "uqc_code": "PCS",
+                            "decimals": 0,
+                            "system_key": "pcs",
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000004",
+                            "name": "Kilogram",
+                            "symbol": "kg",
+                            "uqc_code": "KGS",
+                            "decimals": 3,
+                            "system_key": "kg",
+                            "archived_at": null
+                        }
+                    ],
+                    "tax_rates": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000005",
+                            "name": "GST 5%",
+                            "kind": "gst",
+                            "slab_unit": null,
+                            "system_key": "gst_5",
+                            "archived_at": null
+                        }
+                    ],
+                    "tax_rate_versions": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000006",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "effective_from": "2017-07-01",
+                            "rate": "5.000",
+                            "cess_rate": "0.000",
+                            "slab_threshold_paise": null,
+                            "rate_above": null
+                        }
+                    ],
+                    "brands": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000008",
+                            "name": "Asha",
+                            "archived_at": null
+                        }
+                    ],
+                    "items": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000009",
+                            "name": "बासमती चावल",
+                            "kind": "goods",
+                            "category_id": "0194f3a0-0000-7000-8000-000000000007",
+                            "brand_id": "0194f3a0-0000-7000-8000-000000000008",
+                            "hsn_code": "1006",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "base_unit_id": "0194f3a0-0000-7000-8000-000000000004",
+                            "prices_include_tax": true,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000010",
+                            "name": "Toor Dal",
+                            "kind": "goods",
+                            "category_id": "0194f3a0-0000-7000-8000-000000000007",
+                            "brand_id": null,
+                            "hsn_code": "1006",
+                            "tax_rate_id": "0194f3a0-0000-7000-8000-000000000005",
+                            "base_unit_id": "0194f3a0-0000-7000-8000-000000000003",
+                            "prices_include_tax": true,
+                            "archived_at": null
+                        }
+                    ],
+                    "item_variants": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000012",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000009",
+                            "sku": "RICE-5KG",
+                            "options": {
+                                "Size": "5 kg"
+                            },
+                            "mrp_paise": 60000,
+                            "sale_price_paise": 55000,
+                            "is_default": true,
+                            "archived_at": null
+                        },
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000013",
+                            "item_id": "0194f3a0-0000-7000-8000-000000000010",
+                            "sku": "DAL-1KG",
+                            "options": [],
+                            "mrp_paise": 18000,
+                            "sale_price_paise": 16500,
+                            "is_default": true,
+                            "archived_at": null
+                        }
+                    ],
+                    "item_barcodes": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000019",
+                            "variant_id": "0194f3a0-0000-7000-8000-000000000012",
+                            "pack_id": null,
+                            "barcode": "8901234567890",
+                            "symbology": "ean13",
+                            "archived_at": null
+                        }
+                    ],
+                    "customers": [
+                        {
+                            "id": "0194f3a0-0000-7000-8000-000000000027",
+                            "is_customer": true,
+                            "name": "Meena Joshi",
+                            "registration_type": "consumer",
+                            "gstin": null,
+                            "state_code": "27",
+                            "customer_group_id": null,
+                            "phone": "+919876500002",
+                            "credit_limit_paise": null,
+                            "credit_days": null,
+                            "anonymised_at": null,
+                            "archived_at": null
+                        }
+                    ]
+                },
+                "has_more": false,
+                "cursor": "recorded-cursor-5",
+                "accepted_through": 2
+            }
+        }
+    ]
+}

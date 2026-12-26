@@ -5,6 +5,7 @@ import { DatabaseNotice } from './database';
 import { LOCALES, saveLocale, storedLocale, textFor } from './i18n';
 import type { Locale } from './i18n';
 import { log } from './log';
+import { ItemLookup } from './lookup';
 import { PrinterSettings } from './printer-settings';
 import { AppUpdates } from './updates';
 
@@ -12,10 +13,11 @@ type AppInfo = { version: string };
 
 /**
  * The counter's shell (A1a, ADR 0047). Signing up with a code from the back
- * office (A2), the local data (A3-2) and billing (A4) come next; until then
- * it says so, in the chosen language, and shows its version. The receipt
- * printer can be chosen and tested already (A1b-2). The encrypted local
- * database opens at start (A3-1); if it can't, that is said first.
+ * office (A2) and billing (A4) come next; until then it says so, in the
+ * chosen language, and shows its version. The receipt printer can be chosen
+ * and tested already (A1b-2). The encrypted local database opens at start
+ * (A3-1); if it can't, that is said first. Items in the local data can be
+ * found already (A3-2), and each search is timed.
  */
 export function App({ storage = localStorage }: { storage?: Storage }) {
     const [locale, setLocale] = useState<Locale>(() => storedLocale(storage));
@@ -51,6 +53,7 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
             <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
                 <h1 className="text-2xl font-semibold">Local POS Counter</h1>
                 <DatabaseNotice />
+                <ItemLookup />
                 <div
                     role="status"
                     className="max-w-prose space-y-2 text-center"

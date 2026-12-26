@@ -579,3 +579,5 @@ fn this_build_carries_no_escrow_key_yet() {
     // Until the v1 key PR (ADR 0047 §7): that PR changes this test with it.
     assert!(escrow::COMPILED_KEYS.is_empty());
 }
+
+mod timing;

@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter's local data, A3-2)
+
+- **The counter app keeps what it pulls in its encrypted database** (ADR 0038, ADR 0047 §8, as built, A3-2): a local table for each synced table, with the server's columns and no foreign keys, plus the cashiers and the settings. A2 fetches the pages; this applies them.
+- **A page applies whole or not at all, with its cursor,** in any order: a variant that arrives before its item waits for it, and isn't found until then. Archived rows stay, and lookups leave them out. A party that is no longer a customer is deleted. A malformed page is refused, and the log names the table and column, never a value. A table or column this app doesn't know yet is skipped by name.
+- **A full pull is the whole truth:** when it ends, rows it didn't bring are dropped (after a server restore, say), while the counter keeps working on what it had. `full_resync` forgets the cursor.
+- **Finding items:** a barcode or SKU by `=` on an index (a 12-digit UPC-A finds its EAN-13; SKUs upper-cased, as the server keeps them), then names by FTS5, every word a prefix, 20 at most. **Hindi names keep their vowel signs** (`categories 'L* N* Co M*'`): "का" finds "काजू", not "किताब", which FTS5's default would. Only what can be sold is found.
+- **Settings by type,** with the catalogue's defaults until a pull brings them, and the scan gap kept within 20 to 80 ms.
+- **Every search is timed in three parts** (ADR 0047 §8): Rust's query, the bridge and the list painted. The parts are logged (numbers only, never what was typed) and the total shown under "Find an item". The 20,000-variant timings on the dev PC are in ADR 0047 §8; the reference PC's come by runbook `counter-timing.md`, and A3-2 closes with them.
+  Each search is logged once. The first screen timing on the dev PC found the timing logged again on every frame while an answer was shown (a new frame function on each render reran the effect); fixed before merge, with a test on the browser's own frames.
+- **Recorded pull answers** (`server/tests/Fixtures/sync/pull-answers.json`) drive the applier's tests. The server's `PullFixtureTest` holds them to what the pull sends, and `CounterSettingsFixtureTest` holds `counter-settings.json` to the settings catalogue, so a change on either side fails a test on the other.
+
 ### Documentation (checking the session lifetime)
 
 - **The deploy runbook says how to check the session lifetime in effect:** `php artisan config:show session` shows `lifetime` 720 on staging and 30 on production. It reads the cached configuration, so a change to `.env` needs `php artisan config:cache` (or the next deploy) before it takes effect.
