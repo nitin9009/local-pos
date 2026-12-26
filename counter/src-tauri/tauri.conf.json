@@ -50,7 +50,7 @@
             "endpoints": [
                 "https://pos.adaptiveenterprisesolutions.com/counter-updates/latest.json"
             ],
-            "pubkey": "",
+            "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVFNzlGMERGNEVCRUI3QTgKUldTb3Q3NU8zL0I1N2k4TEFmRXdwSlRPSWJKZnRpdmk2bHZYY3dKM0hCVWJ1ZWt1bDcxcmhLTy8K",
             "requireSignedVersion": true,
             "windows": {
                 "installMode": "passive"
