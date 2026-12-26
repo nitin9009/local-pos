@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Documentation (staging idle timeout)
+
+- The deploy runbook notes that staging uses a 12-hour idle timeout for testing, and that production must keep 30 minutes (ADR 0017).
+
 ### Added (the counter app's update folder on the server)
 
 - **Each deploy keeps a folder for the counter app's update files** (ADR 0047 §10): `~/apps/local-pos/shared/counter-updates/`, made once if missing (755) and served as `/counter-updates/`. Deploys never empty, move or delete what is uploaded there.
