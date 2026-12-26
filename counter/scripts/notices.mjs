@@ -6,7 +6,10 @@
 //   2. the npm packages built into the screens, read from node_modules;
 //   3. the installer's own code: NSIS 3.13 and nsis_tauri_utils 0.6.1, from
 //      the files counter/scripts/bundler-tools.ps1 unpacks;
-//   4. bundled C libraries: SQLCipher, SQLite and OpenSSL join here in A3.
+//   4. the C libraries compiled into the app for its database (A3-1):
+//      SQLCipher, SQLite and OpenSSL, from the build crates that carry their
+//      sources (sqlcipher-src, openssl-src). cargo-about leaves build
+//      crates out, so their licence texts are read from those sources.
 //
 // No date or path goes in, so the same inputs give the same file.
 //
@@ -152,6 +155,123 @@ function installerNotices() {
     ].join('\n');
 }
 
+/** The build crates that compile C into the app for Windows, as cargo resolves them. */
+function buildCrate(name) {
+    const tree = execFileSync(
+        'cargo',
+        [
+            'tree',
+            '--frozen',
+            '--edges',
+            'normal,build',
+            '--target',
+            'x86_64-pc-windows-msvc',
+            '--prefix',
+            'none',
+            '--format',
+            '{p}',
+        ],
+        { cwd: tauri, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+    );
+    const versions = new Set();
+    for (const line of tree.split(/\r?\n/)) {
+        const match = /^(\S+) v(\S+)/.exec(line.trim());
+        if (match && match[1] === name) {
+            versions.add(match[2]);
+        }
+    }
+    if (versions.size !== 1) {
+        throw new Error(
+            `Expected one ${name} in the Windows build, found ${versions.size}.`,
+        );
+    }
+    const version = [...versions][0];
+    const metadata = JSON.parse(
+        execFileSync(
+            'cargo',
+            ['metadata', '--frozen', '--format-version', '1'],
+            { cwd: tauri, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+        ),
+    );
+    const found = metadata.packages.find(
+        (pkg) => pkg.name === name && pkg.version === version,
+    );
+    if (found === undefined) {
+        throw new Error(`${name} ${version} isn't in cargo metadata.`);
+    }
+
+    return { version, dir: dirname(found.manifest_path) };
+}
+
+/** SQLite's blessing, from the top of its own header. */
+export function sqliteBlessing(header) {
+    const lines = [];
+    for (const line of header.split(/\r?\n/).slice(1)) {
+        if (line.startsWith('*****')) {
+            break;
+        }
+        lines.push(line.replace(/^\*\* ?/, ''));
+    }
+    const text = lines.join('\n').trim();
+    if (!text.includes('May you do good and not evil.')) {
+        throw new Error("SQLite's header no longer starts with its blessing.");
+    }
+
+    return text;
+}
+
+/** "421.0.0+sqlcipher-4.21.0-sqlite-3.54.1-…" → SQLCipher and SQLite versions. */
+export function sqlcipherVersions(crateVersion) {
+    const match = /\+sqlcipher-(\d+\.\d+\.\d+)-sqlite-(\d+\.\d+\.\d+)/.exec(
+        crateVersion,
+    );
+    if (match === null) {
+        throw new Error(
+            `sqlcipher-src ${crateVersion} doesn't name SQLCipher's and SQLite's versions.`,
+        );
+    }
+
+    return { sqlcipher: match[1], sqlite: match[2] };
+}
+
+/** "400.1.0+4.1.0" → "4.1.0". */
+export function opensslVersion(crateVersion) {
+    const match = /\+(\d+\.\d+\.\d+)$/.exec(crateVersion);
+    if (match === null) {
+        throw new Error(
+            `openssl-src ${crateVersion} doesn't name OpenSSL's version.`,
+        );
+    }
+
+    return match[1];
+}
+
+function cLibraries() {
+    const sqlcipher = buildCrate('sqlcipher-src');
+    const openssl = buildCrate('openssl-src');
+    const { sqlcipher: cipherVersion, sqlite } = sqlcipherVersions(
+        sqlcipher.version,
+    );
+    const read = (...parts) => readFileSync(join(...parts), 'utf8').trim();
+
+    return [
+        THIN,
+        `SQLCipher ${cipherVersion} Community Edition (from sqlcipher-src ${sqlcipher.version}): BSD-3-Clause`,
+        '',
+        read(sqlcipher.dir, 'sqlcipher', 'LICENSE-sqlcipher'),
+        '',
+        THIN,
+        `SQLite ${sqlite} (inside SQLCipher): public domain`,
+        '',
+        sqliteBlessing(read(sqlcipher.dir, 'sqlcipher', 'sqlite3.h')),
+        '',
+        THIN,
+        `OpenSSL ${opensslVersion(openssl.version)} (from openssl-src ${openssl.version}): Apache-2.0`,
+        '',
+        read(openssl.dir, 'openssl', 'LICENSE.txt'),
+    ].join('\n');
+}
+
 function main() {
     const npm = npmPackages();
     const text = [
@@ -180,10 +300,9 @@ function main() {
         installerNotices(),
         '',
         RULE,
-        '4. Bundled C libraries',
+        '4. C libraries compiled into the app',
         RULE,
-        'None yet. SQLCipher, SQLite and OpenSSL join here with the local',
-        'database (A3).',
+        cLibraries(),
         '',
     ].join('\n');
 
@@ -196,4 +315,6 @@ function main() {
     );
 }
 
-main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+    main();
+}

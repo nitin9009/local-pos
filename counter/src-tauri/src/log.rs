@@ -532,7 +532,7 @@ fn mark_after_keywords(chars: &[char], hidden: &mut [bool]) {
 }
 
 /// The day (for the file name) and an ISO 8601 UTC time, from Unix millis.
-fn timestamp(millis: i64) -> (String, String) {
+pub(crate) fn timestamp(millis: i64) -> (String, String) {
     let seconds = millis.div_euclid(1000);
     let (year, month, day) = civil(seconds.div_euclid(86_400));
     let of_day = seconds.rem_euclid(86_400);

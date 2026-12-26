@@ -21,18 +21,26 @@ name: Counter release
 # older one through, and marks the draft "TEST, not for shops" as a
 # pre-release; it is never published to the host for a real shop (runbook
 # counter-release.md §3).
+#
+# It also needs an escrow key in place (ADR 0047 §7;
+# counter/scripts/check-escrow.mjs): A3-1 went ahead before Nitin generated
+# the key, and the app builds in whatever key is there. "Test release" lets
+# a build without one through too, marked the same way.
 
 on:
   workflow_dispatch:
     inputs:
       test_release:
-        description: 'Test release: allow an OpenSSL older than 4.1.2. Never for a real shop.'
+        description: 'Test release: allow an OpenSSL older than 4.1.2, or no escrow key. Never for a real shop.'
         type: boolean
         default: false
   pull_request:
     paths:
       - .github/workflows/counter-release.yml
       - counter/scripts/check-openssl.mjs
+      - counter/scripts/check-escrow.mjs
+      - server/config/escrow.php
+      - server/resources/escrow/**
       - counter/src-tauri/Cargo.lock
       - counter/scripts/bundler-tools.ps1
       - counter/src-tauri/tauri.conf.json
@@ -53,7 +61,11 @@ jobs:
   build:
     name: Build the installer
     runs-on: windows-2025
-    timeout-minutes: 45
+    timeout-minutes: 60
+    # OpenSSL, built from source for SQLCipher (A3-1), configures with a
+    # native Windows Perl: Strawberry, named here (see "Perl on this runner").
+    env:
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
     defaults:
       run:
         shell: bash
@@ -89,6 +101,20 @@ jobs:
             node counter/scripts/check-openssl.mjs --allow-older
           else
             node counter/scripts/check-openssl.mjs
+          fi
+
+      # A release for a real shop carries the server's current escrow key,
+      # compiled in. A pull request's build and a test release may go
+      # without, with a warning.
+      - name: Escrow key (in place for a real shop)
+        env:
+          EVENT: ${{ github.event_name }}
+          TEST_RELEASE: ${{ inputs.test_release }}
+        run: |
+          if [ "$EVENT" = pull_request ] || [ "$TEST_RELEASE" = true ]; then
+            node counter/scripts/check-escrow.mjs --allow-missing
+          else
+            node counter/scripts/check-escrow.mjs
           fi
 
       # OpenSSL, built from source for SQLCipher from A3, needs a native
@@ -255,7 +281,7 @@ jobs:
           extra=()
           if [ "$TEST_RELEASE" = true ]; then
             title="$title (TEST, not for shops)"
-            notes="TEST RELEASE: its bundled OpenSSL may be older than 4.1.2. Install it only on our own test PCs, and never publish it to the host while a real shop uses the counter app (ADR 0047 §9). $notes"
+            notes="TEST RELEASE: its bundled OpenSSL may be older than 4.1.2, and it may carry no escrow key. Install it only on our own test PCs, and never publish it to the host while a real shop uses the counter app (ADR 0047 §7, §9). $notes"
             extra=(--prerelease)
           fi
           gh release create "$tag" release/* \

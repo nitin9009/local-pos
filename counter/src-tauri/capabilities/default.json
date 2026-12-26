@@ -13,6 +13,7 @@
         "allow-print-test",
         "allow-print-receipt",
         "allow-check-update",
-        "allow-install-update"
+        "allow-install-update",
+        "allow-database-status"
     ]
 }
