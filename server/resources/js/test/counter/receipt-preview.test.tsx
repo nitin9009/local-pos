@@ -189,7 +189,7 @@ describe('ReceiptPreview', () => {
                 ['Paid by UPI', '₹300'],
                 ['Paid by Cash', '₹498.70'],
                 ['Received', '₹500'],
-                ['Change', '₹1.30'],
+                ['Change given', '₹1.30'],
             ]),
         );
         expect(article.textContent).not.toContain('Preview only');

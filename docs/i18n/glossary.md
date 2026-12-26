@@ -8,6 +8,7 @@ Rules:
 - Keep `:placeholders` exactly as in English (`TranslationsTest` checks this).
 - Use the polite imperative for buttons and actions: करें, देखें, बदलें, जोड़ें.
 - A native speaker reviews `hi.json` before customers see it. Change the glossary first, then the strings.
+- The English text is the key, so a short word used in two meanings gets one Hindi. Give each meaning its own English key when one Hindi doesn't fit both ("Price basis", not "From", for where a price comes from). `tests/Fixtures/i18n/short-words.json` lists the words to watch, and `ShortWordsTest` fails when one turns up in a new file or its Hindi changes.
 
 | English | Use | Avoid |
 | --- | --- | --- |
@@ -134,3 +135,7 @@ Rules:
 | safe | तिजोरी | सुरक्षित कोष |
 | take over (a shift) | सँभालना | अधिग्रहण करना |
 | change (small notes and coins) | छुट्टे | रेज़गारी |
+| change given (on a receipt) | लौटाए | शेष राशि |
+| from, to (a date range) | से, तक | प्रारंभ तिथि, अंतिम तिथि |
+| price basis (where a price comes from) | कीमत का आधार | मूल्य का स्रोत |
+| no difference (a shift's count) | कोई अंतर नहीं | शून्य अंतर |

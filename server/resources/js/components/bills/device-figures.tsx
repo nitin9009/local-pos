@@ -141,7 +141,7 @@ export default function DeviceFigures({
                                     <td className="px-3 py-2">
                                         {line.line_no === 0
                                             ? note
-                                                ? t('Note')
+                                                ? t('Credit note')
                                                 : t('Bill')
                                             : line.line_no}
                                     </td>

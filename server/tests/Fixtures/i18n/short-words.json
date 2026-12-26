@@ -1,0 +1,200 @@
+{
+    "_about": [
+        "Short English words that mean different things in different places. The English text is the translation key (ADR 0019), so every use of one shares one Hindi.",
+        "Every word in \"watch\" that is used as a whole key has an entry in \"keys\": what it means wherever it is used, its Hindi, and every file that uses it. tests/Feature/I18n/ShortWordsTest.php compares them with the code and lang/hi.json.",
+        "A new file using a watched word fails until someone checks the Hindi fits there too: if it does, add the file (and the meaning); if not, give that use its own English key (as \"Price basis\", \"Change given\", \"No difference\" and \"Received at\" are). Changing a watched word's Hindi means checking every file listed."
+    ],
+    "watch": [
+        "Back",
+        "Balance",
+        "Bill",
+        "Book",
+        "Change",
+        "Charge",
+        "Check",
+        "Clear",
+        "Close",
+        "Closed",
+        "Closing",
+        "Credit",
+        "Due",
+        "Done",
+        "Draft",
+        "Entry",
+        "Exchange",
+        "Free",
+        "From",
+        "Issue",
+        "Last",
+        "Left",
+        "Lock",
+        "Match",
+        "Matches",
+        "Note",
+        "Open",
+        "Opening",
+        "Order",
+        "Over",
+        "Paid",
+        "Post",
+        "Present",
+        "Rate",
+        "Received",
+        "Refund",
+        "Rest",
+        "Return",
+        "Returned",
+        "Right",
+        "Round",
+        "Run",
+        "Set",
+        "Short",
+        "Since",
+        "Tender",
+        "To",
+        "Transfer",
+        "Until"
+    ],
+    "keys": {
+        "Back": {
+            "means": "Go back to the screen before (a button).",
+            "hi": "वापस",
+            "files": [
+                "packages/ui/src/counter/shift-report.tsx",
+                "server/resources/js/components/two-factor-setup-modal.tsx"
+            ]
+        },
+        "Bill": {
+            "means": "A sales bill, as against a credit note (a label).",
+            "hi": "बिल",
+            "files": [
+                "server/resources/js/components/bills/device-figures.tsx",
+                "server/resources/js/pages/accounting/voucher.tsx"
+            ]
+        },
+        "Change": {
+            "means": "Change something (a button). The money handed back on a receipt is \"Change given\".",
+            "hi": "बदलें",
+            "files": [
+                "packages/ui/src/counter/billing-screen.tsx",
+                "server/resources/js/pages/accounting/accounts.tsx",
+                "server/resources/js/pages/masters/units.tsx"
+            ]
+        },
+        "Close": {
+            "means": "Close a dialog, sheet or panel (a button or key).",
+            "hi": "बंद करें",
+            "files": [
+                "packages/ui/src/counter/keys.ts",
+                "server/resources/js/components/two-factor-setup-modal.tsx",
+                "server/resources/js/components/ui/dialog.tsx",
+                "server/resources/js/components/ui/sheet.tsx"
+            ]
+        },
+        "Closed": {
+            "means": "A shift that has been closed (a status).",
+            "hi": "बंद",
+            "files": [
+                "packages/ui/src/counter/shift-report.tsx",
+                "server/resources/js/pages/shifts/index.tsx"
+            ]
+        },
+        "Credit": {
+            "means": "Sold on credit (a payment mode) and a party's credit terms (a heading): क्रेडिट fits both.",
+            "hi": "क्रेडिट",
+            "files": [
+                "server/app/Accounting/PostingService.php",
+                "server/resources/js/components/bills/bill-types.ts",
+                "server/resources/js/pages/masters/party.tsx"
+            ]
+        },
+        "Done": {
+            "means": "Finished: an import's status, a set-up step, and the button after a shift is closed.",
+            "hi": "पूरा",
+            "files": [
+                "packages/ui/src/counter/shifts.tsx",
+                "server/resources/js/lib/imports.ts",
+                "server/resources/js/pages/setup/index.tsx"
+            ]
+        },
+        "Entry": {
+            "means": "An entry a device sent (the devices page).",
+            "hi": "एंट्री",
+            "files": ["server/resources/js/pages/devices/index.tsx"]
+        },
+        "Exchange": {
+            "means": "An exchange (goods returned against a new bill): the payment mode, the bill's badge and the voucher line.",
+            "hi": "एक्सचेंज",
+            "files": [
+                "packages/ui/src/counter/billing-screen.tsx",
+                "packages/ui/src/counter/credit-note.tsx",
+                "server/app/Accounting/PostingService.php",
+                "server/app/Sales/SalesReturns.php",
+                "server/resources/js/components/bills/bill-types.ts",
+                "server/resources/js/pages/bills/index.tsx",
+                "server/resources/js/pages/bills/invoice.tsx"
+            ]
+        },
+        "From": {
+            "means": "The start of a date range (a filter). A price's source is \"Price basis\".",
+            "hi": "से",
+            "files": [
+                "server/resources/js/components/bills/bill-filters.tsx",
+                "server/resources/js/pages/accounting/ledger.tsx",
+                "server/resources/js/pages/stock/adjustments.tsx",
+                "server/resources/js/pages/stock/ledger.tsx"
+            ]
+        },
+        "Left": {
+            "means": "The quantity still left to return.",
+            "hi": "बाकी",
+            "files": ["packages/ui/src/counter/returns-screen.tsx"]
+        },
+        "Matches": {
+            "means": "The items a search found (a list's label). A shift with no difference is \"No difference\".",
+            "hi": "मिले हुए आइटम",
+            "files": ["packages/ui/src/counter/billing-screen.tsx"]
+        },
+        "Note": {
+            "means": "A stock adjustment's note (a remark). A credit note is \"Credit note\".",
+            "hi": "नोट",
+            "files": ["server/resources/js/pages/accounting/voucher.tsx"]
+        },
+        "Open": {
+            "means": "Open a business (a button).",
+            "hi": "खोलें",
+            "files": ["server/resources/js/pages/tenants/select.tsx"]
+        },
+        "Received": {
+            "means": "The cash a customer handed over (on a receipt). When a device's entry arrived is \"Received at\".",
+            "hi": "मिले",
+            "files": ["packages/ui/src/counter/receipt-preview.tsx"]
+        },
+        "Refund": {
+            "means": "The money refunded on a return (a total and a heading).",
+            "hi": "रिफ़ंड",
+            "files": [
+                "packages/ui/src/counter/credit-note.tsx",
+                "packages/ui/src/counter/returns-screen.tsx"
+            ]
+        },
+        "Returned": {
+            "means": "Goods returned: a bill's badge and the quantity already returned.",
+            "hi": "वापस आया",
+            "files": [
+                "packages/ui/src/counter/returns-screen.tsx",
+                "server/resources/js/pages/bills/index.tsx"
+            ]
+        },
+        "To": {
+            "means": "The end of a date range (a filter).",
+            "hi": "तक",
+            "files": [
+                "server/resources/js/components/bills/bill-filters.tsx",
+                "server/resources/js/pages/accounting/ledger.tsx",
+                "server/resources/js/pages/stock/adjustments.tsx",
+                "server/resources/js/pages/stock/ledger.tsx"
+            ]
+        }
+    }
+}

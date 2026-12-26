@@ -121,7 +121,7 @@ describe('CreditNoteView', () => {
         const row = screen
             .getByText('Reduces GST')
             .closest('tr') as HTMLElement;
-        expect(row.textContent).toBe('NoteReduces GSTYesNo');
+        expect(row.textContent).toBe('Credit noteReduces GSTYesNo');
     });
 
     it('links an exchange’s new bill', () => {
