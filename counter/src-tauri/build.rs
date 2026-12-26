@@ -19,6 +19,7 @@ fn main() {
             "check_update",
             "install_update",
             "database_status",
+            "search_items",
         ]),
     ))
     .expect("tauri-build failed");

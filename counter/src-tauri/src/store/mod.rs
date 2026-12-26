@@ -18,6 +18,10 @@
 //! file), and is migrated by hand (`migrations`). The escrow blob is made
 //! here and kept for A2 to send (`escrow`).
 //!
+//! A3-2 keeps the pulled data here: the tables a counter pulls
+//! (`synced`), applied a page at a time (`pull`); items found by barcode,
+//! SKU or name (`search`); the settings read by type (`settings`).
+//!
 //! No key, wrapped key or blob ever reaches a log line.
 
 pub mod aside;
@@ -25,6 +29,10 @@ pub mod encoding;
 pub mod escrow;
 pub mod keyfile;
 pub mod migrations;
+pub mod pull;
+pub mod search;
+pub mod settings;
+pub mod synced;
 #[cfg(windows)]
 pub mod win;
 
@@ -352,6 +360,46 @@ impl Store {
 
     pub fn method(&self) -> Method {
         self.method
+    }
+
+    /// Applies one page of a pull (A2 fetches them). Logs what it did:
+    /// counts and table names, never a row.
+    pub fn apply_pull(
+        &mut self,
+        page: &Value,
+        now: &str,
+        log: Log<'_>,
+    ) -> Result<pull::Applied, pull::PullError> {
+        let started = Instant::now();
+        let result = pull::apply(&mut self.conn, page, now);
+        match &result {
+            Ok(applied) => {
+                let mut fields = match serde_json::to_value(applied) {
+                    Ok(Value::Object(fields)) => fields,
+                    _ => Map::new(),
+                };
+                fields.insert(
+                    "ms".into(),
+                    Value::from(started.elapsed().as_millis() as u64),
+                );
+                log(Level::Info, "Pull page applied", fields);
+            }
+            Err(error) => log(
+                Level::Error,
+                "A pull page was refused; nothing in it was kept",
+                fields(&[("error", Value::String(error.to_string()))]),
+            ),
+        }
+        result
+    }
+
+    /// Finds items to sell: barcode, SKU, then names.
+    pub fn find(&self, text: &str) -> rusqlite::Result<(search::By, Vec<search::Found>)> {
+        search::find(&self.conn, text)
+    }
+
+    pub fn settings(&self) -> rusqlite::Result<settings::CounterSettings> {
+        settings::CounterSettings::load(&self.conn)
     }
 
     /// The blob for this device and escrow key: the one kept, or a new one
@@ -778,6 +826,35 @@ fn log_escrow_keys(ids: &[&str], log: Log<'_>) {
 #[tauri::command]
 pub fn database_status(local: tauri::State<'_, Arc<Local>>) -> Status {
     local.status()
+}
+
+/// What `search_items` answers: what was found, how, and the query's time
+/// in Rust (ADR 0047 §8's "query" part; the screens time the rest).
+#[derive(Debug, Serialize)]
+pub struct SearchAnswer {
+    pub by: search::By,
+    pub found: Vec<search::Found>,
+    pub query_ms: f64,
+}
+
+/// Items for the search box. Refused while the database isn't open.
+#[tauri::command]
+pub fn search_items(
+    text: String,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<SearchAnswer, String> {
+    local
+        .with_store(|store| {
+            let started = Instant::now();
+            let (by, found) = store.find(&text)?;
+            Ok::<_, rusqlite::Error>(SearchAnswer {
+                by,
+                found,
+                query_ms: started.elapsed().as_secs_f64() * 1000.0,
+            })
+        })
+        .ok_or_else(|| "database_not_ready".to_string())?
+        .map_err(|_| "search_failed".to_string())
 }
 
 #[cfg(test)]

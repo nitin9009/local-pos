@@ -47,9 +47,18 @@ describe('the counter shell', () => {
     it('says it isn’t set up yet, and shows its version', async () => {
         render(<App storage={memoryStorage()} />);
 
-        expect(screen.getAllByRole('status')[0]?.textContent).toContain(
-            'This counter isn’t set up yet.',
-        );
+        expect(
+            screen
+                .getAllByRole('status')
+                .some((status) =>
+                    status.textContent?.includes(
+                        'This counter isn’t set up yet.',
+                    ),
+                ),
+        ).toBe(true);
+        expect(
+            screen.getByRole('searchbox', { name: 'Find an item' }),
+        ).toBeTruthy();
         expect(await screen.findByText('Version 0.1.0')).toBeTruthy();
         expect(invoke).toHaveBeenCalledWith('app_info');
     });

@@ -1,0 +1,52 @@
+{
+    "_about": "The settings a counter pulls (ADR 0025, ADR 0038), with their types, defaults and options. CounterSettingsFixtureTest holds this to config/settings.php; the counter app reads it in its settings tests (counter/src-tauri/src/store/settings.rs), so a counter setting added or changed on one side fails a test on the other.",
+    "settings": {
+        "billing.series_format": {
+            "type": "series_format",
+            "default": "{CTR}/{FY}/{SEQ:5}"
+        },
+        "billing.credit_note_series_format": {
+            "type": "series_format",
+            "default": "{CTR}/R{FY}/{SEQ:4}"
+        },
+        "billing.bill_of_supply_series_format": {
+            "type": "series_format",
+            "default": "{CTR}/B{FY}/{SEQ:4}"
+        },
+        "billing.rounding": {
+            "type": "enum",
+            "default": "1.00",
+            "options": ["none", "0.50", "1.00"]
+        },
+        "billing.payment_modes": {
+            "type": "list",
+            "default": ["cash", "upi", "card"],
+            "options": ["cash", "upi", "card", "credit"]
+        },
+        "billing.upi_id": {
+            "type": "string",
+            "default": ""
+        },
+        "shifts.required": {
+            "type": "bool",
+            "default": true
+        },
+        "shifts.blind_count": {
+            "type": "bool",
+            "default": true
+        },
+        "shifts.close_tolerance_paise": {
+            "type": "paise",
+            "default": 0
+        },
+        "printing.paper": {
+            "type": "enum",
+            "default": "80mm",
+            "options": ["58mm", "80mm", "a4", "a5"]
+        },
+        "counter.scan_max_gap_ms": {
+            "type": "int",
+            "default": 35
+        }
+    }
+}
