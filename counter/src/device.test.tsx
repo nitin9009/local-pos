@@ -1,0 +1,236 @@
+import { UiTextProvider } from '@local-pos/ui';
+import {
+    act,
+    cleanup,
+    fireEvent,
+    render,
+    screen,
+} from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { textFor } from './i18n';
+import type { Locale } from './i18n';
+import type { DeviceStatus } from './device';
+
+const invoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({
+    invoke: (...args: unknown[]) => invoke(...args),
+}));
+
+const { DeviceSetup } = await import('./device');
+
+const base: DeviceStatus = {
+    state: 'not_signed_up',
+    name: null,
+    fingerprint: null,
+    key_home: null,
+    branch: null,
+    counter: null,
+    lease: 'none',
+    offline_until: null,
+    last_pull_at: null,
+    problem: null,
+};
+
+const pending: DeviceStatus = {
+    ...base,
+    state: 'pending',
+    name: 'Front PC',
+    fingerprint: 'ACGS-F4BC-T62M-5JC7',
+    key_home: 'tpm',
+};
+
+const active: DeviceStatus = {
+    ...pending,
+    state: 'active',
+    branch: 'Pune',
+    counter: 'Till 1',
+    lease: 'valid',
+    offline_until: '2027-01-10T10:15:00+00:00',
+    last_pull_at: '2027-01-03T10:15:00.000Z',
+};
+
+/** Rust's answers: `device_status` from the queue (the last one stays). */
+function rust(
+    statuses: DeviceStatus[],
+    signUp?: () => unknown,
+): { calls: unknown[][] } {
+    const queue = [...statuses];
+    const calls: unknown[][] = [];
+    invoke.mockImplementation(async (command: string, args?: unknown) => {
+        calls.push([command, args]);
+        if (command === 'device_status') {
+            return queue.length > 1 ? queue.shift() : queue[0];
+        }
+        if (command === 'device_sign_up' && signUp !== undefined) {
+            return signUp();
+        }
+        if (command === 'client_log') {
+            return null;
+        }
+        throw new Error(`unexpected command ${command}`);
+    });
+
+    return { calls };
+}
+
+async function show(locale: Locale = 'en', askAgainMs = 60_000) {
+    render(
+        <UiTextProvider text={textFor(locale)}>
+            <DeviceSetup locale={locale} askAgainMs={askAgainMs} />
+        </UiTextProvider>,
+    );
+    await act(async () => {});
+}
+
+async function signUp(code: string, name: string) {
+    fireEvent.change(screen.getByLabelText('Sign-up code'), {
+        target: { value: code },
+    });
+    fireEvent.change(screen.getByLabelText('Name for this PC'), {
+        target: { value: name },
+    });
+    await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Sign up' }));
+    });
+}
+
+describe('the device', () => {
+    beforeEach(() => {
+        invoke.mockReset();
+    });
+    afterEach(cleanup);
+
+    it('shows nothing until the database is open', async () => {
+        rust([{ ...base, state: 'no_database' }]);
+        await show();
+
+        expect(document.body.textContent).toBe('');
+    });
+
+    it('signs up with the code and name typed, then shows the key code to compare', async () => {
+        const { calls } = rust([base], () => pending);
+        await show();
+
+        await signUp('ABCD-1234', 'Front PC');
+
+        expect(calls).toContainEqual([
+            'device_sign_up',
+            { code: 'ABCD-1234', name: 'Front PC' },
+        ]);
+        expect(
+            screen.getByRole('heading', { name: 'Waiting for approval' }),
+        ).toBeTruthy();
+        expect(screen.getByText('ACGS-F4BC-T62M-5JC7')).toBeTruthy();
+        expect(screen.queryByText('Key kept in software (no TPM)')).toBeNull();
+    });
+
+    it('puts a refused code under its field and moves focus there', async () => {
+        rust([base], () => {
+            throw { refused: 'code_refused', field: 'code' };
+        });
+        await show();
+
+        await signUp('WRONG', 'Front PC');
+
+        const code = screen.getByLabelText('Sign-up code');
+        expect(code.getAttribute('aria-invalid')).toBe('true');
+        const error = document.getElementById(
+            code.getAttribute('aria-describedby') ?? '',
+        );
+        expect(error?.textContent).toBe(
+            'The sign-up code is wrong, used or expired. Ask for a new one.',
+        );
+        expect(document.activeElement).toBe(code);
+        expect(
+            screen
+                .getByLabelText('Name for this PC')
+                .getAttribute('aria-invalid'),
+        ).toBe('false');
+    });
+
+    it('says plainly when the server can’t be reached', async () => {
+        rust([base], () => {
+            throw { refused: 'offline', field: null };
+        });
+        await show();
+
+        await signUp('ABCD-1234', 'Front PC');
+
+        expect(screen.getByRole('status').textContent).toBe(
+            'The server could not be reached. Check the internet connection and try again.',
+        );
+    });
+
+    it('says when the key is kept in software, while waiting and after', async () => {
+        rust([{ ...pending, key_home: 'software' }]);
+        await show();
+
+        expect(screen.getByText('Key kept in software (no TPM)')).toBeTruthy();
+    });
+
+    it('moves on by itself once approved, and shows the counter, the last update and the lease', async () => {
+        rust([pending, active]);
+        await show('en', 10);
+
+        expect(
+            await screen.findByText('Front PC · Pune · Till 1'),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('Items updated 3 Jan 2027, 10:15 am.'),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('Works offline until 10 Jan 2027, 10:15 am.'),
+        ).toBeTruthy();
+    });
+
+    it('warns when the server can’t be reached, the lease ran out or the clock is behind', async () => {
+        rust([{ ...active, problem: 'offline', lease: 'expired' }]);
+        await show();
+
+        expect(
+            screen.getByText(
+                'The server can’t be reached. Items may be out of date until it can.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'This counter has been offline too long. Connect it to the internet so it can start bills again.',
+            ),
+        ).toBeTruthy();
+        cleanup();
+
+        rust([{ ...active, lease: 'clock_behind' }]);
+        await show();
+        expect(
+            screen.getByText(
+                'This PC’s clock is behind. Set the right date and time, then connect it to the internet.',
+            ),
+        ).toBeTruthy();
+    });
+
+    it('says a revoked PC’s data was removed and offers a new sign-up', async () => {
+        rust([{ ...active, state: 'revoked' }]);
+        await show();
+
+        expect(
+            screen.getByText('This PC was revoked in the back office.'),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('heading', {
+                name: 'Sign up this PC as a counter',
+            }),
+        ).toBeTruthy();
+    });
+
+    it('speaks Hindi', async () => {
+        rust([{ ...pending, key_home: 'software' }]);
+        await show('hi');
+
+        expect(
+            screen.getByRole('heading', { name: 'मंज़ूरी का इंतज़ार' }),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('की सॉफ़्टवेयर में रखी गई है (TPM नहीं)'),
+        ).toBeTruthy();
+    });
+});

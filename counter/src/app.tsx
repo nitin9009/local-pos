@@ -2,6 +2,7 @@ import { UiTextProvider } from '@local-pos/ui';
 import { invoke } from '@tauri-apps/api/core';
 import { useEffect, useMemo, useState } from 'react';
 import { DatabaseNotice } from './database';
+import { DeviceSetup } from './device';
 import { LOCALES, saveLocale, storedLocale, textFor } from './i18n';
 import type { Locale } from './i18n';
 import { log } from './log';
@@ -12,9 +13,9 @@ import { AppUpdates } from './updates';
 type AppInfo = { version: string };
 
 /**
- * The counter's shell (A1a, ADR 0047). Signing up with a code from the back
- * office (A2) and billing (A4) come next; until then it says so, in the
- * chosen language, and shows its version. The receipt printer can be chosen
+ * The counter's shell (A1a, ADR 0047), in the chosen language, with its
+ * version. The PC signs up with a code from the back office and then pulls
+ * its items (A2-1, `DeviceSetup`); billing (A4) comes next. The receipt printer can be chosen
  * and tested already (A1b-2). The encrypted local database opens at start
  * (A3-1); if it can't, that is said first. Items in the local data can be
  * found already (A3-2), and each search is timed.
@@ -54,17 +55,7 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
                 <h1 className="text-2xl font-semibold">Local POS Counter</h1>
                 <DatabaseNotice />
                 <ItemLookup />
-                <div
-                    role="status"
-                    className="max-w-prose space-y-2 text-center"
-                >
-                    <p>{t('This counter isn’t set up yet.')}</p>
-                    <p className="text-muted-foreground">
-                        {t(
-                            'Signing up with a code from the back office comes in a later release of this app.',
-                        )}
-                    </p>
-                </div>
+                <DeviceSetup locale={locale} />
                 <PrinterSettings />
                 <AppUpdates />
                 <div

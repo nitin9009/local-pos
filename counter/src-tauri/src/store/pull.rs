@@ -358,6 +358,44 @@ fn prune(tx: &Transaction<'_>, generation: i64) -> Result<usize, PullError> {
     Ok(pruned)
 }
 
+/// What a wipe removed, for the log: counts only.
+#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Wiped {
+    pub rows: usize,
+    pub cashiers: usize,
+    pub settings: usize,
+}
+
+/// Wipes everything pulled, in one transaction: the synced tables, the
+/// cashiers, the settings, the name search and the pull's own place
+/// (ADR 0023 §6: on a revoke or a rejection, before anything else).
+/// Kept: the database itself and its key, the escrow blobs, the device's
+/// own records and keys, and (from A6) the outbox, so the unsent bills
+/// still reach the server.
+pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut wiped = Wiped::default();
+    for table in synced::TABLES {
+        wiped.rows += tx.execute(&format!("DELETE FROM {}", table.name), [])?;
+    }
+    wiped.cashiers = tx.execute("DELETE FROM cashiers", [])?;
+    wiped.settings = tx.execute("DELETE FROM settings", [])?;
+    for key in [
+        CURSOR,
+        GENERATION,
+        FULL_PULL,
+        FINISHED_AT,
+        ACCEPTED_THROUGH,
+        ESCROW_KEY_ID,
+        ESCROW_STORED,
+    ] {
+        delete_meta(&tx, key)?;
+    }
+    search::rebuild(&tx)?;
+    tx.commit()?;
+    Ok(wiped)
+}
+
 pub(crate) fn meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row("SELECT value FROM meta WHERE key = ?1", [key], |row| {
         row.get(0)
@@ -365,7 +403,7 @@ pub(crate) fn meta(conn: &Connection, key: &str) -> rusqlite::Result<Option<Stri
     .optional()
 }
 
-fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
+pub(crate) fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
     conn.execute(
         "INSERT INTO meta (key, value) VALUES (?1, ?2)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -374,7 +412,7 @@ fn set_meta(conn: &Connection, key: &str, value: &str) -> rusqlite::Result<()> {
     .map(|_| ())
 }
 
-fn delete_meta(conn: &Connection, key: &str) -> rusqlite::Result<()> {
+pub(crate) fn delete_meta(conn: &Connection, key: &str) -> rusqlite::Result<()> {
     conn.execute("DELETE FROM meta WHERE key = ?1", [key])
         .map(|_| ())
 }

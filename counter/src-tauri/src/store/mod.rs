@@ -58,6 +58,12 @@ pub const KEY_FILE: &str = "db-key.json";
 /// earlier key from ever being replaced: a set moved aside keeps its own.
 pub const TPM_KEY_PREFIX: &str = "com.adaptiveenterprisesolutions.localpos.counter.db-key.v1";
 
+#[cfg(all(windows, test))]
+thread_local! {
+    /// A test escrow key (PEM) for `Store::blob_for` on this thread.
+    pub static TEST_ESCROW_PEM: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
 /// A TPM that fails once is asked once more, after this pause.
 const TPM_RETRY: Duration = Duration::from_millis(200);
 
@@ -400,6 +406,28 @@ impl Store {
 
     pub fn settings(&self) -> rusqlite::Result<settings::CounterSettings> {
         settings::CounterSettings::load(&self.conn)
+    }
+
+    /// The blob A2 sends for this device and escrow key (`escrow_blob`).
+    /// Tests may name a test escrow key for the thread they run on.
+    pub fn blob_for(
+        &self,
+        device_id: &str,
+        escrow_key_id: &str,
+        now: &str,
+        log: Log,
+    ) -> Result<Option<EscrowBlob>, StoreError> {
+        #[cfg(all(windows, test))]
+        if let Some(pem) = TEST_ESCROW_PEM.with(|pem| pem.borrow().clone()) {
+            return self.escrow_blob_with(device_id, escrow_key_id, Some(&pem), now, log);
+        }
+        #[cfg(windows)]
+        return self.escrow_blob(device_id, escrow_key_id, now, log);
+        #[cfg(not(windows))]
+        {
+            let _ = (device_id, escrow_key_id, now, log);
+            Ok(None)
+        }
     }
 
     /// The blob for this device and escrow key: the one kept, or a new one

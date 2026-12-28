@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter's device, A2-1)
+
+- **The counter app signs up with a code from the back office** (ADR 0022 amendment of 28 Dec 2026): the code and a name for the PC, typed on the counter. The app makes the device's key, ECDSA P-256 that can't be exported, in the TPM where it can, else in Windows' software key store, and sends only the public key. It then shows the key code to compare on the Devices page.
+- **Approval moves the screen on by itself:** the app asks for a token every 15 seconds, signing each one-use challenge with its key. Tokens stay in memory and are replaced every 50 minutes.
+- **Live pulls:** once approved, the counter pulls at once and then every 5 minutes, page after page into A3-2's tables, so items become searchable. A failure waits 30 seconds, doubling to 5 minutes. The screen shows the counter's name, branch and counter, when items were last updated, and until when it works offline.
+- **The offline lease** comes from each token and heartbeat. It fails closed when the PC's clock is behind a time the device has already seen.
+- **The escrow blob goes up** when a pull names an escrow key and doesn't list this database key as held. Until the server has its key, it answers 409 `no_escrow_key`: the blob is kept and sent again at the next pull.
+- **Revoked or rejected:** everything pulled (items, prices, customers, cashiers, settings, the search and the pull's place) is wiped in one transaction before anything else, and the screen offers a new sign-up. The device's key and record stay, for its last batches (A6). An inactive business keeps its data.
+- **The Devices page warns before approving a PC whose key is only in software:** "Key kept in software (no TPM)", since anyone who can sign in to that PC's Windows account could copy the device's key.
+- **The HTTP client is `reqwest` 0.13.5 with the features the updater already builds** (native-tls through Windows' schannel, the system proxy, JSON; no rustls). `Cargo.lock` gains one line, `reqwest` in the app's own dependencies, and no crate: 452 packages before and after. HTTPS only, certificate checks on, 10 seconds to connect, 30 between reads, a minute a request.
+- **A signature made by CNG is checked by the server too:** `server/tests/Fixtures/devices/cng-signature.json` (from a test key the app then deleted) is verified by the app's tests and by the server's `DeviceKey` in `CngSignatureFixtureTest`.
+- **The offline PIN check is decided for A2-2** (ADR 0023 amendment of 28 Dec 2026): the keyed check in the TPM, and Argon2id under it on PCs whose key is only in software.
+
 ### Documentation (A3-2 merged, A2 planned)
 
 - **The Phase 2 plan marks A3-2's code merged (#171)** and keeps its exit item open: lookup under 50 ms with 20,000 variants on the reference PC. A2 is planned in two PRs, with the offline PIN check an HMAC under a key in the device keystore (ADR 0023 §6).

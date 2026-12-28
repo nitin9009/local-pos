@@ -1,6 +1,6 @@
 //! The Windows calls behind the local database's key (A3-1, ADR 0047 §7):
 //! random bytes, SHA-256, the TPM through CNG's Platform Crypto Provider,
-//! DPAPI, and RSA-OAEP to an escrow public key. The only module with
+//! DPAPI, RSA-OAEP to an escrow public key, and the device's ECDSA key (A2-1). The only module with
 //! `unsafe` code in the store; each block says why it holds.
 //!
 //! Every call is the current Windows user's own: nothing runs elevated.
@@ -13,14 +13,16 @@ use windows::Win32::Foundation::{LocalFree, HLOCAL, NTSTATUS};
 use windows::Win32::Security::Cryptography::{
     BCryptDestroyKey, BCryptEncrypt, BCryptGenRandom, BCryptGetProperty, BCryptHash,
     CryptDecodeObjectEx, CryptImportPublicKeyInfoEx2, CryptProtectData, CryptUnprotectData,
-    NCryptCreatePersistedKey, NCryptDecrypt, NCryptEncrypt, NCryptFinalizeKey, NCryptFreeObject,
-    NCryptOpenKey, NCryptOpenStorageProvider, NCryptSetProperty, BCRYPT_HANDLE, BCRYPT_KEY_HANDLE,
+    NCryptCreatePersistedKey, NCryptDecrypt, NCryptEncrypt, NCryptExportKey, NCryptFinalizeKey,
+    NCryptFreeObject, NCryptOpenKey, NCryptOpenStorageProvider, NCryptSetProperty, NCryptSignHash,
+    BCRYPT_ECCPUBLIC_BLOB, BCRYPT_ECDSA_P256_ALGORITHM, BCRYPT_HANDLE, BCRYPT_KEY_HANDLE,
     BCRYPT_KEY_LENGTH, BCRYPT_OAEP_PADDING_INFO, BCRYPT_PAD_OAEP, BCRYPT_RSA_ALGORITHM,
     BCRYPT_SHA256_ALGORITHM, BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
     CERT_KEY_SPEC, CERT_PUBLIC_KEY_INFO, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_DECODE_ALLOC_FLAG,
-    CRYPT_IMPORT_PUBLIC_KEY_FLAGS, CRYPT_INTEGER_BLOB, MS_PLATFORM_CRYPTO_PROVIDER, NCRYPT_FLAGS,
-    NCRYPT_HANDLE, NCRYPT_KEY_HANDLE, NCRYPT_LENGTH_PROPERTY, NCRYPT_PAD_OAEP_FLAG,
-    NCRYPT_PROV_HANDLE, NCRYPT_SILENT_FLAG, X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO,
+    CRYPT_IMPORT_PUBLIC_KEY_FLAGS, CRYPT_INTEGER_BLOB, MS_KEY_STORAGE_PROVIDER,
+    MS_PLATFORM_CRYPTO_PROVIDER, NCRYPT_EXPORT_POLICY_PROPERTY, NCRYPT_FLAGS, NCRYPT_HANDLE,
+    NCRYPT_KEY_HANDLE, NCRYPT_LENGTH_PROPERTY, NCRYPT_PAD_OAEP_FLAG, NCRYPT_PROV_HANDLE,
+    NCRYPT_SILENT_FLAG, X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO,
 };
 
 /// What went wrong, in Windows' own words: never any key material.
@@ -225,6 +227,245 @@ pub fn tpm_delete(name: &str) -> Result<(), String> {
     unsafe { NCryptDeleteKey(key.0, 0) }.map_err(|e| describe(&e))?;
     std::mem::forget(key);
     Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// The device's own key (A2-1, ADR 0022 §3 and §7): ECDSA P-256 that can't be
+// exported, in the TPM where the PC has one, else in the Software Key
+// Storage Provider. It signs token challenges now and sync batches in A6.
+
+/// Where a device key lives, as the device reports it (`key_protection`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyHome {
+    Tpm,
+    Software,
+}
+
+impl KeyHome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            KeyHome::Tpm => "tpm",
+            KeyHome::Software => "software",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "tpm" => Some(KeyHome::Tpm),
+            "software" => Some(KeyHome::Software),
+            _ => None,
+        }
+    }
+}
+
+fn provider_for(home: KeyHome) -> Result<Provider, String> {
+    let name = match home {
+        KeyHome::Tpm => MS_PLATFORM_CRYPTO_PROVIDER,
+        KeyHome::Software => MS_KEY_STORAGE_PROVIDER,
+    };
+    let mut provider = NCRYPT_PROV_HANDLE::default();
+    // SAFETY: `provider` receives the handle; the name is a static wide string.
+    unsafe { NCryptOpenStorageProvider(&mut provider, name, 0) }.map_err(|e| describe(&e))?;
+    Ok(Provider(provider))
+}
+
+/// Makes the device key `name` in that key store only (`ecdsa_create`
+/// chooses; tests make software keys directly).
+pub fn ecdsa_create_in(home: KeyHome, name: &str) -> Result<(), String> {
+    let provider = provider_for(home)?;
+    let wide = HSTRING::from(name);
+    let mut handle = NCRYPT_KEY_HANDLE::default();
+    // SAFETY: `handle` receives the new key; the strings live for the call.
+    // No NCRYPT_OVERWRITE_KEY_FLAG: an existing key of that name is an error.
+    unsafe {
+        NCryptCreatePersistedKey(
+            provider.0,
+            &mut handle,
+            BCRYPT_ECDSA_P256_ALGORITHM,
+            PCWSTR(wide.as_ptr()),
+            CERT_KEY_SPEC(0),
+            NCRYPT_FLAGS(0),
+        )
+    }
+    .map_err(|e| describe(&e))?;
+    let key = TpmKey(handle);
+    if home == KeyHome::Software {
+        // Not exportable, said explicitly: no export flag of any kind. The
+        // Platform Crypto Provider's keys can't be exported at all.
+        // SAFETY: a valid, not yet finalised key handle and a 4-byte value.
+        unsafe {
+            NCryptSetProperty(
+                NCRYPT_HANDLE(key.0 .0),
+                NCRYPT_EXPORT_POLICY_PROPERTY,
+                &0u32.to_le_bytes(),
+                NCRYPT_FLAGS(0),
+            )
+        }
+        .map_err(|e| describe(&e))?;
+    }
+    // SAFETY: a valid key handle; silent, so no UI is shown.
+    unsafe { NCryptFinalizeKey(key.0, NCRYPT_SILENT_FLAG) }.map_err(|e| describe(&e))?;
+    Ok(())
+}
+
+/// Makes the device key `name`: in the TPM if it can be made and used
+/// there now, else in software. Returns where it went.
+pub fn ecdsa_create(name: &str) -> Result<KeyHome, String> {
+    let tpm = ecdsa_create_in(KeyHome::Tpm, name)
+        .and_then(|()| ecdsa_sign(name, KeyHome::Tpm, &[0u8; 32]).map(|_| ()));
+    match tpm {
+        Ok(()) => Ok(KeyHome::Tpm),
+        Err(tpm_error) => {
+            let _ = ecdsa_delete(name, KeyHome::Tpm);
+            ecdsa_create_in(KeyHome::Software, name)
+                .map_err(|e| format!("TPM: {tpm_error}; software: {e}"))?;
+            Ok(KeyHome::Software)
+        }
+    }
+}
+
+fn ecdsa_open(name: &str, home: KeyHome) -> Result<(Provider, TpmKey), String> {
+    let provider = provider_for(home)?;
+    let wide = HSTRING::from(name);
+    let mut handle = NCRYPT_KEY_HANDLE::default();
+    // SAFETY: `handle` receives the key; the name lives for the call.
+    unsafe {
+        NCryptOpenKey(
+            provider.0,
+            &mut handle,
+            PCWSTR(wide.as_ptr()),
+            CERT_KEY_SPEC(0),
+            NCRYPT_SILENT_FLAG,
+        )
+    }
+    .map_err(|e| describe(&e))?;
+    Ok((provider, TpmKey(handle)))
+}
+
+/// The device key's public point, X then Y (32 bytes each).
+pub fn ecdsa_public(name: &str, home: KeyHome) -> Result<[u8; 64], String> {
+    let (_provider, key) = ecdsa_open(name, home)?;
+    // BCRYPT_ECCKEY_BLOB: magic and key length (4 bytes each), then X and Y.
+    let mut blob = [0u8; 8 + 64];
+    let mut size = 0u32;
+    // SAFETY: `blob` is large enough for a P-256 public blob; `size` receives
+    // the length written. Only the public half is exported.
+    unsafe {
+        NCryptExportKey(
+            key.0,
+            None,
+            BCRYPT_ECCPUBLIC_BLOB,
+            None,
+            Some(&mut blob),
+            &mut size,
+            NCRYPT_FLAGS(0),
+        )
+    }
+    .map_err(|e| describe(&e))?;
+    let key_length = u32::from_le_bytes([blob[4], blob[5], blob[6], blob[7]]);
+    if size != 72 || key_length != 32 {
+        return Err(format!(
+            "unexpected public key blob: {size} bytes, {key_length}-byte coordinates"
+        ));
+    }
+    let mut point = [0u8; 64];
+    point.copy_from_slice(&blob[8..72]);
+    Ok(point)
+}
+
+/// Signs a SHA-256 digest with the device key: raw r‖s, 64 bytes, the form
+/// the server verifies (ADR 0022 §4).
+pub fn ecdsa_sign(name: &str, home: KeyHome, digest: &[u8; 32]) -> Result<[u8; 64], String> {
+    let (_provider, key) = ecdsa_open(name, home)?;
+    let mut signature = [0u8; 64];
+    let mut size = 0u32;
+    // SAFETY: a valid key handle; `signature` holds a P-256 signature.
+    unsafe {
+        NCryptSignHash(
+            key.0,
+            None,
+            digest,
+            Some(&mut signature),
+            &mut size,
+            NCRYPT_SILENT_FLAG,
+        )
+    }
+    .map_err(|e| describe(&e))?;
+    if size != 64 {
+        return Err(format!("unexpected signature length: {size}"));
+    }
+    Ok(signature)
+}
+
+/// Deletes the device key `name`, if it is there. Used when a TPM key was
+/// made but couldn't sign, and by tests for the keys they make.
+pub fn ecdsa_delete(name: &str, home: KeyHome) -> Result<(), String> {
+    use windows::Win32::Security::Cryptography::NCryptDeleteKey;
+    let (_provider, key) = ecdsa_open(name, home)?;
+    // SAFETY: a valid key handle. No flags (the Platform Crypto Provider
+    // refuses NCRYPT_SILENT_FLAG here). On success the call frees the
+    // handle, so it is forgotten rather than freed again.
+    unsafe { NCryptDeleteKey(key.0, 0) }.map_err(|e| describe(&e))?;
+    std::mem::forget(key);
+    Ok(())
+}
+
+/// Whether the private half of a device key can be exported: never, for
+/// keys this app makes. Tests only.
+#[cfg(test)]
+pub fn ecdsa_private_exportable(name: &str, home: KeyHome) -> bool {
+    use windows::Win32::Security::Cryptography::BCRYPT_ECCPRIVATE_BLOB;
+    let Ok((_provider, key)) = ecdsa_open(name, home) else {
+        return false;
+    };
+    let mut size = 0u32;
+    // SAFETY: a valid key handle; asking only for the size.
+    unsafe {
+        NCryptExportKey(
+            key.0,
+            None,
+            BCRYPT_ECCPRIVATE_BLOB,
+            None,
+            None,
+            &mut size,
+            NCRYPT_FLAGS(0),
+        )
+    }
+    .is_ok()
+}
+
+/// Whether `signature` (r‖s) signs `digest` under the public point: tests.
+#[cfg(test)]
+pub fn ecdsa_verify(
+    point: &[u8; 64],
+    digest: &[u8; 32],
+    signature: &[u8; 64],
+) -> Result<bool, String> {
+    use windows::Win32::Security::Cryptography::{
+        BCryptImportKeyPair, BCryptVerifySignature, BCRYPT_ECDSA_P256_ALG_HANDLE, BCRYPT_FLAGS,
+    };
+    // BCRYPT_ECDSA_PUBLIC_P256_MAGIC ("ECS1"), then the coordinate length.
+    let mut blob = Vec::with_capacity(72);
+    blob.extend_from_slice(&0x3153_4345u32.to_le_bytes());
+    blob.extend_from_slice(&32u32.to_le_bytes());
+    blob.extend_from_slice(point);
+    let mut key = BCRYPT_KEY_HANDLE::default();
+    // SAFETY: `key` receives the handle; the blob lives for the call.
+    status(unsafe {
+        BCryptImportKeyPair(
+            BCRYPT_ECDSA_P256_ALG_HANDLE,
+            None,
+            BCRYPT_ECCPUBLIC_BLOB,
+            &mut key,
+            &blob,
+            0,
+        )
+    })?;
+    // SAFETY: a valid key handle and two borrowed slices.
+    let result = unsafe { BCryptVerifySignature(key, None, digest, signature, BCRYPT_FLAGS(0)) };
+    // SAFETY: the handle came from BCryptImportKeyPair and is freed once.
+    let _ = unsafe { BCryptDestroyKey(key) };
+    Ok(result.is_ok())
 }
 
 // ---------------------------------------------------------------------------

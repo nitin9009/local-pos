@@ -15,6 +15,8 @@
         "allow-check-update",
         "allow-install-update",
         "allow-database-status",
-        "allow-search-items"
+        "allow-search-items",
+        "allow-device-status",
+        "allow-device-sign-up"
     ]
 }

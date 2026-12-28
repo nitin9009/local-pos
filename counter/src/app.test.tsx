@@ -15,6 +15,19 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 const { App } = await import('./app');
 
+const notSignedUp = {
+    state: 'not_signed_up',
+    name: null,
+    fingerprint: null,
+    key_home: null,
+    branch: null,
+    counter: null,
+    lease: 'none',
+    offline_until: null,
+    last_pull_at: null,
+    problem: null,
+};
+
 function memoryStorage(initial: Record<string, string> = {}): Storage {
     const values = new Map(Object.entries(initial));
 
@@ -40,22 +53,20 @@ describe('the counter shell', () => {
                 ? { printers: [], chosen: null, paper: '80mm' }
                 : command === 'database_status'
                   ? { state: 'ready' }
-                  : { version: '0.1.0' },
+                  : command === 'device_status'
+                    ? notSignedUp
+                    : { version: '0.1.0' },
         );
     });
 
-    it('says it isn’t set up yet, and shows its version', async () => {
+    it('offers the sign-up until the PC is signed up, and shows its version', async () => {
         render(<App storage={memoryStorage()} />);
 
         expect(
-            screen
-                .getAllByRole('status')
-                .some((status) =>
-                    status.textContent?.includes(
-                        'This counter isn’t set up yet.',
-                    ),
-                ),
-        ).toBe(true);
+            await screen.findByRole('heading', {
+                name: 'Sign up this PC as a counter',
+            }),
+        ).toBeTruthy();
         expect(
             screen.getByRole('searchbox', { name: 'Find an item' }),
         ).toBeTruthy();

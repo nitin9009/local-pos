@@ -4,9 +4,11 @@
 //! A1a is the shell: one app per Windows user, the data folder, the redacted
 //! log and two commands. A1b-2 adds the print service (`print`), A1c signed
 //! updates (`update`), A3-1 the encrypted local database and its key
-//! (`store`). Sync (A6) adds its own module and commands, each named in
+//! (`store`), A2-1 the device: sign-up, tokens and live pulls (`device`).
+//! Sync (A6) adds its own module and commands, each named in
 //! `build.rs` and allowed in `capabilities/default.json`.
 
+pub mod device;
 pub mod log;
 pub mod print;
 pub mod store;
@@ -44,6 +46,14 @@ fn client_log(level: String, message: String, fields: Option<Map<String, Value>>
         .take(CLIENT_LOG_FIELDS)
         .collect();
     log::write(log::Level::parse(&level), "screens", &message, &fields);
+}
+
+/// Now, in milliseconds since 1970.
+fn now_millis() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_millis() as i64)
+        .unwrap_or(0)
 }
 
 fn focus_main_window(app: &AppHandle) {
@@ -87,7 +97,30 @@ pub fn run() {
 
             // The encrypted local database (A3-1), opened on its own thread;
             // the screens ask for its state with `database_status`.
-            app.manage(store::start(data.clone()));
+            let local = store::start(data.clone());
+            app.manage(std::sync::Arc::clone(&local));
+
+            // The device (A2-1): sign-up, approval, tokens and live pulls,
+            // on their own thread once the database is open.
+            #[cfg(windows)]
+            {
+                let write: device::LogFn = Box::new(|level, message: &str, fields| {
+                    log::write(level, "device", message, &fields);
+                });
+                let device = std::sync::Arc::new(device::Device::new(
+                    local,
+                    Box::new(device::keys::WinKeys),
+                    device::server::Server::new(
+                        device::SERVER,
+                        &app.package_info().version.to_string(),
+                    )?,
+                    app.package_info().version.to_string(),
+                    Box::new(now_millis),
+                    write,
+                ));
+                device::start(std::sync::Arc::clone(&device));
+                app.manage(device);
+            }
 
             // The print service; a default printer left moved by a job the
             // app never finished is put back first (ADR 0047 §5).
@@ -110,7 +143,9 @@ pub fn run() {
             update::check_update,
             update::install_update,
             store::database_status,
-            store::search_items
+            store::search_items,
+            device::device_status,
+            device::device_sign_up
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

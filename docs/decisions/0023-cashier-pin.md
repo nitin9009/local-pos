@@ -253,3 +253,12 @@ What shapes the decision:
 - §6's failures and offline sessions arrive as `pin_event` entries of the counter's push. They are audited with the device as actor and its sequence number as `cashier.pin_failed_offline`, `cashier.pin_locked_offline`, `counter_session.started_offline` and `counter_session.ended_offline`.
 - Each entry keeps **both the device's time and the server's receipt time**; the device's is marked as such and never trusted for a decision. A PIN is never sent or audited.
 - The alert for a cashier locked out offline comes with S8.
+
+## Amendment (2026-12-28): the offline check, decided for A2-2
+
+Nitin's decisions (27 and 28 Dec 2026), to be built in A2-2:
+
+- **TPM PCs keep §6's keyed check:** the verifier is `HMAC-SHA256(K_device, membership_id ":" PIN)` under a key in the TPM. If the Platform Crypto Provider can't make an HMAC key through CNG, the keyed function is an RSA signature in the TPM with **PKCS#1 v1.5 padding** (deterministic, so the same PIN gives the same verifier), never PSS; the verifier is the SHA-256 of the signature. A test checks that the same PIN gives the same verifier twice, and A2-2's pull request says which path the TPM took.
+- **Software-key PCs add Argon2id under the HMAC:** the verifier is `HMAC(K_device, Argon2id(PIN, a random salt per cashier))`, tuned to about 250 ms a check on the reference PC. Why: in the software store the key is protected only by the Windows user's DPAPI, and so is the database key. Someone who can run code as that user, or an administrator, can copy both and test all million 6-digit PINs offline in under a second; with Argon2id, it takes days of computing per cashier. TPM PCs don't need it: the key never leaves the chip, which is slow anyway.
+- The `argon2` crate needs Nitin's approval before it is downloaded: its exact version, every helper crate with version and licence, and whether `digest` 0.10 joins the 0.11.3 already in `Cargo.lock`.
+- Lockouts work offline as §6 says; PIN changes come only from the server.

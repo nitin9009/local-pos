@@ -516,6 +516,31 @@ describe('devices/index', () => {
             screen.queryByRole('button', { name: /Reject bill/ }),
         ).toBeNull();
     });
+    it('warns before approving a PC that keeps its key in software (A2-1)', () => {
+        const waiting = {
+            ...tillPc,
+            id: 'd-2',
+            name: 'Back PC',
+            status: 'pending' as const,
+            counter: null,
+            sync: null,
+            approved_by: null,
+        };
+        renderPage({
+            devices: [
+                { ...waiting, key_protection: 'software' as const },
+                { ...waiting, id: 'd-3', name: 'Chip PC' },
+            ],
+        });
+
+        const notes = screen.getAllByRole('note');
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.textContent).toContain(
+            'Key kept in software (no TPM).',
+        );
+        expect(notes[0]?.closest('li')?.textContent).toContain('Back PC');
+    });
+
     it('shows a web counter as one, with its link and no sign-up code', async () => {
         renderPage();
 

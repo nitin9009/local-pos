@@ -188,3 +188,17 @@ A counter's device numbers its bills offline (ADR 0037), so two PCs on one count
 - §7's signed batches are built: the signature covers `local-pos/sync-batch/v1`, a newline, then the whole body (tenant, device, every sequence number and every entry's content), so a batch can't be replayed under another device or altered.
 - §7, revoked while offline: a revoked device pushes to `POST /api/v1/sync/push` without a token, proven only by its batch signature against its stored key. Only a device approved once and revoked within the last 90 days is heard; anything else gets the same refusal. Everything new it sends goes to the quarantine for an Admin to accept or reject (ADR 0039 §4–5). Entries the server acknowledged before the revoke stay as they were.
 - A device that resends a sequence number with other content (a forged batch, or a PC restored from a backup) is marked as needing attention on the Devices page. Recovery is revoke and hand over.
+
+## Amendment (2026-12-28): the counter app's device, as built (A2-1)
+
+The counter app (ADR 0047) now signs up, waits for approval, takes tokens and pulls. What it does, where §3–§7 left it open:
+
+- **The key.** ECDSA P-256, made at sign-up and never exported: in the TPM through the Microsoft Platform Crypto Provider where it can be made and used there, else in the Software Key Storage Provider with export turned off (`store/win.rs`). The app reports which as `key_protection`. Each sign-up gets a new key, named with the device's ID, so an earlier key is never replaced.
+- **Software keys are weaker, and the approval card says so.** "Non-exportable" in the software store is a flag, not a wall: someone who can run code as that Windows user, or an administrator, can copy the key and act as the device until it is revoked. The Devices page's pending card warns "Key kept in software (no TPM)" and asks the approver to approve only a PC they trust. A later setting could let a business refuse non-TPM counters at approval; not built now.
+- **Approval** is awaited by asking for a token every 15 seconds; the challenge limit (10 a minute per device) allows it.
+- **Tokens** stay in memory and are replaced after 50 minutes. A 401 drops the token, and the next challenge says why.
+- **The lease** comes from `offline_until` in each token and each `GET /device`. It fails closed when the PC's clock is more than 5 minutes behind the latest time the device has seen: its own clock or the server's (the lease's time less 7 days).
+- **Pulls** run every 5 minutes, and at once after approval, page after page until the server has no more. Failures back off from 30 seconds to 5 minutes.
+- **Revoked or rejected** (403 at the next challenge): everything pulled is wiped in one transaction, before anything else: the synced tables, cashiers, settings, the name search and the pull's cursor. The database, its escrow blobs and the device's key and record stay, so a revoked device can still send its last batches (§7, from A6). A new sign-up moves the old record to a retired list, keeping its key's name.
+- **An inactive business** (403 `tenant_inactive`) keeps its data: it may come back.
+- **The HTTP client** is `reqwest` 0.13.5 with the features `tauri-plugin-updater` already builds (native-tls through Windows' schannel, the system proxy, JSON; no rustls), so `Cargo.lock` gains no crate (Nitin, 27 Dec 2026). HTTPS only, Windows' certificate checks, 10 seconds to connect, 30 between reads, a minute a request.
