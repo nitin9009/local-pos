@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Documentation (A3-2 merged, A2 planned)
+
+- **The Phase 2 plan marks A3-2's code merged (#171)** and keeps its exit item open: lookup under 50 ms with 20,000 variants on the reference PC. A2 is planned in two PRs, with the offline PIN check an HMAC under a key in the device keystore (ADR 0023 §6).
+- **The timing runbook** names where this Cargo puts the test program (`target\release\build\…\out`), sets the app's data folder aside before seeding, lists the searches to type, and clears the test data and its TPM key afterwards. The first screen try on the dev PC is recorded, marked indicative.
+
 ### Added (the counter's local data, A3-2)
 
 - **The counter app keeps what it pulls in its encrypted database** (ADR 0038, ADR 0047 §8, as built, A3-2): a local table for each synced table, with the server's columns and no foreign keys, plus the cashiers and the settings. A2 fetches the pages; this applies them.
