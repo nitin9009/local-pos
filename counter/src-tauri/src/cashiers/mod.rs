@@ -9,8 +9,10 @@
 //!   doesn't need a PIN change, with that sign-in's counter permissions and
 //!   limits. It is used only for a cashier who signed in online here within
 //!   7 days, while the lease is valid (ADR 0023 §6).
-//! - **Offline lockouts** (`lockout`) follow the server's rules on the
-//!   monotonic clock, and are kept in the encrypted database.
+//! - **Offline lockouts** (`lockout`): 5 wrong PINs in a row lock a
+//!   cashier offline until an online sign-in, kept in the encrypted
+//!   database; 10 failures in 15 minutes pause the device, on the
+//!   monotonic clock.
 //! - **PIN changes come only from the server:** a session that must change
 //!   its PIN needs the server, and so does any change.
 //! - **Wipes:** every check on a revoke or rejection (`device`) and when
@@ -405,9 +407,6 @@ impl Cashiers {
             .device
             .local()
             .with_store(|store| pins::clear_lockout(store.connection(), &id));
-        if let Some(gate) = lock(&self.gate).as_mut() {
-            gate.succeeded_online(&id);
-        }
         if !described.session.must_change {
             self.keep_check(identity, token, &id, pin, &described).await;
         }
@@ -573,7 +572,7 @@ impl Cashiers {
             let mut gate = lock(&self.gate);
             if gate.is_none() {
                 let (failures, paused) = pins::window(conn)?;
-                *gate = Some(Gate::restore(now, failures, paused, &pins::locked(conn)?));
+                *gate = Some(Gate::restore(now, failures, paused));
             }
             let gate = gate.as_mut().expect("restored above");
             if let Some(secs) = gate.paused(now) {
@@ -583,14 +582,8 @@ impl Cashiers {
             let Some(row) = pins::check_for(conn, id)? else {
                 return Ok(Err(Refusal::plain("needs_online")));
             };
-            let mut lockout = pins::lockout_for(conn, id)?;
-            let before = lockout;
-            let locked = gate.locked(id, &mut lockout, now);
-            if lockout != before {
-                pins::save_lockout(conn, id, &lockout)?;
-            }
-            if let Some(secs) = locked {
-                return Ok(Err(Refusal::wait("locked", secs)));
+            if pins::lockout_for(conn, id)?.locked {
+                return Ok(Err(Refusal::plain("locked_offline")));
             }
             let key: Option<PinKey> =
                 pull::meta(conn, pins::KEY)?.and_then(|text| serde_json::from_str(&text).ok());
@@ -658,7 +651,7 @@ impl Cashiers {
                 )?;
                 return Ok(Ok(()));
             }
-            let failed = gate.failed(id, &mut lockout, now);
+            let failed = gate.failed(&mut lockout, now);
             pins::save_lockout(conn, id, &lockout)?;
             pins::save_window(conn, gate.failures(now), gate.is_paused())?;
             pins::record_event(
@@ -669,28 +662,30 @@ impl Cashiers {
                 &device_time,
                 &json!({}),
             )?;
-            if let Some((secs, level)) = failed.locked {
+            if failed.locked {
                 pins::record_event(
                     conn,
                     &self.event_id(),
                     "pin_locked_offline",
                     id,
                     &device_time,
-                    &json!({ "level": level, "seconds": secs }),
+                    &json!({ "until": "online" }),
                 )?;
             }
             self.note(
                 Level::Info,
                 "Offline PIN sign-in failed",
                 &[
-                    ("locked", Value::Bool(failed.locked.is_some())),
+                    ("locked", Value::Bool(failed.locked)),
                     ("paused", Value::Bool(failed.paused)),
                 ],
             );
-            Ok(Err(match failed.locked {
-                Some((secs, _)) => Refusal::wait("locked", secs as u64),
-                None if failed.paused => Refusal::wait("paused", lockout::PAUSE.as_secs()),
-                None => Refusal::at("failed", "pin"),
+            Ok(Err(if failed.locked {
+                Refusal::plain("locked_offline")
+            } else if failed.paused {
+                Refusal::wait("paused", lockout::PAUSE.as_secs())
+            } else {
+                Refusal::at("failed", "pin")
             }))
         });
         match outcome {

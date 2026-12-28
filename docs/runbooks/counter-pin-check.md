@@ -2,10 +2,11 @@
 
 When the server can't be reached, a cashier who signed in online on this counter within 7 days can still sign in with their PIN. The counter checks the PIN against a verifier it made at that online sign-in, with a key in the PC's key store that can't be exported (ADR 0023 amendment of 28 Dec 2026, "the offline check as built").
 
-This runbook covers two things:
+This runbook covers three things:
 
 1. Which keyed function a PC's key store gave the PIN key, and how to check it.
 2. How long Argon2id takes on a PC whose device key is only in software, and how to time it on the reference PC.
+3. What to do when a cashier is locked offline.
 
 Nothing here talks to the server or touches shop data.
 
@@ -55,3 +56,17 @@ It runs Argon2id 7 times and prints the fastest, median and slowest.
 If the reference PC's median is well away from 250 ms, change the number of passes (`t`) in `counter/src-tauri/src/cashiers/check.rs`, in its own pull request, with the new figures here. Change the memory (`m`) only if the passes alone can't reach it: 64 MiB is what makes a graphics card's many cores little help to an attacker.
 
 On a software-key PC, an online sign-in takes this long once more after the server's answer, to make the new verifier, and an offline sign-in takes it once, to check the PIN.
+
+## 3. A cashier locked offline
+
+Five wrong PINs in a row while the counter is offline lock that cashier offline. The counter then refuses every offline sign-in for them, without checking the PIN, and shows:
+
+> Locked: too many wrong PINs. Connect the counter to the internet, or ask another cashier to sign in.
+
+No time ends this lock, and restarting the app or the PC doesn't either (ADR 0023 amendment "the offline check as built"). Pulling the network cable forces the offline check, so this lock is the only brake on guessing a PIN offline. To clear it:
+
+1. Connect the counter to the internet, so the server can be reached.
+2. The cashier signs in. The server's own lockout decides: if it has the cashier locked, they wait as it says, or an Admin unlocks the PIN on the People page.
+3. An online sign-in clears the offline lock.
+
+Meanwhile another cashier can sign in, offline too. Ten failed offline sign-ins on the counter within 15 minutes, for any cashiers, pause PIN entry on that counter for 15 minutes. A restart doesn't end the pause.

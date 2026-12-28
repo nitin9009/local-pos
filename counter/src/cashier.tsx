@@ -106,6 +106,12 @@ export function pinRefusalText(refusal: Refusal): {
                 ),
                 minutes,
             };
+        case 'locked_offline':
+            return {
+                text: tk(
+                    'Locked: too many wrong PINs. Connect the counter to the internet, or ask another cashier to sign in.',
+                ),
+            };
         case 'paused':
             return {
                 text: tk(

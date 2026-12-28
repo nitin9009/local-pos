@@ -7,6 +7,11 @@
 //!   exportable: HMAC-SHA256 where the store can make an HMAC key, else an
 //!   RSA-2048 signature with PKCS#1 v1.5 padding (deterministic; never PSS).
 //!   The verifier is the HMAC, or the SHA-256 of the signature: 32 bytes.
+//!   Never the signature itself: anyone can read the RSA public key from
+//!   the store, and checking a stored signature against it needs no
+//!   private key, so a copied database would let PINs be tested offline
+//!   without this PC's key store. A hash of the signature can only be
+//!   matched by making the signature again, with the key.
 //! - **TPM PCs:** its input is SHA-256 of a fixed label, the membership ID
 //!   and the PIN. The key never leaves the chip, which is slow anyway.
 //! - **Software-key PCs:** its input is Argon2id of the membership ID and
@@ -115,18 +120,13 @@ fn argon2id(password: &[u8], salt: &[u8], cost: Argon) -> Result<[u8; 32], Strin
     Ok(out)
 }
 
-/// The verifier for `pin` of `membership_id` under `key`: 32 bytes.
-pub fn verifier(
+/// What the keyed function is applied to: 32 bytes.
+fn keyed_input(
     keys: &dyn DeviceKeys,
-    key: &PinKey,
     membership_id: &str,
     pin: &str,
     salted: Salted<'_>,
 ) -> Result<[u8; 32], String> {
-    let home = key
-        .home()
-        .ok_or("the PIN key's record names no key store")?;
-    let alg = key.alg().ok_or("the PIN key's record names no function")?;
     let mut secret = Vec::with_capacity(membership_id.len() + 1 + pin.len());
     secret.extend_from_slice(membership_id.as_bytes());
     secret.push(b':');
@@ -143,10 +143,49 @@ pub fn verifier(
         Salted::Argon(salt, cost) => argon2id(&secret, salt, cost),
     };
     crate::store::wipe(&mut secret);
-    let mut input = input?;
+    input
+}
+
+/// The keyed function's own output: the HMAC, or the RSA signature.
+fn keyed(
+    keys: &dyn DeviceKeys,
+    key: &PinKey,
+    membership_id: &str,
+    pin: &str,
+    salted: Salted<'_>,
+) -> Result<(PinKeyAlg, Vec<u8>), String> {
+    let home = key
+        .home()
+        .ok_or("the PIN key's record names no key store")?;
+    let alg = key.alg().ok_or("the PIN key's record names no function")?;
+    let mut input = keyed_input(keys, membership_id, pin, salted)?;
     let out = keys.pin_apply(&key.name, home, alg, &input);
     crate::store::wipe(&mut input);
-    let mut out = out?;
+    Ok((alg, out?))
+}
+
+/// The raw signature or HMAC, for tests that check it never becomes the
+/// stored verifier.
+#[cfg(test)]
+pub fn keyed_output(
+    keys: &dyn DeviceKeys,
+    key: &PinKey,
+    membership_id: &str,
+    pin: &str,
+    salted: Salted<'_>,
+) -> Vec<u8> {
+    keyed(keys, key, membership_id, pin, salted).unwrap().1
+}
+
+/// The verifier for `pin` of `membership_id` under `key`: 32 bytes.
+pub fn verifier(
+    keys: &dyn DeviceKeys,
+    key: &PinKey,
+    membership_id: &str,
+    pin: &str,
+    salted: Salted<'_>,
+) -> Result<[u8; 32], String> {
+    let (alg, mut out) = keyed(keys, key, membership_id, pin, salted)?;
     let verifier = match alg {
         PinKeyAlg::HmacSha256 => {
             <[u8; 32]>::try_from(out.as_slice()).map_err(|_| "the HMAC wasn't 32 bytes".to_string())

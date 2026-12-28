@@ -1,5 +1,6 @@
 //! Cashiers against a stub of our server on 127.0.0.1 (ADR 0023 §3, §4 and
-//! §6): online sign-in, the offline check, lockouts on the monotonic clock,
+//! §6): online sign-in, the offline check, lockouts until online, the
+//! device's pause on the monotonic clock,
 //! the wipes, the PIN change and the session's limits. The key store is a
 //! stand-in, except in `cng`, which makes real PIN keys.
 
@@ -349,6 +350,37 @@ fn the_same_pin_gives_the_same_check_value_twice() {
 }
 
 #[test]
+fn the_stored_verifier_is_a_hash_of_the_signature_never_the_signature() {
+    for tpm in [false, true] {
+        let desk = desk(if tpm { "hashed-tpm" } else { "hashed" }, tpm);
+        desk.sign_in(PIN).unwrap();
+        let row = desk.check().unwrap();
+        let stored = check::decode(&row.verifier).unwrap();
+        let identity = desk.device.identity().unwrap();
+        let key = PinKey {
+            name: keys::pin_key_name(&identity.device_id),
+            home: if tpm { "tpm" } else { "software" }.into(),
+            alg: "rsa-pkcs1".into(),
+        };
+        let salt = row.salt.as_deref().and_then(check::decode);
+        let salted = match &salt {
+            Some(salt) => Salted::Argon(salt, LIGHT),
+            None => Salted::Plain,
+        };
+        let signature = check::keyed_output(&*desk.keys, &key, CHHAYA, PIN, salted);
+        assert_eq!(signature.len(), 256, "an RSA-2048 signature");
+        assert_eq!(stored.len(), 32);
+        assert_ne!(stored, signature);
+        assert!(
+            !signature.windows(32).any(|w| w == stored.as_slice()),
+            "no part of the signature is stored"
+        );
+        assert!(!row.verifier.contains(&check::encode(&signature)));
+        assert_eq!(stored, desk.keys.sha256(&signature).unwrap().to_vec());
+    }
+}
+
+#[test]
 fn nothing_secret_reaches_the_log() {
     let desk = desk("log", false);
     desk.sign_in(PIN).unwrap();
@@ -400,7 +432,7 @@ fn an_online_sign_in_clears_a_lock_made_offline() {
     for _ in 0..5 {
         desk.sign_in(WRONG).unwrap_err();
     }
-    assert_eq!(desk.sign_in(PIN).unwrap_err().refused, "locked");
+    assert_eq!(desk.sign_in(PIN).unwrap_err().refused, "locked_offline");
     desk.set(|w| w.mode = "up");
     assert!(
         desk.sign_in(PIN).unwrap().online,
@@ -435,7 +467,7 @@ fn a_server_failing_with_a_5xx_counts_as_out_of_reach() {
 }
 
 #[test]
-fn five_wrong_offline_lock_for_5_minutes_on_the_monotonic_clock() {
+fn five_wrong_offline_lock_the_cashier_until_an_online_sign_in() {
     let desk = offline_desk("lock");
     for n in 1..=4 {
         assert_eq!(
@@ -446,28 +478,29 @@ fn five_wrong_offline_lock_for_5_minutes_on_the_monotonic_clock() {
     }
     assert_eq!(
         desk.sign_in(WRONG).unwrap_err(),
-        Refusal::wait("locked", 300)
+        Refusal::plain("locked_offline")
+    );
+    assert_eq!(
+        Refusal::plain("locked_offline").minutes,
+        None,
+        "no wait to show"
     );
     // Locked: even the right PIN is refused, and isn't checked.
     let applied = desk.keys.pin_applied.load(Ordering::SeqCst);
-    assert_eq!(desk.sign_in(PIN).unwrap_err().refused, "locked");
+    assert_eq!(
+        desk.sign_in(PIN).unwrap_err(),
+        Refusal::plain("locked_offline")
+    );
     assert_eq!(desk.keys.pin_applied.load(Ordering::SeqCst), applied);
 
-    // Moving the wall clock changes nothing; the monotonic clock does.
+    // No time ends it offline, on either clock.
     *desk.now.lock().unwrap() += 3_600_000;
-    assert_eq!(desk.sign_in(PIN).unwrap_err().refused, "locked");
-}
-
-#[test]
-fn a_lock_runs_its_time_then_the_right_pin_works() {
-    let desk = offline_desk("unlock");
-    for _ in 0..5 {
-        desk.sign_in(WRONG).unwrap_err();
-    }
-    desk.later(Duration::from_secs(299));
-    assert_eq!(desk.sign_in(PIN).unwrap_err(), Refusal::wait("locked", 1));
-    desk.later(Duration::from_secs(1));
-    assert!(!desk.sign_in(PIN).unwrap().online);
+    desk.later(Duration::from_secs(7 * 24 * 3600));
+    assert_eq!(
+        desk.sign_in(PIN).unwrap_err(),
+        Refusal::plain("locked_offline")
+    );
+    assert_eq!(desk.keys.pin_applied.load(Ordering::SeqCst), applied);
     assert_eq!(
         desk.events(),
         vec![
@@ -477,49 +510,55 @@ fn a_lock_runs_its_time_then_the_right_pin_works() {
             "pin_failed_offline",
             "pin_failed_offline",
             "pin_locked_offline",
-            "session_started_offline",
-        ]
-    );
-    // The level stays until an online sign-in: the next lock is 10 minutes.
-    desk.sign_out();
-    for _ in 0..4 {
-        desk.sign_in(WRONG).unwrap_err();
-    }
-    assert_eq!(
-        desk.sign_in(WRONG).unwrap_err(),
-        Refusal::wait("locked", 600)
+        ],
+        "refusals while locked aren't failures"
     );
 }
 
 #[test]
-fn a_restart_begins_a_lock_again_in_full() {
+fn a_restart_keeps_the_lock() {
     let desk = offline_desk("restart");
     for _ in 0..5 {
         desk.sign_in(WRONG).unwrap_err();
     }
-    desk.later(Duration::from_secs(290));
     let again = desk.restarted(Duration::from_secs(5));
     assert_eq!(
         run(again.sign_in(CHHAYA, PIN)).unwrap_err(),
-        Refusal::wait("locked", 300)
+        Refusal::plain("locked_offline")
     );
+}
+
+#[test]
+fn a_right_pin_offline_clears_the_count_not_a_lock() {
+    let desk = offline_desk("count");
+    for _ in 0..4 {
+        desk.sign_in(WRONG).unwrap_err();
+    }
+    assert!(!desk.sign_in(PIN).unwrap().online);
+    desk.sign_out();
+    for _ in 0..4 {
+        assert_eq!(desk.sign_in(WRONG).unwrap_err().refused, "failed");
+    }
+    assert_eq!(desk.sign_in(WRONG).unwrap_err().refused, "locked_offline");
 }
 
 #[test]
 fn ten_failures_in_15_minutes_pause_pin_entry_on_the_device() {
     let desk = offline_desk("pause");
-    for _ in 0..5 {
-        desk.sign_in(WRONG).unwrap_err();
+    // 4, a right PIN, 4, a right PIN, then 2: ten failures, no lock.
+    for _ in 0..2 {
+        for _ in 0..4 {
+            desk.sign_in(WRONG).unwrap_err();
+        }
+        desk.sign_in(PIN).unwrap();
+        desk.sign_out();
     }
-    desk.later(Duration::from_secs(300));
-    for _ in 0..4 {
-        desk.sign_in(WRONG).unwrap_err();
-    }
-    // The tenth locks Chhaya again (10 minutes) and pauses the device.
+    desk.sign_in(WRONG).unwrap_err();
     assert_eq!(
         desk.sign_in(WRONG).unwrap_err(),
-        Refusal::wait("locked", 600)
+        Refusal::wait("paused", 900)
     );
+    assert_eq!(desk.sign_in(PIN).unwrap_err(), Refusal::wait("paused", 900));
     assert_eq!(
         run(desk.cashiers.sign_in(RAJU, PIN)).unwrap_err(),
         Refusal::wait("paused", 900)
@@ -530,6 +569,9 @@ fn ten_failures_in_15_minutes_pause_pin_entry_on_the_device() {
         run(again.sign_in(CHHAYA, PIN)).unwrap_err(),
         Refusal::wait("paused", 900)
     );
+    // It ends after 15 minutes on the monotonic clock.
+    desk.later(lockout::PAUSE);
+    assert!(!desk.sign_in(PIN).unwrap().online);
 }
 
 #[test]
@@ -768,7 +810,26 @@ mod cng {
             check::verifier(&keys, &key, CHHAYA, pin, salted).unwrap()
         };
         let (a, b, c) = (check(PIN), check(PIN), check(WRONG));
+        let raw = check::keyed_output(
+            &keys,
+            &key,
+            CHHAYA,
+            PIN,
+            if home == KeyHome::Software {
+                Salted::Argon(&salt, LIGHT)
+            } else {
+                Salted::Plain
+            },
+        );
         keys.pin_delete(&name, home).unwrap();
+        if alg == PinKeyAlg::RsaPkcs1 {
+            assert_eq!(raw.len(), 256, "an RSA-2048 signature");
+            assert!(
+                !raw.windows(32).any(|w| w == a.as_slice()),
+                "the verifier is no part of the signature"
+            );
+            assert_eq!(a, keys.sha256(&raw).unwrap(), "the verifier is its SHA-256");
+        }
         assert_eq!(a, b, "the same PIN gives the same check value twice");
         assert_ne!(a, c);
         (alg, why)

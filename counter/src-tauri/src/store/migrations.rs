@@ -142,8 +142,9 @@ pub const MIGRATIONS: &[&str] = &[
     // 3 (A2-2): the offline PIN checks (ADR 0023 §6). One check per cashier
     // who signed in online here: the keyed verifier (never a PIN), the
     // Argon2id salt and cost on a software-key PC, and the counter
-    // permissions and limits of that sign-in. Lockouts per cashier, kept
-    // apart so a wiped check never unlocks anyone. PIN events wait here
+    // permissions and limits of that sign-in. Lockouts per cashier (wrong
+    // PINs in a row, and locked until an online sign-in), kept apart so a
+    // wiped check never unlocks anyone. PIN events wait here
     // for the push (A6), numbered in the order they happened.
     "CREATE TABLE pin_checks (
          membership_id TEXT PRIMARY KEY NOT NULL,
@@ -158,8 +159,7 @@ pub const MIGRATIONS: &[&str] = &[
      CREATE TABLE pin_lockouts (
          membership_id TEXT PRIMARY KEY NOT NULL,
          wrong_in_row INTEGER NOT NULL,
-         lock_level INTEGER NOT NULL,
-         lock_secs INTEGER NOT NULL
+         locked INTEGER NOT NULL CHECK (locked IN (0, 1))
      ) WITHOUT ROWID;
      CREATE TABLE pin_events (
          seq INTEGER PRIMARY KEY AUTOINCREMENT,

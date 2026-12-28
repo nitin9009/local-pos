@@ -172,6 +172,17 @@ describe('the cashiers at the counter', () => {
         expect(screen.getByRole('status').textContent).toBe(
             'Too many wrong PINs. Try again in 5 minutes, or ask an Admin to unlock it.',
         );
+
+        answer = {
+            refused: 'locked_offline',
+            minutes: null,
+            field: null,
+            message: null,
+        };
+        await typePin('246810');
+        expect(screen.getByRole('status').textContent).toBe(
+            'Locked: too many wrong PINs. Connect the counter to the internet, or ask another cashier to sign in.',
+        );
     });
 
     it('says why an offline sign-in needs the server, in Hindi too', async () => {
@@ -304,6 +315,7 @@ describe('the cashiers at the counter', () => {
             'pin_required',
             'failed',
             'locked',
+            'locked_offline',
             'paused',
             'temporary_expired',
             'needs_online',

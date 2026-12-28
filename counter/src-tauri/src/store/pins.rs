@@ -3,9 +3,10 @@
 //!
 //! - **Checks** (`pin_checks`): one per cashier who signed in online on
 //!   this device, replaced at each such sign-in. Never a PIN.
-//! - **Lockouts** (`pin_lockouts`): wrong PINs in a row, the lock level and
-//!   the lock's length. Kept apart from the checks, so wiping a check never
-//!   unlocks anyone; only an online sign-in clears them.
+//! - **Lockouts** (`pin_lockouts`): wrong PINs in a row, and whether the
+//!   cashier is locked offline (until an online sign-in). Kept apart from
+//!   the checks, so wiping a check never unlocks anyone; only an online
+//!   sign-in clears them.
 //! - **Events** (`pin_events`): failures, locks and offline sessions, in
 //!   the order they happened, waiting for the push (A6). Never a PIN.
 //! - **The device's window**: how many offline failures are still inside
@@ -149,36 +150,27 @@ pub fn sweep(conn: &Connection, now_ms: i64, lease_over: bool) -> rusqlite::Resu
     Ok(Swept { aged, lease: 0 })
 }
 
-/// A cashier's lockout as stored; zeros when there is none.
+/// A cashier's lockout as stored; zero and unlocked when there is none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct LockoutRow {
     pub wrong_in_row: i64,
-    pub lock_level: i64,
-    /// The lock's length in seconds; 0 when not locked.
-    pub lock_secs: i64,
+    /// Locked offline until an online sign-in.
+    pub locked: bool,
 }
 
 pub fn lockout_for(conn: &Connection, membership_id: &str) -> rusqlite::Result<LockoutRow> {
     conn.query_row(
-        "SELECT wrong_in_row, lock_level, lock_secs FROM pin_lockouts WHERE membership_id = ?1",
+        "SELECT wrong_in_row, locked FROM pin_lockouts WHERE membership_id = ?1",
         [membership_id],
         |row| {
             Ok(LockoutRow {
                 wrong_in_row: row.get(0)?,
-                lock_level: row.get(1)?,
-                lock_secs: row.get(2)?,
+                locked: row.get::<_, i64>(1)? != 0,
             })
         },
     )
     .optional()
     .map(Option::unwrap_or_default)
-}
-
-/// Lockouts with a lock in progress, for restoring them after a restart.
-pub fn locked(conn: &Connection) -> rusqlite::Result<Vec<String>> {
-    conn.prepare("SELECT membership_id FROM pin_lockouts WHERE lock_secs > 0")?
-        .query_map([], |row| row.get(0))?
-        .collect()
 }
 
 pub fn save_lockout(
@@ -190,16 +182,14 @@ pub fn save_lockout(
         return clear_lockout(conn, membership_id);
     }
     conn.execute(
-        "INSERT INTO pin_lockouts (membership_id, wrong_in_row, lock_level, lock_secs)
-         VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO pin_lockouts (membership_id, wrong_in_row, locked)
+         VALUES (?1, ?2, ?3)
          ON CONFLICT (membership_id) DO UPDATE SET
-             wrong_in_row = excluded.wrong_in_row, lock_level = excluded.lock_level,
-             lock_secs = excluded.lock_secs",
+             wrong_in_row = excluded.wrong_in_row, locked = excluded.locked",
         params![
             membership_id,
             lockout.wrong_in_row,
-            lockout.lock_level,
-            lockout.lock_secs
+            i64::from(lockout.locked)
         ],
     )
     .map(|_| ())
@@ -404,15 +394,13 @@ mod tests {
     fn lockouts_outlive_their_checks_and_clear_only_when_told() {
         let conn = conn();
         let row = LockoutRow {
-            wrong_in_row: 0,
-            lock_level: 2,
-            lock_secs: 600,
+            wrong_in_row: 5,
+            locked: true,
         };
         save_check(&conn, &check(A, 1, 0)).unwrap();
         save_lockout(&conn, A, &row).unwrap();
         forget_all(&conn).unwrap();
         assert_eq!(lockout_for(&conn, A).unwrap(), row);
-        assert_eq!(locked(&conn).unwrap(), vec![A.to_string()]);
         clear_lockout(&conn, A).unwrap();
         assert_eq!(lockout_for(&conn, A).unwrap(), LockoutRow::default());
     }

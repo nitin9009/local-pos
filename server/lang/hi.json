@@ -1584,6 +1584,7 @@
     "Lock up to": "इस दिन तक लॉक करें",
     "Locked": "लॉक",
     "Locked until :time": ":time तक लॉक",
+    "Locked: too many wrong PINs. Connect the counter to the internet, or ask another cashier to sign in.": "बहुत बार गलत पिन डालने से लॉक हो गया है। काउंटर को इंटरनेट से जोड़ें, या किसी दूसरे कैशियर से साइन इन करवाएँ।",
     "Locking the books": "हिसाब लॉक करना",
     "Log in": "लॉग इन करें",
     "Log in to your account": "अपने खाते में लॉग इन करें",
