@@ -469,6 +469,151 @@ pub fn ecdsa_verify(
 }
 
 // ---------------------------------------------------------------------------
+// The offline PIN check's key (A2-2, ADR 0023 §6 and its amendment of
+// 28 Dec 2026): a keyed function in the same key store as the device key.
+// HMAC-SHA256 where the store can make an HMAC key; else an RSA-2048
+// signature with PKCS#1 v1.5 padding, which is deterministic (the same input
+// always signs the same), never PSS. Not exportable either way.
+
+fn pin_key_create_as(home: KeyHome, name: &str, hmac: bool) -> Result<(), String> {
+    use windows::Win32::Security::Cryptography::NCRYPT_HMAC_SHA256_ALGORITHM;
+    let provider = provider_for(home)?;
+    let wide = HSTRING::from(name);
+    let mut handle = NCRYPT_KEY_HANDLE::default();
+    let algorithm = if hmac {
+        NCRYPT_HMAC_SHA256_ALGORITHM
+    } else {
+        BCRYPT_RSA_ALGORITHM
+    };
+    // SAFETY: `handle` receives the new key; the strings live for the call.
+    unsafe {
+        NCryptCreatePersistedKey(
+            provider.0,
+            &mut handle,
+            algorithm,
+            PCWSTR(wide.as_ptr()),
+            CERT_KEY_SPEC(0),
+            NCRYPT_FLAGS(0),
+        )
+    }
+    .map_err(|e| describe(&e))?;
+    let key = TpmKey(handle);
+    if !hmac {
+        // SAFETY: a valid, not yet finalised key handle and a 4-byte value.
+        unsafe {
+            NCryptSetProperty(
+                NCRYPT_HANDLE(key.0 .0),
+                NCRYPT_LENGTH_PROPERTY,
+                &2048u32.to_le_bytes(),
+                NCRYPT_FLAGS(0),
+            )
+        }
+        .map_err(|e| describe(&e))?;
+    }
+    if home == KeyHome::Software {
+        // SAFETY: as above; no export flag of any kind.
+        unsafe {
+            NCryptSetProperty(
+                NCRYPT_HANDLE(key.0 .0),
+                NCRYPT_EXPORT_POLICY_PROPERTY,
+                &0u32.to_le_bytes(),
+                NCRYPT_FLAGS(0),
+            )
+        }
+        .map_err(|e| describe(&e))?;
+    }
+    // SAFETY: a valid key handle; silent, so no UI is shown.
+    unsafe { NCryptFinalizeKey(key.0, NCRYPT_SILENT_FLAG) }.map_err(|e| describe(&e))?;
+    Ok(())
+}
+
+/// Makes the PIN key `name` in `home`: HMAC-SHA256 if that store can make
+/// one and it answers the same twice (`true`), else RSA PKCS#1 v1.5
+/// (`false`, with why HMAC wasn't used, in Windows' own words, for the log).
+pub fn pin_key_create(home: KeyHome, name: &str) -> Result<(bool, Option<String>), String> {
+    let probe = [0x5au8; 32];
+    let hmac = pin_key_create_as(home, name, true).and_then(|()| {
+        let first = pin_key_apply(name, home, true, &probe)?;
+        let second = pin_key_apply(name, home, true, &probe)?;
+        (first == second && first.len() == 32)
+            .then_some(())
+            .ok_or_else(|| "the HMAC key didn't answer the same twice".to_string())
+    });
+    match hmac {
+        Ok(()) => Ok((true, None)),
+        Err(hmac_error) => {
+            let _ = key_delete(name, home);
+            pin_key_create_as(home, name, false)
+                .map_err(|e| format!("HMAC: {hmac_error}; RSA: {e}"))?;
+            Ok((false, Some(hmac_error)))
+        }
+    }
+}
+
+/// The keyed function over a 32-byte input: the HMAC (`hmac`, 32 bytes),
+/// or the RSA PKCS#1 v1.5 signature of it as a SHA-256 digest (256 bytes).
+pub fn pin_key_apply(
+    name: &str,
+    home: KeyHome,
+    hmac: bool,
+    input: &[u8; 32],
+) -> Result<Vec<u8>, String> {
+    use windows::Win32::Security::Cryptography::{
+        BCRYPT_PKCS1_PADDING_INFO, NCRYPT_PAD_PKCS1_FLAG,
+    };
+    let (_provider, key) = ecdsa_open(name, home)?;
+    let mut out = vec![0u8; 512];
+    let mut size = 0u32;
+    match hmac {
+        true => {
+            // SAFETY: a valid key handle; `out` is large enough for an HMAC.
+            unsafe {
+                NCryptSignHash(
+                    key.0,
+                    None,
+                    input,
+                    Some(&mut out),
+                    &mut size,
+                    NCRYPT_SILENT_FLAG,
+                )
+            }
+            .map_err(|e| describe(&e))?;
+        }
+        false => {
+            let padding = BCRYPT_PKCS1_PADDING_INFO {
+                pszAlgId: BCRYPT_SHA256_ALGORITHM,
+            };
+            // SAFETY: a valid key handle; `padding` lives for the call and
+            // matches the PKCS#1 flag; `out` holds a 2048-bit signature.
+            unsafe {
+                NCryptSignHash(
+                    key.0,
+                    Some(&padding as *const _ as *const std::ffi::c_void),
+                    input,
+                    Some(&mut out),
+                    &mut size,
+                    NCRYPT_PAD_PKCS1_FLAG | NCRYPT_SILENT_FLAG,
+                )
+            }
+            .map_err(|e| describe(&e))?;
+        }
+    }
+    out.truncate(size as usize);
+    Ok(out)
+}
+
+/// Deletes the key `name` in `home`, whatever it is, if it is there.
+pub fn key_delete(name: &str, home: KeyHome) -> Result<(), String> {
+    use windows::Win32::Security::Cryptography::NCryptDeleteKey;
+    let (_provider, key) = ecdsa_open(name, home)?;
+    // SAFETY: as in `ecdsa_delete`: no flags, and the handle is freed by
+    // the call on success.
+    unsafe { NCryptDeleteKey(key.0, 0) }.map_err(|e| describe(&e))?;
+    std::mem::forget(key);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
 // DPAPI, for the current Windows user, only when the key is first made
 // without a TPM.
 

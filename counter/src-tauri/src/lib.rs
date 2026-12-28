@@ -4,10 +4,12 @@
 //! A1a is the shell: one app per Windows user, the data folder, the redacted
 //! log and two commands. A1b-2 adds the print service (`print`), A1c signed
 //! updates (`update`), A3-1 the encrypted local database and its key
-//! (`store`), A2-1 the device: sign-up, tokens and live pulls (`device`).
+//! (`store`), A2-1 the device: sign-up, tokens and live pulls (`device`),
+//! A2-2 the cashiers' PIN sign-in, online and offline (`cashiers`).
 //! Sync (A6) adds its own module and commands, each named in
 //! `build.rs` and allowed in `capabilities/default.json`.
 
+pub mod cashiers;
 pub mod device;
 pub mod log;
 pub mod print;
@@ -119,6 +121,13 @@ pub fn run() {
                     write,
                 ));
                 device::start(std::sync::Arc::clone(&device));
+                // The cashiers (A2-2): lockouts run on the monotonic clock,
+                // from the app's start.
+                let started = std::time::Instant::now();
+                app.manage(std::sync::Arc::new(cashiers::Cashiers::new(
+                    std::sync::Arc::clone(&device),
+                    Box::new(move || started.elapsed()),
+                )));
                 app.manage(device);
             }
 
@@ -145,7 +154,12 @@ pub fn run() {
             store::database_status,
             store::search_items,
             device::device_status,
-            device::device_sign_up
+            device::device_sign_up,
+            cashiers::cashier_desk,
+            cashiers::cashier_sign_in,
+            cashiers::cashier_touch,
+            cashiers::cashier_change_pin,
+            cashiers::cashier_sign_out
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

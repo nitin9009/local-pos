@@ -1,6 +1,7 @@
 //! The device against a stub of our server on 127.0.0.1: sign-up,
 //! approval, tokens, live pulls, the escrow upload and the wipe on revoke.
 //! The key store is a stand-in here; `win`'s own tests sign with CNG.
+//! The stub, the stand-in keys and the rig serve `cashiers`' tests too.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -12,29 +13,34 @@ use serde_json::json;
 use super::*;
 use crate::store::encoding::base64;
 use crate::store::{win, Opened, Protector, Store};
+use keys::PinKeyAlg;
 
-const TENANT: &str = "01a2b1bb-0000-7000-8000-000000000001";
+pub(crate) const TENANT: &str = "01a2b1bb-0000-7000-8000-000000000001";
 const PAGES: &str = include_str!("../../../../server/tests/Fixtures/sync/pull-answers.json");
 
 /// A request the stub received.
 #[derive(Debug, Clone)]
-struct Seen {
-    method: String,
-    path: String,
-    query: String,
-    auth: Option<String>,
-    body: Value,
+pub(crate) struct Seen {
+    pub method: String,
+    pub path: String,
+    pub query: String,
+    pub auth: Option<String>,
+    /// `X-Counter-Session`.
+    pub session: Option<String>,
+    pub body: Value,
 }
 
-type Answer = Box<dyn Fn(&Seen) -> (u16, Value) + Send + Sync>;
+/// A reply; a `__retry_after` member of an object answer is sent as the
+/// `Retry-After` header instead, and code 0 closes the connection unanswered.
+pub(crate) type Answer = Box<dyn Fn(&Seen) -> (u16, Value) + Send + Sync>;
 
-struct Stub {
-    base: String,
+pub(crate) struct Stub {
+    pub base: String,
     seen: Arc<Mutex<Vec<Seen>>>,
 }
 
 impl Stub {
-    fn start(answer: Answer) -> Self {
+    pub(crate) fn start(answer: Answer) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}/", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
@@ -51,7 +57,7 @@ impl Stub {
                 let method = parts.next().unwrap_or_default().to_string();
                 let target = parts.next().unwrap_or_default().to_string();
                 let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-                let (mut length, mut auth) = (0usize, None);
+                let (mut length, mut auth, mut session) = (0usize, None, None);
                 loop {
                     let mut header = String::new();
                     reader.read_line(&mut header).unwrap();
@@ -63,6 +69,7 @@ impl Stub {
                     match name.to_ascii_lowercase().as_str() {
                         "content-length" => length = value.trim().parse().unwrap(),
                         "authorization" => auth = Some(value.trim().to_string()),
+                        "x-counter-session" => session = Some(value.trim().to_string()),
                         _ => {}
                     }
                 }
@@ -73,14 +80,24 @@ impl Stub {
                     path: path.to_string(),
                     query: query.to_string(),
                     auth,
+                    session,
                     body: serde_json::from_slice(&body).unwrap_or(Value::Null),
                 };
-                let (code, reply) = answer(&seen);
+                let (code, mut reply) = answer(&seen);
                 record.lock().unwrap().push(seen);
+                if code == 0 {
+                    // No answer at all: the connection just closes.
+                    continue;
+                }
+                let retry = reply
+                    .as_object_mut()
+                    .and_then(|object| object.remove("__retry_after"))
+                    .map(|value| format!("Retry-After: {value}\r\n"))
+                    .unwrap_or_default();
                 let text = reply.to_string();
                 let _ = write!(
                     stream,
-                    "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+                    "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\n{retry}Content-Length: {}\r\nConnection: close\r\n\r\n{text}",
                     text.len()
                 );
             }
@@ -88,11 +105,11 @@ impl Stub {
         Self { base, seen }
     }
 
-    fn seen(&self) -> Vec<Seen> {
+    pub(crate) fn seen(&self) -> Vec<Seen> {
         self.seen.lock().unwrap().clone()
     }
 
-    fn paths(&self) -> Vec<String> {
+    pub(crate) fn paths(&self) -> Vec<String> {
         self.seen().into_iter().map(|s| s.path).collect()
     }
 }
@@ -100,10 +117,17 @@ impl Stub {
 /// A key store stand-in: a fixed public point, and a "signature" that is
 /// the digest twice, so a test can tell what was signed.
 #[derive(Default)]
-struct FakeKeys {
-    made: Mutex<Vec<String>>,
-    deleted: Mutex<Vec<String>>,
+pub(crate) struct FakeKeys {
+    pub made: Mutex<Vec<String>>,
+    pub deleted: Mutex<Vec<String>>,
     counter: AtomicUsize,
+    /// PIN keys made and deleted, and how often one was applied.
+    pub pin_made: Mutex<Vec<String>>,
+    pub pin_deleted: Mutex<Vec<String>>,
+    pub pin_applied: AtomicUsize,
+    pin_live: Mutex<Vec<String>>,
+    /// Where `create` puts device keys: software unless a test says TPM.
+    pub tpm: std::sync::atomic::AtomicBool,
 }
 
 const POINT: [u8; 64] = [7; 64];
@@ -111,7 +135,11 @@ const POINT: [u8; 64] = [7; 64];
 impl DeviceKeys for FakeKeys {
     fn create(&self, name: &str) -> Result<KeyHome, String> {
         self.made.lock().unwrap().push(name.into());
-        Ok(KeyHome::Software)
+        Ok(if self.tpm.load(Ordering::SeqCst) {
+            KeyHome::Tpm
+        } else {
+            KeyHome::Software
+        })
     }
     fn public(&self, _: &str, _: KeyHome) -> Result<[u8; 64], String> {
         Ok(POINT)
@@ -134,11 +162,53 @@ impl DeviceKeys for FakeKeys {
         out.fill(n.wrapping_add(1));
         Ok(())
     }
+    /// Like this PC's stores: HMAC refused, so RSA PKCS#1 v1.5.
+    fn pin_create(&self, name: &str, _: KeyHome) -> Result<(PinKeyAlg, Option<String>), String> {
+        self.pin_made.lock().unwrap().push(name.into());
+        self.pin_live.lock().unwrap().push(name.into());
+        Ok((
+            PinKeyAlg::RsaPkcs1,
+            Some("The requested operation is not supported.".into()),
+        ))
+    }
+    /// A deterministic stand-in for the signature: SHA-256 of the key's
+    /// name and the input, eight times over (256 bytes, like RSA-2048).
+    fn pin_apply(
+        &self,
+        name: &str,
+        _: KeyHome,
+        alg: PinKeyAlg,
+        input: &[u8; 32],
+    ) -> Result<Vec<u8>, String> {
+        assert_eq!(alg, PinKeyAlg::RsaPkcs1);
+        if !self
+            .pin_live
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|live| live == name)
+        {
+            return Err("no such key".into());
+        }
+        self.pin_applied.fetch_add(1, Ordering::SeqCst);
+        let mut data = name.as_bytes().to_vec();
+        data.extend_from_slice(input);
+        Ok(win::sha256(&data)?.repeat(8))
+    }
+    fn pin_delete(&self, name: &str, _: KeyHome) -> Result<(), String> {
+        let mut live = self.pin_live.lock().unwrap();
+        if !live.iter().any(|l| l == name) {
+            return Err("no such key".into());
+        }
+        live.retain(|l| l != name);
+        self.pin_deleted.lock().unwrap().push(name.into());
+        Ok(())
+    }
 }
 
 /// DPAPI stood in for: the database key is kept as is, so no Windows key
 /// is made by these tests.
-struct PlainProtector;
+pub(crate) struct PlainProtector;
 
 impl Protector for PlainProtector {
     fn random(&self, out: &mut [u8]) -> Result<(), String> {
@@ -158,7 +228,7 @@ impl Protector for PlainProtector {
     }
 }
 
-fn scratch(name: &str) -> PathBuf {
+pub(crate) fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
         "local-pos-device-test-{name}-{}",
         std::process::id()
@@ -167,17 +237,17 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-type Lines = Arc<Mutex<Vec<String>>>;
+pub(crate) type Lines = Arc<Mutex<Vec<String>>>;
 
-struct Rig {
-    device: Device,
-    keys: Arc<FakeKeys>,
-    lines: Lines,
-    now: Arc<Mutex<i64>>,
+pub(crate) struct Rig {
+    pub device: Device,
+    pub keys: Arc<FakeKeys>,
+    pub lines: Lines,
+    pub now: Arc<Mutex<i64>>,
 }
 
 /// Lets a test keep a handle on the fake keys the device owns.
-struct SharedKeys(Arc<FakeKeys>);
+pub(crate) struct SharedKeys(pub Arc<FakeKeys>);
 
 impl DeviceKeys for SharedKeys {
     fn create(&self, name: &str) -> Result<KeyHome, String> {
@@ -198,12 +268,27 @@ impl DeviceKeys for SharedKeys {
     fn random(&self, out: &mut [u8]) -> Result<(), String> {
         self.0.random(out)
     }
+    fn pin_create(&self, name: &str, home: KeyHome) -> Result<(PinKeyAlg, Option<String>), String> {
+        self.0.pin_create(name, home)
+    }
+    fn pin_apply(
+        &self,
+        name: &str,
+        home: KeyHome,
+        alg: PinKeyAlg,
+        input: &[u8; 32],
+    ) -> Result<Vec<u8>, String> {
+        self.0.pin_apply(name, home, alg, input)
+    }
+    fn pin_delete(&self, name: &str, home: KeyHome) -> Result<(), String> {
+        self.0.pin_delete(name, home)
+    }
 }
 
 /// 3 Jan 2027, 10:15 UTC.
-const START: i64 = 1_798_971_300_000;
+pub(crate) const START: i64 = 1_798_971_300_000;
 
-fn rig(name: &str, base: &str) -> Rig {
+pub(crate) fn rig(name: &str, base: &str) -> Rig {
     let dir = scratch(name);
     let quiet = |_: Level, _: &str, _: Map<String, Value>| {};
     let Opened::Ready(store) = Store::open(
@@ -242,7 +327,7 @@ fn rig(name: &str, base: &str) -> Rig {
     }
 }
 
-fn run<T>(future: impl std::future::Future<Output = T>) -> T {
+pub(crate) fn run<T>(future: impl std::future::Future<Output = T>) -> T {
     tauri::async_runtime::block_on(future)
 }
 
@@ -252,14 +337,14 @@ fn fingerprint_of_point() -> String {
 
 /// The recorded first pull page (cashiers, settings, items), as the whole
 /// pull: `has_more` false.
-fn first_page() -> Value {
+pub(crate) fn first_page() -> Value {
     let fixture: Value = serde_json::from_str(PAGES).unwrap();
     let mut page = fixture["pages"][0]["answer"].clone();
     page["has_more"] = json!(false);
     page
 }
 
-fn device_json(status: &str) -> Value {
+pub(crate) fn device_json(status: &str) -> Value {
     json!({
         "id": "x", "tenant_id": TENANT, "kind": "counter", "name": "Front PC",
         "status": status, "fingerprint": fingerprint_of_point(),
@@ -268,7 +353,7 @@ fn device_json(status: &str) -> Value {
     })
 }
 
-fn enrolled(seen: &Seen) -> (u16, Value) {
+pub(crate) fn enrolled(seen: &Seen) -> (u16, Value) {
     (
         201,
         json!({
@@ -321,7 +406,7 @@ fn server(
     })
 }
 
-fn count(device: &Device, table: &str) -> i64 {
+pub(crate) fn count(device: &Device, table: &str) -> i64 {
     device
         .local
         .with_store(|store| {
@@ -866,7 +951,7 @@ mod cng {
 
 impl Device {
     /// Makes the held token look issued `by` ago.
-    fn age_token(&self, by: Duration) {
+    pub(crate) fn age_token(&self, by: Duration) {
         if let Some(held) = lock(&self.token).as_mut() {
             held.got = Instant::now() - by;
         }

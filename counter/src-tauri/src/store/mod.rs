@@ -29,6 +29,7 @@ pub mod encoding;
 pub mod escrow;
 pub mod keyfile;
 pub mod migrations;
+pub mod pins;
 pub mod pull;
 pub mod search;
 pub mod settings;

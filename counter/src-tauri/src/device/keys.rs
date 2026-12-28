@@ -47,7 +47,42 @@ pub fn key_name(device_id: &str) -> String {
     format!("{KEY_PREFIX}:{device_id}")
 }
 
-/// The calls a device makes with its key, behind a trait so tests can
+/// Which keyed function a PIN key is (A2-2, ADR 0023 §6 and its amendment
+/// of 28 Dec 2026): HMAC-SHA256 where the key store can make one, else an
+/// RSA-2048 signature with PKCS#1 v1.5 padding, which is deterministic.
+/// Never PSS, whose random salt would give a new answer each time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PinKeyAlg {
+    HmacSha256,
+    RsaPkcs1,
+}
+
+impl PinKeyAlg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PinKeyAlg::HmacSha256 => "hmac-sha256",
+            PinKeyAlg::RsaPkcs1 => "rsa-pkcs1",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "hmac-sha256" => Some(PinKeyAlg::HmacSha256),
+            "rsa-pkcs1" => Some(PinKeyAlg::RsaPkcs1),
+            _ => None,
+        }
+    }
+}
+
+/// The PIN key is named like the device key, with its own prefix, so each
+/// sign-up has its own.
+pub const PIN_KEY_PREFIX: &str = "com.adaptiveenterprisesolutions.localpos.counter.pin.v1";
+
+pub fn pin_key_name(device_id: &str) -> String {
+    format!("{PIN_KEY_PREFIX}:{device_id}")
+}
+
+/// The calls a device makes with its keys, behind a trait so tests can
 /// stand in for the key store.
 pub trait DeviceKeys: Send + Sync {
     /// Makes the key `name`; says where it went.
@@ -59,6 +94,18 @@ pub trait DeviceKeys: Send + Sync {
     fn delete(&self, name: &str, home: KeyHome) -> Result<(), String>;
     fn sha256(&self, data: &[u8]) -> Result<[u8; 32], String>;
     fn random(&self, out: &mut [u8]) -> Result<(), String>;
+    /// Makes the PIN key `name` in `home`; says which function it is, and
+    /// why HMAC wasn't, if it isn't.
+    fn pin_create(&self, name: &str, home: KeyHome) -> Result<(PinKeyAlg, Option<String>), String>;
+    /// The PIN key's function over a 32-byte input.
+    fn pin_apply(
+        &self,
+        name: &str,
+        home: KeyHome,
+        alg: PinKeyAlg,
+        input: &[u8; 32],
+    ) -> Result<Vec<u8>, String>;
+    fn pin_delete(&self, name: &str, home: KeyHome) -> Result<(), String>;
 }
 
 /// The real thing: CNG (`store::win`).
@@ -84,6 +131,28 @@ impl DeviceKeys for WinKeys {
     }
     fn random(&self, out: &mut [u8]) -> Result<(), String> {
         crate::store::win::random(out)
+    }
+    fn pin_create(&self, name: &str, home: KeyHome) -> Result<(PinKeyAlg, Option<String>), String> {
+        crate::store::win::pin_key_create(home, name).map(|(hmac, why)| {
+            let alg = if hmac {
+                PinKeyAlg::HmacSha256
+            } else {
+                PinKeyAlg::RsaPkcs1
+            };
+            (alg, why)
+        })
+    }
+    fn pin_apply(
+        &self,
+        name: &str,
+        home: KeyHome,
+        alg: PinKeyAlg,
+        input: &[u8; 32],
+    ) -> Result<Vec<u8>, String> {
+        crate::store::win::pin_key_apply(name, home, alg == PinKeyAlg::HmacSha256, input)
+    }
+    fn pin_delete(&self, name: &str, home: KeyHome) -> Result<(), String> {
+        crate::store::win::key_delete(name, home)
     }
 }
 

@@ -60,6 +60,7 @@
             "means": "Go back to the screen before (a button).",
             "hi": "वापस",
             "files": [
+                "counter/src/cashier.tsx",
                 "packages/ui/src/counter/shift-report.tsx",
                 "server/resources/js/components/two-factor-setup-modal.tsx"
             ]

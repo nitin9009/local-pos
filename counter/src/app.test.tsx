@@ -55,7 +55,9 @@ describe('the counter shell', () => {
                   ? { state: 'ready' }
                   : command === 'device_status'
                     ? notSignedUp
-                    : { version: '0.1.0' },
+                    : command === 'cashier_desk'
+                      ? { available: false, cashiers: [], session: null }
+                      : { version: '0.1.0' },
         );
     });
 

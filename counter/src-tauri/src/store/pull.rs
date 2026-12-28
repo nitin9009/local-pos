@@ -11,7 +11,9 @@
 //!   No synced table is tombstoned yet (ADR 0038 §3), so a page has no
 //!   deletions to apply; that section comes with the first one.
 //! - **A pull's first page** (it carries `cashiers`) replaces the cashiers
-//!   and the settings in full, and keeps what the escrow key is.
+//!   and the settings in full, and keeps what the escrow key is. Offline PIN
+//!   checks the new list no longer allows go in the same transaction
+//!   (`pins::drop_stale`, ADR 0023 §6).
 //! - **A full pull is the whole truth.** A first page with no cursor stored
 //!   begins a full pull under a new generation; when it ends, rows of
 //!   older generations are deleted, since the server no longer has them
@@ -58,6 +60,8 @@ pub struct Applied {
     pub dropped: usize,
     pub pruned: usize,
     pub skipped_tables: Vec<String>,
+    /// Offline PIN checks the cashiers on a first page no longer allow.
+    pub pin_checks_dropped: usize,
     pub skipped_columns: usize,
 }
 
@@ -134,6 +138,7 @@ pub fn apply(conn: &mut Connection, page: &Value, now: &str) -> Result<Applied, 
             set_meta(&tx, FULL_PULL, &generation.to_string())?;
         }
         replace_cashiers(&tx, cashiers)?;
+        applied.pin_checks_dropped = super::pins::drop_stale(&tx)?;
         replace_settings(
             &tx,
             page.get("settings").ok_or_else(|| malformed("settings"))?,
@@ -364,14 +369,17 @@ pub struct Wiped {
     pub rows: usize,
     pub cashiers: usize,
     pub settings: usize,
+    pub pin_checks: usize,
+    pub pin_lockouts: usize,
 }
 
 /// Wipes everything pulled, in one transaction: the synced tables, the
-/// cashiers, the settings, the name search and the pull's own place
-/// (ADR 0023 §6: on a revoke or a rejection, before anything else).
-/// Kept: the database itself and its key, the escrow blobs, the device's
-/// own records and keys, and (from A6) the outbox, so the unsent bills
-/// still reach the server.
+/// cashiers, the settings, the name search and the pull's own place, with
+/// every offline PIN check and lockout and the PIN key's record (ADR 0023
+/// §6: on a revoke or a rejection, before anything else; the caller
+/// deletes the PIN key itself). Kept: the database itself and its key, the
+/// escrow blobs, the device's own records and keys, the PIN events and
+/// (from A6) the outbox, so the unsent bills still reach the server.
 pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut wiped = Wiped::default();
@@ -380,6 +388,9 @@ pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     }
     wiped.cashiers = tx.execute("DELETE FROM cashiers", [])?;
     wiped.settings = tx.execute("DELETE FROM settings", [])?;
+    wiped.pin_checks = super::pins::forget_all(&tx)?;
+    wiped.pin_lockouts = tx.execute("DELETE FROM pin_lockouts", [])?;
+    super::pins::save_window(&tx, 0, false)?;
     for key in [
         CURSOR,
         GENERATION,
