@@ -1,0 +1,285 @@
+{
+    "_about": "The GST state codes (gst_states, a platform table changed only by migration), for the counter app, which has no copy of the table: the place of supply's name, the intra-state levy (SGST or UTGST), and which a buyer may be from (not legacy, not place of supply only). GstStatesFixtureTest holds it to the table; the bill builder's cases name states from it.",
+    "states": [
+        {
+            "code": "01",
+            "name": "Jammu and Kashmir",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "02",
+            "name": "Himachal Pradesh",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "03",
+            "name": "Punjab",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "04",
+            "name": "Chandigarh",
+            "intra_state_levy": "UTGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "05",
+            "name": "Uttarakhand",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "06",
+            "name": "Haryana",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "07",
+            "name": "Delhi",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "08",
+            "name": "Rajasthan",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "09",
+            "name": "Uttar Pradesh",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "10",
+            "name": "Bihar",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "11",
+            "name": "Sikkim",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "12",
+            "name": "Arunachal Pradesh",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "13",
+            "name": "Nagaland",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "14",
+            "name": "Manipur",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "15",
+            "name": "Mizoram",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "16",
+            "name": "Tripura",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "17",
+            "name": "Meghalaya",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "18",
+            "name": "Assam",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "19",
+            "name": "West Bengal",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "20",
+            "name": "Jharkhand",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "21",
+            "name": "Odisha",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "22",
+            "name": "Chhattisgarh",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "23",
+            "name": "Madhya Pradesh",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "24",
+            "name": "Gujarat",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "25",
+            "name": "Daman and Diu",
+            "intra_state_levy": "UTGST",
+            "legacy": true,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "26",
+            "name": "Dadra and Nagar Haveli and Daman and Diu",
+            "intra_state_levy": "UTGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "27",
+            "name": "Maharashtra",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "28",
+            "name": "Andhra Pradesh (before 2014)",
+            "intra_state_levy": "SGST",
+            "legacy": true,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "29",
+            "name": "Karnataka",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "30",
+            "name": "Goa",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "31",
+            "name": "Lakshadweep",
+            "intra_state_levy": "UTGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "32",
+            "name": "Kerala",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "33",
+            "name": "Tamil Nadu",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "34",
+            "name": "Puducherry",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "35",
+            "name": "Andaman and Nicobar Islands",
+            "intra_state_levy": "UTGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "36",
+            "name": "Telangana",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "37",
+            "name": "Andhra Pradesh",
+            "intra_state_levy": "SGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "38",
+            "name": "Ladakh",
+            "intra_state_levy": "UTGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        },
+        {
+            "code": "96",
+            "name": "Foreign Country",
+            "intra_state_levy": null,
+            "legacy": false,
+            "place_of_supply_only": true
+        },
+        {
+            "code": "97",
+            "name": "Other Territory",
+            "intra_state_levy": "UTGST",
+            "legacy": false,
+            "place_of_supply_only": false
+        }
+    ]
+}

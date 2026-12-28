@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter's bill builder, A4-1a)
+
+- **The counter app can work out a bill's preview offline as the server does** (ADR 0035 amendment of 28 Dec 2026). `buildBill` in `packages/ui/src/calc` ports the server's bill builder and the preview's shape, with the same refusals by field: the customer, e-invoicing, the buyer's state, each line's pack, quantity, tax rate and HSN code, prices with and without tax, a registered buyer's exempt items, and discounts against the biller's limit. No screen uses it yet (A4-1b).
+- **28 shared cases** (`bill-builder.json`) run through the server's builder in Pest and the port in Vitest, so neither can change alone. The GST state codes are a shared fixture too (`gst-states.json`), held to the table, for the counter app, which has no copy of it.
+
 ### Added (the shop in the counter's pull, A4-0)
 
 - **Every pull's first page now carries the shop the counter bills as** (ADR 0038 amendment of 28 Dec 2026), so the counter app can work bills out offline in A4. It is the company of the counter's own branch, never another company of the business, with only what the shop prints or bills by:
