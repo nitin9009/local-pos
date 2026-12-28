@@ -1,0 +1,1889 @@
+{
+    "_about": "Bills as App\\Sales\\InvoiceBuilder builds them and App\\Counter\\ReceiptBill::ofDraft shapes them for a preview (ADR 0036, ADR 0035 §16). BillBuilderFixtureTest makes the shop, units, rates, items, price list and customers below and runs every case through the server's builder; the counter's buildBill (packages/ui/src/calc/bill-builder.ts) must give the same bill or the same refusals. An item's key is its default variant's ID, and a pack's key its ID; 'missing' is a variant the counter doesn't have. Paise are integers; quantities and rates are decimal strings. A case's shop is the one below, with 6-digit HSN codes (turnover declared above ₹5 crore for 2025-26) and e-invoicing from the day given. Names of states come from gst-states.json.",
+    "date": "2026-12-10",
+    "shop": {
+        "state_code": "27"
+    },
+    "units": {
+        "pcs": {
+            "uqc": "PCS",
+            "decimals": 0,
+            "shown": "pcs",
+            "per_shown": "pc"
+        },
+        "kg": {
+            "uqc": "KGS",
+            "decimals": 3,
+            "shown": "kg",
+            "per_shown": "kg"
+        },
+        "l": {
+            "uqc": "LTR",
+            "decimals": 3,
+            "shown": "l",
+            "per_shown": "l"
+        },
+        "bag": {
+            "uqc": "BAG",
+            "decimals": 0,
+            "shown": "bag",
+            "per_shown": "bag"
+        },
+        "box": {
+            "uqc": "BOX",
+            "decimals": 0,
+            "shown": "box",
+            "per_shown": "box"
+        }
+    },
+    "rates": {
+        "gst_5": {
+            "kind": "taxable",
+            "versions": [
+                {
+                    "effective_from": "2017-07-01",
+                    "rate": "5",
+                    "cess_rate": "0",
+                    "slab_threshold_paise": null,
+                    "rate_above": null
+                }
+            ]
+        },
+        "gst_18": {
+            "kind": "taxable",
+            "versions": [
+                {
+                    "effective_from": "2017-07-01",
+                    "rate": "18",
+                    "cess_rate": "0",
+                    "slab_threshold_paise": null,
+                    "rate_above": null
+                }
+            ]
+        },
+        "exempt": {
+            "kind": "exempt",
+            "versions": [
+                {
+                    "effective_from": "2017-07-01",
+                    "rate": "0",
+                    "cess_rate": "0",
+                    "slab_threshold_paise": null,
+                    "rate_above": null
+                }
+            ]
+        },
+        "apparel": {
+            "kind": "taxable",
+            "versions": [
+                {
+                    "effective_from": "2025-09-22",
+                    "rate": "5",
+                    "cess_rate": "0",
+                    "slab_threshold_paise": 250000,
+                    "rate_above": "18"
+                },
+                {
+                    "effective_from": "2017-07-01",
+                    "rate": "5",
+                    "cess_rate": "0",
+                    "slab_threshold_paise": 100000,
+                    "rate_above": "12"
+                }
+            ]
+        }
+    },
+    "items": {
+        "soap": {
+            "name": "Neem soap",
+            "unit": "pcs",
+            "rate": "gst_18",
+            "hsn": "3401",
+            "prices_include_tax": true,
+            "sale_paise": 10000,
+            "options": {},
+            "packs": {}
+        },
+        "toilet_soap": {
+            "name": "Toilet soap",
+            "unit": "pcs",
+            "rate": "gst_18",
+            "hsn": "340111",
+            "prices_include_tax": true,
+            "sale_paise": 4500,
+            "options": {},
+            "packs": {}
+        },
+        "toothpaste": {
+            "name": "Herbal toothpaste",
+            "unit": "pcs",
+            "rate": "gst_18",
+            "hsn": null,
+            "prices_include_tax": true,
+            "sale_paise": 9000,
+            "options": {},
+            "packs": {}
+        },
+        "rice": {
+            "name": "Basmati rice",
+            "unit": "kg",
+            "rate": "gst_5",
+            "hsn": "1006",
+            "prices_include_tax": true,
+            "sale_paise": 8000,
+            "options": {},
+            "packs": {
+                "bag": {
+                    "unit": "bag",
+                    "factor": "30",
+                    "purpose": "both",
+                    "price_paise": 230000
+                },
+                "box": {
+                    "unit": "box",
+                    "factor": "50",
+                    "purpose": "purchase",
+                    "price_paise": null
+                }
+            }
+        },
+        "bolt": {
+            "name": "Steel bolt",
+            "unit": "pcs",
+            "rate": "gst_18",
+            "hsn": "7318",
+            "prices_include_tax": false,
+            "sale_paise": 5000,
+            "options": {},
+            "packs": {}
+        },
+        "milk": {
+            "name": "Fresh milk",
+            "unit": "l",
+            "rate": "exempt",
+            "hsn": "0401",
+            "prices_include_tax": true,
+            "sale_paise": 6000,
+            "options": {},
+            "packs": {}
+        },
+        "kurta": {
+            "name": "Cotton kurta",
+            "unit": "pcs",
+            "rate": "apparel",
+            "hsn": "6205",
+            "prices_include_tax": true,
+            "sale_paise": 300000,
+            "options": {
+                "Size": "M"
+            },
+            "packs": {}
+        }
+    },
+    "lists": {
+        "wholesale": {
+            "discount_basis_points": 500,
+            "round_to_rupee": false,
+            "fixed": {
+                "soap": {
+                    "": 9000
+                }
+            }
+        }
+    },
+    "customers": {
+        "asha": {
+            "name": "Asha Traders",
+            "gstin": "27AAACB5678B1ZT",
+            "state_code": "27",
+            "is_customer": true,
+            "list": "wholesale"
+        },
+        "kaveri": {
+            "name": "Kaveri Stores",
+            "gstin": "29AAACC9012C1Z2",
+            "state_code": "29",
+            "is_customer": true,
+            "list": null
+        },
+        "ravi": {
+            "name": "Ravi Kumar",
+            "gstin": null,
+            "state_code": "27",
+            "is_customer": true,
+            "list": null
+        },
+        "mehta": {
+            "name": "Mehta Supplies",
+            "gstin": null,
+            "state_code": "27",
+            "is_customer": false,
+            "list": null
+        }
+    },
+    "cases": [
+        {
+            "name": "a cash bill within the state: soap at ₹100 with 18% and rice by the kilo with 5%, prices including tax",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "2",
+                    "discount": null
+                },
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "1.5",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "soap",
+                        "name": "Neem soap",
+                        "hsn": "3401",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "2",
+                        "tax_kind": "taxable",
+                        "price_paise": 10000,
+                        "gross_paise": 20000,
+                        "discount_paise": 0,
+                        "taxable_paise": 16950,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 3050,
+                        "total_paise": 20000
+                    },
+                    {
+                        "variant_id": "rice",
+                        "name": "Basmati rice",
+                        "hsn": "1006",
+                        "uqc": "KGS",
+                        "unit": "kg",
+                        "per_unit": "kg",
+                        "quantity": "1.5",
+                        "tax_kind": "taxable",
+                        "price_paise": 8000,
+                        "gross_paise": 12000,
+                        "discount_paise": 0,
+                        "taxable_paise": 11428,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 572,
+                        "total_paise": 12000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 16950,
+                        "cgst_paise": 1525,
+                        "sgst_paise": 1525,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    },
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 11428,
+                        "cgst_paise": 286,
+                        "sgst_paise": 286,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 32000,
+                    "discount_paise": 0,
+                    "taxable_paise": 28378,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 1811,
+                    "sgst_paise": 1811,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 32000
+                }
+            }
+        },
+        {
+            "name": "a pack: a 30 kg bag of rice at its own price",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "rice",
+                    "pack": "bag",
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "rice",
+                        "name": "Basmati rice",
+                        "hsn": "1006",
+                        "uqc": "BAG",
+                        "unit": "bag",
+                        "per_unit": "bag",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 230000,
+                        "gross_paise": 230000,
+                        "discount_paise": 0,
+                        "taxable_paise": 219048,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 10952,
+                        "total_paise": 230000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 219048,
+                        "cgst_paise": 5476,
+                        "sgst_paise": 5476,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 230000,
+                    "discount_paise": 0,
+                    "taxable_paise": 219048,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 5476,
+                    "sgst_paise": 5476,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 230000
+                }
+            }
+        },
+        {
+            "name": "a registered customer in the state on a price list: a fixed price for soap, 5% off rice",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": "asha",
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": {
+                    "name": "Asha Traders",
+                    "gstin": "27AAACB5678B1ZT",
+                    "address": null,
+                    "delivery_address": null,
+                    "state": {
+                        "code": "27",
+                        "name": "Maharashtra"
+                    }
+                },
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "soap",
+                        "name": "Neem soap",
+                        "hsn": "3401",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 9000,
+                        "gross_paise": 9000,
+                        "discount_paise": 0,
+                        "taxable_paise": 7628,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 1372,
+                        "total_paise": 9000
+                    },
+                    {
+                        "variant_id": "rice",
+                        "name": "Basmati rice",
+                        "hsn": "1006",
+                        "uqc": "KGS",
+                        "unit": "kg",
+                        "per_unit": "kg",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 7600,
+                        "gross_paise": 7600,
+                        "discount_paise": 0,
+                        "taxable_paise": 7238,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 362,
+                        "total_paise": 7600
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 7628,
+                        "cgst_paise": 686,
+                        "sgst_paise": 686,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    },
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 7238,
+                        "cgst_paise": 181,
+                        "sgst_paise": 181,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 16600,
+                    "discount_paise": 0,
+                    "taxable_paise": 14866,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 867,
+                    "sgst_paise": 867,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 16600
+                }
+            }
+        },
+        {
+            "name": "a registered customer in Karnataka: IGST, the place of supply theirs",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": "kaveri",
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": {
+                    "name": "Kaveri Stores",
+                    "gstin": "29AAACC9012C1Z2",
+                    "address": null,
+                    "delivery_address": null,
+                    "state": {
+                        "code": "29",
+                        "name": "Karnataka"
+                    }
+                },
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "29",
+                    "name": "Karnataka"
+                },
+                "inter_state": true,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "soap",
+                        "name": "Neem soap",
+                        "hsn": "3401",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 10000,
+                        "gross_paise": 10000,
+                        "discount_paise": 0,
+                        "taxable_paise": 8475,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 1525,
+                        "total_paise": 10000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 8475,
+                        "cgst_paise": 0,
+                        "sgst_paise": 0,
+                        "igst_paise": 1525,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 10000,
+                    "discount_paise": 0,
+                    "taxable_paise": 8475,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 1525,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 10000
+                }
+            }
+        },
+        {
+            "name": "a consumer with Karnataka typed as their state: IGST, the buyer named with the state typed",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": "ravi",
+            "buyer_state_code": "29",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": {
+                    "name": "Ravi Kumar",
+                    "gstin": null,
+                    "address": null,
+                    "delivery_address": null,
+                    "state": {
+                        "code": "29",
+                        "name": "Karnataka"
+                    }
+                },
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "29",
+                    "name": "Karnataka"
+                },
+                "inter_state": true,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "soap",
+                        "name": "Neem soap",
+                        "hsn": "3401",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 10000,
+                        "gross_paise": 10000,
+                        "discount_paise": 0,
+                        "taxable_paise": 8475,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 1525,
+                        "total_paise": 10000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 8475,
+                        "cgst_paise": 0,
+                        "sgst_paise": 0,
+                        "igst_paise": 1525,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 10000,
+                    "discount_paise": 0,
+                    "taxable_paise": 8475,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 1525,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 10000
+                }
+            }
+        },
+        {
+            "name": "no customer, Karnataka typed: IGST, no buyer",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": "29",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "29",
+                    "name": "Karnataka"
+                },
+                "inter_state": true,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "soap",
+                        "name": "Neem soap",
+                        "hsn": "3401",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 10000,
+                        "gross_paise": 10000,
+                        "discount_paise": 0,
+                        "taxable_paise": 8475,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 1525,
+                        "total_paise": 10000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 8475,
+                        "cgst_paise": 0,
+                        "sgst_paise": 0,
+                        "igst_paise": 1525,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 10000,
+                    "discount_paise": 0,
+                    "taxable_paise": 8475,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 1525,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 10000
+                }
+            }
+        },
+        {
+            "name": "a legacy state typed is refused",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": "28",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "buyer.state_code": "Choose the buyer’s state from the list."
+            }
+        },
+        {
+            "name": "Foreign Country typed is refused: it is a place of supply only",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": "96",
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "buyer.state_code": "Choose the buyer’s state from the list."
+            }
+        },
+        {
+            "name": "a party who is no customer is refused",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": "mehta",
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "party_id": "Choose an active customer."
+            }
+        },
+        {
+            "name": "a bill with no lines is refused",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [],
+            "errors": {
+                "lines": "Add at least one item."
+            }
+        },
+        {
+            "name": "a registered buyer needs 4-digit HSN codes",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": "asha",
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "toothpaste",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "lines.1.variant_id": "A bill to a GST-registered buyer needs each item’s HSN code, at least 4 digits. Set it on the item."
+            }
+        },
+        {
+            "name": "a walk-in bill needs no HSN code up to ₹5 crore",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "toothpaste",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "toothpaste",
+                        "name": "Herbal toothpaste",
+                        "hsn": null,
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 9000,
+                        "gross_paise": 9000,
+                        "discount_paise": 0,
+                        "taxable_paise": 7628,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 1372,
+                        "total_paise": 9000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 7628,
+                        "cgst_paise": 686,
+                        "sgst_paise": 686,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 9000,
+                    "discount_paise": 0,
+                    "taxable_paise": 7628,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 686,
+                    "sgst_paise": 686,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 9000
+                }
+            }
+        },
+        {
+            "name": "above ₹5 crore every line needs 6 digits, for any buyer",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": true,
+            "einvoicing_from": "2026-04-01",
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "toilet_soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "lines.1.variant_id": "This business’s turnover is above ₹5 crore, so every item needs an HSN code of at least 6 digits. Set it on the item."
+            }
+        },
+        {
+            "name": "while e-invoicing applies, a registered buyer is refused before the lines are looked at",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": true,
+            "einvoicing_from": "2026-04-01",
+            "customer": "asha",
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "party_id": "E-invoicing applies to this business, so a bill to a registered buyer needs an IRN. That comes in a later release: bill them without their GSTIN, or from the back office later."
+            }
+        },
+        {
+            "name": "quantities that don’t fit the unit, an item not for sale and a pack not sold, each by its line",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1.5",
+                    "discount": null
+                },
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "1.2345",
+                    "discount": null
+                },
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "0",
+                    "discount": null
+                },
+                {
+                    "item": "missing",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "rice",
+                    "pack": "box",
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "lines.0.quantity": "Enter a whole number above 0.",
+                "lines.1.quantity": "Enter a quantity above 0, with no more decimal places than 3.",
+                "lines.2.quantity": "Enter a whole number above 0.",
+                "lines.3.variant_id": "This item isn't for sale any more.",
+                "lines.4.pack_id": "This pack isn't sold."
+            }
+        },
+        {
+            "name": "prices including tax beside prices before tax are refused",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "bolt",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "lines": "Every item on a bill must have prices that include tax, or every item prices before tax. Bill these items separately."
+            }
+        },
+        {
+            "name": "prices before tax: tax added on top",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "bolt",
+                    "pack": null,
+                    "quantity": "3",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": false,
+                "lines": [
+                    {
+                        "variant_id": "bolt",
+                        "name": "Steel bolt",
+                        "hsn": "7318",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "3",
+                        "tax_kind": "taxable",
+                        "price_paise": 5000,
+                        "gross_paise": 15000,
+                        "discount_paise": 0,
+                        "taxable_paise": 15000,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 2700,
+                        "total_paise": 17700
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 15000,
+                        "cgst_paise": 1350,
+                        "sgst_paise": 1350,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 15000,
+                    "discount_paise": 0,
+                    "taxable_paise": 15000,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 1350,
+                    "sgst_paise": 1350,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 17700
+                }
+            }
+        },
+        {
+            "name": "a registered buyer’s exempt items with taxable ones are refused",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": "asha",
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "milk",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "lines": "For a GST-registered buyer, bill exempt items separately."
+            }
+        },
+        {
+            "name": "a walk-in bill with exempt and taxable items is an invoice-cum-bill of supply",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "milk",
+                    "pack": null,
+                    "quantity": "2.5",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "invoice_cum_bill_of_supply",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "soap",
+                        "name": "Neem soap",
+                        "hsn": "3401",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 10000,
+                        "gross_paise": 10000,
+                        "discount_paise": 0,
+                        "taxable_paise": 8474,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 1526,
+                        "total_paise": 10000
+                    },
+                    {
+                        "variant_id": "milk",
+                        "name": "Fresh milk",
+                        "hsn": "0401",
+                        "uqc": "LTR",
+                        "unit": "l",
+                        "per_unit": "l",
+                        "quantity": "2.5",
+                        "tax_kind": "exempt",
+                        "price_paise": 6000,
+                        "gross_paise": 15000,
+                        "discount_paise": 0,
+                        "taxable_paise": 15000,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "tax_paise": 0,
+                        "total_paise": 15000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 8474,
+                        "cgst_paise": 763,
+                        "sgst_paise": 763,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    },
+                    {
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "tax_kind": "exempt",
+                        "taxable_paise": 15000,
+                        "cgst_paise": 0,
+                        "sgst_paise": 0,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 25000,
+                    "discount_paise": 0,
+                    "taxable_paise": 8474,
+                    "exempt_paise": 15000,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 763,
+                    "sgst_paise": 763,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 25000
+                }
+            }
+        },
+        {
+            "name": "only exempt items: a bill of supply",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "milk",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "bill_of_supply",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "milk",
+                        "name": "Fresh milk",
+                        "hsn": "0401",
+                        "uqc": "LTR",
+                        "unit": "l",
+                        "per_unit": "l",
+                        "quantity": "1",
+                        "tax_kind": "exempt",
+                        "price_paise": 6000,
+                        "gross_paise": 6000,
+                        "discount_paise": 0,
+                        "taxable_paise": 6000,
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "tax_paise": 0,
+                        "total_paise": 6000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "0",
+                        "cess_rate": "0",
+                        "tax_kind": "exempt",
+                        "taxable_paise": 6000,
+                        "cgst_paise": 0,
+                        "sgst_paise": 0,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 6000,
+                    "discount_paise": 0,
+                    "taxable_paise": 0,
+                    "exempt_paise": 6000,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 6000
+                }
+            }
+        },
+        {
+            "name": "apparel: the rate goes by the piece’s value after discount",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "kurta",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                },
+                {
+                    "item": "kurta",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": {
+                        "basis_points": 2000
+                    }
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "kurta",
+                        "name": "Cotton kurta (M)",
+                        "hsn": "6205",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 300000,
+                        "gross_paise": 300000,
+                        "discount_paise": 0,
+                        "taxable_paise": 254238,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 45762,
+                        "total_paise": 300000
+                    },
+                    {
+                        "variant_id": "kurta",
+                        "name": "Cotton kurta (M)",
+                        "hsn": "6205",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 300000,
+                        "gross_paise": 300000,
+                        "discount_paise": 60000,
+                        "taxable_paise": 228572,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 11428,
+                        "total_paise": 240000
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 254238,
+                        "cgst_paise": 22881,
+                        "sgst_paise": 22881,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    },
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 228572,
+                        "cgst_paise": 5714,
+                        "sgst_paise": 5714,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 600000,
+                    "discount_paise": 60000,
+                    "taxable_paise": 482810,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 28595,
+                    "sgst_paise": 28595,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 540000
+                }
+            }
+        },
+        {
+            "name": "a line discount above the line’s value is refused",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "2",
+                    "discount": {
+                        "paise": 30000
+                    }
+                }
+            ],
+            "errors": {
+                "lines.0.discount": "A discount can't be more than the line's value."
+            }
+        },
+        {
+            "name": "a bill discount above what is left after line discounts is refused",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": {
+                "paise": 20000
+            },
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "2",
+                    "discount": {
+                        "paise": 5000
+                    }
+                }
+            ],
+            "errors": {
+                "bill_discount": "A discount can't be more than the bill's value."
+            }
+        },
+        {
+            "name": "discounts within the limit: a line’s 5% and a bill’s ₹10, shared by running total",
+            "rounding": "1.00",
+            "max_discount_basis_points": 1000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": {
+                "paise": 1000
+            },
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "2",
+                    "discount": {
+                        "basis_points": 500
+                    }
+                },
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "soap",
+                        "name": "Neem soap",
+                        "hsn": "3401",
+                        "uqc": "PCS",
+                        "unit": "pcs",
+                        "per_unit": "pc",
+                        "quantity": "2",
+                        "tax_kind": "taxable",
+                        "price_paise": 10000,
+                        "gross_paise": 20000,
+                        "discount_paise": 1704,
+                        "taxable_paise": 15506,
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_paise": 2790,
+                        "total_paise": 18296
+                    },
+                    {
+                        "variant_id": "rice",
+                        "name": "Basmati rice",
+                        "hsn": "1006",
+                        "uqc": "KGS",
+                        "unit": "kg",
+                        "per_unit": "kg",
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "price_paise": 8000,
+                        "gross_paise": 8000,
+                        "discount_paise": 296,
+                        "taxable_paise": 7338,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 366,
+                        "total_paise": 7704
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "18",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 15506,
+                        "cgst_paise": 1395,
+                        "sgst_paise": 1395,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    },
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 7338,
+                        "cgst_paise": 183,
+                        "sgst_paise": 183,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 28000,
+                    "discount_paise": 2000,
+                    "taxable_paise": 22844,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 1578,
+                    "sgst_paise": 1578,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 26000
+                }
+            }
+        },
+        {
+            "name": "discounts above the limit, by line and for the bill",
+            "rounding": "1.00",
+            "max_discount_basis_points": 500,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": {
+                "basis_points": 300
+            },
+            "lines": [
+                {
+                    "item": "soap",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": {
+                        "basis_points": 1000
+                    }
+                },
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "1",
+                    "discount": null
+                }
+            ],
+            "errors": {
+                "lines.0.discount": "The discounts on this line come to 12.7%, above your limit of 5%.",
+                "bill_discount": "The bill's discounts come to 8.39%, above your limit of 5%."
+            }
+        },
+        {
+            "name": "rounding to the rupee",
+            "rounding": "1.00",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "0.333",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "rice",
+                        "name": "Basmati rice",
+                        "hsn": "1006",
+                        "uqc": "KGS",
+                        "unit": "kg",
+                        "per_unit": "kg",
+                        "quantity": "0.333",
+                        "tax_kind": "taxable",
+                        "price_paise": 8000,
+                        "gross_paise": 2664,
+                        "discount_paise": 0,
+                        "taxable_paise": 2538,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 126,
+                        "total_paise": 2664
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 2538,
+                        "cgst_paise": 63,
+                        "sgst_paise": 63,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 2664,
+                    "discount_paise": 0,
+                    "taxable_paise": 2538,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 63,
+                    "sgst_paise": 63,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 36,
+                    "total_paise": 2700
+                }
+            }
+        },
+        {
+            "name": "rounding to 50 paise",
+            "rounding": "0.50",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "0.333",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "rice",
+                        "name": "Basmati rice",
+                        "hsn": "1006",
+                        "uqc": "KGS",
+                        "unit": "kg",
+                        "per_unit": "kg",
+                        "quantity": "0.333",
+                        "tax_kind": "taxable",
+                        "price_paise": 8000,
+                        "gross_paise": 2664,
+                        "discount_paise": 0,
+                        "taxable_paise": 2538,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 126,
+                        "total_paise": 2664
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 2538,
+                        "cgst_paise": 63,
+                        "sgst_paise": 63,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 2664,
+                    "discount_paise": 0,
+                    "taxable_paise": 2538,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 63,
+                    "sgst_paise": 63,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": -14,
+                    "total_paise": 2650
+                }
+            }
+        },
+        {
+            "name": "no rounding",
+            "rounding": "none",
+            "max_discount_basis_points": 10000,
+            "turnover_above_5_crore": false,
+            "einvoicing_from": null,
+            "customer": null,
+            "buyer_state_code": null,
+            "bill_discount": null,
+            "lines": [
+                {
+                    "item": "rice",
+                    "pack": null,
+                    "quantity": "0.333",
+                    "discount": null
+                }
+            ],
+            "bill": {
+                "date": "2026-12-10",
+                "buyer": null,
+                "document_kind": "tax_invoice",
+                "place_of_supply": {
+                    "code": "27",
+                    "name": "Maharashtra"
+                },
+                "inter_state": false,
+                "prices_include_tax": true,
+                "lines": [
+                    {
+                        "variant_id": "rice",
+                        "name": "Basmati rice",
+                        "hsn": "1006",
+                        "uqc": "KGS",
+                        "unit": "kg",
+                        "per_unit": "kg",
+                        "quantity": "0.333",
+                        "tax_kind": "taxable",
+                        "price_paise": 8000,
+                        "gross_paise": 2664,
+                        "discount_paise": 0,
+                        "taxable_paise": 2538,
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_paise": 126,
+                        "total_paise": 2664
+                    }
+                ],
+                "tax_summary": [
+                    {
+                        "rate": "5",
+                        "cess_rate": "0",
+                        "tax_kind": "taxable",
+                        "taxable_paise": 2538,
+                        "cgst_paise": 63,
+                        "sgst_paise": 63,
+                        "igst_paise": 0,
+                        "cess_paise": 0
+                    }
+                ],
+                "totals": {
+                    "gross_paise": 2664,
+                    "discount_paise": 0,
+                    "taxable_paise": 2538,
+                    "exempt_paise": 0,
+                    "nil_rated_paise": 0,
+                    "non_gst_paise": 0,
+                    "cgst_paise": 63,
+                    "sgst_paise": 63,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "round_off_paise": 0,
+                    "total_paise": 2664
+                }
+            }
+        }
+    ]
+}

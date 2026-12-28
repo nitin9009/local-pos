@@ -292,3 +292,24 @@ Nitin answered the sample receipts' questions 3 to 7 (`docs/ca/sample-receipts.m
   - Each save crosses to the US East host. NFR-2's 1-second limit is for the Tauri counter on the reference PC. The web counter aims for it but isn't held to it.
 - **Not offline.** If the network goes, the web counter stops saving. A shop that must bill through outages uses the Tauri app.
 - **Revisit** once the Tauri counter ships: whether the web counter stays as a backup, or for shops that never go offline.
+
+## Amendment (2026-12-28): the bill builder for the counter app (A4-1a)
+
+**Context.** A4-1 previews a bill in the counter app from its local data. The billing screen asks its host for a preview (`PreviewAnswer`). The web counter answers from the server's `InvoiceBuilder` and `ReceiptBill::ofDraft`, but A4a ported only the arithmetic, not the builder's refusals or the preview's shape. The counter also has no copy of `gst_states`, which names the place of supply and decides which states a buyer may be from. So A4-1 is split in two (Nitin approved A4 in three PRs on 28 Dec 2026, and this one goes first): **A4-1a**, this port, with no UI; then **A4-1b**, the app.
+
+**Decision.**
+
+- `packages/ui/src/calc/bill-builder.ts` (`buildBill`) ports `InvoiceBuilder::build` and `ReceiptBill::ofDraft`. It refuses what the builder refuses, with the same reasons by field and at the same stages:
+  1. the customer, e-invoicing, the buyer's state and the number of lines;
+  2. each line: for sale, its pack, its quantity, its tax rate on the day, its HSN code (`HsnRule`, ported as `hsnDigits` and `hsnEnough`) and its discount;
+  3. the bill: prices that all include tax or none do, a registered buyer's exempt lines, and the bill's discount;
+  4. the biller's discount limit, by line and for the bill.
+
+  It is pure: the shop, the request and a catalogue of what the bill names (variants, packs, customers with their price list, states) are passed in, with the translator.
+- It leaves to the server what a counter can't know: whether the counter, branch or company is archived, and whether a financial year covers the day. A device's bill posts as printed either way (ADR 0044). Rule 46(f)'s buyer details are asked for on saving, in A5.
+- **One fixture set, as §16.** `server/tests/Fixtures/bill-builder.json` holds 28 cases with the shop, units, rates, items, a price list and customers. `BillBuilderFixtureTest` makes those through the services, holds the units and rates it describes to the defaults, and runs each case through `InvoiceBuilder` and `ReceiptBill::ofDraft`. Vitest runs them through `buildBill`. The bills' figures were checked by hand against the rules.
+- `server/tests/Fixtures/gst-states.json` is the whole of `gst_states`, held to the table by `GstStatesFixtureTest`. The counter app bundles it.
+- Both files join `SharedFixturesTest`'s list.
+- A customer's address isn't on a counter (ADR 0038 §7), so the counter's preview never shows one. The server's preview does, for a customer with an address; the cases name customers without one. Whether a registered buyer's printed bill needs their address from the counter is decided in A5.
+
+**Consequences.** A rule of `InvoiceBuilder` or the preview's shape now changes on both sides in one PR, with its cases, as the calculators do.

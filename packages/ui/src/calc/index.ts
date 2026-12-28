@@ -8,6 +8,7 @@ export {
     amountDiscount,
     calculateInvoice,
     discountOf,
+    lineGross,
     percentDiscount,
     pieceValue,
     rateFor,
@@ -51,6 +52,26 @@ export {
 } from './documents';
 export type { TaxRateVersion } from './documents';
 export { halfUp, parseDecimal, scaled, trimDecimal } from './numbers';
+export {
+    buildBill,
+    hsnDigits,
+    hsnEnough,
+    MAX_BILL_LINES,
+} from './bill-builder';
+export type {
+    BillCatalogue,
+    BillCustomer,
+    BillItem,
+    BillPack,
+    BillRequest,
+    BillRequestLine,
+    BillShop,
+    BillUnit,
+    BillVariant,
+    BuiltBill,
+    GstState,
+    Translate,
+} from './bill-builder';
 export {
     ACT_2025_FROM,
     INCOME_TAX_SECTIONS,

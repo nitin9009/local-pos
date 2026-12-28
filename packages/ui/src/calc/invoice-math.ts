@@ -276,6 +276,14 @@ export function roundTotal(paise: number, rounding: Rounding): number {
     return small(roundBig(big(paise), rounding));
 }
 
+/**
+ * A line's gross: its price × quantity, half up to the paisa, before any
+ * discount. As InvoiceMath::gross.
+ */
+export function lineGross(line: InvoiceLineInput): number {
+    return small(grossOf(line));
+}
+
 function grossOf(line: InvoiceLineInput): bigint {
     if (line.unitPricePaise < 0) {
         throw new RangeError('A price is never negative.');

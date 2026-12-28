@@ -33,6 +33,8 @@ import type {
     TaxRateVersion,
 } from '@local-pos/ui';
 import { describe, expect, it } from 'vitest';
+import { billCatalogue, builtCase, gstStates } from './bill-fixture';
+import type { BillFixture } from './bill-fixture';
 
 /*
  * The counter's calculators against the server's own fixtures
@@ -545,5 +547,30 @@ describe('Income-tax sections by date (income-tax-sections.json, as App\\Tax\\In
     it.each(fx.cases)('$name', (c) => {
         expect(incomeTaxAct(c.day)).toBe(c.act);
         expect(incomeTaxSection(c.provision, c.day)).toBe(c.number);
+    });
+});
+
+describe('the bill builder (bill-builder.json)', () => {
+    const fx = fixture<BillFixture>('bill-builder.json');
+    const catalogue = billCatalogue(
+        fx,
+        gstStates(fixture<Parameters<typeof gstStates>[0]>('gst-states.json')),
+    );
+
+    it.each(fx.cases)('$name', (c) => {
+        const built = builtCase(fx, catalogue, c);
+
+        if (c.errors !== undefined) {
+            expect(built.errors).toEqual(c.errors);
+            expect(built.bill).toBeNull();
+        } else {
+            expect(built.errors).toBeNull();
+            expect(built.bill).toEqual(c.bill);
+        }
+    });
+
+    it('names every state as gst-states.json does', () => {
+        expect(Object.keys(catalogue.states)).toHaveLength(40);
+        expect(catalogue.states['27']?.name).toBe('Maharashtra');
     });
 });

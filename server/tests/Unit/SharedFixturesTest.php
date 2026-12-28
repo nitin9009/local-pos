@@ -18,6 +18,8 @@ const SHARED_FIXTURES = [
     'document-kind.json',
     'tax-rate-versions.json',
     'income-tax-sections.json',
+    'bill-builder.json',
+    'gst-states.json',
 ];
 
 it('has each shared fixture read by a Pest test and by the counter’s calculators in Vitest', function (string $file) {
