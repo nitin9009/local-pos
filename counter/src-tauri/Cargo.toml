@@ -37,6 +37,10 @@ tauri-plugin-updater = { version = "=2.14.1", default-features = false, features
 # needs a native Windows Perl (OPENSSL_SRC_PERL). No real shop gets a release
 # below OpenSSL 4.1.2 (ADR 0047 §9, counter/scripts/check-openssl.mjs).
 rusqlite = { version = "=0.44.0", features = ["bundled-sqlcipher-vendored-openssl"] }
+# Calls to our server (A2-1): the version and features tauri-plugin-updater
+# already builds (default features off, native-tls through Windows' schannel,
+# the system proxy, JSON), so Cargo.lock gains no crate. No rustls.
+reqwest = { version = "=0.13.5", default-features = false, features = ["json", "native-tls", "system-proxy"] }
 
 # Microsoft's Win32 bindings for printing (A1b-2, ADR 0047 §5): the spooler, the
 # default printer, the window's state, random tokens and the local time. The

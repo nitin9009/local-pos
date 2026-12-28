@@ -1,0 +1,10 @@
+{
+    "about": "A device token signature made by CNG (the counter app's software key store), for the server's DeviceKey to verify. Written by the counter's `writes_the_signature_fixture` test from a key it then deleted.",
+    "device_id": "01a2b1bb-0000-7000-8000-000000000002",
+    "fingerprint": "ACGS-F4BC-T62M-5JC7",
+    "message": "local-pos/device-token/v1\n01a2b1bb-0000-7000-8000-000000000001\n01a2b1bb-0000-7000-8000-000000000002\n2Cq2Xh8b1wqzL0m3n4p5r6s7t8u9v0w1x2y3z4A5B6C",
+    "nonce": "2Cq2Xh8b1wqzL0m3n4p5r6s7t8u9v0w1x2y3z4A5B6C",
+    "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEg0my3KtvJ5AZzWfj6QVlOAGcpOitj1LYumVk5p5+gBAuMXt+jtF/6AkEbaZ3zLrv0hi4maBSHwnWsI6gRF591g==",
+    "signature": "ZdMkgKZ86H2VMHZh5UGEkbzL_QddCoz_d4Lokx7oOQ_pnZXtKb5_Xeb8X8FJITFlN-HLtuFTgMqy9J4EOExf0g",
+    "tenant_id": "01a2b1bb-0000-7000-8000-000000000001"
+}

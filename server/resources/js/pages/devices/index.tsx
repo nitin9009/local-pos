@@ -417,6 +417,16 @@ function PendingDevice({
                     storage: keyStorage(device.key_protection, t),
                 })}
             </p>
+            {device.key_protection === 'software' && (
+                <p
+                    role="note"
+                    className="rounded-md border border-destructive p-3 text-sm"
+                >
+                    {t(
+                        'Key kept in software (no TPM). Anyone who can sign in to this PC’s Windows account could copy the device’s key. Approve only a PC you trust.',
+                    )}
+                </p>
+            )}
             <div className="grid gap-4 md:grid-cols-2">
                 <Form
                     noValidate

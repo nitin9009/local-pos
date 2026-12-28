@@ -20,6 +20,8 @@ fn main() {
             "install_update",
             "database_status",
             "search_items",
+            "device_status",
+            "device_sign_up",
         ]),
     ))
     .expect("tauri-build failed");
