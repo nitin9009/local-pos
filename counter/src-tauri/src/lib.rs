@@ -9,6 +9,7 @@
 //! Sync (A6) adds its own module and commands, each named in
 //! `build.rs` and allowed in `capabilities/default.json`.
 
+pub mod billing;
 pub mod cashiers;
 pub mod device;
 pub mod log;
@@ -159,7 +160,11 @@ pub fn run() {
             cashiers::cashier_sign_in,
             cashiers::cashier_touch,
             cashiers::cashier_change_pin,
-            cashiers::cashier_sign_out
+            cashiers::cashier_sign_out,
+            billing::billing_context,
+            billing::bill_lookup,
+            billing::bill_catalogue,
+            billing::find_customers
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

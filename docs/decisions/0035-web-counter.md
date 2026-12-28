@@ -313,3 +313,24 @@ Nitin answered the sample receipts' questions 3 to 7 (`docs/ca/sample-receipts.m
 - A customer's address isn't on a counter (ADR 0038 §7), so the counter's preview never shows one. The server's preview does, for a customer with an address; the cases name customers without one. Whether a registered buyer's printed bill needs their address from the counter is decided in A5.
 
 **Consequences.** A rule of `InvoiceBuilder` or the preview's shape now changes on both sides in one PR, with its cases, as the calculators do.
+
+## Amendment (2026-12-28): the counter app's sale screen (A4-1b)
+
+**Context.** A4-1a ported the bill builder; A4-1b puts it on screen in the counter app. Nitin set its rules on 28 Dec 2026: refuse to bill without a company, GSTIN or state, and say why; show the business name when the legal name is empty ("Gwalior POS" on DEV1); take the preview only from the ported `buildBill` and `InvoiceMath`, never a server call; never log anything searched for; show the branch and counter codes.
+
+**Decision.**
+
+- **One billing screen.** The app renders packages/ui's `BillingScreen` (§2) once a cashier is signed in and doesn't have to change their PIN, one screen per cashier session. `save` becomes optional: without it F9 says payment and saving come in a later update, and F9 leaves the key list. The web counter is unchanged. The screen reads `BillingTill`, the till without its shift, which the app has no use for yet.
+- **Everything local.** Four Tauri commands read the counter's own database, each refusing without a signed-in cashier who doesn't have to change their PIN, and the last three without a shop it can bill as:
+  - `billing_context`: the shop, why it can't bill if it can't, the rounding, payment modes, paper and UPI ID settings, and the cashier's discount limit from their session;
+  - `bill_lookup`: `store::search` with each match's unit and packs; exact for a barcode or SKU; a pack's barcode names the pack;
+  - `bill_catalogue`: the variants and packs a bill names (up to 1,000 IDs), with the item's tax rate versions, and the customer with their group's price list and its fixed prices;
+  - `find_customers`: `=` on an E.164 phone (`Phone::normalise`, ported) or a GSTIN, the phone masked as the server masks it; anything else is refused.
+
+  The screen works the bill out with `buildBill` on those rows and the bundled `gst-states.json`, by the shop's day in India. An empty bill reads nothing. No command reaches the server, and none logs its text or what it found.
+- **The shop.** The pull's `shop` (ADR 0038 amendment of 28 Dec 2026) is kept whole in `meta` by `store::shop`. A first page without one forgets it, a malformed one refuses the page naming only the field, and a wipe forgets it. `shop::refusal` says `no_shop`, `no_gstin` or `no_state`, and the screen shows why in words, with what to do. A day whose financial year has no 6-digit HSN answer in the shop is refused until the next pull.
+- **The header** shows the shop's name, the legal name (the business name when empty), the GSTIN, the state with its code, and the branch and counter as "Gwalior (GWLPOS)" and "DEV1" (a code shown once when it is the name).
+- **Units** show as the server shows them: `unitShown` and `unitPerShown` in packages/ui port `DefaultMasters::shownSymbol` and `shownPerSymbol`. A new shared fixture, `unit-symbols.json`, is held to `DefaultMasters` by `UnitSymbolsFixtureTest` and read by Vitest.
+- **Variant options** come in the server's order: `options` is jsonb, which keeps keys shorter first and then byte by byte, so the counter sorts them the same way.
+
+**Consequences.** The counter app shows a bill's figures offline but can't take payment or save yet (A5). Holding and recalling come in A4-2. A change to the pull's shop, the bill builder or the unit symbols changes the app in the same PR.

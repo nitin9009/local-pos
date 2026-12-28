@@ -25,6 +25,7 @@
 //! No key, wrapped key or blob ever reaches a log line.
 
 pub mod aside;
+pub mod bill;
 pub mod encoding;
 pub mod escrow;
 pub mod keyfile;
@@ -33,6 +34,7 @@ pub mod pins;
 pub mod pull;
 pub mod search;
 pub mod settings;
+pub mod shop;
 pub mod synced;
 #[cfg(windows)]
 pub mod win;
@@ -407,6 +409,11 @@ impl Store {
 
     pub fn settings(&self) -> rusqlite::Result<settings::CounterSettings> {
         settings::CounterSettings::load(&self.conn)
+    }
+
+    /// The shop the counter bills as, from the last pull's first page.
+    pub fn shop(&self) -> rusqlite::Result<Option<shop::Shop>> {
+        shop::load(&self.conn)
     }
 
     /// The blob A2 sends for this device and escrow key (`escrow_blob`).

@@ -17,6 +17,9 @@ import {
     resolvePrice,
     roundTotal,
     taxTerms,
+    DEFAULT_UNIT_SYMBOLS,
+    unitPerShown,
+    unitShown,
     versionOn,
 } from '@local-pos/ui';
 import type {
@@ -572,5 +575,41 @@ describe('the bill builder (bill-builder.json)', () => {
     it('names every state as gst-states.json does', () => {
         expect(Object.keys(catalogue.states)).toHaveLength(40);
         expect(catalogue.states['27']?.name).toBe('Maharashtra');
+    });
+});
+
+describe('Unit symbols (unit-symbols.json, as App\\Masters\\DefaultMasters)', () => {
+    const fx = fixture<{
+        cases: {
+            about: string;
+            system_key: string | null;
+            symbol: string;
+            shown: string;
+            per_shown: string;
+        }[];
+    }>('unit-symbols.json');
+    const english = (text: string) => text;
+
+    it.each(fx.cases)('$about', (c) => {
+        expect(unitShown(c.system_key, c.symbol, english)).toBe(c.shown);
+        expect(unitPerShown(c.system_key, c.symbol, english)).toBe(c.per_shown);
+    });
+
+    it('has a case for every default unit', () => {
+        const covered = new Set(
+            fx.cases.map((c) => `${c.system_key}:${c.symbol}`),
+        );
+
+        for (const [key, symbol] of Object.entries(DEFAULT_UNIT_SYMBOLS)) {
+            expect(covered.has(`${key}:${symbol}`)).toBe(true);
+        }
+    });
+
+    it('translates only a default symbol', () => {
+        const hindi = (text: string) => `hi:${text}`;
+
+        expect(unitPerShown('pcs', 'pcs', hindi)).toBe('hi:pc');
+        expect(unitShown('kg', 'kg', hindi)).toBe('hi:kg');
+        expect(unitShown(null, 'thali', hindi)).toBe('thali');
     });
 });

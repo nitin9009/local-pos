@@ -2,6 +2,8 @@ import { tk, useUiText } from '@local-pos/ui';
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
+import { SaleScreen } from './billing';
+import type { Locale } from './i18n';
 import { log } from './log';
 
 /**
@@ -192,9 +194,11 @@ function useRefusalText() {
 export function CashierDesk({
     askAgainMs = ASK_AGAIN_MS,
     touchEveryMs = TOUCH_EVERY_MS,
+    locale = 'en',
 }: {
     askAgainMs?: number;
     touchEveryMs?: number;
+    locale?: Locale;
 }) {
     const [desk, setDesk] = useState<Desk | null>(null);
 
@@ -270,6 +274,7 @@ export function CashierDesk({
         return (
             <SignedIn
                 session={desk.session}
+                locale={locale}
                 onChanged={(session) => setDesk({ ...desk, session })}
                 onSignedOut={() => setDesk({ ...desk, session: null })}
             />
@@ -457,10 +462,12 @@ function SignIn({
 
 function SignedIn({
     session,
+    locale,
     onChanged,
     onSignedOut,
 }: {
     session: SessionView;
+    locale: Locale;
     onChanged: (session: SessionView) => void;
     onSignedOut: () => void;
 }) {
@@ -481,53 +488,63 @@ function SignedIn({
     };
 
     return (
-        <section
-            aria-labelledby={`${id}-title`}
-            className="w-full max-w-md space-y-3 rounded-md border border-border p-4"
-        >
-            <h2 id={`${id}-title`} className="text-base font-medium">
-                {t('Signed in: :name', { name: session.name })}
-            </h2>
-            <p className="text-sm">
-                {session.online
-                    ? t('Online')
-                    : t('Offline: checked on this PC')}
-            </p>
-            {session.must_change || changing ? (
-                <ChangePin
-                    required={session.must_change}
-                    onDone={(next) => {
-                        setChanging(false);
-                        onChanged(next);
-                    }}
-                    onCancel={
-                        session.must_change
-                            ? undefined
-                            : () => setChanging(false)
-                    }
-                />
-            ) : (
-                <div className="flex gap-2">
-                    {session.online && (
+        <>
+            <section
+                aria-labelledby={`${id}-title`}
+                className="w-full max-w-md space-y-3 rounded-md border border-border p-4"
+            >
+                <h2 id={`${id}-title`} className="text-base font-medium">
+                    {t('Signed in: :name', { name: session.name })}
+                </h2>
+                <p className="text-sm">
+                    {session.online
+                        ? t('Online')
+                        : t('Offline: checked on this PC')}
+                </p>
+                {session.must_change || changing ? (
+                    <ChangePin
+                        required={session.must_change}
+                        onDone={(next) => {
+                            setChanging(false);
+                            onChanged(next);
+                        }}
+                        onCancel={
+                            session.must_change
+                                ? undefined
+                                : () => setChanging(false)
+                        }
+                    />
+                ) : (
+                    <div className="flex gap-2">
+                        {session.online && (
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={() => setChanging(true)}
+                            >
+                                {t('Change my PIN')}
+                            </button>
+                        )}
                         <button
                             type="button"
                             className={button}
-                            onClick={() => setChanging(true)}
+                            onClick={signOut}
                         >
-                            {t('Change my PIN')}
+                            {t('Sign out')}
                         </button>
-                    )}
+                    </div>
+                )}
+                {session.must_change && (
                     <button type="button" className={button} onClick={signOut}>
                         {t('Sign out')}
                     </button>
-                </div>
+                )}
+            </section>
+            {/* Billing only once a temporary PIN is changed; each cashier their own screen and limits. */}
+            {!session.must_change && !changing && (
+                <SaleScreen key={session.membership_id} locale={locale} />
             )}
-            {session.must_change && (
-                <button type="button" className={button} onClick={signOut}>
-                    {t('Sign out')}
-                </button>
-            )}
-        </section>
+        </>
     );
 }
 

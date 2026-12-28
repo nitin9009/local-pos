@@ -197,6 +197,9 @@ export type Till = {
     shift: TillShift;
 };
 
+/** What the billing screen reads of a till: the counter app has no shift yet (A4-1b). */
+export type BillingTill = Omit<Till, 'shift'>;
+
 /** One payment towards a bill: a split payment is several. */
 export type PaymentInput = {
     /** cash, upi, card or credit */

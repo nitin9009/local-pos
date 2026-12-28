@@ -73,6 +73,12 @@ export type {
     Translate,
 } from './bill-builder';
 export {
+    DEFAULT_UNIT_SYMBOLS,
+    UNIT_SINGULAR_SYMBOLS,
+    unitPerShown,
+    unitShown,
+} from './units';
+export {
     ACT_2025_FROM,
     INCOME_TAX_SECTIONS,
     incomeTaxAct,
