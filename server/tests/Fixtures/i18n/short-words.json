@@ -86,6 +86,7 @@
             "means": "Close a dialog, sheet or panel (a button or key).",
             "hi": "बंद करें",
             "files": [
+                "packages/ui/src/counter/held.tsx",
                 "packages/ui/src/counter/keys.ts",
                 "server/resources/js/components/two-factor-setup-modal.tsx",
                 "server/resources/js/components/ui/dialog.tsx",

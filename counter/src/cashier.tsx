@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { SaleScreen } from './billing';
+import { billQueue, heldRefusal } from './held';
 import type { Locale } from './i18n';
 import { log } from './log';
 
@@ -471,11 +472,14 @@ function SignedIn({
     onChanged: (session: SessionView) => void;
     onSignedOut: () => void;
 }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const id = useId();
     const [changing, setChanging] = useState(false);
+    // Lines on the open bill: signing out asks to hold or clear it (A4-2).
+    const [asking, setAsking] = useState<number | null>(null);
+    const [refusal, setRefusal] = useState<string | null>(null);
 
-    const signOut = () => {
+    const endSession = () => {
         invoke('cashier_sign_out')
             .then(onSignedOut)
             .catch(
@@ -484,6 +488,32 @@ function SignedIn({
                         'warn',
                         'The screens could not sign the cashier out',
                     ),
+            );
+    };
+
+    // After any keep still on its way, so the bill asked about is the latest.
+    const signOut = () => {
+        billQueue
+            .run(() => invoke<number>('bill_open_lines'))
+            .then(
+                (lines) => (lines > 0 ? setAsking(lines) : endSession()),
+                endSession,
+            );
+    };
+
+    const holdAndSignOut = () => {
+        billQueue
+            .run(() => invoke('bill_hold_open'))
+            .then(endSession, (error: unknown) =>
+                setRefusal(heldRefusal(error, t, tc)),
+            );
+    };
+
+    const clearAndSignOut = () => {
+        billQueue
+            .run(() => invoke('bill_clear_open'))
+            .then(endSession, (error: unknown) =>
+                setRefusal(heldRefusal(error, t, tc)),
             );
     };
 
@@ -538,6 +568,51 @@ function SignedIn({
                     <button type="button" className={button} onClick={signOut}>
                         {t('Sign out')}
                     </button>
+                )}
+                {asking !== null && (
+                    <section
+                        aria-labelledby={`${id}-asking`}
+                        className="space-y-2 rounded-md border border-border p-3"
+                    >
+                        <h3 id={`${id}-asking`} className="text-sm font-medium">
+                            {tc(
+                                'The open bill has :count line. Hold it or clear it before signing out?|The open bill has :count lines. Hold it or clear it before signing out?',
+                                asking,
+                            )}
+                        </h3>
+                        {refusal !== null && (
+                            <p role="status" className="text-sm">
+                                {refusal}
+                            </p>
+                        )}
+                        <div className="flex flex-wrap gap-2">
+                            <button
+                                type="button"
+                                autoFocus
+                                className={button}
+                                onClick={holdAndSignOut}
+                            >
+                                {t('Hold the bill and sign out')}
+                            </button>
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={clearAndSignOut}
+                            >
+                                {t('Clear the bill and sign out')}
+                            </button>
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={() => {
+                                    setAsking(null);
+                                    setRefusal(null);
+                                }}
+                            >
+                                {t('Stay signed in')}
+                            </button>
+                        </div>
+                    </section>
                 )}
             </section>
             {/* Billing only once a temporary PIN is changed; each cashier their own screen and limits. */}

@@ -169,6 +169,41 @@ pub const MIGRATIONS: &[&str] = &[
          device_time TEXT NOT NULL,
          detail TEXT NOT NULL
      );",
+    // 4 (A4-2): held bills, the open bill (one slot: one window) and
+    // discarded bills. A bill is the screen's own JSON; the customer only
+    // an ID. A discard keeps who, when, the line count and the total, never
+    // the lines or the customer, for the push (A6).
+    "CREATE TABLE held_bills (
+         id TEXT PRIMARY KEY NOT NULL,
+         bill TEXT NOT NULL,
+         figures TEXT,
+         line_count INTEGER NOT NULL,
+         total_paise INTEGER,
+         held_by TEXT NOT NULL,
+         held_by_name TEXT NOT NULL,
+         held_at TEXT NOT NULL
+     ) WITHOUT ROWID;
+     CREATE TABLE open_bill (
+         slot INTEGER PRIMARY KEY CHECK (slot = 1),
+         membership_id TEXT NOT NULL,
+         name TEXT NOT NULL,
+         bill_id TEXT NOT NULL,
+         bill TEXT NOT NULL,
+         figures TEXT,
+         line_count INTEGER NOT NULL,
+         held_by_name TEXT,
+         held_at TEXT,
+         recalled_by_name TEXT,
+         recalled_at TEXT,
+         kept_at TEXT NOT NULL
+     );
+     CREATE TABLE discarded_bills (
+         id TEXT PRIMARY KEY NOT NULL,
+         discarded_by TEXT NOT NULL,
+         discarded_at TEXT NOT NULL,
+         line_count INTEGER NOT NULL,
+         total_paise INTEGER
+     ) WITHOUT ROWID;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -247,9 +282,12 @@ mod tests {
             .collect();
         expected.extend([
             "cashiers",
+            "discarded_bills",
             "escrow_blobs",
+            "held_bills",
             "item_search",
             "meta",
+            "open_bill",
             "pin_checks",
             "pin_events",
             "pin_lockouts",

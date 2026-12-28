@@ -308,6 +308,19 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
 
 - **Reproducible builds, before A9.** Two builds of the same commit differ (this PC's 0.1.0 installer was 1,318,002 bytes, CI's 1,316,925). That's accepted for now (Nitin, 26 Dec 2026); before the final release check, builds should be made reproducible, or the difference explained, so an installer can be traced to its commit.
 
+### 12. Hold and recall (A4-2; amended 28 Dec 2026)
+
+Decided by Nitin on 28 Dec 2026. The counter app only: the web counter is unchanged and keeps Shift+F2 and Shift+F9 reserved (ADR 0035).
+
+- **Hold (Shift+F2) and recall (Shift+F9).** A held bill keeps its lines (variant, pack, quantity, discounts), the bill's discount and the customer's ID, in the encrypted database (`held_bills`), never on the server. Up to 10 are held at a counter; the open bill doesn't count. No invoice number is taken until the bill is saved (A5).
+- **Who.** Any cashier signed in at the counter may hold, recall or discard. Who held a bill and when, and who recalled it and when, are recorded with it and shown on the screen; A5 writes them onto the saved bill.
+- **Re-priced on recall.** A recalled bill is worked out again by `buildBill` for today, with today's prices, tax rates and the recalling cashier's discount limit. When a line's price or tax rate, or the bill's total, differs from what was held, the screen lists what changed before the cashier carries on.
+- **Discard.** From the recall list, at any time, confirmed in the page. It is recorded locally (`discarded_bills`) with who, when, the line count and the total, never the lines or the customer; A6 sends those records, and A8's shift close lists the held bills still waiting.
+- **The open bill.** It is kept in the encrypted database as it changes (`open_bill`, one row), so a restart or crash brings it back, but only to the cashier who had it open. When another cashier signs in, or recalls a bill, it is held under its owner's name first, even past the limit, so no bill is lost; the recall list then warns that more than 10 are held, and no bill can be held until fewer than 10 are. Signing out with lines on the bill asks whether to hold it or clear it; an idle sign-out keeps it for its owner.
+- **Never logged; wiped on revoke.** Held and open bills are never written to a log, only counts. A 403 `revoked` or `rejected` wipes them with the pulled data (`store::pull::wipe`); the discard records stay, like the PIN events kept since A2-2, because a revoked device still sends its last batches: ADR 0039 §4 hears a device approved once and revoked within the last 90 days, by its batch signature alone, into the quarantine, and ADR 0022's amendment of 22 Dec 2026 (§7) and its A2-1 amendment keep the device's key and database for that (A6).
+- **As built.** Rust: `store::held` (migration 4) behind the billing commands `bill_open`, `bill_keep`, `bill_clear`, `bill_hold`, `held_bills`, `bill_recall` and `bill_discard`, which need a signed-in cashier who doesn't have to change their PIN, and `bill_open_lines`, `bill_hold_open` and `bill_clear_open` for signing out, which any session may use. A bill is checked before it is stored: its ID a UUID, at most 1,000 lines and 1 MiB. The screens send every open-bill call through one queue, so a hold, recall or sign-out never overtakes a change still being kept. The recall list and the changes panel are in `packages/ui` (`RecallPanel`, `ChangesPanel`).
+- **Left for later.** A cleared open bill (Clear the bill, or cleared at sign-out) records nothing yet; A8 records it like the web counter's cleared bills, with its line count and total only.
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).
@@ -315,4 +328,5 @@ Together that is 45 ms, inside NFR-2's 50 ms. `counter/src/perf.ts` holds the bu
 - The log errs towards redacting too much: a long ID-like number or a 10-digit figure is hidden too. A fault that needs one must put it in a field with a neutral name and a value that isn't key-shaped, or be found another way.
 - A3-1 runs ahead of the escrow key. Until Nitin generates it, a counter makes no blob, and the release workflow keeps the app from real shops (§7, as built, A3-1).
 - The escrow adds one more key to guard, which Nitin holds offline. Losing it costs nothing a shop has today; leaking it costs little beyond what the server already holds (§7).
+- Held and open bills live only on the PC (§12): a PC that dies loses them, as a paper bill on the counter would be lost; only saved bills reach the server.
 - The reference PC must be in hand before A3: its timings set §8's budgets and A5's save-and-print figure.

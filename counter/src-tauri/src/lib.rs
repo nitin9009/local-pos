@@ -164,7 +164,17 @@ pub fn run() {
             billing::billing_context,
             billing::bill_lookup,
             billing::bill_catalogue,
-            billing::find_customers
+            billing::find_customers,
+            billing::bill_open,
+            billing::bill_keep,
+            billing::bill_clear,
+            billing::bill_hold,
+            billing::held_bills,
+            billing::bill_recall,
+            billing::bill_discard,
+            billing::bill_open_lines,
+            billing::bill_hold_open,
+            billing::bill_clear_open
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

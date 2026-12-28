@@ -16,9 +16,10 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::cashiers::{Cashiers, SessionView};
+use crate::store::held::{self, BillInput, Cashier, HeldError, HeldSummary};
 use crate::store::settings::{Paper, PaymentMode, Rounding};
 use crate::store::shop::{self, Shop};
-use crate::store::{bill, Local, Store};
+use crate::store::{bill, now_stamp, Local, Store};
 
 /// What the sale screen needs before the first line.
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -140,6 +141,229 @@ pub async fn find_customers(
     billing_session(&cashiers).await?;
     let query = bill::customer_query(text.trim()).ok_or("not_phone_or_gstin")?;
     with_shop(&local, |store| bill::customers(store.connection(), &query))
+}
+
+// Hold and recall (A4-2; ADR 0047 amendment of 28 Dec 2026). The open bill
+// and held bills are the screen's own JSON (`{id, lines, billDiscount,
+// customerId}`): the customer only by ID, given back with what the picker
+// shows. Nothing here is logged.
+
+/// A bill as the screen gets it back, with its customer as the picker shows them.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct BillBack {
+    #[serde(flatten)]
+    pub open: held::OpenBill,
+    pub customer: Option<bill::CustomerFound>,
+}
+
+/// What signing in finds: the cashier's own open bill, or the name of the
+/// cashier whose open bill was held instead.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct OpenAnswer {
+    pub open: Option<BillBack>,
+    pub held_from: Option<String>,
+}
+
+fn cashier(session: &SessionView) -> Cashier<'_> {
+    Cashier {
+        id: &session.membership_id,
+        name: &session.name,
+    }
+}
+
+fn input(bill: serde_json::Value, figures: Option<serde_json::Value>) -> BillInput {
+    BillInput {
+        id: bill
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        bill,
+        figures,
+    }
+}
+
+fn refused(error: HeldError) -> String {
+    match error {
+        HeldError::Refused(refusal) => refusal.key().to_string(),
+        HeldError::Db(_) => "read_failed".to_string(),
+    }
+}
+
+/// The open bill with its customer looked up again by ID.
+pub fn with_customer(store: &Store, open: held::OpenBill) -> rusqlite::Result<BillBack> {
+    let customer = match open
+        .bill
+        .get("customerId")
+        .and_then(serde_json::Value::as_str)
+    {
+        Some(id) => bill::customer_by_id(store.connection(), id)?,
+        None => None,
+    };
+    Ok(BillBack { open, customer })
+}
+
+fn on_store<T>(
+    local: &Local,
+    work: impl FnOnce(&mut Store) -> Result<T, String>,
+) -> Result<T, String> {
+    local
+        .with_store(work)
+        .ok_or_else(|| "database_not_ready".to_string())?
+}
+
+/// The cashier's open bill, back after a restart; another cashier's is held.
+#[tauri::command]
+pub async fn bill_open(
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<OpenAnswer, String> {
+    let session = billing_session(&cashiers).await?;
+    on_store(&local, |store| {
+        let (open, held_from) =
+            held::load_open(store.connection_mut(), cashier(&session), &now_stamp())
+                .map_err(|_| "read_failed".to_string())?;
+        let open = match open {
+            Some(open) => Some(with_customer(store, open).map_err(|_| "read_failed".to_string())?),
+            None => None,
+        };
+        Ok(OpenAnswer { open, held_from })
+    })
+}
+
+/// Keeps the open bill as it now is.
+#[tauri::command]
+pub async fn bill_keep(
+    bill: serde_json::Value,
+    figures: Option<serde_json::Value>,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<(), String> {
+    let session = billing_session(&cashiers).await?;
+    let input = input(bill, figures);
+    on_store(&local, |store| {
+        held::keep_open(
+            store.connection_mut(),
+            cashier(&session),
+            &input,
+            &now_stamp(),
+        )
+        .map_err(refused)
+    })
+}
+
+/// Forgets the open bill: emptied or cleared.
+#[tauri::command]
+pub async fn bill_clear(
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<(), String> {
+    let session = billing_session(&cashiers).await?;
+    on_store(&local, |store| {
+        held::clear_open(store.connection_mut(), cashier(&session))
+            .map_err(|_| "read_failed".to_string())
+    })
+}
+
+/// Holds this bill (Shift+F2): `held_limit` at the limit.
+#[tauri::command]
+pub async fn bill_hold(
+    bill: serde_json::Value,
+    figures: Option<serde_json::Value>,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<(), String> {
+    let session = billing_session(&cashiers).await?;
+    let input = input(bill, figures);
+    on_store(&local, |store| {
+        held::hold(
+            store.connection_mut(),
+            cashier(&session),
+            &input,
+            &now_stamp(),
+        )
+        .map_err(refused)
+    })
+}
+
+/// The held bills, oldest first (Shift+F9).
+#[tauri::command]
+pub async fn held_bills(
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<Vec<HeldSummary>, String> {
+    billing_session(&cashiers).await?;
+    on_store(&local, |store| {
+        held::list(store.connection()).map_err(|_| "read_failed".to_string())
+    })
+}
+
+/// Recalls a held bill into the cashier's open bill.
+#[tauri::command]
+pub async fn bill_recall(
+    id: String,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<BillBack, String> {
+    let session = billing_session(&cashiers).await?;
+    on_store(&local, |store| {
+        let open = held::recall(store.connection_mut(), cashier(&session), &id, &now_stamp())
+            .map_err(refused)?;
+        with_customer(store, open).map_err(|_| "read_failed".to_string())
+    })
+}
+
+/// Discards a held bill, recording who, when, its line count and total.
+#[tauri::command]
+pub async fn bill_discard(
+    id: String,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<(), String> {
+    let session = billing_session(&cashiers).await?;
+    on_store(&local, |store| {
+        held::discard(store.connection_mut(), cashier(&session), &id, &now_stamp()).map_err(refused)
+    })
+}
+
+/// How many lines the signed-in cashier's open bill has: signing out asks
+/// to hold or clear it when there are any. Any session, even one that
+/// must change its PIN.
+#[tauri::command]
+pub async fn bill_open_lines(
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<i64, String> {
+    let session = cashiers.current().await.ok_or("signed_out")?;
+    on_store(&local, |store| {
+        held::open_line_count(store.connection(), cashier(&session))
+            .map_err(|_| "read_failed".to_string())
+    })
+}
+
+/// Holds the open bill on signing out: `held_limit` at the limit.
+#[tauri::command]
+pub async fn bill_hold_open(
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<bool, String> {
+    let session = cashiers.current().await.ok_or("signed_out")?;
+    on_store(&local, |store| {
+        held::hold_open(store.connection_mut(), cashier(&session), &now_stamp()).map_err(refused)
+    })
+}
+
+/// Clears the open bill on signing out.
+#[tauri::command]
+pub async fn bill_clear_open(
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<(), String> {
+    let session = cashiers.current().await.ok_or("signed_out")?;
+    on_store(&local, |store| {
+        held::clear_open(store.connection_mut(), cashier(&session))
+            .map_err(|_| "read_failed".to_string())
+    })
 }
 
 #[cfg(test)]

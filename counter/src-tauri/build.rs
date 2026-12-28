@@ -31,6 +31,16 @@ fn main() {
             "bill_lookup",
             "bill_catalogue",
             "find_customers",
+            "bill_open",
+            "bill_keep",
+            "bill_clear",
+            "bill_hold",
+            "held_bills",
+            "bill_recall",
+            "bill_discard",
+            "bill_open_lines",
+            "bill_hold_open",
+            "bill_clear_open",
         ]),
     ))
     .expect("tauri-build failed");

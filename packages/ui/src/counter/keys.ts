@@ -33,7 +33,7 @@ export type CounterKey = {
     /** Shown on screen, as printed on the key. */
     shown: string;
     label: string;
-    /** Taken now so nothing else uses it; built with A4. */
+    /** Kept from other uses on the web; the counter app uses it (A4-2, `KeyHelp`'s `shown`). */
     reserved?: boolean;
     /** Only where it says, such as the list of lines. */
     where?: string;
