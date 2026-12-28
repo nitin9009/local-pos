@@ -34,6 +34,7 @@ pub mod migrations;
 pub mod pins;
 pub mod pull;
 pub mod search;
+pub mod series;
 pub mod settings;
 pub mod shop;
 pub mod synced;

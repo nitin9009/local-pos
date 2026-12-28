@@ -66,6 +66,12 @@ fn applies_the_recorded_pull_answers_in_order() {
     assert_eq!(meta(&conn, ESCROW_KEY_ID).unwrap(), None);
     assert_eq!(meta(&conn, ESCROW_STORED).unwrap().as_deref(), Some("[]"));
     assert_eq!(meta(&conn, ACCEPTED_THROUGH).unwrap().as_deref(), Some("0"));
+    let series = crate::store::series::load(&conn).unwrap();
+    assert_eq!(series.len(), 6);
+    assert!(
+        series.iter().all(|s| s.last_number == 0),
+        "nothing numbered yet"
+    );
     assert_eq!(count(&conn, "item_variants"), 4);
     assert!(
         names(&conn, "kurta").is_empty(),
@@ -111,6 +117,25 @@ fn applies_the_recorded_pull_answers_in_order() {
     );
     assert_eq!(names(&conn, "asha"), ["बासमती चावल"], "brands are found");
     assert_eq!(count(&conn, "customers"), 2);
+    let addresses: Vec<(String, Option<String>, Option<String>)> = conn
+        .prepare("SELECT name, address, pin_code FROM customers ORDER BY name")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        addresses,
+        [
+            (
+                "Asha Traders".to_string(),
+                Some("Shop 4, Laxmi Road".to_string()),
+                Some("411030".to_string())
+            ),
+            ("Meena Joshi".to_string(), None, None),
+        ],
+        "an address only with a GSTIN"
+    );
 
     // 3. The next pull: cashiers and settings replaced, a rename, archives.
     let applied = apply(&mut conn, &pages[2], NOW).unwrap();
@@ -132,6 +157,13 @@ fn applies_the_recorded_pull_answers_in_order() {
     assert_eq!(settings.scan_max_gap_ms(), 50);
     assert_eq!(meta(&conn, ESCROW_KEY_ID).unwrap().as_deref(), Some("v1"));
     assert_eq!(meta(&conn, ACCEPTED_THROUGH).unwrap().as_deref(), Some("2"));
+    let series = crate::store::series::load(&conn).unwrap();
+    let invoices = crate::store::series::find(&series, "sales_invoice", 2026).unwrap();
+    assert_eq!(
+        (invoices.prefix.as_str(), invoices.last_number),
+        ("P1/2627/", 41),
+        "replaced by the next first page"
+    );
     assert_eq!(names(&conn, "arhar"), ["Arhar Dal (तुअर दाल)"]);
     assert_eq!(names(&conn, "तुअर"), ["Arhar Dal (तुअर दाल)"]);
     assert!(

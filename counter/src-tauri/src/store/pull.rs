@@ -11,8 +11,9 @@
 //!   No synced table is tombstoned yet (ADR 0038 §3), so a page has no
 //!   deletions to apply; that section comes with the first one.
 //! - **A pull's first page** (it carries `cashiers`) replaces the cashiers,
-//!   the settings and the shop (`shop::Shop`; none if it carries none) in
-//!   full, and keeps what the escrow key is. Offline PIN
+//!   the settings, the shop (`shop::Shop`) and the counter's series
+//!   (`series::Series`; none of either if it carries none) in full, and
+//!   keeps what the escrow key is. Offline PIN
 //!   checks the new list no longer allows go in the same transaction
 //!   (`pins::drop_stale`, ADR 0023 §6).
 //! - **A full pull is the whole truth.** A first page with no cursor stored
@@ -146,6 +147,7 @@ pub fn apply(conn: &mut Connection, page: &Value, now: &str) -> Result<Applied, 
             page.get("settings").ok_or_else(|| malformed("settings"))?,
         )?;
         keep_shop(&tx, page.get("shop"))?;
+        keep_series(&tx, page.get("series"))?;
         if let Some(escrow) = page.get("escrow") {
             keep_escrow(&tx, escrow)?;
         }
@@ -349,6 +351,19 @@ fn keep_shop(tx: &Transaction<'_>, shop: Option<&Value>) -> Result<(), PullError
     Ok(())
 }
 
+/// The counter's series, replaced whole; none without them.
+fn keep_series(tx: &Transaction<'_>, series: Option<&Value>) -> Result<(), PullError> {
+    match series {
+        None | Some(Value::Null) => delete_meta(tx, super::series::SERIES)?,
+        Some(value) => {
+            let series = super::series::parse(value).map_err(malformed)?;
+            let text = serde_json::to_string(&series).map_err(|_| malformed("series"))?;
+            set_meta(tx, super::series::SERIES, &text)?;
+        }
+    }
+    Ok(())
+}
+
 fn keep_escrow(tx: &Transaction<'_>, escrow: &Value) -> Result<(), PullError> {
     let escrow: &Map<String, Value> = escrow.as_object().ok_or_else(|| malformed("escrow"))?;
     match escrow.get("key_id") {
@@ -394,7 +409,7 @@ pub struct Wiped {
 }
 
 /// Wipes everything pulled, in one transaction: the synced tables, the
-/// cashiers, the settings, the shop, the name search and the pull's own place, with
+/// cashiers, the settings, the shop, the series, the name search and the pull's own place, with
 /// every offline PIN check and lockout and the PIN key's record (ADR 0023
 /// §6: on a revoke or a rejection, before anything else; the caller
 /// deletes the PIN key itself), and the held and open bills (A4-2). Kept:
@@ -422,6 +437,7 @@ pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
         ESCROW_KEY_ID,
         ESCROW_STORED,
         super::shop::SHOP,
+        super::series::SERIES,
     ] {
         delete_meta(&tx, key)?;
     }

@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Authorization\MembershipService;
+use App\Devices\CounterHandovers;
 use App\Devices\CounterService;
+use App\Devices\DeviceService;
 use App\EInvoicing\EInvoicing;
 use App\Items\ItemCatalogueService;
 use App\Items\ItemService;
@@ -22,17 +24,21 @@ use App\Models\User;
 use App\Parties\PartyService;
 use App\Pins\CashierPins;
 use App\Sales\HsnRule;
+use App\Settings\DocumentNumbering;
+use App\Settings\Gstin;
 use App\Settings\SettingsService;
 use App\Sync\SyncClock;
 use App\Sync\SyncCursors;
 use App\Sync\SyncPosition;
 use App\Sync\SyncTables;
+use App\Tax\TaxRates;
 use App\Tenancy\TenantContext;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
 /*
@@ -43,7 +49,8 @@ use Illuminate\Testing\TestResponse;
  * query count per page.
  *
  * The first page also carries the shop the counter bills as (CounterShop,
- * ADR 0038 amendment of 28 Dec 2026): its own branch's company only.
+ * ADR 0038 amendment of 28 Dec 2026): its own branch's company only; and
+ * where its own numbering stands (CounterSeries, amendment of 28 Dec 2026, A5-0).
  *
  * Every test runs inside one transaction, so all its rows share one
  * transaction ID. Where that matters, SyncClock is replaced by one that
@@ -179,7 +186,7 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
     spClockAfterCommit();
     $page = spPull($this->token)->assertOk()->json();
 
-    expect(array_keys($page))->toBe(['cashiers', 'settings', 'shop', 'escrow', 'changes', 'has_more', 'cursor', 'accepted_through'])
+    expect(array_keys($page))->toBe(['cashiers', 'settings', 'shop', 'series', 'escrow', 'changes', 'has_more', 'cursor', 'accepted_through'])
         ->and($page['cashiers'])->toBe([[
             'membership_id' => $this->cashier->id,
             'name' => 'Chhaya Cashier',
@@ -292,19 +299,26 @@ it('sends whether HSN codes need 6 digits this year and next, and when e-invoici
     });
 });
 
-it('sends customers without email or address, and a party that is no customer as just that', function () {
+it('sends customers without email, an address only with a GSTIN, and a party that is no customer as just that', function () {
     spClockAfterCommit();
-    [$asha, $supplier] = $this->context->run($this->tenant, fn () => [
+    [$asha, $traders, $supplier] = $this->context->run($this->tenant, fn () => [
         app(PartyService::class)->create($this->admin, [
             'name' => 'Asha Verma', 'is_customer' => true, 'is_supplier' => false, 'registration_type' => 'consumer',
-            'phone' => '98123 45621', 'email' => 'asha@example.com', 'address' => '12 MG Road',
+            'phone' => '98123 45621', 'email' => 'asha@example.com', 'address' => '12 MG Road', 'city' => 'Pune', 'pin_code' => '411001',
+        ]),
+        app(PartyService::class)->create($this->admin, [
+            'name' => 'QA Traders', 'is_customer' => true, 'is_supplier' => false, 'registration_type' => 'regular',
+            'gstin' => '27AAPFU0939F1Z'.Gstin::checkCharacter('27AAPFU0939F1Z'), 'email' => 'accounts@example.com',
+            'address' => 'Shop 4, Laxmi Road', 'city' => 'Pune', 'pin_code' => '411030',
         ]),
         app(PartyService::class)->create($this->admin, [
             'name' => 'Mill Supplies', 'is_customer' => false, 'is_supplier' => true, 'registration_type' => 'unregistered',
+            'address' => '9 Mill Lane',
         ]),
     ]);
 
-    $customers = collect(spPull($this->token)->assertOk()->json('changes.customers'))->keyBy('id');
+    $page = spPull($this->token)->assertOk()->json();
+    $customers = collect($page['changes']['customers'])->keyBy('id');
 
     expect($customers[$asha->id])->toBe([
         'id' => $asha->id,
@@ -319,7 +333,76 @@ it('sends customers without email or address, and a party that is no customer as
         'credit_days' => null,
         'anonymised_at' => null,
         'archived_at' => null,
-    ])->and($customers[$supplier->id])->toBe(['id' => $supplier->id, 'is_customer' => false]);
+        'address' => null,
+        'city' => null,
+        'pin_code' => null,
+    ])
+        ->and($customers[$traders->id])->toMatchArray([
+            'gstin' => $traders->gstin, 'address' => 'Shop 4, Laxmi Road', 'city' => 'Pune', 'pin_code' => '411030',
+        ])
+        ->and($customers[$supplier->id])->toBe(['id' => $supplier->id, 'is_customer' => false])
+        ->and(json_encode($page))->not->toContain('example.com')->not->toContain('12 MG Road')->not->toContain('411001')->not->toContain('Mill Lane');
+});
+
+/** "2627" for the financial year 2026-27. */
+function spFy(int $year): string
+{
+    return sprintf('%02d%02d', $year % 100, ($year + 1) % 100);
+}
+
+it('sends where the counter’s own numbering stands, this year and next, from the server’s last number', function () {
+    spClockAfterCommit();
+    $year = EInvoicing::currentFinancialYear();
+    [$thisYear, $nextYear] = [spFy($year), spFy($year + 1)];
+
+    expect(spPull($this->token)->assertOk()->json('series'))->toBe([
+        ['doc_type' => 'sales_invoice', 'financial_year' => $year, 'prefix' => "F1/{$thisYear}/", 'width' => 5, 'last_number' => 0],
+        ['doc_type' => 'sales_invoice', 'financial_year' => $year + 1, 'prefix' => "F1/{$nextYear}/", 'width' => 5, 'last_number' => 0],
+        ['doc_type' => 'bill_of_supply', 'financial_year' => $year, 'prefix' => "F1/B{$thisYear}/", 'width' => 4, 'last_number' => 0],
+        ['doc_type' => 'bill_of_supply', 'financial_year' => $year + 1, 'prefix' => "F1/B{$nextYear}/", 'width' => 4, 'last_number' => 0],
+        ['doc_type' => 'credit_note', 'financial_year' => $year, 'prefix' => "F1/R{$thisYear}/", 'width' => 4, 'last_number' => 0],
+        ['doc_type' => 'credit_note', 'financial_year' => $year + 1, 'prefix' => "F1/R{$nextYear}/", 'width' => 4, 'last_number' => 0],
+    ]);
+
+    // Bills the device numbered and pushed: the server's last number.
+    $today = TaxRates::today();
+    $this->context->run($this->tenant, function () use ($thisYear, $today) {
+        foreach ([1, 2, 3] as $seq) {
+            DB::transaction(fn () => app(DocumentNumbering::class)->record($this->device->refresh()->load('branch', 'counter.branch'), 'sales_invoice', (string) Str::uuid7(), $today, sprintf('F1/%s/%05d', $thisYear, $seq), "F1/{$thisYear}/", $seq));
+        }
+    });
+
+    $series = collect(spPull($this->token)->assertOk()->json('series'))->keyBy(fn (array $s): string => $s['doc_type'].' '.$s['financial_year']);
+    expect($series["sales_invoice {$year}"]['last_number'])->toBe(3)
+        ->and($series['sales_invoice '.($year + 1)]['last_number'])->toBe(0)
+        ->and($series["credit_note {$year}"]['last_number'])->toBe(0);
+
+    // A replacement PC carries on after the handover's cutoff.
+    $this->context->run($this->tenant, function () {
+        app(DeviceService::class)->revoke($this->admin, $this->device->refresh(), 'The PC died');
+    });
+    $this->context->run($this->tenant, fn () => app(CounterHandovers::class)->record(
+        $this->admin, $this->device->refresh()->load('branch', 'counter.branch'), ['sales_invoice' => sprintf('F1/%s/00040', $thisYear)], true,
+    ));
+    [, $replacement] = approvedCounterDevice($this->tenant, $this->counter, ['device', 'pin-login', 'sync']);
+
+    $series = collect(spPull($replacement)->assertOk()->json('series'))->keyBy(fn (array $s): string => $s['doc_type'].' '.$s['financial_year']);
+    expect($series["sales_invoice {$year}"]['last_number'])->toBe(40);
+});
+
+it('leaves out a series the device can’t number: one of that prefix the server numbers', function () {
+    spClockAfterCommit();
+    $year = EInvoicing::currentFinancialYear();
+    $this->context->run($this->tenant, fn () => DB::table('document_series')->insert([
+        'id' => (string) Str::uuid7(), 'tenant_id' => $this->tenant->id, 'company_id' => $this->branch->company_id,
+        'doc_type' => 'bill_of_supply', 'financial_year' => $year, 'prefix' => 'F1/B'.spFy($year).'/', 'last_number' => 5,
+        'mode' => 'server', 'counter_id' => null, 'width' => 4, 'created_at' => now(), 'updated_at' => now(),
+    ]));
+
+    $types = collect(spPull($this->token)->assertOk()->json('series'))->map(fn (array $s): string => $s['doc_type'].' '.$s['financial_year'])->all();
+
+    expect($types)->not->toContain("bill_of_supply {$year}")
+        ->and($types)->toContain('bill_of_supply '.($year + 1), "sales_invoice {$year}");
 });
 
 it('sends only what changed since the last pull, archived rows as such', function () {

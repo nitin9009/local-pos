@@ -22,7 +22,7 @@ use Illuminate\Support\Str;
  * answers, and with them the counter, follow it: the same keys on a first
  * page, a later page and a full resync; every SyncTables table, each row
  * with exactly its columns and their types; the settings marked for
- * counters; the cashier, shop and escrow fields.
+ * counters; the cashier, shop, series and escrow fields.
  */
 
 const PULL_ANSWERS = 'tests/Fixtures/sync/pull-answers.json';
@@ -87,7 +87,7 @@ function matchesPullType(mixed $value, string $type): bool
 
 it('records answers with the keys the pull sends: a first page, a later page and a full resync', function () {
     $first = livePull($this->token);
-    $later = array_values(array_diff(array_keys($first), ['cashiers', 'settings', 'shop', 'escrow']));
+    $later = array_values(array_diff(array_keys($first), ['cashiers', 'settings', 'shop', 'series', 'escrow']));
     $resync = livePull($this->token, 'not-a-cursor');
 
     $kinds = [];
@@ -120,9 +120,10 @@ it('records answers with the keys the pull sends: a first page, a later page and
     expect(array_keys($kinds))->toEqualCanonicalizing(['first', 'later', 'resync']);
 });
 
-it('records the settings, cashier, shop and escrow fields of a first page as the pull sends them', function () {
+it('records the settings, cashier, shop, series and escrow fields of a first page as the pull sends them', function () {
     $first = livePull($this->token);
     $cashierKeys = array_keys($first['cashiers'][0]);
+    $seriesKeys = array_keys($first['series'][0]);
     $shopKeys = array_keys($first['shop']);
     $hsnKeys = array_keys($first['shop']['six_digit_hsn'][0]);
 
@@ -148,6 +149,17 @@ it('records the settings, cashier, shop and escrow fields of a first page as the
             expect(array_keys($year))->toBe($hsnKeys, "page {$index}")
                 ->and($year['financial_year'])->toBeInt()
                 ->and($year['required'])->toBeBool();
+        }
+
+        expect($answer['series'])->toHaveCount(count($first['series']), "page {$index}");
+
+        foreach ($answer['series'] as $series) {
+            expect(array_keys($series))->toBe($seriesKeys, "page {$index}")
+                ->and($series['doc_type'])->toBeIn(array_column($first['series'], 'doc_type'))
+                ->and($series['financial_year'])->toBeInt()
+                ->and($series['prefix'])->toBeString()->not->toBe('')
+                ->and($series['width'])->toBeInt()->toBeGreaterThan(0)
+                ->and($series['last_number'])->toBeInt()->toBeGreaterThanOrEqual(0);
         }
 
         foreach ($answer['cashiers'] as $cashier) {

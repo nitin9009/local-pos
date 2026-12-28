@@ -204,6 +204,16 @@ pub const MIGRATIONS: &[&str] = &[
          line_count INTEGER NOT NULL,
          total_paise INTEGER
      ) WITHOUT ROWID;",
+    // 5 (A5-0): a registered buyer's address, which the pull sends only
+    // for a customer with a GSTIN (ADR 0038 amendment of 28 Dec 2026), for
+    // their tax invoice (Rule 46). ALTER TABLE puts the columns after
+    // sync_generation. Forgetting the cursor makes the next pull a full one,
+    // so customers already kept get their addresses; until then the
+    // counter keeps working on what it has.
+    "ALTER TABLE customers ADD COLUMN address TEXT;
+     ALTER TABLE customers ADD COLUMN city TEXT;
+     ALTER TABLE customers ADD COLUMN pin_code TEXT;
+     DELETE FROM meta WHERE key = 'sync.cursor';",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -313,11 +323,48 @@ mod tests {
                 .unwrap()
                 .collect::<Result<_, _>>()
                 .unwrap();
-            let mut expected = vec!["id".to_string()];
+            // A later migration's ALTER TABLE adds columns at the end, after
+            // sync_generation: the same columns, in any order after the ID.
+            assert_eq!(columns[0], "id", "{}", table.name);
+            let mut columns = columns;
+            columns.sort();
+            let mut expected = vec!["id".to_string(), "sync_generation".to_string()];
             expected.extend(table.columns.iter().map(|(name, _)| name.to_string()));
-            expected.push("sync_generation".into());
+            expected.sort();
             assert_eq!(columns, expected, "{}", table.name);
         }
+    }
+
+    #[test]
+    fn migration_5_keeps_the_customers_and_forgets_the_cursor() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        for sql in &MIGRATIONS[..4] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO customers (id, name, gstin, sync_generation)
+                 VALUES ('0194f3a0-0000-7000-8000-000000000026', 'Asha Traders', '27AAPFU0939F1ZV', 1);
+             INSERT INTO meta (key, value) VALUES ('sync.cursor', 'recorded-cursor-1'), ('sync.generation', '1');",
+        )
+        .unwrap();
+
+        assert_eq!(migrate(&mut conn), Ok((4, latest())));
+
+        let (name, address): (String, Option<String>) = conn
+            .query_row("SELECT name, address FROM customers", [], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .unwrap();
+        assert_eq!((name.as_str(), address), ("Asha Traders", None));
+        let kept: Vec<String> = conn
+            .prepare("SELECT key FROM meta ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(kept, ["sync.generation"], "the next pull is a full one");
     }
 
     #[test]

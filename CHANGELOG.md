@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter's series and registered buyers' addresses, A5-0)
+
+- **Every pull's first page tells the counter where its own numbering stands** (ADR 0038 amendment "the counter's series and registered buyers' addresses"). For invoices, bills of supply and credit notes, in this financial year and the next, it sends the prefix the counter's format gives and the last number the server has. A replacement PC therefore carries on after the last numbers an Admin recorded at the handover. A series the counter can't number (one the server numbers, say) is left out. The app keeps it, ready for A5-1 to number bills; nothing is numbered yet.
+- **A customer with a GSTIN now reaches the counter with their address, city and PIN code**, which their tax invoice must print (Rule 46). Customers without a GSTIN still never do, and no customer's email does. The app's database gains the columns, and its next pull is a full one so customers already on the PC get their addresses.
+
 ### Added (hold and recall in the counter app, A4-2)
 
 - **A cashier can hold a bill with Shift+F2 and bring it back with Shift+F9** (ADR 0047 §12). Up to 10 bills are held at a counter, kept in its encrypted database; any cashier signed in there may recall one. Who held it and who recalled it, and when, show on the bill. A recalled bill is worked out again for today, and anything whose price, tax or total changed is listed before the cashier carries on. No number is taken until the bill is saved (A5).

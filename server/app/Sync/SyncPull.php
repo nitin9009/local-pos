@@ -24,16 +24,17 @@ use stdClass;
  * (anyone missing, or with a changed pin_version, is revoked there), and
  * the counter's settings, in full, and the shop it bills as (CounterShop:
  * its company's printed details, GSTIN and state, the branch and counter
- * codes, and the HSN and e-invoicing terms). Then the rows of SyncTables, table by
- * table, in sync_seq order, up to sync.page_size rows a page.
+ * codes, and the HSN and e-invoicing terms), and where its own numbering
+ * stands (CounterSeries). Then the rows of SyncTables, table by table, in
+ * sync_seq order, up to sync.page_size rows a page.
  *
  * After a finished pull, the next sends rows with a higher sync_seq than
  * it sent, plus rows whose transaction wasn't finished in the snapshot it
  * began with: the overlap window, sized by the database, so a late commit
  * is never missed and a long transaction elsewhere costs nothing.
  *
- * Queries per page are fixed: the snapshot, the cashiers, settings, shop
- * and escrow on a pull's first page, and at most one per table.
+ * Queries per page are fixed: the snapshot, the cashiers, settings, shop,
+ * series and escrow on a pull's first page, and at most one per table.
  */
 final class SyncPull
 {
@@ -47,6 +48,7 @@ final class SyncPull
         private readonly Repository $config,
         private readonly KeyEscrows $escrows,
         private readonly CounterShop $shop,
+        private readonly CounterSeries $series,
     ) {}
 
     /**
@@ -74,6 +76,7 @@ final class SyncPull
             $counter = $this->counterOf($device);
             $page['settings'] = $this->settingsFor($counter);
             $page['shop'] = $this->shop->of($counter);
+            $page['series'] = $this->series->of($counter);
             // The escrow key to wrap the database key to, and which of the
             // device's keys the server holds for it (ADR 0047 §7).
             $page['escrow'] = $this->escrows->forPull($device);
@@ -155,6 +158,13 @@ final class SyncPull
     {
         if ($name === 'customers' && ! (bool) $row['is_customer']) {
             return ['id' => (string) $row['id'], 'is_customer' => false];
+        }
+
+        // A registered buyer's address is a business address, printed on
+        // their tax invoice (Rule 46): sent only with a GSTIN, never for
+        // anyone else (ADR 0038 amendment of 28 Dec 2026, A5-0).
+        if ($name === 'customers' && ($row['gstin'] ?? null) === null) {
+            $row = [...$row, ...array_fill_keys(SyncTables::REGISTERED_ONLY, null)];
         }
 
         $shaped = ['id' => (string) $row['id']];

@@ -7,7 +7,8 @@
 //! The recorded pull answers in `server/tests/Fixtures/sync` carry every
 //! table and column. The server's `PullFixtureTest` holds them to
 //! `SyncTables::PAYLOAD`, and this crate's tests hold them to this list and
-//! to migration 2, so a column added on one side fails a test on the other.
+//! to the migrations, so a column added on one side fails a test on the
+//! other.
 
 /// A column's type in a pull, as `SyncTables` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,6 +176,10 @@ pub const TABLES: &[Table] = &[
             ("credit_days", I),
             ("anonymised_at", T),
             ("archived_at", T),
+            // Only for a customer with a GSTIN; null otherwise (A5-0).
+            ("address", S),
+            ("city", S),
+            ("pin_code", S),
         ],
     },
     Table {
