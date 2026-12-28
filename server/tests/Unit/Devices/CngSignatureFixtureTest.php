@@ -16,7 +16,7 @@ use App\Devices\DeviceTokens;
 
 function cngFixture(): array
 {
-    return json_decode((string) file_get_contents(base_path('tests/Fixtures/devices/cng-signature.json')), true, flags: JSON_THROW_ON_ERROR);
+    return json_decode((string) file_get_contents(dirname(__DIR__, 2).'/Fixtures/devices/cng-signature.json'), true, flags: JSON_THROW_ON_ERROR);
 }
 
 it('reads the counter app’s public key and gives the key code the app shows', function () {
