@@ -77,3 +77,4 @@ Add a row per PC to the table below, then put the reference PC's figures in the 
 | --- | --- | --- | --- | --- | --- |
 | Dev PC (not the reference PC) | 26 Dec 2026 | 4.98 ms (asha basmati rice 5); slowest run 10.85 ms | not yet measured | none | release build; ADR 0047 §8 has the table |
 | Dev PC (not the reference PC), first screen try | 27 Dec 2026 | — | one-letter name searches 65–92 ms (query 52–62 ms); two letters or more 15–44 ms; barcode 37 ms | query on one letter; bridge often over 10 ms, render up to 22 ms | a build with the per-frame timing log (fixed in #171), so indicative only; typed by a script, Hindi lines not matched |
+| Dev PC (not the reference PC), typed by hand | still to do | — | not measured | — | The 11 searches of §3 step 4 weren't typed before the seeded data was cleared on 28 Dec 2026: the copied log's searches are all the scripted run above. To do: seed again first (§3 steps 1–3), type the searches, then clear (step 7). |
