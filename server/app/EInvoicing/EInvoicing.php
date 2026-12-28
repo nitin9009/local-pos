@@ -203,6 +203,20 @@ final readonly class EInvoicing
         return $turnover === null ? null : (int) $turnover;
     }
 
+    /**
+     * The turnover HSN codes go by in $financialYear, as turnoverBefore()
+     * reads it, from one PAN's latestDeclarations(): the latest year declared
+     * before it, or null with none. No query.
+     *
+     * @param  array<int, TurnoverDeclaration>  $years
+     */
+    public static function turnoverForYear(array $years, int $financialYear): ?int
+    {
+        $before = array_filter(array_keys($years), fn (int $year): bool => $year < $financialYear);
+
+        return $before === [] ? null : (int) $years[max($before)]->turnover_paise;
+    }
+
     /** Whether the company's PAN has any turnover declared. One query. */
     public function hasDeclaration(Company $company): bool
     {

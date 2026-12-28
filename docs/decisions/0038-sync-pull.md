@@ -161,3 +161,26 @@ The S6 answers asked that customers be limited to the counter's company. **A par
 ## Amendment (2026-12-22): `accepted_through` on every pull (ADR 0039 §11)
 
 - Every pull answer, `{"full_resync": true}` included, also carries `accepted_through`: the highest sequence number up to which the server has every entry the device pushed. A counter that has sent beyond it resends from the next one.
+
+## Amendment (2026-12-28): the shop on every pull's first page (A4-0)
+
+**Context.** The counter app is about to work bills out offline (A4, on A4a's calculators). It needs to know which shop it bills as: the shop's state decides CGST and SGST or IGST, the GSTIN decides whether it may bill at all (ADR 0035 §9), and HSN length and e-invoicing decide what a B2B bill needs. Until now a pull sent the cashiers, the counter's settings and the escrow key, and nothing about the company. The device's own answer (`GET /api/v1/device`) names the branch and counter, but without their codes, which the invoice numbers need (`{BR}`, `{CTR}`, ADR 0025).
+
+**Decision** (approved by Nitin, 28 Dec 2026):
+
+- Every pull's first page carries `shop` after `settings`, in full, from `App\Sync\CounterShop`. A later page doesn't carry it, and `{"full_resync": true}` stays alone.
+- The shop is the company of the counter's own branch, never another company of the business. It carries only what that shop prints or bills by:
+  - `company_id`;
+  - `name`, `legal_name`, `address` and `signatory` (`ShopDetails::current()`, as a bill prints them);
+  - `gstin` (or null) and `state_code`;
+  - `branch_code` and `counter_code` (or null), for invoice numbers;
+  - `six_digit_hsn`: for this financial year and the next, whether every line needs a 6-digit HSN code (`HsnRule`, from the turnover declared before that year, as `InvoiceBuilder` reads it). It carries `financial_year` (2026 for 2026-27) and `required`. The turnover itself is never sent. Two years, so a counter offline over 31 March still knows;
+  - `einvoicing_from`: the day e-invoicing applies to the company's PAN, or null.
+- Never cost, margin or customer data. The signatory's name is sent because every bill prints it.
+- A counter that has no shop, or whose shop has no GSTIN, refuses to bill and says why, rather than guessing the tax (A4-1).
+- The recorded answers (`server/tests/Fixtures/sync/pull-answers.json`) carry the block, and `PullFixtureTest` holds its keys and types to what the pull sends. A counter built before A4-1 ignores it.
+
+**Consequences.**
+
+- A change to the company, its GSTIN, the shop's printed details, a turnover declaration or e-invoicing coverage reaches the counter on its next pull, not at once. A turnover declared after a counter last pulled can leave its `six_digit_hsn` out of date until the next pull. Bills still post as printed (ADR 0044).
+- The first page costs a few more queries: the company with the counter, the turnover declarations and the e-invoicing coverage. That is still fixed per page.
