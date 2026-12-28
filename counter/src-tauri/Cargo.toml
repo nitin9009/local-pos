@@ -41,6 +41,11 @@ rusqlite = { version = "=0.44.0", features = ["bundled-sqlcipher-vendored-openss
 # already builds (default features off, native-tls through Windows' schannel,
 # the system proxy, JSON), so Cargo.lock gains no crate. No rustls.
 reqwest = { version = "=0.13.5", default-features = false, features = ["json", "native-tls", "system-proxy"] }
+# The offline PIN check on PCs whose device key is only in software (A2-2,
+# ADR 0023 amendment of 28 Dec 2026; approved by Nitin, 28 Dec 2026): the raw
+# Argon2id hash only, so default features are off (no password-hash, no
+# getrandom); zeroize wipes its working memory.
+argon2 = { version = "=0.6.0", default-features = false, features = ["zeroize"] }
 
 # Microsoft's Win32 bindings for printing (A1b-2, ADR 0047 §5): the spooler, the
 # default printer, the window's state, random tokens and the local time. The
