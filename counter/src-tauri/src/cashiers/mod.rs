@@ -158,8 +158,40 @@ fn is_id(text: &str) -> bool {
 /// The server can't be used for this: offline, or failing on its side.
 fn unreachable(failure: &Failure) -> bool {
     match failure {
-        Failure::Unreachable(_) | Failure::Unreadable => true,
+        Failure::Unreachable(_) | Failure::TimedOut | Failure::Unreadable => true,
         Failure::Refused { code, .. } => *code >= 500,
+    }
+}
+
+/// A refusal the server is known to give: the word the log names it by,
+/// and what the screens say.
+fn known_refusal(failure: &Failure) -> Option<(&'static str, Refusal)> {
+    let retry = match failure {
+        Failure::Refused { retry_after, .. } => retry_after.unwrap_or(60),
+        _ => 60,
+    };
+    match (failure.code(), failure.status()) {
+        (_, Some("failed")) | (Some(422), None) => {
+            Some(("wrong_pin", Refusal::at("failed", "pin")))
+        }
+        (_, Some("locked")) => Some(("locked", Refusal::wait("locked", retry))),
+        (_, Some("paused")) | (Some(429), _) => Some(("paused", Refusal::wait("paused", retry))),
+        (_, Some("temporary_expired")) => {
+            Some(("temporary_expired", Refusal::at("temporary_expired", "pin")))
+        }
+        (Some(403), _) => Some(("device_refused", Refusal::plain("device_not_ready"))),
+        _ => None,
+    }
+}
+
+/// Why a sign-in went to the offline check, for the log: no answer, a
+/// timeout, a 5xx with its status, or an answer that couldn't be read.
+pub(crate) fn offline_reason(failure: &Failure) -> (&'static str, Option<u16>) {
+    match failure {
+        Failure::TimedOut => ("timeout", None),
+        Failure::Refused { code, .. } => ("server_error", Some(*code)),
+        Failure::Unreadable => ("unreadable", None),
+        Failure::Unreachable(_) => ("no_answer", None),
     }
 }
 
@@ -349,6 +381,7 @@ impl Cashiers {
             let (identity, token) = match self.device.call_token().await {
                 Ok(pair) => pair,
                 Err(NoToken::Refused(failure)) if unreachable(&failure) => {
+                    self.going_offline(&id, &failure);
                     return self.offline(&id, pin).await;
                 }
                 Err(NoToken::Refused(_)) | Err(NoToken::Unsigned) => {
@@ -361,35 +394,60 @@ impl Cashiers {
                         .opened(&identity, &token, opened.token, opened.described, pin)
                         .await);
                 }
-                Err(failure) if unreachable(&failure) => return self.offline(&id, pin).await,
+                Err(failure) if unreachable(&failure) => {
+                    self.going_offline(&id, &failure);
+                    return self.offline(&id, pin).await;
+                }
                 Err(failure) if failure.code() == Some(401) => self.device.token_refused(),
-                Err(failure) => return Err(self.refused(&failure)),
+                Err(failure) => return Err(self.refused(&id, &failure)),
             }
         }
         Err(Refusal::plain("server_error"))
     }
 
-    /// The server's refusal, as the screens say it.
-    fn refused(&self, failure: &Failure) -> Refusal {
-        let retry = match failure {
-            Failure::Refused { retry_after, .. } => retry_after.unwrap_or(60),
-            _ => 60,
-        };
-        match (failure.code(), failure.status()) {
-            (_, Some("failed")) | (Some(422), None) => Refusal::at("failed", "pin"),
-            (_, Some("locked")) => Refusal::wait("locked", retry),
-            (_, Some("paused")) | (Some(429), _) => Refusal::wait("paused", retry),
-            (_, Some("temporary_expired")) => Refusal::at("temporary_expired", "pin"),
-            (Some(403), _) => Refusal::plain("device_not_ready"),
-            _ => {
-                self.note(
-                    Level::Warn,
-                    "A PIN sign-in was refused unexpectedly",
-                    &[("failure", Value::String(failure.describe()))],
-                );
-                Refusal::plain("server_error")
-            }
+    /// Logs why a sign-in goes to the offline check: no answer, a timeout,
+    /// a 5xx (with its status) or an answer it couldn't read. Never the PIN.
+    fn going_offline(&self, id: &str, failure: &Failure) {
+        let (reason, status) = offline_reason(failure);
+        let mut pairs = vec![
+            ("membership_id", Value::String(id.to_string())),
+            ("reason", Value::String(reason.into())),
+        ];
+        if let Some(status) = status {
+            pairs.push(("http_status", Value::from(status)));
         }
+        self.note(
+            Level::Info,
+            "A PIN sign-in went to the offline check",
+            &pairs,
+        );
+    }
+
+    /// The server's refusal of a sign-in, as the screens say it. A known one
+    /// is logged by its word only (`wrong_pin`, `locked`…), never the PIN.
+    fn refused(&self, id: &str, failure: &Failure) -> Refusal {
+        let Some((word, refusal)) = known_refusal(failure) else {
+            return self.unexpected(failure);
+        };
+        let mut pairs = vec![
+            ("membership_id", Value::String(id.to_string())),
+            ("refused", Value::String(word.into())),
+        ];
+        if let Some(code) = failure.code() {
+            pairs.push(("http_status", Value::from(code)));
+        }
+        self.note(Level::Info, "The server refused a PIN sign-in", &pairs);
+        refusal
+    }
+
+    /// A refusal this app doesn't know: logged in full (never a body).
+    fn unexpected(&self, failure: &Failure) -> Refusal {
+        self.note(
+            Level::Warn,
+            "A PIN sign-in was refused unexpectedly",
+            &[("failure", Value::String(failure.describe()))],
+        );
+        Refusal::plain("server_error")
     }
 
     /// An online sign-in: the session, the local lockout cleared (the
@@ -794,7 +852,9 @@ impl Cashiers {
                         self.after_session_failure(&failure).await;
                         Refusal::plain("session_ended")
                     }
-                    _ => self.refused(&failure),
+                    _ => known_refusal(&failure)
+                        .map(|(_, refusal)| refusal)
+                        .unwrap_or_else(|| self.unexpected(&failure)),
                 });
             }
         }
@@ -902,7 +962,7 @@ pub fn pin_key_for(device: &Device, identity: &Identity) -> Result<PinKey, Strin
         Level::Info,
         "The PIN key was made",
         &[
-            ("key_home", Value::String(key.home.clone())),
+            ("store", Value::String(key.home.clone())),
             ("function", Value::String(key.alg.clone())),
             (
                 "hmac_refused",

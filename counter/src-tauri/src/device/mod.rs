@@ -525,7 +525,7 @@ impl Device {
                 );
                 forget("refused");
                 return Err(match failure {
-                    Failure::Unreachable(_) => SignUpError::plain("offline"),
+                    Failure::Unreachable(_) | Failure::TimedOut => SignUpError::plain("offline"),
                     Failure::Refused { code: 429, .. } => SignUpError::plain("too_many"),
                     Failure::Refused {
                         code: 422, fields, ..
@@ -571,7 +571,7 @@ impl Device {
             "Signed up: waiting for approval",
             &[
                 ("device_id", Value::String(identity.device_id.clone())),
-                ("key_home", Value::String(identity.key_home.clone())),
+                ("store", Value::String(identity.key_home.clone())),
             ],
         );
         Ok(())
@@ -792,7 +792,7 @@ impl Device {
             }
             _ => {
                 let problem = match failure {
-                    Failure::Unreachable(_) => "offline",
+                    Failure::Unreachable(_) | Failure::TimedOut => "offline",
                     _ => "refused",
                 };
                 self.note(

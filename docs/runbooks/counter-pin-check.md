@@ -2,11 +2,12 @@
 
 When the server can't be reached, a cashier who signed in online on this counter within 7 days can still sign in with their PIN. The counter checks the PIN against a verifier it made at that online sign-in, with a key in the PC's key store that can't be exported (ADR 0023 amendment of 28 Dec 2026, "the offline check as built").
 
-This runbook covers three things:
+This runbook covers four things:
 
 1. Which keyed function a PC's key store gave the PIN key, and how to check it.
 2. How long Argon2id takes on a PC whose device key is only in software, and how to time it on the reference PC.
 3. What to do when a cashier is locked offline.
+4. What the log says about each sign-in.
 
 Nothing here talks to the server or touches shop data.
 
@@ -15,7 +16,7 @@ Nothing here talks to the server or touches shop data.
 The app tries HMAC-SHA256 first, then RSA-2048 with PKCS#1 v1.5 padding (never PSS). It makes the PIN key once the device is approved, in the same store as the device key, and writes one log line, with no secrets in it:
 
 ```
-The PIN key was made {"key_home":"tpm","function":"rsa-pkcs1","hmac_refused":"0x80090029 The requested operation is not supported."}
+The PIN key was made {"store":"tpm","function":"rsa-pkcs1","hmac_refused":"0x80090029 The requested operation is not supported."}
 ```
 
 The log is in `%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter\logs`.
@@ -70,3 +71,19 @@ No time ends this lock, and restarting the app or the PC doesn't either (ADR 002
 3. An online sign-in clears the offline lock.
 
 Meanwhile another cashier can sign in, offline too. Ten failed offline sign-ins on the counter within 15 minutes, for any cashiers, pause PIN entry on that counter for 15 minutes. A restart doesn't end the pause.
+
+## 4. What the log says about each sign-in
+
+The log is in `%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter\logs`, one JSON object a line. It never holds a PIN, a session token, a verifier, or a name typed at the counter; a cashier is named by their membership ID only.
+
+| Line | When | Fields |
+| --- | --- | --- |
+| `A cashier signed in online` | the server accepted the PIN | `membership_id` |
+| `The server refused a PIN sign-in` | the server answered no | `membership_id`, `refused` (`wrong_pin`, `locked`, `paused`, `temporary_expired` or `device_refused`), `http_status` |
+| `A PIN sign-in went to the offline check` | the server couldn't be used for this sign-in | `membership_id`, `reason` (`no_answer`, `timeout`, `server_error` with `http_status`, or `unreadable`) |
+| `A cashier signed in offline` | the offline check matched | `membership_id` |
+| `Offline PIN sign-in failed` | the offline check didn't match | `locked`, `paused` |
+
+So the log shows, for each sign-in, whether it reached the server and why not. A run of wrong PINs that the server answered (`refused: wrong_pin`, then `locked`) means the counter was online, whatever the PC's Wi-Fi icon said.
+
+The logger blanks any field whose name contains a word such as `pin` or `key`, whatever it holds (`src-tauri/src/log.rs`). Fields that carry nothing secret are named to pass it: the key's `store`, a pull's `checks_dropped`, and a wipe's `checks` and `lockouts`.
