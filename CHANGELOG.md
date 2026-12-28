@@ -26,6 +26,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### Security (dependencies)
 
+- **`egulias/email-validator` 4.0.5 → 4.0.7** (lock only), for advisories PKSA-q5t3-8g8c-p7t9 (GHSA-gqww-hx7q-rvqm: SMTP command injection through an unfolded line break in a quoted local part, a comment or a domain literal) and PKSA-vkg8-98zx-4wms (GHSA-8fc8-4g95-gg3h: quadratic CPU use validating long Unicode domain labels), both published 28 Dec 2026 and affecting 4.0.5 and earlier. Laravel and Symfony Mailer pull it in. `composer audit` is clean again.
 - **`league/commonmark` 2.11.1 → 2.12.0** (lock only), for advisory PKSA-xfng-ksst-nh51 (GHSA-5gh6-chcf-gvwv): a denial of service through unlimited fetching in its Embed extension, published 28 Dec 2026. Laravel pulls it in; the app doesn't use the Embed extension. `composer audit` is clean again.
 
 ### Added (the counter's bill builder, A4-1a)
