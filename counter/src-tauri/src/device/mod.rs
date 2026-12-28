@@ -19,9 +19,13 @@
 //!   key and doesn't list this database key as held (ADR 0047 §7). A 409
 //!   `no_escrow_key` is logged and tried again at the next pull.
 //! - **Revoked or rejected:** everything pulled is wiped before anything
-//!   else (`pull::wipe`). The device's key and records stay, so a revoked
+//!   else (`pull::wipe`), with every offline PIN check, and then the PIN
+//!   key is deleted. The device's key and records stay, so a revoked
 //!   device can still send its last batches (ADR 0039 §4, from A6); the
 //!   screens then offer a new sign-up, which retires the old record.
+//! - **Offline PIN checks** (`crate::cashiers`) are swept each round: all
+//!   of them once the lease has run out, and any whose cashier last signed
+//!   in online here more than 7 days ago (ADR 0023 §6).
 //!
 //! Its records live in the encrypted database's `meta` table. Never logged:
 //! codes, nonces, signatures, tokens, the cursor.
@@ -38,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::log::Level;
-use crate::store::{pull, Local};
+use crate::store::{pins, pull, Local};
 use keys::{DeviceKeys, KeyHome};
 use lease::Lease;
 use server::{Failure, Named, Server, Token};
@@ -89,7 +93,7 @@ pub struct Identity {
 }
 
 impl Identity {
-    fn home(&self) -> Option<KeyHome> {
+    pub fn home(&self) -> Option<KeyHome> {
         KeyHome::parse(&self.key_home)
     }
 
@@ -141,6 +145,15 @@ impl SignUpError {
     }
 }
 
+/// Why there is no token for a call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NoToken {
+    /// Not an approved device, or its key couldn't sign.
+    Unsigned,
+    /// The server was out of reach, or refused.
+    Refused(Failure),
+}
+
 /// Where a line goes: `log::write` in the app, a list in tests.
 pub type LogFn = Box<dyn Fn(Level, &str, Map<String, Value>) + Send + Sync>;
 
@@ -169,6 +182,7 @@ pub struct Device {
     signing_up: AtomicBool,
     escrow_unbuilt_logged: AtomicBool,
     wake: (Mutex<bool>, Condvar),
+    pin_key_lock: Mutex<()>,
 }
 
 fn fields(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -211,15 +225,71 @@ impl Device {
             signing_up: AtomicBool::new(false),
             escrow_unbuilt_logged: AtomicBool::new(false),
             wake: (Mutex::new(false), Condvar::new()),
+            pin_key_lock: Mutex::new(()),
         }
     }
 
-    fn note(&self, level: Level, message: &str, pairs: &[(&str, Value)]) {
+    pub fn note(&self, level: Level, message: &str, pairs: &[(&str, Value)]) {
         (self.log)(level, message, fields(pairs));
     }
 
-    fn now(&self) -> i64 {
+    /// Now, by the PC's clock, in milliseconds since 1970.
+    pub fn now(&self) -> i64 {
         (self.now_ms)()
+    }
+
+    pub fn local(&self) -> &Arc<Local> {
+        &self.local
+    }
+
+    pub fn keys(&self) -> &dyn DeviceKeys {
+        self.keys.as_ref()
+    }
+
+    pub fn server(&self) -> &Server {
+        &self.server
+    }
+
+    /// Held while the PIN key is made, so the loop and a sign-in never
+    /// make it twice (`cashiers::pin_key_for`).
+    pub fn pin_key_lock(&self) -> &Mutex<()> {
+        &self.pin_key_lock
+    }
+
+    /// The lease now, and the latest time seen (never behind the clock).
+    pub fn lease_now(&self, identity: &Identity) -> (Lease, i64) {
+        let latest = self.see(None);
+        let lease = lease::state(
+            self.now(),
+            identity.offline_until.as_deref().and_then(lease::parse_iso),
+            latest,
+        );
+        (lease, latest)
+    }
+
+    /// Wipes the offline PIN checks the lease or their age no longer allow.
+    pub fn sweep_pin_checks(&self, identity: &Identity) {
+        let (lease, latest) = self.lease_now(identity);
+        let over = lease == Lease::Expired;
+        let swept = self
+            .local
+            .with_store(|store| pins::sweep(store.connection(), latest.max(self.now()), over));
+        match swept {
+            Some(Ok(swept)) if swept.aged + swept.lease > 0 => self.note(
+                Level::Info,
+                "Offline PIN checks wiped",
+                &[
+                    ("aged", Value::from(swept.aged)),
+                    ("lease_over", Value::from(swept.lease)),
+                ],
+            ),
+            Some(Err(error)) => self.note(
+                Level::Error,
+                "Offline PIN checks couldn't be swept",
+                &[("detail", Value::String(error.to_string()))],
+            ),
+            _ => {}
+        }
     }
 
     // --- Records -------------------------------------------------------
@@ -331,12 +401,7 @@ impl Device {
         let Some(identity) = self.identity() else {
             return shown;
         };
-        let latest = self.see(None);
-        shown.lease = lease::state(
-            self.now(),
-            identity.offline_until.as_deref().and_then(lease::parse_iso),
-            latest,
-        );
+        shown.lease = self.lease_now(&identity).0;
         shown.state = identity.status;
         shown.name = Some(identity.name);
         shown.fingerprint = Some(identity.fingerprint);
@@ -560,12 +625,14 @@ impl Device {
             self.note(Level::Error, "The device's record names no key store", &[]);
             return PULL_EVERY;
         };
+        self.sweep_pin_checks(&identity);
 
         let token = match self.held_token(&identity.device_id) {
             Some(token) => token,
             None => match self.new_token(&identity, home).await {
                 Ok(token) => token,
-                Err(wait) => return wait,
+                Err(NoToken::Refused(failure)) => return self.after_failure(&identity, failure),
+                Err(NoToken::Unsigned) => return self.backoff("refused"),
             },
         };
 
@@ -586,6 +653,14 @@ impl Device {
             return wait;
         }
         self.send_escrow(&identity, &token).await;
+        // The PIN key, once, on the loop's own thread (A2-2).
+        if let Err(detail) = crate::cashiers::pin_key_for(self, &identity) {
+            self.note(
+                Level::Warn,
+                "The PIN key couldn't be made: tried again next round",
+                &[("detail", Value::String(detail))],
+            );
+        }
         self.settled();
         PULL_EVERY
     }
@@ -597,15 +672,44 @@ impl Device {
             .map(|held| held.token.clone())
     }
 
-    async fn new_token(&self, identity: &Identity, home: KeyHome) -> Result<Token, Duration> {
-        let nonce = match self
+    /// A token for a call the screens asked for (a PIN sign-in, say): the
+    /// one held, else a new one. Only an approved device gets one. A
+    /// refusal that says something about the device (401, 403) is acted on
+    /// as in the loop.
+    pub async fn call_token(&self) -> Result<(Identity, Token), NoToken> {
+        let identity = self
+            .identity()
+            .filter(|id| id.status == STATUS_ACTIVE)
+            .ok_or(NoToken::Unsigned)?;
+        if let Some(token) = self.held_token(&identity.device_id) {
+            return Ok((identity, token));
+        }
+        let home = identity.home().ok_or(NoToken::Unsigned)?;
+        match self.new_token(&identity, home).await {
+            Ok(token) => Ok((identity, token)),
+            Err(NoToken::Refused(failure)) => {
+                if matches!(failure.code(), Some(401 | 403)) {
+                    self.after_failure(&identity, failure.clone());
+                }
+                Err(NoToken::Refused(failure))
+            }
+            Err(other) => Err(other),
+        }
+    }
+
+    /// A call the screens made was refused with 401: the device token is
+    /// gone (a revoke, say), so the loop finds out why at once.
+    pub fn token_refused(&self) {
+        *lock(&self.token) = None;
+        self.wake();
+    }
+
+    async fn new_token(&self, identity: &Identity, home: KeyHome) -> Result<Token, NoToken> {
+        let nonce = self
             .server
             .challenge(&identity.tenant_id, &identity.device_id)
             .await
-        {
-            Ok(nonce) => nonce,
-            Err(failure) => return Err(self.after_failure(identity, failure)),
-        };
+            .map_err(NoToken::Refused)?;
         let message = keys::token_message(&identity.tenant_id, &identity.device_id, &nonce);
         let signature = self
             .keys
@@ -619,7 +723,7 @@ impl Device {
                     "The device's key couldn't sign a challenge",
                     &[("detail", Value::String(detail))],
                 );
-                return Err(self.backoff("refused"));
+                return Err(NoToken::Unsigned);
             }
         };
         match self
@@ -647,7 +751,7 @@ impl Device {
                 });
                 Ok(issued.token)
             }
-            Err(failure) => Err(self.after_failure(identity, failure)),
+            Err(failure) => Err(NoToken::Refused(failure)),
         }
     }
 
@@ -706,6 +810,11 @@ impl Device {
     /// again before anything else.
     fn finish(&self, identity: &Identity, status: &str) {
         *lock(&self.token) = None;
+        let pin_key = self
+            .local
+            .with_store(|store| pull::meta(store.connection(), pins::KEY))
+            .and_then(Result::ok)
+            .flatten();
         let wiped = self
             .local
             .with_store(|store| pull::wipe(store.connection_mut()));
@@ -724,6 +833,7 @@ impl Device {
                 self.update(&identity.device_id, |id| id.status = status.into());
                 *lock(&self.link) = Link::default();
                 self.settled();
+                self.delete_pin_key(pin_key.as_deref());
             }
             Some(Err(error)) => self.note(
                 Level::Error,
@@ -731,6 +841,25 @@ impl Device {
                 &[("detail", Value::String(error.to_string()))],
             ),
             None => {}
+        }
+    }
+
+    /// Deletes the PIN key its record names, once its checks are wiped.
+    fn delete_pin_key(&self, record: Option<&str>) {
+        let Some(key) = record
+            .and_then(|text| serde_json::from_str::<crate::cashiers::check::PinKey>(text).ok())
+        else {
+            return;
+        };
+        let Some(home) = key.home() else {
+            return;
+        };
+        if let Err(detail) = self.keys.pin_delete(&key.name, home) {
+            self.note(
+                Level::Warn,
+                "The PIN key couldn't be deleted",
+                &[("detail", Value::String(detail))],
+            );
         }
     }
 
@@ -877,4 +1006,4 @@ pub async fn device_sign_up(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

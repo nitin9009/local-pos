@@ -17,6 +17,11 @@
         "allow-database-status",
         "allow-search-items",
         "allow-device-status",
-        "allow-device-sign-up"
+        "allow-device-sign-up",
+        "allow-cashier-desk",
+        "allow-cashier-sign-in",
+        "allow-cashier-touch",
+        "allow-cashier-change-pin",
+        "allow-cashier-sign-out"
     ]
 }

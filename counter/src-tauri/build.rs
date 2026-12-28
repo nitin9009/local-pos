@@ -22,6 +22,11 @@ fn main() {
             "search_items",
             "device_status",
             "device_sign_up",
+            "cashier_desk",
+            "cashier_sign_in",
+            "cashier_touch",
+            "cashier_change_pin",
+            "cashier_sign_out",
         ]),
     ))
     .expect("tauri-build failed");

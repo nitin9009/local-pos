@@ -1,5 +1,5 @@
-//! Calls to our server's device and sync API, version 1 (ADR 0022 §8,
-//! ADR 0038, ADR 0047 §7).
+//! Calls to our server's device, sync and counter API, version 1 (ADR 0022
+//! §8, ADR 0023 §7, ADR 0038, ADR 0047 §7).
 //!
 //! - **HTTPS only.** The client refuses any other scheme
 //!   (`https_only`), and certificates are checked by Windows (schannel,
@@ -8,9 +8,10 @@
 //! - **Time limits:** 10 seconds to connect, 30 seconds between reads, and
 //!   a minute for a whole request, so a dead network never hangs a loop.
 //! - A plain User-Agent, `LocalPOS-Counter/<version>`: nothing about the PC.
-//! - Errors carry the HTTP status, the server's `status` word and the names
-//!   of fields it refused. Never a URL (a pull's carries the cursor), a
-//!   body, a token, a nonce or a signature.
+//! - Errors carry the HTTP status, the server's `status` word, the names
+//!   of fields it refused, `Retry-After` and the server's own sentence (to
+//!   show, never to log). Never a URL (a pull's carries the cursor), a
+//!   body, a token, a nonce, a signature or a PIN.
 
 use std::time::Duration;
 
@@ -49,6 +50,12 @@ pub enum Failure {
         code: u16,
         status: Option<String>,
         fields: Vec<String>,
+        /// `Retry-After`, in seconds.
+        retry_after: Option<u64>,
+        /// The first refusal's sentence (a field's, else the message), in
+        /// the server's words, for the screens only: `describe` leaves it
+        /// out of the log.
+        message: Option<String>,
     },
     /// A good status with a body this app can't read.
     Unreadable,
@@ -77,6 +84,7 @@ impl Failure {
                 code,
                 status,
                 fields,
+                ..
             } => {
                 let mut text = format!("HTTP {code}");
                 if let Some(status) = status {
@@ -143,6 +151,70 @@ pub struct Shown {
     pub offline_until: String,
 }
 
+/// A counter session's token (`{id}|{secret}`): kept in memory only and
+/// never logged.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SessionToken(String);
+
+impl SessionToken {
+    pub fn new(text: String) -> Self {
+        Self(text)
+    }
+}
+
+impl std::fmt::Debug for SessionToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SessionToken([redacted])")
+    }
+}
+
+/// A cashier as `GET /counter/cashiers` lists them.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct CashierInfo {
+    pub membership_id: String,
+    pub name: String,
+    pub has_pin: bool,
+    pub pin_version: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct CashierList {
+    cashiers: Vec<CashierInfo>,
+}
+
+/// A counter session as the server describes it.
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+pub struct SessionInfo {
+    pub id: String,
+    pub membership_id: String,
+    pub name: String,
+    pub must_change: bool,
+    pub expires_at: String,
+    pub idle_seconds: u64,
+}
+
+/// `GET /counter/session`'s answer, and the rest of a sign-in's.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+pub struct Described {
+    pub session: SessionInfo,
+    pub permissions: Vec<String>,
+    pub limits: Value,
+}
+
+#[derive(Deserialize)]
+struct OpenedBody {
+    token: String,
+    #[serde(flatten)]
+    described: Described,
+}
+
+/// A PIN sign-in's answer.
+#[derive(Debug)]
+pub struct Opened {
+    pub token: SessionToken,
+    pub described: Described,
+}
+
 /// What a sign-up sends.
 pub struct Enrolment<'a> {
     pub code: &'a str,
@@ -197,6 +269,11 @@ impl Server {
             .await
             .map_err(|e| Failure::Unreachable(e.without_url().to_string()))?;
         let code = response.status();
+        let retry_after = response
+            .headers()
+            .get("Retry-After")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok());
         let body = response
             .bytes()
             .await
@@ -219,6 +296,15 @@ impl Server {
                 .and_then(Value::as_object)
                 .map(|errors| errors.keys().take(10).cloned().collect())
                 .unwrap_or_default(),
+            retry_after,
+            message: value
+                .get("errors")
+                .and_then(Value::as_object)
+                .and_then(|errors| errors.values().next())
+                .and_then(|first| first.get(0))
+                .or_else(|| value.get("message"))
+                .and_then(Value::as_str)
+                .map(|text| text.chars().take(300).collect()),
         })
     }
 
@@ -298,6 +384,95 @@ impl Server {
         let request = self.client.get(url).bearer_auth(&token.0);
         let (_, value) = self.send(request).await?;
         Ok(value)
+    }
+
+    /// `GET /api/v1/counter/cashiers`: who may sign in at this counter.
+    pub async fn counter_cashiers(&self, token: &Token) -> Result<Vec<CashierInfo>, Failure> {
+        let request = self
+            .client
+            .get(self.url("api/v1/counter/cashiers"))
+            .bearer_auth(&token.0);
+        let (_, value) = self.send(request).await?;
+        Self::read::<CashierList>(value).map(|list| list.cashiers)
+    }
+
+    /// `POST /api/v1/counter/sessions`: a PIN sign-in.
+    pub async fn counter_sign_in(
+        &self,
+        token: &Token,
+        membership_id: &str,
+        pin: &str,
+    ) -> Result<Opened, Failure> {
+        let request = self
+            .client
+            .post(self.url("api/v1/counter/sessions"))
+            .bearer_auth(&token.0)
+            .json(&json!({ "membership_id": membership_id, "pin": pin }));
+        let (_, value) = self.send(request).await?;
+        let body: OpenedBody = Self::read(value)?;
+        Ok(Opened {
+            token: SessionToken(body.token),
+            described: body.described,
+        })
+    }
+
+    fn with_session(
+        &self,
+        request: reqwest::RequestBuilder,
+        token: &Token,
+        session: &SessionToken,
+    ) -> reqwest::RequestBuilder {
+        request
+            .bearer_auth(&token.0)
+            .header("X-Counter-Session", &session.0)
+    }
+
+    /// `GET /api/v1/counter/session`: the session, and its heartbeat.
+    pub async fn counter_session(
+        &self,
+        token: &Token,
+        session: &SessionToken,
+    ) -> Result<Described, Failure> {
+        let request = self.with_session(
+            self.client.get(self.url("api/v1/counter/session")),
+            token,
+            session,
+        );
+        let (_, value) = self.send(request).await?;
+        Self::read(value)
+    }
+
+    /// `PUT /api/v1/counter/pin`: the cashier's own PIN change.
+    pub async fn counter_change_pin(
+        &self,
+        token: &Token,
+        session: &SessionToken,
+        current_pin: &str,
+        new_pin: &str,
+    ) -> Result<(), Failure> {
+        let request = self
+            .with_session(
+                self.client.put(self.url("api/v1/counter/pin")),
+                token,
+                session,
+            )
+            .json(&json!({ "current_pin": current_pin, "new_pin": new_pin }));
+        self.send(request).await.map(|_| ())
+    }
+
+    /// `DELETE /api/v1/counter/sessions/current`: signing out, or locking.
+    pub async fn counter_sign_out(
+        &self,
+        token: &Token,
+        session: &SessionToken,
+    ) -> Result<(), Failure> {
+        let request = self.with_session(
+            self.client
+                .delete(self.url("api/v1/counter/sessions/current")),
+            token,
+            session,
+        );
+        self.send(request).await.map(|_| ())
     }
 
     /// `POST /api/v1/device/key-escrow`. Answers whether the server now

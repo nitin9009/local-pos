@@ -44,7 +44,8 @@ reqwest = { version = "=0.13.5", default-features = false, features = ["json", "
 # The offline PIN check on PCs whose device key is only in software (A2-2,
 # ADR 0023 amendment of 28 Dec 2026; approved by Nitin, 28 Dec 2026): the raw
 # Argon2id hash only, so default features are off (no password-hash, no
-# getrandom); zeroize wipes its working memory.
+# getrandom); zeroize wipes the crate's own buffers, and the app wipes the
+# working memory it hands it (cashiers::check).
 argon2 = { version = "=0.6.0", default-features = false, features = ["zeroize"] }
 
 # Microsoft's Win32 bindings for printing (A1b-2, ADR 0047 §5): the spooler, the

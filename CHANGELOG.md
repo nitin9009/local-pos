@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter's cashiers, A2-2)
+
+- **Cashiers sign in at the counter app with their PIN** (ADR 0023, A2-2): "Who's at the counter?" lists the cashiers the last pull brought who have a PIN; a cashier picks their name and types it. The sign-in goes to the server whenever it can be reached, and its answer decides, lockouts included.
+- **Offline sign-in for a cashier who signed in online here within 7 days,** while the lease is valid (ADR 0023 §6). After each online sign-in the app keeps a verifier, never the PIN, made with a PIN key in the PC's key store that can't be exported, with that sign-in's counter permissions and limits. A temporary PIN never works offline.
+- **Which keyed function the TPM took:** on the dev PC, neither the TPM nor Windows' software store can make an HMAC key through CNG (`0x80090029`), so the PIN key is RSA-2048 signing with PKCS#1 v1.5 padding (deterministic; never PSS). The app tries HMAC first and logs which it got. On a PC whose device key is only in software, Argon2id (64 MiB, 3 passes; 279 ms on the dev PC) goes under it, with a new salt per cashier at each online sign-in (ADR 0023 amendment, "the offline check as built").
+- **Offline lockouts follow the server's rules on the monotonic clock:** 5 wrong PINs in a row lock for 5 minutes, doubling to an hour, and 10 failures in 15 minutes pause PIN entry on the counter for 15. A restart begins a lock or pause again in full. Only an online sign-in clears an offline lock's level.
+- **Offline checks are wiped** with everything pulled on a revoke or rejection (and the PIN key deleted), all of them when the lease runs out, and one cashier's when the pull drops them or their PIN changes, or 7 days after their last online sign-in here.
+- **A temporary PIN is changed first,** online only; any cashier may change their own PIN while online. The new PIN gets a new verifier.
+- **Sessions end after 5 minutes without a key or a click, and after 12 hours,** counted on the counter. An online session's heartbeat reaches the server at most every 30 seconds.
+- **Offline failures, locks and sessions wait in the encrypted database** (`pin_events`) for the push (A6), at the counter's own time. Nothing secret is logged: the tests check that no PIN, session token or verifier reaches a log line.
+- **`argon2` 0.6.0** (default features off, `zeroize` on; approved by Nitin, 28 Dec 2026) adds five crates to `Cargo.lock`: argon2 0.6.0, blake2 0.11.0, base64ct 1.8.3, ctutils 0.4.9 and cmov 0.5.4, all MIT or Apache-2.0, reusing digest 0.11.3 (no digest 0.10). 452 packages become 457.
+
 ### Added (the counter's device, A2-1)
 
 - **The counter app signs up with a code from the back office** (ADR 0022 amendment of 28 Dec 2026): the code and a name for the PC, typed on the counter. The app makes the device's key, ECDSA P-256 that can't be exported, in the TPM where it can, else in Windows' software key store, and sends only the public key. It then shows the key code to compare on the Devices page.

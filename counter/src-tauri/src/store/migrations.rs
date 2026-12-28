@@ -139,6 +139,36 @@ pub const MIGRATIONS: &[&str] = &[
          tokenize = \"unicode61 remove_diacritics 2 categories 'L* N* Co M*'\",
          prefix = '2 3'
      );",
+    // 3 (A2-2): the offline PIN checks (ADR 0023 §6). One check per cashier
+    // who signed in online here: the keyed verifier (never a PIN), the
+    // Argon2id salt and cost on a software-key PC, and the counter
+    // permissions and limits of that sign-in. Lockouts per cashier, kept
+    // apart so a wiped check never unlocks anyone. PIN events wait here
+    // for the push (A6), numbered in the order they happened.
+    "CREATE TABLE pin_checks (
+         membership_id TEXT PRIMARY KEY NOT NULL,
+         pin_version INTEGER NOT NULL,
+         verifier TEXT NOT NULL,
+         salt TEXT,
+         argon TEXT,
+         online_at_ms INTEGER NOT NULL,
+         permissions TEXT NOT NULL,
+         limits TEXT NOT NULL
+     ) WITHOUT ROWID;
+     CREATE TABLE pin_lockouts (
+         membership_id TEXT PRIMARY KEY NOT NULL,
+         wrong_in_row INTEGER NOT NULL,
+         lock_level INTEGER NOT NULL,
+         lock_secs INTEGER NOT NULL
+     ) WITHOUT ROWID;
+     CREATE TABLE pin_events (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         id TEXT NOT NULL UNIQUE,
+         kind TEXT NOT NULL,
+         membership_id TEXT NOT NULL,
+         device_time TEXT NOT NULL,
+         detail TEXT NOT NULL
+     );",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -220,7 +250,11 @@ mod tests {
             "escrow_blobs",
             "item_search",
             "meta",
+            "pin_checks",
+            "pin_events",
+            "pin_lockouts",
             "settings",
+            "sqlite_sequence",
         ]);
         expected.sort();
         assert_eq!(tables, expected);
