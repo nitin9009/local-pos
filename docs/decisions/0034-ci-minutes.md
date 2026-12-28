@@ -83,3 +83,15 @@ A counter pull request's first CI run took about 10 minutes: Clippy alone took 7
 - **Only on main.** It has no `pull_request` trigger; its job runs only when the ref is `refs/heads/main` in this repository, so a run started by hand from another branch, or in a fork, does nothing. Its token can only read the repository (`contents: read`). No pull request can write a cache that main or another pull request restores: GitHub keeps a pull request's caches to that pull request.
 - **Cost:** one Windows run of about 10 minutes after each lockfile or toolchain change, and about a minute a week otherwise. In exchange, each counter pull request's first run saves about 5 minutes.
 - **The checks don't change.** CI's counter job runs the same steps; only where its first build comes from changes.
+
+## Amendment, 28 Dec 2026: Pest in two shards
+
+Pest was the longest part of the backend job: 1,526 tests (1,520 passed, 6 skipped) in about 230 seconds of a job of about 4.5 minutes, with the database roles, migration and privilege checks taking under 40 seconds. Nitin decided (28 Dec 2026):
+
+- **Two shards** (`php artisan test --shard=1/2` and `--shard=2/2`): the backend job becomes a matrix, "Backend (PHP 8.4, PostgreSQL 10.23, shard N of 2)". `fail-fast` is off, so both shards always report.
+- **Each shard has its own PostgreSQL 10.23**, made by its own job's service container, with the roles created and the migration run as the owner role, as before. Both revoke the group role's grants as every deploy does and sync the permission catalogue, so the two databases match.
+- **Shard 1 only:** Pint, Larastan and `composer audit`, and the privilege and repair checks (the check catching cPanel's grants and then passing, the previous release's repair, a missing guard reinstalled).
+- **Pest splits by test file**, chunking the files in `--list-tests` order (Pest 4's sharding without `tests/.pest/shards.json`). It selects a shard's files with an unanchored `--filter`, so a file whose class name began with another's would run in both shards; the count check below catches that.
+- **The count check.** Each shard counts the tests it ran from its JUnit log (skipped tests included) and the tests the whole suite lists unsharded (`pest --list-tests`), which is one run's count today. "CI passed" fails unless both shards list the same number and their runs add up to it exactly, with neither shard empty: no test lost and none run twice. The counts travel as one-day artifacts; there is no extra job.
+- **Cost:** two jobs of about 3 minutes instead of one of about 4.5, so about a minute more billed per run with backend changes, for results about a minute and a half sooner. If the split turns out uneven, a `tests/.pest/shards.json` made by a CI run with `--update-shards` would balance it by time; that is a later change of its own.
+- "CI passed" is still the only required check; no job name is required by branch protection or read by Deploy.

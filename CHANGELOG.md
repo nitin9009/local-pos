@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### CI (Pest in two shards)
+
+- **The backend tests run in two shards** (ADR 0034 amendment of 28 Dec 2026), each with its own PostgreSQL 10.23 and migration. Pint, Larastan, `composer audit` and the privilege and repair checks run in shard 1 only. "CI passed" checks that the two shards together ran exactly the tests the suite lists (1,526 today), none lost and none run twice.
+
 ### CI (the counter's Rust cache, warmed on main)
 
 - **A new workflow, "Counter cache", warms the counter's Rust cache on main** (ADR 0034 amendment of 28 Dec 2026). It builds what CI's counter job builds and saves under CI's own key, so a counter pull request's first run restores it instead of compiling OpenSSL and SQLCipher from source (about 10 minutes down to about 4.5). It runs on pushes to main that change `Cargo.lock` or `rust-toolchain.toml`, weekly, and by hand; never on pull requests or forks, and its token only reads the repository.
