@@ -1,0 +1,87 @@
+name: Counter cache
+
+# Warms the counter app's Rust cache on main (ADR 0034 amendment of 28 Dec
+# 2026). GitHub scopes caches by branch: a pull request restores what main
+# saved, never another pull request's, and nothing a pull request saves is
+# ever restored on main. CI never runs on main, so without this each counter
+# pull request's first run compiled OpenSSL and SQLCipher from source (about
+# 10 minutes instead of 4.5).
+#
+# It builds what CI's counter job builds (Clippy, then the tests, unrun) and
+# saves under CI's own key. It runs only on main: when a push changes
+# Cargo.lock or rust-toolchain.toml (a new key), weekly (GitHub drops a cache
+# nobody has used for 7 days, and restoring one counts as using it), and by
+# hand. Never on pull requests or forks, and it reads the repository only.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - counter/src-tauri/Cargo.lock
+      - counter/src-tauri/rust-toolchain.toml
+  schedule:
+    # Mondays, 03:17 UTC (08:47 in India).
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: counter-cache
+  cancel-in-progress: false
+
+jobs:
+  warm:
+    name: Warm the counter's Rust cache (main only)
+    # A run started by hand from another branch, or in a fork, does nothing.
+    if: github.ref == 'refs/heads/main' && github.repository == 'nitin9009/local-pos'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    # As in CI: OpenSSL's build needs a native Windows Perl (Strawberry).
+    env:
+      OPENSSL_SRC_PERL: C:\Strawberry\perl\bin\perl.exe
+    defaults:
+      run:
+        shell: bash
+        working-directory: counter/src-tauri
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      # tauri::generate_context! embeds the built screens (frontendDist).
+      - name: Build the counter's screens
+        working-directory: .
+        run: |
+          npm ci
+          npm run build --workspace @local-pos/counter
+
+      - name: Install the pinned Rust (rust-toolchain.toml)
+        run: rustup toolchain install
+
+      # The same paths and key as CI's counter job: what pull requests restore.
+      - name: Cache Cargo downloads and build output
+        id: cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            counter/src-tauri/target
+          key: counter-rust-${{ runner.os }}-${{ hashFiles('counter/src-tauri/Cargo.lock', 'counter/src-tauri/rust-toolchain.toml') }}
+          restore-keys: counter-rust-${{ runner.os }}-
+
+      # An exact hit is already warm: restoring it was the point.
+      # CI's exact command: Clippy's arguments are part of what Cargo checks
+      # before reusing a build.
+      - name: Build what CI's Clippy builds
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Build CI's tests, without running them
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: cargo test --locked --no-run
