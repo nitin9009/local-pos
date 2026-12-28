@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (dependencies)
+
+- **`league/commonmark` 2.11.1 → 2.12.0** (lock only), for advisory PKSA-xfng-ksst-nh51 (GHSA-5gh6-chcf-gvwv): a denial of service through unlimited fetching in its Embed extension, published 28 Dec 2026. Laravel pulls it in; the app doesn't use the Embed extension. `composer audit` is clean again.
+
 ### Added (the counter's bill builder, A4-1a)
 
 - **The counter app can work out a bill's preview offline as the server does** (ADR 0035 amendment of 28 Dec 2026). `buildBill` in `packages/ui/src/calc` ports the server's bill builder and the preview's shape, with the same refusals by field: the customer, e-invoicing, the buyer's state, each line's pack, quantity, tax rate and HSN code, prices with and without tax, a registered buyer's exempt items, and discounts against the biller's limit. No screen uses it yet (A4-1b).
