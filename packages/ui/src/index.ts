@@ -80,6 +80,21 @@ export {
     sortErrors,
 } from './counter/bill';
 export type { BillKeeper, BillLine, KeptBill } from './counter/bill';
+export {
+    ChangesPanel,
+    figureChanges,
+    figuresOf,
+    RecallPanel,
+} from './counter/held';
+export type {
+    BillHolds,
+    FigureChange,
+    HeldBy,
+    HeldFigureLine,
+    HeldFigures,
+    HeldSummary,
+    RecalledBill,
+} from './counter/held';
 export { COUNTER_KEYS, counterAction, splitQuantity } from './counter/keys';
 export {
     DEFAULT_SCAN,

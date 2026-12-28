@@ -1,8 +1,10 @@
 import { formatRupees, rupeesToPaise } from '../money';
 import { fromThousandths, signedThousandths } from '../quantity';
+import type { HeldBy, HeldFigures } from './held';
 import type {
     BillDiscount,
     BuyerInput,
+    CounterCustomer,
     CounterMatch,
     PaymentInput,
     PreviewRequest,
@@ -63,19 +65,29 @@ export function addToBill(
  * that expires mid-bill reloads the page, and the bill is back once the
  * cashier signs in. Its `id` goes with it, so a save whose answer was lost
  * returns the same invoice. Items and quantities only: never a customer's
- * details.
+ * details in the web's session storage.
+ *
+ * The counter app keeps it in its encrypted database (A4-2) with its
+ * customer (`keepsCustomer`) and, once recalled, who held and recalled it.
  */
 export type KeptBill = {
     id: string;
     lines: BillLine[];
     billDiscount: BillDiscount | null;
+    /** Only where the keeper `keepsCustomer`. */
+    customer?: CounterCustomer | null;
+    held?: HeldBy | null;
+    recalled?: HeldBy | null;
 };
 
 /** Where an open bill is kept: the web counter uses the tab's session storage. */
 export type BillKeeper = {
     load: () => KeptBill | null;
-    keep: (bill: KeptBill) => void;
+    /** The counter app's keeper also gets the bill's last figures. */
+    keep: (bill: KeptBill, figures?: HeldFigures | null) => void;
     clear: () => void;
+    /** The counter app's: the customer (by ID) and figures go with the bill. */
+    keepsCustomer?: boolean;
 };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;

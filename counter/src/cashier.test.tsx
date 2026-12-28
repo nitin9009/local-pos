@@ -294,6 +294,99 @@ describe('the cashiers at the counter', () => {
         expect(screen.getByText('Who’s at the counter?')).toBeTruthy();
     });
 
+    it('asks to hold or clear an open bill before signing out (A4-2)', async () => {
+        const calls = rust(
+            { ...desk, session: online },
+            {
+                bill_open_lines: () => 3,
+                bill_hold_open: () => true,
+                cashier_sign_out: () => null,
+            },
+        );
+        await show();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+        });
+
+        expect(
+            screen.getByText(
+                'The open bill has 3 lines. Hold it or clear it before signing out?',
+            ),
+        ).toBeTruthy();
+        expect(calls.some(([command]) => command === 'cashier_sign_out')).toBe(
+            false,
+        );
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', {
+                    name: 'Hold the bill and sign out',
+                }),
+            );
+        });
+        const order = calls.map(([command]) => command);
+        expect(order.indexOf('bill_hold_open')).toBeLessThan(
+            order.indexOf('cashier_sign_out'),
+        );
+        expect(screen.getByText('Who’s at the counter?')).toBeTruthy();
+    });
+
+    it('says why an open bill can’t be held, and can clear it instead', async () => {
+        const calls = rust(
+            { ...desk, session: online },
+            {
+                bill_open_lines: () => 1,
+                bill_hold_open: () => {
+                    throw 'held_limit';
+                },
+                bill_clear_open: () => null,
+                cashier_sign_out: () => null,
+            },
+        );
+        await show();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+        });
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', {
+                    name: 'Hold the bill and sign out',
+                }),
+            );
+        });
+        expect(
+            screen
+                .getAllByRole('status')
+                .map((node) => node.textContent)
+                .join(' '),
+        ).toContain('10 bills are held, the most this counter keeps.');
+        expect(calls.some(([command]) => command === 'cashier_sign_out')).toBe(
+            false,
+        );
+
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', {
+                    name: 'Clear the bill and sign out',
+                }),
+            );
+        });
+        expect(calls.map(([command]) => command)).toContain('bill_clear_open');
+        expect(screen.getByText('Who’s at the counter?')).toBeTruthy();
+    });
+
+    it('signs straight out without an open bill', async () => {
+        const calls = rust(
+            { ...desk, session: online },
+            { bill_open_lines: () => 0, cashier_sign_out: () => null },
+        );
+        await show();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+        });
+        expect(calls.map(([command]) => command)).toContain('cashier_sign_out');
+        expect(screen.queryByText(/Hold it or clear it/)).toBeNull();
+    });
+
     it('reports activity at most once in its interval', async () => {
         const calls = rust(
             { ...desk, session: online },

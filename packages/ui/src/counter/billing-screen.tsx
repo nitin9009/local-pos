@@ -2,6 +2,7 @@ import {
     Fragment,
     useCallback,
     useEffect,
+    useEffectEvent,
     useId,
     useRef,
     useState,
@@ -31,7 +32,16 @@ import type { BillKeeper, BillLine } from './bill';
 import { CASH_RECEIPT_LIMIT_PAISE } from './cash-limits';
 import { originalFor } from './copy-mark';
 import type { CopyMark } from './copy-mark';
+import { ChangesPanel, figureChanges, figuresOf, RecallPanel } from './held';
+import type {
+    BillHolds,
+    FigureChange,
+    HeldBy,
+    HeldFigures,
+    HeldSummary,
+} from './held';
 import { InvoicePage, PAGE_STYLES } from './invoice-page';
+import { button, field, PanelFrame, primary } from './panel-frame';
 import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
 import type { CounterAction } from './keys';
@@ -77,14 +87,9 @@ type Panel =
     | 'clear'
     | 'payment'
     | 'customer'
-    | 'receipt';
-
-const field =
-    'h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring';
-const button =
-    'inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
-const primary =
-    'inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
+    | 'receipt'
+    | 'recall'
+    | 'changes';
 
 /** The browser's print dialog, or a silent print with Chrome's --kiosk-printing. */
 const browserPrint = () => window.print();
@@ -176,6 +181,7 @@ export function BillingScreen({
     onCleared,
     active = true,
     exchange,
+    holds,
 }: {
     till: BillingTill;
     lookup: (text: string) => Promise<CounterLookup>;
@@ -208,6 +214,11 @@ export function BillingScreen({
     /** False while the return screen is open: this screen keeps its bill but takes no keys. */
     active?: boolean;
     exchange?: ExchangeMode;
+    /**
+     * Holding and recalling bills, in the counter app only (A4-2). Without
+     * it Shift+F2 and Shift+F9 only say they come with the counter app.
+     */
+    holds?: BillHolds;
 }) {
     const { t, tc } = useUiText();
     const ids = useId();
@@ -242,9 +253,26 @@ export function BillingScreen({
     const [buyerErrors, setBuyerErrors] = useState<Record<string, string>>({});
     // Never kept with the open bill: chosen again after a reload. An
     // exchange's is the returned bill's, fetched again after a reload.
+    // The counter app keeps it, by ID, in its encrypted database (A4-2).
     const [customer, setCustomer] = useState<CounterCustomer | null>(
-        () => exchange?.customer ?? null,
+        () =>
+            exchange?.customer ??
+            (keeper?.keepsCustomer === true ? (kept?.customer ?? null) : null),
     );
+    // Who held and recalled this bill, once recalled (A4-2).
+    const [heldInfo, setHeldInfo] = useState<{
+        held: HeldBy | null;
+        recalled: HeldBy | null;
+    } | null>(() =>
+        kept?.held !== undefined && kept.held !== null
+            ? { held: kept.held, recalled: kept.recalled ?? null }
+            : null,
+    );
+    const [heldList, setHeldList] = useState<HeldSummary[]>([]);
+    const [changes, setChanges] = useState<FigureChange[]>([]);
+    // A recalled bill's figures when held, compared with today's once they
+    // are worked out.
+    const recallCheck = useRef<HeldFigures | null>(null);
     // The buyer's state typed for Rule 46(f), '' until chosen: the place of
     // supply for a buyer not registered (IGST Act s.10(1)(ca)), so the
     // preview asks with it. Never kept with the open bill.
@@ -351,6 +379,21 @@ export function BillingScreen({
                 setErrors(answer.errors);
                 setUpdating(false);
                 setUnreachable(false);
+
+                const held = recallCheck.current;
+                if (held !== null) {
+                    recallCheck.current = null;
+                    const changed =
+                        answer.bill === null
+                            ? []
+                            : figureChanges(held, answer.bill);
+
+                    if (changed.length > 0) {
+                        setChanges(changed);
+                        setMatches(null);
+                        setPanel('changes');
+                    }
+                }
             },
             () => {
                 if (mine !== seq.current) {
@@ -371,10 +414,15 @@ export function BillingScreen({
 
         if (lines.length === 0) {
             keeper.clear();
+        } else if (keeper.keepsCustomer === true) {
+            keeper.keep(
+                { id: billId, lines, billDiscount, customer },
+                figuresOf(bill, lines),
+            );
         } else {
             keeper.keep({ id: billId, lines, billDiscount });
         }
-    }, [keeper, billId, lines, billDiscount]);
+    }, [keeper, billId, lines, billDiscount, customer, bill]);
 
     // A saved bill's receipt prints once it is on screen; an A4 or A5
     // copy when asked for. The page's size goes with what prints.
@@ -606,6 +654,12 @@ export function BillingScreen({
             });
         }
 
+        startNewBill();
+        setMessage(t('The bill was cleared.'));
+    };
+
+    // An empty bill with a new UUID: after clearing or holding.
+    const startNewBill = () => {
         keeper?.clear();
         setLines([]);
         setSelected(-1);
@@ -614,9 +668,147 @@ export function BillingScreen({
         setBuyerState('');
         setPaymentRefusal(null);
         setBuyerErrors({});
+        setHeldInfo(null);
+        recallCheck.current = null;
         setBillId(uuid7());
         focusScan();
-        setMessage(t('The bill was cleared.'));
+    };
+
+    // Shift+F2 (A4-2): the bill goes to the held list.
+    const holdBill = async () => {
+        if (holds === undefined) {
+            return;
+        }
+
+        if (lines.length === 0) {
+            setMessage(t('Add an item first.'));
+
+            return;
+        }
+
+        try {
+            const refused = await holds.hold(
+                { id: billId, lines, billDiscount, customer },
+                figuresOf(bill, lines),
+            );
+
+            if (refused !== null) {
+                setMessage(refused);
+
+                return;
+            }
+
+            startNewBill();
+            setMessage(t('The bill is held. Shift+F9 brings it back.'));
+        } catch {
+            setMessage(
+                t(
+                    'The bill couldn’t be held. Try again; if it keeps happening, restart the app.',
+                ),
+            );
+        }
+    };
+
+    // Shift+F9 (A4-2): the held bills, into an empty bill only.
+    const openRecall = async () => {
+        if (holds === undefined) {
+            return;
+        }
+
+        if (lines.length > 0) {
+            setMessage(
+                t('Hold or clear this bill first, then recall another.'),
+            );
+
+            return;
+        }
+
+        try {
+            const held = await holds.list();
+
+            if (held.length === 0) {
+                setMessage(t('No bills are held.'));
+
+                return;
+            }
+
+            setHeldList(held);
+            setMatches(null);
+            setPanel('recall');
+        } catch {
+            setMessage(
+                t(
+                    'The held bills couldn’t be read. Try again; if it keeps happening, restart the app.',
+                ),
+            );
+        }
+    };
+
+    const recallBill = async (id: string) => {
+        if (holds === undefined) {
+            return;
+        }
+
+        try {
+            const answer = await holds.recall(id);
+
+            if (answer.bill === null) {
+                setMessage(answer.error);
+                focusScan();
+
+                return;
+            }
+
+            const back = answer.bill;
+            const keyed = back.lines.map((line) => ({
+                ...line,
+                key: nextKey.current++,
+            }));
+            recallCheck.current = back.figures;
+            setBillId(back.id);
+            setLines(keyed);
+            setSelected(keyed.length - 1);
+            setBillDiscount(back.billDiscount);
+            setCustomer(back.customer);
+            setBuyerState('');
+            setHeldInfo({ held: back.held, recalled: back.recalled });
+            focusScan();
+            setMessage(
+                t(
+                    'The bill is back. Its prices, tax and discounts are worked out again for today.',
+                ),
+            );
+        } catch {
+            setMessage(
+                t(
+                    'The bill couldn’t be recalled. Try again; if it keeps happening, restart the app.',
+                ),
+            );
+        }
+    };
+
+    const discardHeld = async (id: string) => {
+        if (holds === undefined) {
+            return;
+        }
+
+        try {
+            const refused = await holds.discard(id);
+            const held = await holds.list();
+            setHeldList(held);
+
+            if (held.length === 0) {
+                focusScan();
+            }
+
+            setMessage(refused ?? t('The held bill was discarded.'));
+        } catch {
+            setMessage(
+                t(
+                    'The held bill couldn’t be discarded. Try again; if it keeps happening, restart the app.',
+                ),
+            );
+        }
     };
 
     const openForLine = useCallback(
@@ -634,6 +826,10 @@ export function BillingScreen({
         },
         [current, t],
     );
+
+    // Hold and recall read the bill as it is when the key is pressed.
+    const onHoldKey = useEffectEvent(() => void holdBill());
+    const onRecallKey = useEffectEvent(() => void openRecall());
 
     // The key map, wherever focus is on the screen.
     useEffect(() => {
@@ -706,7 +902,25 @@ export function BillingScreen({
                     }
                     break;
                 case 'hold':
+                    if (holds !== undefined) {
+                        onHoldKey();
+                        break;
+                    }
+                    setMessage(
+                        save === undefined
+                            ? t(
+                                  'Holding and recalling bills come in a later update of the counter app.',
+                              )
+                            : t(
+                                  'Holding and recalling bills come with the counter app.',
+                              ),
+                    );
+                    break;
                 case 'recall':
+                    if (holds !== undefined) {
+                        onRecallKey();
+                        break;
+                    }
                     setMessage(
                         save === undefined
                             ? t(
@@ -727,6 +941,7 @@ export function BillingScreen({
         active,
         exchange,
         focusScan,
+        holds,
         lines.length,
         onTakeReturn,
         openForLine,
@@ -881,6 +1096,27 @@ export function BillingScreen({
                 <p role="status" className="min-h-5 text-sm">
                     {message}
                 </p>
+
+                {holds !== undefined && heldInfo !== null && (
+                    <p className="text-xs text-muted-foreground">
+                        {heldInfo.held !== null &&
+                            t('Held by :name, :when', {
+                                name: heldInfo.held.name,
+                                when: holds.formatTime(heldInfo.held.at),
+                            })}
+                        {heldInfo.recalled !== null && (
+                            <>
+                                {' · '}
+                                {t('Recalled by :name, :when', {
+                                    name: heldInfo.recalled.name,
+                                    when: holds.formatTime(
+                                        heldInfo.recalled.at,
+                                    ),
+                                })}
+                            </>
+                        )}
+                    </p>
+                )}
 
                 {lines.length === 0 && (
                     <p className="min-h-40 rounded-md border border-border p-4 text-sm text-muted-foreground">
@@ -1196,6 +1432,18 @@ export function BillingScreen({
                     )}
                 </section>
 
+                {panel === 'recall' && holds !== undefined && (
+                    <RecallPanel
+                        held={heldList}
+                        formatTime={holds.formatTime}
+                        onRecall={(id) => void recallBill(id)}
+                        onDiscard={(id) => void discardHeld(id)}
+                        onClose={focusScan}
+                    />
+                )}
+                {panel === 'changes' && (
+                    <ChangesPanel changes={changes} onDone={focusScan} />
+                )}
                 {panel === 'clear' && clearable && (
                     <PanelFrame title={t('Clear this bill?')}>
                         <p className="mb-2 text-sm">
@@ -1390,6 +1638,7 @@ export function BillingScreen({
 
             <KeyHelp
                 className="lg:col-span-2 print:hidden"
+                shown={holds === undefined ? [] : ['hold', 'recall']}
                 hidden={[
                     ...(takesReturns ? [] : (['takeReturn'] as const)),
                     ...(save === undefined && exchange === undefined
@@ -1564,28 +1813,6 @@ function SavedBill({
                     copy={original}
                 />
             )}
-        </section>
-    );
-}
-
-function PanelFrame({
-    title,
-    children,
-}: {
-    title: string;
-    children: ReactNode;
-}) {
-    const id = useId();
-
-    return (
-        <section
-            aria-labelledby={id}
-            className="rounded-md border border-border p-3"
-        >
-            <h2 id={id} className="mb-2 text-sm font-medium">
-                {title}
-            </h2>
-            {children}
         </section>
     );
 }
@@ -2676,10 +2903,13 @@ function PaymentPanel({
 export function KeyHelp({
     className,
     hidden = [],
+    shown = [],
 }: {
     className?: string;
     /** Keys this user has no use for here, such as a return without returns. */
     hidden?: CounterAction[];
+    /** Reserved keys this screen does use: hold and recall in the counter app (A4-2). */
+    shown?: CounterAction[];
 }) {
     const { t } = useUiText();
 
@@ -2691,7 +2921,8 @@ export function KeyHelp({
             <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                 {COUNTER_KEYS.filter(
                     (key) =>
-                        key.reserved !== true && !hidden.includes(key.action),
+                        (key.reserved !== true || shown.includes(key.action)) &&
+                        !hidden.includes(key.action),
                 ).map((key) => (
                     <li key={key.action}>
                         <kbd className="rounded border border-border px-1 font-mono">

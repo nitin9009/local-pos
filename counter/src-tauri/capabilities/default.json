@@ -26,6 +26,16 @@
         "allow-billing-context",
         "allow-bill-lookup",
         "allow-bill-catalogue",
-        "allow-find-customers"
+        "allow-find-customers",
+        "allow-bill-open",
+        "allow-bill-keep",
+        "allow-bill-clear",
+        "allow-bill-hold",
+        "allow-held-bills",
+        "allow-bill-recall",
+        "allow-bill-discard",
+        "allow-bill-open-lines",
+        "allow-bill-hold-open",
+        "allow-bill-clear-open"
     ]
 }

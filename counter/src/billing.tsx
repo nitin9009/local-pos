@@ -18,6 +18,7 @@ import type {
     CustomerLookup,
     Discount,
     GstState,
+    KeptBill,
     PreviewAnswer,
     PreviewRequest,
     Rounding,
@@ -27,7 +28,12 @@ import type {
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import gstStatesFile from '../../server/tests/Fixtures/gst-states.json';
-import { formatCalendarDate } from '../../server/resources/js/lib/dates';
+import {
+    formatCalendarDate,
+    formatDateTime,
+} from '../../server/resources/js/lib/dates';
+import { billBack, billHolds, billKeeper } from './held';
+import type { OpenAnswer } from './held';
 import type { Locale } from './i18n';
 import { log } from './log';
 
@@ -38,6 +44,10 @@ import { log } from './log';
  * `find_customers`), and every figure comes from the ported `buildBill`
  * and `InvoiceMath` on what `bill_catalogue` reads: never a call to the
  * server. Payment, saving and printing come later (A5), so F9 says so.
+ *
+ * Shift+F2 holds the bill and Shift+F9 recalls one (A4-2, `./held`). The
+ * open bill is kept in the encrypted database and comes back after a
+ * restart to the cashier who had it; another cashier finds it held.
  *
  * The counter bills only as the shop the last pull sent: without its
  * company, GSTIN or state it says why and shows no bill. Nothing searched
@@ -510,7 +520,7 @@ export function withCode(name: string | null, code: string | null): string {
 type Names = { branch: string | null; counter: string | null };
 
 export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const id = useId();
     const [context, setContext] = useState<BillingContext | null>(null);
     const [failed, setFailed] = useState(false);
@@ -518,6 +528,11 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     // The shop's day, read once: a bill left open past midnight keeps it
     // until the screen opens again (the save, in A5, takes the day it saves).
     const [today] = useState(indiaToday);
+    // The open bill found on signing in, or whose it was if it was held.
+    const [opened, setOpened] = useState<{
+        kept: KeptBill | null;
+        heldFrom: string | null;
+    } | null>(null);
 
     useEffect(() => {
         let current = true;
@@ -544,6 +559,43 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
             current = false;
         };
     }, []);
+
+    const canBill = context !== null && context.refusal === null;
+    useEffect(() => {
+        if (!canBill) {
+            return;
+        }
+        let current = true;
+        invoke<OpenAnswer>('bill_open')
+            .then((answer) => {
+                if (current) {
+                    setOpened({
+                        kept:
+                            answer.open === null ? null : billBack(answer.open),
+                        heldFrom: answer.held_from,
+                    });
+                }
+            })
+            .catch(() => {
+                if (current) {
+                    setOpened({ kept: null, heldFrom: null });
+                }
+                void log('warn', 'The open bill could not be read on this PC');
+            });
+
+        return () => {
+            current = false;
+        };
+    }, [canBill]);
+
+    const keeper = useMemo(
+        () => (opened === null ? null : billKeeper(opened.kept)),
+        [opened],
+    );
+    const holds = useMemo(
+        () => billHolds(t, tc, (iso: string) => formatDateTime(iso, locale)),
+        [t, tc, locale],
+    );
 
     const shop = context?.refusal === null ? context.shop : null;
     const till = useMemo(
@@ -588,7 +640,16 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
         return null;
     }
 
-    if (context.refusal !== null || shop === null || till === null) {
+    if (context.refusal === null && keeper === null) {
+        return null;
+    }
+
+    if (
+        context.refusal !== null ||
+        shop === null ||
+        till === null ||
+        keeper === null
+    ) {
         return (
             <section
                 aria-labelledby={`${id}-refused`}
@@ -629,6 +690,14 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     <dd>{withCode(names.counter, shop.counter_code)}</dd>
                 </dl>
             </header>
+            {opened?.heldFrom !== null && opened?.heldFrom !== undefined && (
+                <p role="status" className="text-sm">
+                    {t(
+                        'The bill :name had open was held. Shift+F9 brings it back.',
+                        { name: opened.heldFrom },
+                    )}
+                </p>
+            )}
             <BillingScreen
                 till={till}
                 lookup={lookup}
@@ -636,6 +705,8 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 upiQr={() => Promise.resolve(null)}
                 findCustomers={findCustomers}
                 formatDate={formatDate}
+                keeper={keeper}
+                holds={holds}
             />
         </section>
     );

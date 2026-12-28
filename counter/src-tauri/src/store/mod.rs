@@ -28,6 +28,7 @@ pub mod aside;
 pub mod bill;
 pub mod encoding;
 pub mod escrow;
+pub mod held;
 pub mod keyfile;
 pub mod migrations;
 pub mod pins;

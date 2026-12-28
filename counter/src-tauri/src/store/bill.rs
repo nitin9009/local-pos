@@ -493,6 +493,24 @@ pub fn customers(conn: &Connection, query: &CustomerQuery) -> rusqlite::Result<V
     .collect()
 }
 
+/// The customer a held or kept bill names, by its ID, archived or not: the
+/// preview then refuses an archived one, as the server's builder does.
+pub fn customer_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<CustomerFound>> {
+    conn.prepare_cached("SELECT id, name, gstin, phone, state_code FROM customers WHERE id = ?1")?
+        .query_row([id], |row| {
+            Ok(CustomerFound {
+                id: row.get(0)?,
+                name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                gstin: row.get(2)?,
+                phone: row
+                    .get::<_, Option<String>>(3)?
+                    .map(|phone| mask_phone(&phone)),
+                state_code: row.get(4)?,
+            })
+        })
+        .optional()
+}
+
 /// An Indian number as E.164 (`Phone::normalise`): "098123 45621",
 /// "+91 98123-45621" → "+919812345621". None for anything else.
 pub fn normalise_phone(input: &str) -> Option<String> {

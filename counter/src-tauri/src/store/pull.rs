@@ -389,15 +389,18 @@ pub struct Wiped {
     /// name (`pin`, `key`…) leaves the counts.
     pub checks: usize,
     pub lockouts: usize,
+    /// Held bills and the open bill (A4-2).
+    pub bills: usize,
 }
 
 /// Wipes everything pulled, in one transaction: the synced tables, the
 /// cashiers, the settings, the shop, the name search and the pull's own place, with
 /// every offline PIN check and lockout and the PIN key's record (ADR 0023
 /// §6: on a revoke or a rejection, before anything else; the caller
-/// deletes the PIN key itself). Kept: the database itself and its key, the
-/// escrow blobs, the device's own records and keys, the PIN events and
-/// (from A6) the outbox, so the unsent bills still reach the server.
+/// deletes the PIN key itself), and the held and open bills (A4-2). Kept:
+/// the database itself and its key, the escrow blobs, the device's own
+/// records and keys, the PIN events, the discarded bills' counts and
+/// (from A6) the outbox, so what is unsent still reaches the server.
 pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut wiped = Wiped::default();
@@ -408,6 +411,7 @@ pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     wiped.settings = tx.execute("DELETE FROM settings", [])?;
     wiped.checks = super::pins::forget_all(&tx)?;
     wiped.lockouts = tx.execute("DELETE FROM pin_lockouts", [])?;
+    wiped.bills = super::held::wipe(&tx)?;
     super::pins::save_window(&tx, 0, false)?;
     for key in [
         CURSOR,
