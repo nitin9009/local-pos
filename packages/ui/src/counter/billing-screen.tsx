@@ -47,6 +47,7 @@ import {
 import type { RecordReprint } from './reprint';
 import type {
     BillDiscount,
+    BillingTill,
     BuyerInput,
     CounterCustomer,
     CounterLookup,
@@ -61,7 +62,6 @@ import type {
     SaveAnswer,
     SaveRequest,
     SavedInvoice,
-    Till,
     TillReturns,
 } from './types';
 
@@ -136,7 +136,9 @@ const NO_REFUNDS: RefundSource = {
  * change arrives. Every request carries a sequence number, and an answer
  * for an older one is ignored.
  *
- * F9 takes the payment and saves the bill (W2a): `save` answers with the
+ * F9 takes the payment and saves the bill (W2a); without `save` (the
+ * counter app until saving comes, A4-1b) it says so and F9 isn't listed.
+ * `save` answers with the
  * invoice and its number, or the reasons it was refused, and throws when
  * the server can't be reached; then nothing is printed and the bill stays.
  * A saved bill's receipt prints at once while the window is in front and
@@ -175,10 +177,14 @@ export function BillingScreen({
     active = true,
     exchange,
 }: {
-    till: Till;
+    till: BillingTill;
     lookup: (text: string) => Promise<CounterLookup>;
     preview: (request: PreviewRequest) => Promise<PreviewAnswer>;
-    save: (request: SaveRequest) => Promise<SaveAnswer>;
+    /**
+     * Saves the bill. Without it (the counter app's first sale screen,
+     * A4-1b) the screen works bills out but takes no payment: F9 says so.
+     */
+    save?: (request: SaveRequest) => Promise<SaveAnswer>;
     /** The QR for a UPI payment of the amount; null with no UPI ID set. */
     upiQr: (amountPaise: number) => Promise<string | null>;
     /** Customers by phone or GSTIN, exactly. */
@@ -468,6 +474,10 @@ export function BillingScreen({
                 return;
             }
 
+            if (save === undefined) {
+                return;
+            }
+
             const answer = await save(request);
 
             if (answer.invoice !== null) {
@@ -674,7 +684,13 @@ export function BillingScreen({
                     setPanel('billDiscount');
                     break;
                 case 'payment':
-                    if (lines.length === 0) {
+                    if (save === undefined && exchange === undefined) {
+                        setMessage(
+                            t(
+                                'Taking payment and saving bills come in the next update of the counter app. This screen works out the bill only.',
+                            ),
+                        );
+                    } else if (lines.length === 0) {
                         setMessage(t('Add an item first.'));
                     } else if (refused) {
                         // Nothing is paid for while a line or the bill is
@@ -692,9 +708,13 @@ export function BillingScreen({
                 case 'hold':
                 case 'recall':
                     setMessage(
-                        t(
-                            'Holding and recalling bills come with the counter app.',
-                        ),
+                        save === undefined
+                            ? t(
+                                  'Holding and recalling bills come in a later update of the counter app.',
+                              )
+                            : t(
+                                  'Holding and recalling bills come with the counter app.',
+                              ),
                     );
                     break;
             }
@@ -705,11 +725,13 @@ export function BillingScreen({
         return () => window.removeEventListener('keydown', onKey);
     }, [
         active,
+        exchange,
         focusScan,
         lines.length,
         onTakeReturn,
         openForLine,
         refused,
+        save,
         t,
         takesReturns,
     ]);
@@ -1368,7 +1390,12 @@ export function BillingScreen({
 
             <KeyHelp
                 className="lg:col-span-2 print:hidden"
-                hidden={takesReturns ? [] : ['takeReturn']}
+                hidden={[
+                    ...(takesReturns ? [] : (['takeReturn'] as const)),
+                    ...(save === undefined && exchange === undefined
+                        ? (['payment'] as const)
+                        : []),
+                ]}
             />
         </div>
     );
@@ -1397,7 +1424,7 @@ function SavedBill({
     formatDate,
 }: {
     saved: SavedInvoice;
-    till: Till;
+    till: BillingTill;
     modeLabels: Record<string, string>;
     format: 'receipt' | PageSize;
     /** The receipt's marking when it was last printed as a reprint. */

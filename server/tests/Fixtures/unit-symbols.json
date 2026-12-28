@@ -1,0 +1,145 @@
+{
+    "_comment": "How a unit's symbol shows after a number (DefaultMasters::shownSymbol) and after '/' (shownPerSymbol), in English; a default symbol is translated, so Hindi follows lang/hi.json. Pest holds these to DefaultMasters (UnitSymbolsFixtureTest), Vitest to packages/ui's unitShown and unitPerShown. Every default unit has its case.",
+    "cases": [
+        {
+            "about": "the default pcs",
+            "system_key": "pcs",
+            "symbol": "pcs",
+            "shown": "pcs",
+            "per_shown": "pc"
+        },
+        {
+            "about": "the default nos",
+            "system_key": "nos",
+            "symbol": "nos",
+            "shown": "nos",
+            "per_shown": "no."
+        },
+        {
+            "about": "the default kg",
+            "system_key": "kg",
+            "symbol": "kg",
+            "shown": "kg",
+            "per_shown": "kg"
+        },
+        {
+            "about": "the default g",
+            "system_key": "g",
+            "symbol": "g",
+            "shown": "g",
+            "per_shown": "g"
+        },
+        {
+            "about": "the default l",
+            "system_key": "l",
+            "symbol": "l",
+            "shown": "l",
+            "per_shown": "l"
+        },
+        {
+            "about": "the default ml",
+            "system_key": "ml",
+            "symbol": "ml",
+            "shown": "ml",
+            "per_shown": "ml"
+        },
+        {
+            "about": "the default m",
+            "system_key": "m",
+            "symbol": "m",
+            "shown": "m",
+            "per_shown": "m"
+        },
+        {
+            "about": "the default cm",
+            "system_key": "cm",
+            "symbol": "cm",
+            "shown": "cm",
+            "per_shown": "cm"
+        },
+        {
+            "about": "the default dozen",
+            "system_key": "dozen",
+            "symbol": "doz",
+            "shown": "doz",
+            "per_shown": "doz"
+        },
+        {
+            "about": "the default box",
+            "system_key": "box",
+            "symbol": "box",
+            "shown": "box",
+            "per_shown": "box"
+        },
+        {
+            "about": "the default bag",
+            "system_key": "bag",
+            "symbol": "bag",
+            "shown": "bag",
+            "per_shown": "bag"
+        },
+        {
+            "about": "the default pack",
+            "system_key": "pack",
+            "symbol": "pack",
+            "shown": "pack",
+            "per_shown": "pack"
+        },
+        {
+            "about": "the default pair",
+            "system_key": "pair",
+            "symbol": "pair",
+            "shown": "pair",
+            "per_shown": "pair"
+        },
+        {
+            "about": "the default set",
+            "system_key": "set",
+            "symbol": "set",
+            "shown": "set",
+            "per_shown": "set"
+        },
+        {
+            "about": "the default bottle",
+            "system_key": "bottle",
+            "symbol": "btl",
+            "shown": "btl",
+            "per_shown": "btl"
+        },
+        {
+            "about": "a default the business gave its own symbol",
+            "system_key": "pcs",
+            "symbol": "piece",
+            "shown": "piece",
+            "per_shown": "piece"
+        },
+        {
+            "about": "a default kg renamed",
+            "system_key": "kg",
+            "symbol": "kilo",
+            "shown": "kilo",
+            "per_shown": "kilo"
+        },
+        {
+            "about": "the business's own unit",
+            "system_key": null,
+            "symbol": "thali",
+            "shown": "thali",
+            "per_shown": "thali"
+        },
+        {
+            "about": "an own unit with a default symbol",
+            "system_key": null,
+            "symbol": "pcs",
+            "shown": "pcs",
+            "per_shown": "pcs"
+        },
+        {
+            "about": "a key the server does not know",
+            "system_key": "tola",
+            "symbol": "tola",
+            "shown": "tola",
+            "per_shown": "tola"
+        }
+    ]
+}

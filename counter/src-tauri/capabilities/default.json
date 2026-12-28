@@ -22,6 +22,10 @@
         "allow-cashier-sign-in",
         "allow-cashier-touch",
         "allow-cashier-change-pin",
-        "allow-cashier-sign-out"
+        "allow-cashier-sign-out",
+        "allow-billing-context",
+        "allow-bill-lookup",
+        "allow-bill-catalogue",
+        "allow-find-customers"
     ]
 }

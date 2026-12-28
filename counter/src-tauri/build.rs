@@ -27,6 +27,10 @@ fn main() {
             "cashier_touch",
             "cashier_change_pin",
             "cashier_sign_out",
+            "billing_context",
+            "bill_lookup",
+            "bill_catalogue",
+            "find_customers",
         ]),
     ))
     .expect("tauri-build failed");

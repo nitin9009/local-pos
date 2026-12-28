@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter app's sale screen, A4-1b)
+
+- **A signed-in cashier can ring up a sale in the counter app and see its figures, offline** (ADR 0035 amendment of 28 Dec 2026). It is the web counter's billing screen: scan or search, quantity, packs, discounts within the cashier's limit, a customer by phone or GSTIN with their prices, and the receipt preview. Every figure is worked out on the PC by the ported bill builder from the counter's own data; nothing goes to the server. Taking payment and saving come later (A5), and F9 says so.
+- **The counter bills only as the shop the server sent.** Without its company, GSTIN or state it shows no bill and says why, with what to do in the back office. The header shows the shop's name, its legal name (the business name when there is none), GSTIN, state, and the branch and counter with their codes.
+- **Nothing searched for is logged**, on screen or in Rust.
+- **Units show as the server shows them** ("₹300 / pc", Hindi symbols for the defaults), held to the server by a new shared fixture (`unit-symbols.json`).
+
 ### Security (dependencies)
 
 - **`league/commonmark` 2.11.1 → 2.12.0** (lock only), for advisory PKSA-xfng-ksst-nh51 (GHSA-5gh6-chcf-gvwv): a denial of service through unlimited fetching in its Embed extension, published 28 Dec 2026. Laravel pulls it in; the app doesn't use the Embed extension. `composer audit` is clean again.

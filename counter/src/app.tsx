@@ -17,7 +17,8 @@ type AppInfo = { version: string };
  * The counter's shell (A1a, ADR 0047), in the chosen language, with its
  * version. The PC signs up with a code from the back office and then pulls
  * its items (A2-1, `DeviceSetup`), and cashiers sign in with their PIN,
- * online or offline (A2-2, `CashierDesk`); billing (A4) comes next. The receipt printer can be chosen
+ * online or offline (A2-2, `CashierDesk`), and a signed-in cashier works
+ * bills out on the local data (A4-1b, `SaleScreen`). The receipt printer can be chosen
  * and tested already (A1b-2). The encrypted local database opens at start
  * (A3-1); if it can't, that is said first. Items in the local data can be
  * found already (A3-2), and each search is timed.
@@ -58,7 +59,7 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
                 <DatabaseNotice />
                 <ItemLookup />
                 <DeviceSetup locale={locale} />
-                <CashierDesk />
+                <CashierDesk locale={locale} />
                 <PrinterSettings />
                 <AppUpdates />
                 <div
