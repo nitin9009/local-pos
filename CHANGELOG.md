@@ -6,7 +6,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ### CI (Pest in two shards)
 
-- **The backend tests run in two shards** (ADR 0034 amendment of 28 Dec 2026), each with its own PostgreSQL 10.23 and migration. Pint, Larastan, `composer audit` and the privilege and repair checks run in shard 1 only. "CI passed" checks that the two shards together ran exactly the tests the suite lists (1,526 today), none lost and none run twice.
+- **The backend tests run in two shards** (ADR 0034 amendment of 28 Dec 2026), each with its own PostgreSQL 10.23 and migration. Pint, Larastan, `composer audit` and the privilege and repair checks run in shard 1 only. "CI passed" checks, by each test's ID, that the two shards together ran exactly the tests the suite lists (1,526 today): none lost and none run twice. The backend now takes 7 billed minutes instead of 5, for results about a minute sooner; the shards are uneven (Pest 92 s and 183 s).
 
 ### CI (the counter's Rust cache, warmed on main)
 

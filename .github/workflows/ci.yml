@@ -259,19 +259,21 @@ jobs:
       - name: Tests (Pest, as the runtime role), shard ${{ matrix.shard }} of 2
         run: php artisan test --shard=${{ matrix.shard }}/2 --log-junit="$RUNNER_TEMP/junit.xml"
 
-      # What this shard ran (from its JUnit log, skipped tests included), and
-      # what the whole suite lists unsharded: one run's count today.
+      # What this shard ran (each test's ID, class::name, from its JUnit log,
+      # skipped tests included), and what the whole suite lists unsharded:
+      # one run's count today.
       - name: Count the tests
         run: |
+          mkdir -p "$RUNNER_TEMP/pest-shard"
           listed="$(vendor/bin/pest --list-tests | grep -c '^ - ')"
-          ran="$(php -r '$x = simplexml_load_file($argv[1]); echo count($x->xpath("//testcase"));' "$RUNNER_TEMP/junit.xml")"
+          ran="$(php ../.github/ci/pest-ids.php "$RUNNER_TEMP/junit.xml" "$RUNNER_TEMP/pest-shard/pest-ids-${{ matrix.shard }}.txt")"
           echo "Shard ${{ matrix.shard }}: ran $ran of the $listed tests listed."
-          printf 'listed=%s\nran=%s\n' "$listed" "$ran" > "$RUNNER_TEMP/pest-count-${{ matrix.shard }}.txt"
+          printf 'listed=%s\nran=%s\n' "$listed" "$ran" > "$RUNNER_TEMP/pest-shard/pest-count-${{ matrix.shard }}.txt"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pest-count-${{ matrix.shard }}
-          path: ${{ runner.temp }}/pest-count-${{ matrix.shard }}.txt
+          name: pest-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/pest-shard/
           retention-days: 1
           if-no-files-found: error
 
@@ -505,24 +507,43 @@ jobs:
             exit 1
           fi
 
-      - name: Fetch the Pest shards' counts
+      - name: Fetch what the Pest shards ran
         if: needs.backend.result == 'success'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: pest-count-*
-          path: pest-count
+          pattern: pest-shard-*
+          path: pest-shard
           merge-multiple: true
 
       # ADR 0034 amendment of 28 Dec 2026: together the shards ran every test
-      # the suite lists, once: none lost, none run twice.
+      # the suite lists, once: none lost, none run twice. Test IDs catch a
+      # test run twice while another never ran, which totals alone miss.
       - name: The two Pest shards ran every test once
         if: needs.backend.result == 'success'
+        env:
+          LC_ALL: C
         run: |
-          value() { grep "^$2=" "pest-count/pest-count-$1.txt" | cut -d= -f2; }
+          value() { grep "^$2=" "pest-shard/pest-count-$1.txt" | cut -d= -f2; }
           listed1="$(value 1 listed)"; listed2="$(value 2 listed)"
           ran1="$(value 1 ran)"; ran2="$(value 2 ran)"
           echo "Listed: $listed1 (shard 1), $listed2 (shard 2). Ran: $ran1 + $ran2 = $((ran1 + ran2))."
+          cat pest-shard/pest-ids-1.txt pest-shard/pest-ids-2.txt > all-ids.txt
+          ids="$(wc -l < all-ids.txt)"
+          distinct="$(sort -u all-ids.txt | wc -l)"
+          twice="$(sort all-ids.txt | uniq -d)"
+          echo "Test IDs: $ids in all, $distinct distinct."
+          failed=0
           if [ "$listed1" != "$listed2" ] || [ "$((ran1 + ran2))" != "$listed1" ] || [ "$ran1" -eq 0 ] || [ "$ran2" -eq 0 ]; then
             echo "::error::The Pest shards didn't run every listed test exactly once."
-            exit 1
+            failed=1
           fi
+          if [ -n "$twice" ]; then
+            echo "::error::$(printf '%s\n' "$twice" | wc -l) test ID(s) ran more than once across the shards:"
+            printf '%s\n' "$twice" | head -20
+            failed=1
+          fi
+          if [ "$distinct" != "$listed1" ]; then
+            echo "::error::The shards ran $distinct distinct tests; the suite lists $listed1."
+            failed=1
+          fi
+          exit "$failed"
