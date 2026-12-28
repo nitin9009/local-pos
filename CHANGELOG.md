@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (the counter's log, after A2's staging)
+
+- **Fields the logger blanked for no reason are renamed** so they show: the key's `store` (was `key_home`) on "Signed up" and "The PIN key was made", a pull's `checks_dropped` (was `pin_checks_dropped`), and a wipe's `checks` and `lockouts`. The redaction rule is unchanged: any field named with a word such as `pin` or `key` is still blanked.
+- **The log says why a sign-in went offline or was refused:** "A PIN sign-in went to the offline check" with the reason (no answer, timeout, a 5xx with its status, or an unreadable answer), and "The server refused a PIN sign-in" with the server's word only (`wrong_pin`, `locked`, `paused`…). A cashier is named by membership ID; never a PIN or a typed name. A timeout is now told apart from no answer.
+
 ### Docs (the counter's screen timing)
 
 - **Runbook `counter-timing.md`:** the dev PC's hand-typed screen timing is recorded as still to do. The seeded data was cleared on 28 Dec 2026 before the 11 searches were typed, so it needs seeding again first.

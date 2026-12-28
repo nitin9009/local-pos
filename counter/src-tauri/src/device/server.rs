@@ -39,11 +39,23 @@ impl std::fmt::Debug for Token {
     }
 }
 
+/// A call that got no answer: timed out, or never reached the server.
+fn no_answer(error: reqwest::Error) -> Failure {
+    if error.is_timeout() {
+        Failure::TimedOut
+    } else {
+        Failure::Unreachable(error.without_url().to_string())
+    }
+}
+
 /// Why a call didn't get the answer it wanted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
-    /// No answer: offline, a timeout, a certificate the PC doesn't trust.
+    /// No answer: offline, a refused connection, a certificate the PC
+    /// doesn't trust.
     Unreachable(String),
+    /// No answer within the time limits (connect, read or the whole request).
+    TimedOut,
     /// An answer, but not a good one: its HTTP status, the server's
     /// `status` word if it sent one, and the fields it refused (422).
     Refused {
@@ -80,6 +92,7 @@ impl Failure {
     pub fn describe(&self) -> String {
         match self {
             Failure::Unreachable(detail) => format!("unreachable: {detail}"),
+            Failure::TimedOut => "timed out".into(),
             Failure::Refused {
                 code,
                 status,
@@ -267,17 +280,14 @@ impl Server {
             .header("Accept", "application/json")
             .send()
             .await
-            .map_err(|e| Failure::Unreachable(e.without_url().to_string()))?;
+            .map_err(no_answer)?;
         let code = response.status();
         let retry_after = response
             .headers()
             .get("Retry-After")
             .and_then(|value| value.to_str().ok())
             .and_then(|value| value.trim().parse::<u64>().ok());
-        let body = response
-            .bytes()
-            .await
-            .map_err(|e| Failure::Unreachable(e.without_url().to_string()))?;
+        let body = response.bytes().await.map_err(no_answer)?;
         let value: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
         if code.is_success() {
             if value.is_null() {

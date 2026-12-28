@@ -61,7 +61,8 @@ pub struct Applied {
     pub pruned: usize,
     pub skipped_tables: Vec<String>,
     /// Offline PIN checks the cashiers on a first page no longer allow.
-    pub pin_checks_dropped: usize,
+    /// Named so the log's redaction by name (`pin`, `key`…) leaves it.
+    pub checks_dropped: usize,
     pub skipped_columns: usize,
 }
 
@@ -138,7 +139,7 @@ pub fn apply(conn: &mut Connection, page: &Value, now: &str) -> Result<Applied, 
             set_meta(&tx, FULL_PULL, &generation.to_string())?;
         }
         replace_cashiers(&tx, cashiers)?;
-        applied.pin_checks_dropped = super::pins::drop_stale(&tx)?;
+        applied.checks_dropped = super::pins::drop_stale(&tx)?;
         replace_settings(
             &tx,
             page.get("settings").ok_or_else(|| malformed("settings"))?,
@@ -369,8 +370,10 @@ pub struct Wiped {
     pub rows: usize,
     pub cashiers: usize,
     pub settings: usize,
-    pub pin_checks: usize,
-    pub pin_lockouts: usize,
+    /// Offline PIN checks and lockouts: named so the log's redaction by
+    /// name (`pin`, `key`…) leaves the counts.
+    pub checks: usize,
+    pub lockouts: usize,
 }
 
 /// Wipes everything pulled, in one transaction: the synced tables, the
@@ -388,8 +391,8 @@ pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     }
     wiped.cashiers = tx.execute("DELETE FROM cashiers", [])?;
     wiped.settings = tx.execute("DELETE FROM settings", [])?;
-    wiped.pin_checks = super::pins::forget_all(&tx)?;
-    wiped.pin_lockouts = tx.execute("DELETE FROM pin_lockouts", [])?;
+    wiped.checks = super::pins::forget_all(&tx)?;
+    wiped.lockouts = tx.execute("DELETE FROM pin_lockouts", [])?;
     super::pins::save_window(&tx, 0, false)?;
     for key in [
         CURSOR,

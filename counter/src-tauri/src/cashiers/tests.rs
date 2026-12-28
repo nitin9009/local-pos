@@ -780,6 +780,120 @@ fn signing_out_online_tells_the_server() {
     assert!(desk.events().is_empty(), "online sessions are the server's");
 }
 
+/// A line as the log file gets it: the rig keeps lines before redaction,
+/// so they go through the logger's own `log::line` here.
+fn written(desk: &Bench, message: &str) -> Vec<String> {
+    desk.lines
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|line| {
+            let at = line.find(" {")?;
+            let (head, json) = line.split_at(at);
+            let said = head.split_once(' ')?.1;
+            (said == message).then(|| {
+                let fields = match serde_json::from_str::<Value>(json.trim()) {
+                    Ok(Value::Object(fields)) => fields,
+                    _ => serde_json::Map::new(),
+                };
+                crate::log::line("t", crate::log::Level::Info, "test", said, &fields)
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn the_log_names_a_servers_refusal_and_each_switch_to_the_offline_check() {
+    let desk = desk("why", false);
+    desk.sign_in(WRONG).unwrap_err();
+    desk.set(|w| w.locked = true);
+    desk.sign_in(PIN).unwrap_err();
+    let refusals = written(&desk, "The server refused a PIN sign-in");
+    assert_eq!(refusals.len(), 2);
+    assert!(
+        refusals[0].contains(r#""refused":"wrong_pin""#),
+        "{}",
+        refusals[0]
+    );
+    assert!(refusals[0].contains(r#""http_status":422"#));
+    assert!(refusals[1].contains(r#""refused":"locked""#));
+    assert!(refusals[1].contains(r#""http_status":423"#));
+    assert!(refusals[0].contains(CHHAYA));
+
+    desk.set(|w| w.locked = false);
+    desk.sign_in(PIN).unwrap();
+    desk.sign_out();
+    desk.set(|w| w.mode = "failing");
+    assert!(!desk.sign_in(PIN).unwrap().online);
+    desk.sign_out();
+    desk.set(|w| w.mode = "down");
+    assert!(!desk.sign_in(PIN).unwrap().online);
+    let switches = written(&desk, "A PIN sign-in went to the offline check");
+    assert_eq!(switches.len(), 2);
+    assert!(
+        switches[0].contains(r#""reason":"server_error""#),
+        "{}",
+        switches[0]
+    );
+    assert!(switches[0].contains(r#""http_status":503"#));
+    assert!(
+        switches[1].contains(r#""reason":"no_answer""#),
+        "{}",
+        switches[1]
+    );
+    assert!(!switches[1].contains("http_status"));
+
+    for line in refusals.iter().chain(&switches) {
+        assert!(!line.contains("[redacted]"), "{line}");
+        assert!(!line.contains(PIN) && !line.contains(WRONG), "{line}");
+        assert!(!line.contains("Chhaya"), "no cashier's name: {line}");
+    }
+}
+
+#[test]
+fn a_timeout_and_an_unreadable_answer_are_named_too() {
+    use crate::device::server::Failure;
+    assert_eq!(offline_reason(&Failure::TimedOut), ("timeout", None));
+    assert_eq!(offline_reason(&Failure::Unreadable), ("unreadable", None));
+    assert_eq!(
+        offline_reason(&Failure::Unreachable("connection refused".into())),
+        ("no_answer", None)
+    );
+}
+
+#[test]
+fn the_logged_store_and_check_counts_survive_redaction() {
+    let desk = desk("fields", false);
+    desk.sign_in(PIN).unwrap();
+    for message in ["Signed up: waiting for approval", "The PIN key was made"] {
+        let lines = written(&desk, message);
+        assert_eq!(lines.len(), 1, "{message}");
+        assert!(lines[0].contains(r#""store":"software""#), "{}", lines[0]);
+    }
+    let pulls = written(&desk, "Pull page applied");
+    assert!(!pulls.is_empty());
+    assert!(
+        pulls.iter().all(|l| l.contains(r#""checks_dropped":0"#)),
+        "{pulls:?}"
+    );
+
+    desk.set(|w| w.status = "revoked");
+    desk.device.age_token(FRESH_TOKEN);
+    run(desk.device.cycle());
+    run(desk.device.cycle());
+    let wiped = written(&desk, "The device was refused: everything pulled was wiped");
+    assert_eq!(wiped.len(), 1);
+    assert!(wiped[0].contains(r#""checks":1"#), "{}", wiped[0]);
+    assert!(wiped[0].contains(r#""lockouts":0"#), "{}", wiped[0]);
+    for line in written(&desk, "The PIN key was made")
+        .iter()
+        .chain(&pulls)
+        .chain(&wiped)
+    {
+        assert!(!line.contains("[redacted]"), "{line}");
+    }
+}
+
 /// Real PIN keys in Windows' key stores.
 mod cng {
     use super::*;
