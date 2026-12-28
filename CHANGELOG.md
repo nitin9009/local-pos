@@ -8,7 +8,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 - **A cashier can hold a bill with Shift+F2 and bring it back with Shift+F9** (ADR 0047 §12). Up to 10 bills are held at a counter, kept in its encrypted database; any cashier signed in there may recall one. Who held it and who recalled it, and when, show on the bill. A recalled bill is worked out again for today, and anything whose price, tax or total changed is listed before the cashier carries on. No number is taken until the bill is saved (A5).
 - **A held bill can be discarded from the recall list**, after a confirmation in the page. Who discarded it, when, its line count and total are recorded on the PC, never its items or customer; the app sends those records in A6.
-- **The open bill survives a restart or crash**, and comes back only to the cashier who had it open. When another cashier signs in, it is held under its owner's name. Signing out with an open bill asks whether to hold it or clear it.
+- **The open bill survives a restart or crash**, and comes back only to the cashier who had it open. When another cashier signs in, it is held under its owner's name, even past the limit; the recall list then warns that more than 10 are held. Signing out with an open bill asks whether to hold it or clear it.
 - **Held and open bills are never logged**, and a revoked or rejected device wipes them with its pulled data.
 - The web counter is unchanged.
 

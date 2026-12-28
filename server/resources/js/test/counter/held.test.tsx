@@ -163,6 +163,7 @@ const recalled: RecalledBill = {
 
 function holdsWith(overrides: Partial<BillHolds> = {}): BillHolds {
     return {
+        limit: 10,
         formatTime: (iso) => `at ${iso.slice(11, 16)}`,
         hold: vi.fn(async () => null),
         list: vi.fn(async () => [heldDal]),
@@ -420,6 +421,27 @@ describe('in the counter app', () => {
 
         expect(holds.discard).toHaveBeenCalledWith(HELD_ID);
         expect(status()).toContain('The held bill was discarded.');
+    });
+
+    it('warns when more bills are held than the counter keeps', async () => {
+        const many = (count: number) =>
+            Array.from({ length: count }, (_, index) => ({
+                ...heldDal,
+                id: `${HELD_ID.slice(0, -2)}${String(index).padStart(2, '0')}`,
+            }));
+        const atLimit = holdsWith({ list: vi.fn(async () => many(10)) });
+        renderScreen(atLimit);
+        await press('F9', true);
+
+        expect(document.body.textContent).not.toContain('more than the');
+        cleanup();
+
+        renderScreen(holdsWith({ list: vi.fn(async () => many(11)) }));
+        await press('F9', true);
+
+        expect(document.body.textContent).toContain(
+            '11 bills are held, more than the 10 this counter keeps',
+        );
     });
 
     it('says when no bill is held', async () => {

@@ -177,6 +177,7 @@ export function billHolds(
     queue = billQueue,
 ): BillHolds {
     return {
+        limit: HELD_LIMIT,
         formatTime,
         hold: (bill, figures) =>
             queue

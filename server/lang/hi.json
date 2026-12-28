@@ -20,6 +20,7 @@
     ":branch, :company": ":branch, :company",
     ":cashier on :device": ":device पर :cashier",
     ":company, on hand on :date": ":company, :date को स्टॉक में",
+    ":count bill is held, more than the :limit this counter keeps: an open bill was held when another cashier signed in. Recall or discard some; no bill can be held until fewer than :limit are.|:count bills are held, more than the :limit this counter keeps: an open bill was held when another cashier signed in. Recall or discard some; no bill can be held until fewer than :limit are.": ":count बिल होल्ड है, इस काउंटर की सीमा :limit से ज़्यादा: दूसरे कैशियर के साइन इन करने पर एक खुला बिल होल्ड किया गया। कुछ बिल वापस खोलें या हटाएँ; :limit से कम होने तक कोई बिल होल्ड नहीं होगा।|:count बिल होल्ड हैं, इस काउंटर की सीमा :limit से ज़्यादा: दूसरे कैशियर के साइन इन करने पर एक खुला बिल होल्ड किया गया। कुछ बिल वापस खोलें या हटाएँ; :limit से कम होने तक कोई बिल होल्ड नहीं होगा।",
     ":count bill is held, the most this counter keeps. Recall or discard one first.|:count bills are held, the most this counter keeps. Recall or discard one first.": ":count बिल होल्ड है, इस काउंटर पर इससे ज़्यादा नहीं रखे जाते। पहले एक वापस खोलें या हटाएँ।|:count बिल होल्ड हैं, इस काउंटर पर इससे ज़्यादा नहीं रखे जाते। पहले एक वापस खोलें या हटाएँ।",
     ":count bill|:count bills": ":count बिल|:count बिल",
     ":count cleared bill (:lines)|:count cleared bills (:lines)": ":count हटाया गया बिल (:lines)|:count हटाए गए बिल (:lines)",

@@ -52,6 +52,8 @@ export type RecalledBill = KeptBill & {
 
 /** What the counter app does with held bills; each answer's refusal is already translated. */
 export type BillHolds = {
+    /** The most bills a counter holds; past it only when a cashier change held one. */
+    limit: number;
     /** "4 Dec 2026, 7:07 pm" */
     formatTime: (iso: string) => string;
     /** Null once held; else why not. */
@@ -140,15 +142,20 @@ export function figureChanges(
     return changes;
 }
 
-/** The held bills, each recalled or discarded (asked first). */
+/**
+ * The held bills, each recalled or discarded (asked first). Past the limit
+ * (an open bill held when another cashier came in), it says so first.
+ */
 export function RecallPanel({
     held,
+    limit,
     formatTime,
     onRecall,
     onDiscard,
     onClose,
 }: {
     held: HeldSummary[];
+    limit: number;
     formatTime: (iso: string) => string;
     onRecall: (id: string) => void;
     onDiscard: (id: string) => void;
@@ -159,6 +166,18 @@ export function RecallPanel({
 
     return (
         <PanelFrame title={t('Held bills')}>
+            {held.length > limit && (
+                <p
+                    role="status"
+                    className="mb-2 rounded-md border border-warning-foreground/40 bg-warning px-3 py-2 text-sm text-warning-foreground"
+                >
+                    {tc(
+                        ':count bill is held, more than the :limit this counter keeps: an open bill was held when another cashier signed in. Recall or discard some; no bill can be held until fewer than :limit are.|:count bills are held, more than the :limit this counter keeps: an open bill was held when another cashier signed in. Recall or discard some; no bill can be held until fewer than :limit are.',
+                        held.length,
+                        { limit: String(limit) },
+                    )}
+                </p>
+            )}
             <ul className="mb-2 space-y-2">
                 {held.map((bill, index) => (
                     <li

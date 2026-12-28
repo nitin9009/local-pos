@@ -1435,6 +1435,7 @@ export function BillingScreen({
                 {panel === 'recall' && holds !== undefined && (
                     <RecallPanel
                         held={heldList}
+                        limit={holds.limit}
                         formatTime={holds.formatTime}
                         onRecall={(id) => void recallBill(id)}
                         onDiscard={(id) => void discardHeld(id)}
