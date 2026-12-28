@@ -1,8 +1,8 @@
 {
-    "_about": "Pull answers (ADR 0038 §7) as GET /api/v1/sync/pull sends them, in order, for the counter app's applier tests (counter/src-tauri/src/store/pull/tests.rs). PullFixtureTest holds every answer to what SyncPull sends today: the same keys, every SyncTables table and column with its type, the settings marked for counters, the cashier and escrow fields. Cursors are placeholders; IDs are made up.",
+    "_about": "Pull answers (ADR 0038 §7) as GET /api/v1/sync/pull sends them, in order, for the counter app's applier tests (counter/src-tauri/src/store/pull/tests.rs). PullFixtureTest holds every answer to what SyncPull sends today: the same keys, every SyncTables table and column with its type, the settings marked for counters, the cashier, shop and escrow fields. Cursors are placeholders; IDs are made up.",
     "pages": [
         {
-            "about": "A full pull begins: no cursor was sent. Cashiers, settings and the escrow key in full; the variant \"Kurta\" arrives before its item, which comes on the next page.",
+            "about": "A full pull begins: no cursor was sent. Cashiers, settings, the shop and the escrow key in full; the variant \"Kurta\" arrives before its item, which comes on the next page.",
             "answer": {
                 "cashiers": [
                     {
@@ -30,6 +30,28 @@
                     "shifts.close_tolerance_paise": 0,
                     "printing.paper": "80mm",
                     "counter.scan_max_gap_ms": 35
+                },
+                "shop": {
+                    "company_id": "0194f3a0-0000-7000-8000-0000000000a1",
+                    "name": "Saanvi Fashions",
+                    "legal_name": "Saanvi Garments Private Limited",
+                    "address": "12 FC Road, Pune 411004",
+                    "signatory": "Ramesh Gupta",
+                    "gstin": "27AABCU9603R1Z5",
+                    "state_code": "27",
+                    "branch_code": "PUN",
+                    "counter_code": "P1",
+                    "six_digit_hsn": [
+                        {
+                            "financial_year": 2026,
+                            "required": false
+                        },
+                        {
+                            "financial_year": 2027,
+                            "required": false
+                        }
+                    ],
+                    "einvoicing_from": null
                 },
                 "escrow": {
                     "key_id": null,
@@ -355,6 +377,28 @@
                     "printing.paper": "58mm",
                     "counter.scan_max_gap_ms": 50
                 },
+                "shop": {
+                    "company_id": "0194f3a0-0000-7000-8000-0000000000a1",
+                    "name": "Saanvi Fashions",
+                    "legal_name": "Saanvi Garments Private Limited",
+                    "address": "12 FC Road, Pune 411004",
+                    "signatory": "Ramesh Gupta",
+                    "gstin": "27AABCU9603R1Z5",
+                    "state_code": "27",
+                    "branch_code": "PUN",
+                    "counter_code": "P1",
+                    "six_digit_hsn": [
+                        {
+                            "financial_year": 2026,
+                            "required": false
+                        },
+                        {
+                            "financial_year": 2027,
+                            "required": false
+                        }
+                    ],
+                    "einvoicing_from": null
+                },
                 "escrow": {
                     "key_id": "v1",
                     "stored_db_key_ids": []
@@ -438,6 +482,28 @@
                     "shifts.close_tolerance_paise": 0,
                     "printing.paper": "80mm",
                     "counter.scan_max_gap_ms": 35
+                },
+                "shop": {
+                    "company_id": "0194f3a0-0000-7000-8000-0000000000a1",
+                    "name": "Saanvi Fashions",
+                    "legal_name": "Saanvi Garments Private Limited",
+                    "address": "12 FC Road, Pune 411004",
+                    "signatory": "Ramesh Gupta",
+                    "gstin": "27AABCU9603R1Z5",
+                    "state_code": "27",
+                    "branch_code": "PUN",
+                    "counter_code": "P1",
+                    "six_digit_hsn": [
+                        {
+                            "financial_year": 2026,
+                            "required": false
+                        },
+                        {
+                            "financial_year": 2027,
+                            "required": false
+                        }
+                    ],
+                    "einvoicing_from": null
                 },
                 "escrow": {
                     "key_id": "v1",

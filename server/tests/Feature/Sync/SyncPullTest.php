@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Authorization\MembershipService;
 use App\Devices\CounterService;
+use App\EInvoicing\EInvoicing;
 use App\Items\ItemCatalogueService;
 use App\Items\ItemService;
 use App\Models\Branch;
@@ -20,6 +21,8 @@ use App\Models\Unit;
 use App\Models\User;
 use App\Parties\PartyService;
 use App\Pins\CashierPins;
+use App\Sales\HsnRule;
+use App\Settings\SettingsService;
 use App\Sync\SyncClock;
 use App\Sync\SyncCursors;
 use App\Sync\SyncPosition;
@@ -38,6 +41,9 @@ use Illuminate\Testing\TestResponse;
  * window by the snapshot the last pull began with; full resync on another
  * epoch, device or a cursor that won't open; tenant isolation; a fixed
  * query count per page.
+ *
+ * The first page also carries the shop the counter bills as (CounterShop,
+ * ADR 0038 amendment of 28 Dec 2026): its own branch's company only.
  *
  * Every test runs inside one transaction, so all its rows share one
  * transaction ID. Where that matters, SyncClock is replaced by one that
@@ -173,7 +179,7 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
     spClockAfterCommit();
     $page = spPull($this->token)->assertOk()->json();
 
-    expect(array_keys($page))->toBe(['cashiers', 'settings', 'escrow', 'changes', 'has_more', 'cursor', 'accepted_through'])
+    expect(array_keys($page))->toBe(['cashiers', 'settings', 'shop', 'escrow', 'changes', 'has_more', 'cursor', 'accepted_through'])
         ->and($page['cashiers'])->toBe([[
             'membership_id' => $this->cashier->id,
             'name' => 'Chhaya Cashier',
@@ -192,6 +198,98 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
     expect(array_keys($variant))->toBe(['id', 'item_id', 'sku', 'options', 'mrp_paise', 'sale_price_paise', 'is_default', 'archived_at'])
         ->and($variant)->toMatchArray(['options' => [], 'mrp_paise' => 60_000, 'sale_price_paise' => 50_000, 'is_default' => true, 'archived_at' => null])
         ->and(json_encode($page))->not->toContain('cost_paise');
+});
+
+/**
+ * A company with a GSTIN, another company of the same business, and a
+ * device at a counter of the first, with the shop's printed details set.
+ *
+ * @return array{company: Company, token: string}
+ */
+function spRegisteredShop(object $test): array
+{
+    [$company, $counter] = $test->context->run($test->tenant, function () use ($test) {
+        $company = Company::factory()->withGstin('27AABCU9603R1Z5')->create([
+            'name' => 'Asha Traders', 'legal_name' => 'Asha Traders Private Limited', 'state_code' => '27',
+        ]);
+        Company::factory()->withGstin('29AABCU9603R1Z1')->create(['name' => 'Asha Bengaluru', 'state_code' => '29']);
+        $branch = Branch::factory()->create(['company_id' => $company->id, 'code' => 'PUN']);
+        $settings = app(SettingsService::class);
+        $settings->set($test->admin, 'business.display_name', $company, 'Asha Fashions');
+        $settings->set($test->admin, 'business.address', $branch, '12 FC Road, Pune 411004');
+        $settings->set($test->admin, 'business.signatory_name', $branch, 'Ramesh Gupta');
+
+        return [$company, app(CounterService::class)->create($test->admin, $branch, 'Pune front', 'P1')->load('branch')];
+    });
+    [, $token] = approvedCounterDevice($test->tenant, $counter, ['device', 'pin-login', 'sync']);
+
+    return ['company' => $company, 'token' => $token];
+}
+
+it('sends the shop of the counter’s own branch’s company, and nothing of another company', function () {
+    spClockAfterCommit();
+    ['company' => $company, 'token' => $token] = spRegisteredShop($this);
+    $year = EInvoicing::currentFinancialYear();
+
+    $page = spPull($token)->assertOk()->json();
+
+    expect($page['shop'])->toBe([
+        'company_id' => $company->id,
+        'name' => 'Asha Fashions',
+        'legal_name' => 'Asha Traders Private Limited',
+        'address' => '12 FC Road, Pune 411004',
+        'signatory' => 'Ramesh Gupta',
+        'gstin' => '27AABCU9603R1Z5',
+        'state_code' => '27',
+        'branch_code' => 'PUN',
+        'counter_code' => 'P1',
+        'six_digit_hsn' => [
+            ['financial_year' => $year, 'required' => false],
+            ['financial_year' => $year + 1, 'required' => false],
+        ],
+        'einvoicing_from' => null,
+    ])
+        ->and(json_encode($page['shop']))->not->toContain('Bengaluru')->not->toContain('29AABCU9603R1Z1');
+
+    // A company without a GSTIN is sent as such: the counter refuses to bill there.
+    expect(spPull($this->token)->assertOk()->json('shop'))->toMatchArray([
+        'gstin' => null, 'state_code' => '27', 'branch_code' => 'GWL', 'counter_code' => 'F1',
+    ]);
+});
+
+it('sends whether HSN codes need 6 digits this year and next, and when e-invoicing starts, as billing reads them', function () {
+    spClockAfterCommit();
+    ['company' => $company, 'token' => $token] = spRegisteredShop($this);
+    $year = EInvoicing::currentFinancialYear();
+    $einvoicing = app(EInvoicing::class);
+    $crore = 1_000_000_000;
+
+    // Last year above ₹5 crore: 6 digits this year and next, e-invoicing from this April.
+    $this->context->run($this->tenant, fn () => $einvoicing->declare($this->admin, $company, $year - 1, 5 * $crore + 100));
+    expect(spPull($token)->assertOk()->json('shop'))->toMatchArray([
+        'six_digit_hsn' => [
+            ['financial_year' => $year, 'required' => true],
+            ['financial_year' => $year + 1, 'required' => true],
+        ],
+        'einvoicing_from' => "{$year}-04-01",
+    ]);
+
+    // This year's declaration, under ₹5 crore, decides next year's only.
+    $this->context->run($this->tenant, fn () => $einvoicing->declare($this->admin, $company, $year, 2 * $crore));
+    $shop = spPull($token)->assertOk()->json('shop');
+    expect($shop['six_digit_hsn'])->toBe([
+        ['financial_year' => $year, 'required' => true],
+        ['financial_year' => $year + 1, 'required' => false],
+    ])
+        ->and($shop['einvoicing_from'])->toBe("{$year}-04-01");
+
+    // The same answer InvoiceBuilder's HsnRule gets on a day in each year.
+    $this->context->run($this->tenant, function () use ($einvoicing, $company, $year, $shop) {
+        foreach ($shop['six_digit_hsn'] as $index => ['required' => $required]) {
+            $day = sprintf('%d-06-01', $year + $index);
+            expect(HsnRule::digits(false, $einvoicing->turnoverBefore($company, $day)) === 6)->toBe($required, $day);
+        }
+    });
 });
 
 it('sends customers without email or address, and a party that is no customer as just that', function () {
@@ -306,7 +404,8 @@ it('pages rows that tie, each exactly once, across tables', function () {
 
     foreach ($pull['pages'] as $number => $page) {
         expect(array_sum(array_map('count', (array) $page['changes'])))->toBeLessThanOrEqual(3)
-            ->and(array_key_exists('cashiers', $page))->toBe($number === 0);
+            ->and(array_key_exists('cashiers', $page))->toBe($number === 0)
+            ->and(array_key_exists('shop', $page))->toBe($number === 0);
     }
 
     // Every row of the business, once.

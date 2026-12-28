@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the shop in the counter's pull, A4-0)
+
+- **Every pull's first page now carries the shop the counter bills as** (ADR 0038 amendment of 28 Dec 2026), so the counter app can work bills out offline in A4. It is the company of the counter's own branch, never another company of the business, with only what the shop prints or bills by:
+  - the name, legal name, address and signatory, as a bill prints them;
+  - the GSTIN and state code;
+  - the branch and counter codes, for invoice numbers;
+  - whether HSN codes need 6 digits this financial year and next (never the turnover itself);
+  - when e-invoicing starts.
+
+  No cost, margin or customer data. The recorded pull answers carry it, and a counter app built before A4-1 ignores it.
+
 ### Changed (the counter's log, after A2's staging)
 
 - **Fields the logger blanked for no reason are renamed** so they show: the key's `store` (was `key_home`) on "Signed up" and "The PIN key was made", a pull's `checks_dropped` (was `pin_checks_dropped`), and a wipe's `checks` and `lockouts`. The redaction rule is unchanged: any field named with a word such as `pin` or `key` is still blanked.

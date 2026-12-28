@@ -22,7 +22,7 @@ use Illuminate\Support\Str;
  * answers, and with them the counter, follow it: the same keys on a first
  * page, a later page and a full resync; every SyncTables table, each row
  * with exactly its columns and their types; the settings marked for
- * counters; the cashier and escrow fields.
+ * counters; the cashier, shop and escrow fields.
  */
 
 const PULL_ANSWERS = 'tests/Fixtures/sync/pull-answers.json';
@@ -87,7 +87,7 @@ function matchesPullType(mixed $value, string $type): bool
 
 it('records answers with the keys the pull sends: a first page, a later page and a full resync', function () {
     $first = livePull($this->token);
-    $later = array_values(array_diff(array_keys($first), ['cashiers', 'settings', 'escrow']));
+    $later = array_values(array_diff(array_keys($first), ['cashiers', 'settings', 'shop', 'escrow']));
     $resync = livePull($this->token, 'not-a-cursor');
 
     $kinds = [];
@@ -120,9 +120,11 @@ it('records answers with the keys the pull sends: a first page, a later page and
     expect(array_keys($kinds))->toEqualCanonicalizing(['first', 'later', 'resync']);
 });
 
-it('records the settings, cashier and escrow fields of a first page as the pull sends them', function () {
+it('records the settings, cashier, shop and escrow fields of a first page as the pull sends them', function () {
     $first = livePull($this->token);
     $cashierKeys = array_keys($first['cashiers'][0]);
+    $shopKeys = array_keys($first['shop']);
+    $hsnKeys = array_keys($first['shop']['six_digit_hsn'][0]);
 
     foreach (pullAnswers() as $index => ['answer' => $answer]) {
         if (! isset($answer['cashiers'])) {
@@ -132,6 +134,21 @@ it('records the settings, cashier and escrow fields of a first page as the pull 
         expect(array_keys($answer['settings']))->toBe(array_keys($first['settings']), "page {$index}")
             ->and(array_keys($answer['escrow']))->toBe(array_keys($first['escrow']))
             ->and($answer['escrow']['stored_db_key_ids'])->toBeArray();
+
+        $shop = $answer['shop'];
+        expect(array_keys($shop))->toBe($shopKeys, "page {$index}")
+            ->and(Str::isUuid($shop['company_id']))->toBeTrue()
+            ->and([$shop['name'], $shop['legal_name'], $shop['address'], $shop['signatory'], $shop['state_code'], $shop['branch_code']])->each->toBeString()
+            ->and(matchesPullType($shop['gstin'], 's'))->toBeTrue()
+            ->and(matchesPullType($shop['counter_code'], 's'))->toBeTrue()
+            ->and(matchesPullType($shop['einvoicing_from'], 'date'))->toBeTrue()
+            ->and($shop['six_digit_hsn'])->toHaveCount(count($first['shop']['six_digit_hsn']));
+
+        foreach ($shop['six_digit_hsn'] as $year) {
+            expect(array_keys($year))->toBe($hsnKeys, "page {$index}")
+                ->and($year['financial_year'])->toBeInt()
+                ->and($year['required'])->toBeBool();
+        }
 
         foreach ($answer['cashiers'] as $cashier) {
             expect(array_keys($cashier))->toBe($cashierKeys, "page {$index}")

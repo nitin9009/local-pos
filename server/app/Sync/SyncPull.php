@@ -22,7 +22,9 @@ use stdClass;
  *
  * A pull begins with the cashiers who may sign in at the counter, in full
  * (anyone missing, or with a changed pin_version, is revoked there), and
- * the counter's settings, in full. Then the rows of SyncTables, table by
+ * the counter's settings, in full, and the shop it bills as (CounterShop:
+ * its company's printed details, GSTIN and state, the branch and counter
+ * codes, and the HSN and e-invoicing terms). Then the rows of SyncTables, table by
  * table, in sync_seq order, up to sync.page_size rows a page.
  *
  * After a finished pull, the next sends rows with a higher sync_seq than
@@ -30,8 +32,8 @@ use stdClass;
  * began with: the overlap window, sized by the database, so a late commit
  * is never missed and a long transaction elsewhere costs nothing.
  *
- * Queries per page are fixed: the snapshot, the cashiers, settings and
- * escrow on a pull's first page, and at most one per table.
+ * Queries per page are fixed: the snapshot, the cashiers, settings, shop
+ * and escrow on a pull's first page, and at most one per table.
  */
 final class SyncPull
 {
@@ -44,6 +46,7 @@ final class SyncPull
         private readonly SettingsCatalogue $catalogue,
         private readonly Repository $config,
         private readonly KeyEscrows $escrows,
+        private readonly CounterShop $shop,
     ) {}
 
     /**
@@ -68,7 +71,9 @@ final class SyncPull
         if ($position->isBetweenPulls()) {
             $position = $position->begin($this->clock->snapshot());
             $page['cashiers'] = $this->sessions->cashiersFor($device);
-            $page['settings'] = $this->settingsFor($this->counterOf($device));
+            $counter = $this->counterOf($device);
+            $page['settings'] = $this->settingsFor($counter);
+            $page['shop'] = $this->shop->of($counter);
             // The escrow key to wrap the database key to, and which of the
             // device's keys the server holds for it (ADR 0047 §7).
             $page['escrow'] = $this->escrows->forPull($device);
@@ -188,7 +193,7 @@ final class SyncPull
 
     private function counterOf(Device $device): Counter
     {
-        $device->loadMissing('counter.branch');
+        $device->loadMissing('counter.branch.company');
 
         return $device->counter ?? throw new LogicException('Only a counter device pulls.');
     }
