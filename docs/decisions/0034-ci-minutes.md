@@ -73,3 +73,13 @@ Deploy #70 was the first run under this ADR. "Tested?" passed in 8s, CI was skip
 
 - **"Tested?" also compares trees.** An up-to-date branch wasn't enough: a merge commit made by hand, with changes of its own, would have passed. Main's tree must now equal the branch's tree (`HEAD^{tree}` = `HEAD^2^{tree}`); otherwise CI runs first. The four merges before this amendment all pass both checks.
 - **Dependabot's version updates are monthly and grouped.** Each ecosystem (npm, Composer, GitHub Actions) gets one pull request for minor and patch updates, and majors come in a pull request of their own, reviewed before merging. The two npm majors held back by ADR 0008 stay ignored. Security updates are unchanged: they aren't grouped or scheduled, and still open when an advisory is published.
+
+## Amendment, 28 Dec 2026: the counter's Rust cache is warmed on main
+
+A counter pull request's first CI run took about 10 minutes: Clippy alone took 7, compiling OpenSSL and SQLCipher from source. A second run on the same branch took about 4.5. GitHub scopes caches by branch: a pull request can restore what main saved, but CI never runs on main, so there was never anything there to restore. Nitin decided (28 Dec 2026):
+
+- **A workflow of its own, `counter-cache.yml`, warms the cache on main.** It builds what CI's counter job builds (`cargo clippy --all-targets --locked -- -D warnings`, then `cargo test --locked --no-run`) and saves under CI's own key (`counter-rust-<OS>-<hash of Cargo.lock and rust-toolchain.toml>`), so a pull request with the same lockfile restores it whole.
+- **When:** on pushes to main that change `Cargo.lock` or `rust-toolchain.toml` (a new key), weekly on Mondays (GitHub drops a cache nobody has used for 7 days; restoring it counts as using it), and by hand. An exact hit builds nothing.
+- **Only on main.** It has no `pull_request` trigger; its job runs only when the ref is `refs/heads/main` in this repository, so a run started by hand from another branch, or in a fork, does nothing. Its token can only read the repository (`contents: read`). No pull request can write a cache that main or another pull request restores: GitHub keeps a pull request's caches to that pull request.
+- **Cost:** one Windows run of about 10 minutes after each lockfile or toolchain change, and about a minute a week otherwise. In exchange, each counter pull request's first run saves about 5 minutes.
+- **The checks don't change.** CI's counter job runs the same steps; only where its first build comes from changes.

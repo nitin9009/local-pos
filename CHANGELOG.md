@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### CI (the counter's Rust cache, warmed on main)
+
+- **A new workflow, "Counter cache", warms the counter's Rust cache on main** (ADR 0034 amendment of 28 Dec 2026). It builds what CI's counter job builds and saves under CI's own key, so a counter pull request's first run restores it instead of compiling OpenSSL and SQLCipher from source (about 10 minutes down to about 4.5). It runs on pushes to main that change `Cargo.lock` or `rust-toolchain.toml`, weekly, and by hand; never on pull requests or forks, and its token only reads the repository.
+
 ### Added (the counter's cashiers, A2-2)
 
 - **Cashiers sign in at the counter app with their PIN** (ADR 0023, A2-2): "Who's at the counter?" lists the cashiers the last pull brought who have a PIN; a cashier picks their name and types it. The sign-in goes to the server whenever it can be reached, and its answer decides, lockouts included.
