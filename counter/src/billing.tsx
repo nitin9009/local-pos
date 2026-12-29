@@ -1066,7 +1066,9 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 asideFooter={
                     last !== null && last.id !== showing ? (
                         <LastBillStrip
-                            key={`${last.id}-${last.prints}`}
+                            // By the bill alone: a reprint raises its count,
+                            // and a new key would lose "Printed again." (#207).
+                            key={last.id}
                             last={last}
                             printer={receiptPrinter}
                         />

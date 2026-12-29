@@ -2,11 +2,15 @@
  * Stands in for `@tauri-apps/api/core` in the layout checks (ADR 0047 §17):
  * the real screens, against a PC that is signed up as DEV1, with Chhaya
  * Cashier signed in, eight items that SKUs LP1 to LP8 find, and a last bill
- * to reprint. Nothing is saved; nothing leaves the page.
+ * to reprint (each reprint adds to its count). Nothing is saved or printed;
+ * nothing leaves the page.
  */
 import { ITEMS } from './items';
 
 const now = new Date();
+
+/** The last bill's prints: a reprint adds one, as Rust records it. */
+let prints = 1;
 
 const unit = { symbol: 'pcs', system_key: 'pcs', uqc: 'PCS', decimals: 0 };
 
@@ -137,9 +141,15 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
     last_bill: () => ({
         id: '0194f3a0-0000-7000-8000-0000000000b9',
         number: 'DEV1/2627/00022',
-        prints: 1,
+        prints,
         printable: true,
     }),
+    begin_print: () => 't-print',
+    bill_print: () => {
+        prints += 1;
+
+        return { prints, printed: now.toISOString(), drawer: false };
+    },
     bills_waiting: () => 0,
 };
 

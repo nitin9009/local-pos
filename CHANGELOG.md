@@ -4,6 +4,14 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (the counter between 768 and 1024 px, and "Printed again.")
+
+- **From 768 px the web counter has two columns**, the bill and, beside it, the customer and total. Between 768 and 1023 px the bill ran over the customer and Take a return when a shift's bar was open (#207 on staging).
+- **The line's buttons sit right under the lines** on a short bill, instead of at the foot of the screen.
+- **No more 1 px scroll bar**: the key strip's keys ran 2 px out of their line.
+- **"Printed again." now shows in the counter app** after a reprint. The last bill's strip was rebuilt when its print count went up, and the message was lost.
+- The layout checks cover 800 and 1000 px wide with a shift open, check that no part of the screen runs out of its area, and check "Printed again." in the app.
+
 ### Fixed (the counter's screen at every size)
 
 - **The web counter fits from a phone to a wide screen** (ADR 0047 §17). From 768 px wide the page holds still. On a phone it scrolls as one column, with **Take payment** pinned to the foot of the screen and nothing on top of anything else.

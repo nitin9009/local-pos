@@ -41,6 +41,8 @@ const WEB_SIZES: Size[] = [
     [390, 844],
     [440, 956],
     [768, 1024],
+    [800, 800],
+    [1000, 700],
     [1024, 768],
     [1150, 762],
     [1366, 768],
@@ -273,9 +275,33 @@ function problemsOnScreen({
 
     if (still) {
         for (const scroller of [page, ...document.querySelectorAll('main')]) {
-            if (scroller.scrollHeight > scroller.clientHeight + 1) {
+            // Even 1 px draws a scroll bar (#207).
+            if (scroller.scrollHeight > scroller.clientHeight) {
                 problems.push(
                     `the page scrolls: ${scroller.scrollHeight} px in ${scroller.clientHeight} px`,
+                );
+            }
+        }
+    }
+
+    // A part of the grid whose content runs out of it, over its neighbour
+    // (#207 at 768 px, under a shift's bar).
+    for (const grid of document.querySelectorAll('*')) {
+        if (
+            getComputedStyle(grid).display !== 'grid' ||
+            grid.closest('[inert], [hidden]') !== null
+        ) {
+            continue;
+        }
+        for (const part of grid.children) {
+            const style = getComputedStyle(part);
+            if (
+                style.display !== 'none' &&
+                style.overflowY === 'visible' &&
+                part.scrollHeight > part.clientHeight + 1
+            ) {
+                problems.push(
+                    `a part of the screen runs ${part.scrollHeight - part.clientHeight} px out of its area`,
                 );
             }
         }
@@ -457,6 +483,31 @@ it('gives the focus back to Setup when Esc closes it', async () => {
                 setup.evaluate((button) => document.activeElement === button),
             )
             .toBe(true);
+    } finally {
+        await page.close();
+    }
+});
+
+// A reprint raises the last bill's count, which once rebuilt the strip and
+// lost its message (#207); the unit test's count never changed.
+it('says "Printed again." once a reprint has gone', async () => {
+    const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+    });
+
+    try {
+        await page.goto(`${appUrl}?lang=en`);
+        await page.locator('[role="combobox"]').waitFor();
+        await page.getByRole('button', { name: 'Print again' }).click();
+        await page
+            .getByRole('alertdialog')
+            .getByRole('button', { name: 'Yes, print again' })
+            .click();
+        await expect
+            .poll(() =>
+                page.getByText('Printed again.', { exact: true }).count(),
+            )
+            .toBe(1);
     } finally {
         await page.close();
     }
