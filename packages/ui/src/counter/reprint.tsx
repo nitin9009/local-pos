@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useUiText } from '../text';
 import type { CopyMark } from './copy-mark';
+import type { PageSize } from './invoice-page';
 
 const button =
     'inline-flex h-10 items-center justify-center rounded-md border border-border px-4 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
@@ -35,7 +36,53 @@ export type RecordReprint = (
  * read (already translated), such as the counter app's printer being off.
  * Anything else thrown shows the general "couldn't be recorded" sentence.
  */
-export class ReprintRefusal extends Error {}
+export class ReprintRefusal extends Error {
+    constructor(
+        message: string,
+        /** The refusal's key, where the counter app's printing gave one. */
+        readonly key?: string,
+    ) {
+        super(message);
+    }
+}
+
+/**
+ * Whether a refused print left its token to use again (A5-2): a reprint
+ * pressed too soon, a window not in front, or another print still going.
+ * Any other refusal spent it.
+ */
+export function keptToken(key: string | undefined): boolean {
+    return key === 'too_soon' || key === 'not_in_front' || key === 'busy';
+}
+
+/** A bill the counter app printed, or whose page copy opens to print. */
+export type BillPrinted = {
+    /** How many times the bill has printed now: 1 for the original. */
+    prints: number;
+    /** When, as a reprint shows it. */
+    printed: string;
+    /** Whether the job opened the cash drawer. */
+    drawer: boolean;
+};
+
+/**
+ * The counter app's printing (A5-2): receipts on its receipt printer, and
+ * A4 or A5 copies through the page's print dialog, each recorded on the
+ * PC. `begin` starts an action from the click or key that asked for it
+ * (or as the reprint question opens); `print` prints with its token, and
+ * answers once the printer has the receipt. Both throw a `ReprintRefusal`
+ * with the reason, already translated.
+ */
+export type ReceiptPrinter = {
+    begin: (purpose: 'print' | 'reprint', billId: string) => Promise<string>;
+    print: (job: {
+        token: string;
+        purpose: 'print' | 'reprint';
+        billId: string;
+        format: 'receipt' | PageSize;
+        nothingCameOut: boolean;
+    }) => Promise<BillPrinted>;
+};
 
 /** A reprint's marking: a plain copy, with the band's time. */
 export function reprintMark(recorded: ReprintRecorded): CopyMark {
@@ -53,12 +100,15 @@ export function mayPrintNow(): boolean {
 
 /**
  * "Print again", asked then recorded: `ask(what, button)` opens the
- * question, `confirm()` records and prints through `onReprint`, and
+ * question (and calls `onAsk`, where the counter app starts its print),
+ * `confirm(nothingCameOut)` records and prints through `onReprint`, and
  * focus goes back to the button once the question closes. A reprint that
  * can't be recorded prints nothing, and the question says so.
  */
 export function useReprintAsk<T extends string>(
-    onReprint: ((what: T) => Promise<void>) | undefined,
+    onReprint:
+        ((what: T, nothingCameOut: boolean) => Promise<void>) | undefined,
+    onAsk?: (what: T) => void,
 ) {
     const { t } = useUiText();
     const returnFocus = useRef<HTMLElement | null>(null);
@@ -70,6 +120,7 @@ export function useReprintAsk<T extends string>(
         returnFocus.current = from;
         setRefusal(null);
         setAsking(what);
+        onAsk?.(what);
     };
 
     const close = () => {
@@ -79,7 +130,7 @@ export function useReprintAsk<T extends string>(
         window.setTimeout(() => back?.focus(), 0);
     };
 
-    const confirm = async () => {
+    const confirm = async (nothingCameOut = false) => {
         if (asking === null || onReprint === undefined) {
             return;
         }
@@ -88,7 +139,7 @@ export function useReprintAsk<T extends string>(
         setRefusal(null);
 
         try {
-            await onReprint(asking);
+            await onReprint(asking, nothingCameOut);
             close();
         } catch (error) {
             setRefusal(
@@ -110,12 +161,18 @@ export function useReprintAsk<T extends string>(
  * "Print again" asks first (A1b-1): how many times the document has
  * printed, and that the reprint is marked and recorded. Focus starts on
  * Cancel, and Escape cancels, so a stray Enter prints nothing.
+ *
+ * With `onNothingCameOut` (the counter app, A5-2) the cashier can also
+ * say nothing came out of the last print: on many receipt printers the
+ * app can't tell. That answer is recorded with the reprint, which is
+ * still marked as one.
  */
 export function ReprintConfirm({
     counts,
     busy,
     refusal,
     onConfirm,
+    onNothingCameOut,
     onCancel,
 }: {
     /** One sentence per document that would print again. */
@@ -124,6 +181,8 @@ export function ReprintConfirm({
     /** Why the last try printed nothing. */
     refusal: string | null;
     onConfirm: () => void;
+    /** Offers "Nothing came out: print again". */
+    onNothingCameOut?: () => void;
     onCancel: () => void;
 }) {
     const { t } = useUiText();
@@ -175,6 +234,16 @@ export function ReprintConfirm({
                 >
                     {busy ? t('Recording…') : t('Yes, print again')}
                 </button>
+                {onNothingCameOut !== undefined && (
+                    <button
+                        type="button"
+                        className={button}
+                        disabled={busy}
+                        onClick={onNothingCameOut}
+                    >
+                        {t('Nothing came out: print again')}
+                    </button>
+                )}
                 <button
                     ref={cancelRef}
                     type="button"

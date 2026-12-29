@@ -65,7 +65,7 @@ pub fn context(store: &Store, session: &SessionView) -> rusqlite::Result<Context
 }
 
 /// The cashier who may bill: signed in, not made to change their PIN.
-async fn billing_session(cashiers: &Cashiers) -> Result<SessionView, String> {
+pub(crate) async fn billing_session(cashiers: &Cashiers) -> Result<SessionView, String> {
     match cashiers.current().await {
         None => Err("signed_out".into()),
         Some(session) if session.must_change => Err("must_change".into()),

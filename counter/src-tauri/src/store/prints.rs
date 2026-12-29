@@ -1,0 +1,237 @@
+//! The prints of saved bills (A5-2; ADR 0047 amendment "printing bills").
+//!
+//! A bill's receipt is built from what the bill saved (`bills.receipt`)
+//! and its entry: the number, the date, the buyer as saved (with the
+//! address on file or typed, Rule 46) and the payments. Every print is a
+//! row of `bill_prints`, insert-only, written with the bill's
+//! `print_count` in one transaction, each by its print number: a receipt
+//! once the printer has taken the job, an A4 or A5 copy as its dialog
+//! opens. A reprint records whether the cashier said nothing came out of
+//! the print before it, since on many USB drivers a job leaving the queue
+//! doesn't prove paper came out.
+//!
+//! Kept through a revoke for A6 to send (ADR 0039 §4), and never logged.
+
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::print::escpos::{shown_date, Buyer, Payment, Receipt, SavedReceipt, State};
+
+/// A saved bill as printing needs it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Printable {
+    pub id: String,
+    pub doc_type: String,
+    pub financial_year: i64,
+    pub running_number: i64,
+    pub number: String,
+    pub document_date: String,
+    pub issued_at: String,
+    /// None for a bill saved before A5-2: it can't be printed here.
+    pub receipt: Option<String>,
+    pub entry: Value,
+    pub print_count: i64,
+}
+
+/// The bill a reprint after a restart offers: the last one saved here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LastBill {
+    pub id: String,
+    pub number: String,
+    pub prints: i64,
+    /// False for a bill saved before printing came (A5-1).
+    pub printable: bool,
+}
+
+/// What printed, or opened in the print dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Receipt,
+    A4,
+    A5,
+}
+
+impl Format {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "receipt" => Some(Format::Receipt),
+            "A4" => Some(Format::A4),
+            "A5" => Some(Format::A5),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Format::Receipt => "receipt",
+            Format::A4 => "A4",
+            Format::A5 => "A5",
+        }
+    }
+}
+
+/// One print to record.
+pub struct Print<'a> {
+    pub bill_id: &'a str,
+    pub format: Format,
+    pub reprint: bool,
+    /// Which print of the bill this is: 1 for the original.
+    pub print_number: i64,
+    /// The cashier said nothing came out of the print before this one.
+    pub nothing_came_out: bool,
+    pub printer: Option<&'a str>,
+    pub membership_id: &'a str,
+    pub cashier_name: &'a str,
+    pub printed_at: &'a str,
+}
+
+pub fn printable(conn: &Connection, id: &str) -> rusqlite::Result<Option<Printable>> {
+    conn.query_row(
+        "SELECT id, doc_type, financial_year, running_number, number, document_date, issued_at,
+                receipt, entry, print_count
+         FROM bills WHERE id = ?1",
+        [id],
+        |row| {
+            Ok(Printable {
+                id: row.get(0)?,
+                doc_type: row.get(1)?,
+                financial_year: row.get(2)?,
+                running_number: row.get(3)?,
+                number: row.get(4)?,
+                document_date: row.get(5)?,
+                issued_at: row.get(6)?,
+                receipt: row.get(7)?,
+                entry: serde_json::from_str(&row.get::<_, String>(8)?).unwrap_or(Value::Null),
+                print_count: row.get(9)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// The last bill saved on this PC, by its place in the outbox.
+pub fn last(conn: &Connection) -> rusqlite::Result<Option<LastBill>> {
+    conn.query_row(
+        "SELECT id, number, print_count, receipt IS NOT NULL FROM bills
+         ORDER BY outbox_seq DESC LIMIT 1",
+        [],
+        |row| {
+            Ok(LastBill {
+                id: row.get(0)?,
+                number: row.get(1)?,
+                prints: row.get(2)?,
+                printable: row.get(3)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// Records one print. It moves the bill's count on to its print number,
+/// from the count it printed from: a count that moved meanwhile
+/// fails the transaction rather than count twice.
+pub fn record(conn: &mut Connection, print: &Print<'_>) -> rusqlite::Result<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    tx.execute(
+        "INSERT INTO bill_prints (bill_id, format, reprint, print_number, nothing_came_out,
+                                  printer, membership_id, cashier_name, printed_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            print.bill_id,
+            print.format.name(),
+            print.reprint,
+            print.print_number,
+            print.nothing_came_out,
+            print.printer,
+            print.membership_id,
+            print.cashier_name,
+            print.printed_at,
+        ],
+    )?;
+    let number = print.print_number;
+    let moved = tx.execute(
+        "UPDATE bills SET print_count = ?2 WHERE id = ?1 AND print_count = ?3",
+        params![print.bill_id, number, number - 1],
+    )?;
+    if moved != 1 {
+        return Err(rusqlite::Error::QueryReturnedNoRows);
+    }
+    tx.commit()
+}
+
+/// How many entries wait to reach the server (A6 sends them).
+pub fn waiting(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM outbox WHERE accepted_at IS NULL",
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// Whether the bill took cash, alone or in a split: the drawer opens.
+pub fn took_cash(entry: &Value) -> bool {
+    entry["payments"].as_array().is_some_and(|payments| {
+        payments.iter().any(|payment| {
+            payment["mode"] == "cash" && payment["amount_paise"].as_i64().unwrap_or(0) > 0
+        })
+    })
+}
+
+fn text(value: &Value) -> Option<String> {
+    value
+        .as_str()
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+}
+
+/// The receipt to print: what was saved, with the number, the date, the
+/// buyer and the payments from the entry. None when the bill saved no
+/// receipt, or it can't be read.
+pub fn receipt_of(bill: &Printable) -> Option<Receipt> {
+    let saved: SavedReceipt = serde_json::from_str(bill.receipt.as_deref()?).ok()?;
+    let entry = &bill.entry;
+    let gstin = text(&entry["buyer_gstin"]);
+    let buyer = match &entry["buyer"] {
+        Value::Object(_) => {
+            let typed = &entry["buyer"];
+            let state = text(&typed["state_code"]).map(|code| {
+                let shown = saved
+                    .bill
+                    .buyer
+                    .as_ref()
+                    .and_then(|b| b.state.as_ref())
+                    .filter(|s| s.code == code)
+                    .or(Some(&saved.bill.place_of_supply).filter(|s| s.code == code))
+                    .map(|s| s.name.clone())
+                    .or_else(|| {
+                        (saved.header.state_code == code).then(|| saved.header.state_name.clone())
+                    });
+                State {
+                    name: shown.unwrap_or_else(|| code.clone()),
+                    code,
+                }
+            });
+            Some(Buyer {
+                name: text(&typed["name"]),
+                gstin,
+                address: text(&typed["address"]),
+                delivery_address: text(&typed["delivery_address"]),
+                state,
+            })
+        }
+        _ => None,
+    };
+    let payments: Vec<Payment> = serde_json::from_value(entry["payments"].clone()).ok()?;
+    Some(Receipt {
+        saved,
+        number: bill.number.clone(),
+        date: shown_date(&bill.document_date),
+        buyer,
+        payments,
+    })
+}
+
+#[cfg(test)]
+mod tests;

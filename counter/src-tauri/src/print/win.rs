@@ -10,8 +10,16 @@ use windows::core::{HSTRING, PCWSTR, PWSTR};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Printing::{
     AbortPrinter, ClosePrinter, EndDocPrinter, EndPagePrinter, EnumPrintersW, GetDefaultPrinterW,
-    OpenPrinterW, SetDefaultPrinterW, StartDocPrinterW, StartPagePrinter, WritePrinter,
-    DOC_INFO_1W, PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_4W,
+    GetJobW, GetPrinterW, OpenPrinterW, SetDefaultPrinterW, SetJobW, StartDocPrinterW,
+    StartPagePrinter, WritePrinter, DOC_INFO_1W, JOB_CONTROL_DELETE, JOB_INFO_1W,
+    JOB_STATUS_BLOCKED_DEVQ, JOB_STATUS_COMPLETE, JOB_STATUS_DELETED, JOB_STATUS_DELETING,
+    JOB_STATUS_ERROR, JOB_STATUS_OFFLINE, JOB_STATUS_PAPEROUT, JOB_STATUS_PRINTED,
+    JOB_STATUS_PRINTING, JOB_STATUS_USER_INTERVENTION, PRINTER_ATTRIBUTE_WORK_OFFLINE,
+    PRINTER_ENUM_CONNECTIONS, PRINTER_ENUM_LOCAL, PRINTER_HANDLE, PRINTER_INFO_2W, PRINTER_INFO_4W,
+    PRINTER_STATUS_DOOR_OPEN, PRINTER_STATUS_ERROR, PRINTER_STATUS_NOT_AVAILABLE,
+    PRINTER_STATUS_OFFLINE, PRINTER_STATUS_PAPER_JAM, PRINTER_STATUS_PAPER_OUT,
+    PRINTER_STATUS_PAPER_PROBLEM, PRINTER_STATUS_PAUSED, PRINTER_STATUS_SERVER_OFFLINE,
+    PRINTER_STATUS_USER_INTERVENTION,
 };
 use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -19,7 +27,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsW
 
 use super::gate::{WindowFacts, WindowState};
 use super::keeper::DefaultPrinter;
-use super::spool::{Job, Spooler};
+use super::spool::{Job, JobView, Problem, Spooler};
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -104,6 +112,93 @@ pub fn printers() -> Vec<String> {
     names
 }
 
+/// What a printer's status and attributes say is wrong, if anything
+/// (A5-2). Many USB drivers set none of these, whatever the printer is
+/// doing: the watch on the job is the net.
+pub fn printer_problem(status: u32, attributes: u32) -> Option<Problem> {
+    if status & PRINTER_STATUS_PAPER_OUT != 0 {
+        Some(Problem::PaperOut)
+    } else if status & (PRINTER_STATUS_PAPER_JAM | PRINTER_STATUS_PAPER_PROBLEM) != 0 {
+        Some(Problem::PaperJam)
+    } else if status & PRINTER_STATUS_DOOR_OPEN != 0 {
+        Some(Problem::DoorOpen)
+    } else if status
+        & (PRINTER_STATUS_OFFLINE
+            | PRINTER_STATUS_NOT_AVAILABLE
+            | PRINTER_STATUS_SERVER_OFFLINE
+            | PRINTER_STATUS_PAUSED)
+        != 0
+        || attributes & PRINTER_ATTRIBUTE_WORK_OFFLINE != 0
+    {
+        Some(Problem::Offline)
+    } else if status & PRINTER_STATUS_USER_INTERVENTION != 0 {
+        Some(Problem::Attention)
+    } else if status & PRINTER_STATUS_ERROR != 0 {
+        Some(Problem::Error)
+    } else {
+        None
+    }
+}
+
+/// What a job's status says (A5-2).
+pub fn job_view(status: u32) -> JobView {
+    let problem = if status & JOB_STATUS_PAPEROUT != 0 {
+        Some(Problem::PaperOut)
+    } else if status & JOB_STATUS_OFFLINE != 0 {
+        Some(Problem::Offline)
+    } else if status & (JOB_STATUS_USER_INTERVENTION | JOB_STATUS_BLOCKED_DEVQ) != 0 {
+        Some(Problem::Attention)
+    } else if status & JOB_STATUS_ERROR != 0 {
+        Some(Problem::Error)
+    } else {
+        None
+    };
+    JobView {
+        gone: status & (JOB_STATUS_DELETED | JOB_STATUS_DELETING) != 0,
+        printed: status & (JOB_STATUS_PRINTED | JOB_STATUS_COMPLETE) != 0,
+        printing: status & JOB_STATUS_PRINTING != 0,
+        problem,
+    }
+}
+
+/// A printer opened for reading its state, closed when dropped.
+struct Opened(PRINTER_HANDLE);
+
+impl Opened {
+    fn new(printer: &str) -> Option<Self> {
+        let name = HSTRING::from(printer);
+        let mut handle = PRINTER_HANDLE::default();
+        // SAFETY: `name` is NUL-terminated; `handle` receives the printer.
+        unsafe { OpenPrinterW(PCWSTR(name.as_ptr()), &mut handle, None) }.ok()?;
+        Some(Self(handle))
+    }
+}
+
+impl Drop for Opened {
+    fn drop(&mut self) {
+        // SAFETY: the handle was opened by `new` and is closed once, here.
+        let _ = unsafe { ClosePrinter(self.0) };
+    }
+}
+
+/// A buffer aligned for the pointers a printer or job record holds.
+struct Aligned(Vec<usize>);
+
+impl Aligned {
+    fn new(bytes: u32) -> Self {
+        Self(vec![
+            0usize;
+            (bytes as usize).div_ceil(std::mem::size_of::<usize>())
+        ])
+    }
+
+    fn bytes(&mut self) -> &mut [u8] {
+        let length = self.0.len() * std::mem::size_of::<usize>();
+        // SAFETY: the byte view covers exactly the vector's allocation.
+        unsafe { std::slice::from_raw_parts_mut(self.0.as_mut_ptr().cast::<u8>(), length) }
+    }
+}
+
 /// RAW jobs through the spooler: OpenPrinterW → StartDocPrinterW (RAW) →
 /// WritePrinter → EndDocPrinter, or AbortPrinter if anything fails.
 /// `output_file` fills DOC_INFO_1's pOutputFile, for a printer on the
@@ -115,9 +210,63 @@ pub struct WinSpooler {
 struct WinJob {
     handle: PRINTER_HANDLE,
     open: bool,
+    id: u32,
 }
 
 impl Spooler for WinSpooler {
+    fn problem(&self, printer: &str) -> Option<Problem> {
+        let opened = Opened::new(printer)?;
+        let mut needed = 0u32;
+        // SAFETY: no buffer: the call only writes the size needed.
+        let _ = unsafe { GetPrinterW(opened.0, 2, None, &mut needed) };
+        if needed == 0 {
+            return None;
+        }
+        let mut buffer = Aligned::new(needed);
+        // SAFETY: the buffer is at least `needed` bytes, as asked.
+        unsafe { GetPrinterW(opened.0, 2, Some(buffer.bytes()), &mut needed) }.ok()?;
+        // SAFETY: on success the buffer starts with one PRINTER_INFO_2W,
+        // aligned for its pointers; only its two numbers are read.
+        let info = unsafe { &*buffer.0.as_ptr().cast::<PRINTER_INFO_2W>() };
+        printer_problem(info.Status, info.Attributes)
+    }
+
+    fn job(&self, printer: &str, id: u32) -> JobView {
+        let gone = JobView {
+            gone: true,
+            ..JobView::default()
+        };
+        let Some(opened) = Opened::new(printer) else {
+            // The printer can't be read now; nothing says the job is stuck.
+            return gone;
+        };
+        let mut needed = 0u32;
+        // SAFETY: no buffer: the call only writes the size needed. A job no
+        // longer in the queue answers with no size.
+        let _ = unsafe { GetJobW(opened.0, id, 1, None, &mut needed) };
+        if needed == 0 {
+            return gone;
+        }
+        let mut buffer = Aligned::new(needed);
+        // SAFETY: the buffer is at least `needed` bytes, as asked.
+        if !unsafe { GetJobW(opened.0, id, 1, Some(buffer.bytes()), &mut needed) }.as_bool() {
+            return gone;
+        }
+        // SAFETY: on success the buffer starts with one JOB_INFO_1W, aligned
+        // for its pointers; only its status number is read.
+        let info = unsafe { &*buffer.0.as_ptr().cast::<JOB_INFO_1W>() };
+        job_view(info.Status)
+    }
+
+    fn delete(&self, printer: &str, id: u32) -> bool {
+        let Some(opened) = Opened::new(printer) else {
+            return false;
+        };
+        // SAFETY: the handle is open; deleting takes no job record. A user
+        // may delete their own jobs.
+        unsafe { SetJobW(opened.0, id, 0, None, JOB_CONTROL_DELETE) }.as_bool()
+    }
+
     fn start(&self, printer: &str, document: &str) -> Result<Box<dyn Job>, String> {
         let name = HSTRING::from(printer);
         let mut doc_name = wide(document);
@@ -146,11 +295,19 @@ impl Spooler for WinSpooler {
         // SAFETY: a document is started on the open handle.
         if !unsafe { StartPagePrinter(handle) }.as_bool() {
             let error = windows::core::Error::from_thread();
-            let mut started = WinJob { handle, open: true };
+            let mut started = WinJob {
+                handle,
+                open: true,
+                id: job,
+            };
             started.close(false);
             return Err(format!("StartPagePrinter: {error}"));
         }
-        Ok(Box::new(WinJob { handle, open: true }))
+        Ok(Box::new(WinJob {
+            handle,
+            open: true,
+            id: job,
+        }))
     }
 }
 
@@ -191,9 +348,9 @@ impl Job for WinJob {
         }
     }
 
-    fn finish(mut self: Box<Self>) -> Result<(), String> {
+    fn finish(mut self: Box<Self>) -> Result<u32, String> {
         if self.close(true) {
-            Ok(())
+            Ok(self.id)
         } else {
             Err(format!(
                 "EndDocPrinter: {}",
@@ -296,7 +453,64 @@ mod tests {
     use crate::print::keeper::tests::{folder, FakeDefault};
     use crate::print::keeper::Keeper;
     use crate::print::spool::send;
-    use crate::print::spool::tests::FakeSpooler;
+    use crate::print::spool::tests::{FakeSpooler, QUICK};
+
+    #[test]
+    fn reads_what_a_printer_s_status_says() {
+        assert_eq!(printer_problem(0, 0), None);
+        assert_eq!(
+            printer_problem(PRINTER_STATUS_PAPER_OUT, 0),
+            Some(Problem::PaperOut)
+        );
+        assert_eq!(
+            printer_problem(PRINTER_STATUS_PAPER_JAM, 0),
+            Some(Problem::PaperJam)
+        );
+        assert_eq!(
+            printer_problem(PRINTER_STATUS_DOOR_OPEN, 0),
+            Some(Problem::DoorOpen)
+        );
+        assert_eq!(
+            printer_problem(PRINTER_STATUS_OFFLINE, 0),
+            Some(Problem::Offline)
+        );
+        assert_eq!(
+            printer_problem(PRINTER_STATUS_PAUSED, 0),
+            Some(Problem::Offline)
+        );
+        assert_eq!(
+            printer_problem(0, PRINTER_ATTRIBUTE_WORK_OFFLINE),
+            Some(Problem::Offline),
+            "\"Use printer offline\""
+        );
+        assert_eq!(
+            printer_problem(PRINTER_STATUS_USER_INTERVENTION, 0),
+            Some(Problem::Attention)
+        );
+        assert_eq!(
+            printer_problem(PRINTER_STATUS_ERROR, 0),
+            Some(Problem::Error)
+        );
+    }
+
+    #[test]
+    fn reads_what_a_job_s_status_says() {
+        assert_eq!(job_view(0), JobView::default(), "waiting in the queue");
+        assert!(job_view(JOB_STATUS_PRINTING).printing);
+        assert!(job_view(JOB_STATUS_PRINTED).printed);
+        assert!(job_view(JOB_STATUS_COMPLETE).printed);
+        assert!(job_view(JOB_STATUS_DELETING).gone);
+        assert_eq!(
+            job_view(JOB_STATUS_PAPEROUT | JOB_STATUS_ERROR).problem,
+            Some(Problem::PaperOut)
+        );
+        assert_eq!(job_view(JOB_STATUS_OFFLINE).problem, Some(Problem::Offline));
+        assert_eq!(
+            job_view(JOB_STATUS_BLOCKED_DEVQ).problem,
+            Some(Problem::Attention)
+        );
+        assert_eq!(job_view(JOB_STATUS_ERROR).problem, Some(Problem::Error));
+    }
 
     #[test]
     fn formats_the_time_as_the_screens_do() {
@@ -343,6 +557,7 @@ mod tests {
                             "Receipt printer",
                             "bill-1",
                             &[0x1B, 0x40, b'x', b'\n'],
+                            QUICK,
                         )
                         .unwrap_or(0)
                     })
@@ -456,6 +671,7 @@ mod tests {
             TEST_PRINTER,
             "A1b aborted-job test",
             &bytes,
+            QUICK,
         );
         assert!(sent.is_err(), "the job failed partway: {sent:?}");
         assert!(spooler.started(), "a real job was started on the spooler");

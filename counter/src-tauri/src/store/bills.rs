@@ -20,6 +20,12 @@
 //! the PC's day in India; a day before the last saved bill's, a clock the
 //! lease has caught going back, or a lease run out refuses the save.
 //!
+//! The bill also keeps what its receipt prints (A5-2, `bills.receipt`): the
+//! bill as the screen showed it, with the shop's own details written in
+//! from the store, so a reprint prints what was saved. Its entry's `copy`
+//! is "original" for a tax invoice or an invoice-cum-bill of supply, whose
+//! first print Rule 48 marks so (ADR 0044), and null for a bill of supply.
+//!
 //! Nothing here is logged but the document type, year and running number
 //! of what was saved (by the caller): never an amount, a line or a customer.
 
@@ -29,11 +35,14 @@ use serde_json::{json, Map, Value};
 
 use super::series;
 use super::shop;
+use crate::print::escpos::{SavedReceipt, DOCUMENT_KINDS};
 
 /// ADR 0044's entry format.
 pub const ENTRY_VERSION: i64 = 1;
 pub const MAX_LINES: usize = 1000;
 pub const MAX_PAYMENTS: usize = 20;
+/// The most a saved receipt may take, as JSON.
+pub const MAX_RECEIPT_BYTES: usize = 512 * 1024;
 /// Cash of ₹2,00,000 or more on one bill is refused, as at the web counter
 /// (`CashReceiptLimit`, Income-tax Act s.269ST).
 pub const CASH_LIMIT_PAISE: i64 = 20_000_000;
@@ -246,6 +255,7 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
     };
 
     let checked = check(&tx, input.bill)?;
+    let receipt = receipt_of(input.bill, &checked, &shop)?;
     let year = financial_year(&today);
     let pulled = series::load(&tx)?;
     let from_server =
@@ -287,9 +297,18 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
         "cashier_membership_id".into(),
         json!(input.cashier_membership_id),
     );
-    // Shifts come with A8; the first print's marking with A5-2.
+    // Shifts come with A8. Rule 48 marks the first print of a tax invoice
+    // or invoice-cum-bill of supply "Original for recipient"; a bill of
+    // supply carries no marking.
     entry.insert("shift_id".into(), Value::Null);
-    entry.insert("copy".into(), Value::Null);
+    entry.insert(
+        "copy".into(),
+        if checked.doc_type == "sales_invoice" {
+            json!("original")
+        } else {
+            Value::Null
+        },
+    );
     entry.insert(
         "shop".into(),
         json!({
@@ -311,8 +330,8 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
         "INSERT INTO bills (id, doc_type, financial_year, number, prefix, running_number,
                             document_date, issued_at, cashier_membership_id, line_count,
                             total_paise, entry, held_by_name, held_at, recalled_by_name,
-                            recalled_at, outbox_seq)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                            recalled_at, outbox_seq, receipt)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             input.id,
             checked.doc_type,
@@ -331,6 +350,7 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
             recalled_by,
             recalled_at,
             outbox_seq,
+            receipt,
         ],
     )?;
     tx.execute(
@@ -347,6 +367,43 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
         number,
         entry,
     })
+}
+
+/// What the receipt prints (A5-2): the bill as the screen showed it, which
+/// must be this bill (its kind, line count and total), with the shop's
+/// name, legal name, GSTIN, address, state, signatory and counter code
+/// written in from the store, so the printed shop is the entry's.
+fn receipt_of(bill: &Value, checked: &Checked, shop: &shop::Shop) -> Result<String, Refusal> {
+    let sent = bill.get("receipt").ok_or(malformed("receipt"))?;
+    let mut saved: SavedReceipt =
+        serde_json::from_value(sent.clone()).map_err(|_| malformed("receipt"))?;
+    let kind = saved.bill.document_kind.as_str();
+    let supply = checked.doc_type == "bill_of_supply";
+    if !DOCUMENT_KINDS.contains(&kind)
+        || (kind == "bill_of_supply") != supply
+        || saved.bill.lines.len() as i64 != checked.line_count
+        || saved.bill.totals.total_paise != checked.total_paise
+    {
+        return Err(malformed("receipt"));
+    }
+    saved.header.name = shop.name.clone();
+    saved.header.legal_name = if shop.legal_name.trim().is_empty() {
+        shop.name.clone()
+    } else {
+        shop.legal_name.clone()
+    };
+    saved.header.gstin = shop.gstin.clone();
+    saved.header.address = shop.address.clone();
+    saved.header.signatory = shop.signatory.clone();
+    if let Some(code) = &shop.state_code {
+        saved.header.state_code = code.clone();
+    }
+    saved.counter = shop.counter_code.clone();
+    let text = serde_json::to_string(&saved).map_err(|_| malformed("receipt"))?;
+    if text.len() > MAX_RECEIPT_BYTES {
+        return Err(malformed("receipt"));
+    }
+    Ok(text)
 }
 
 /// Who held the bill and when, who recalled it and when (A4-2).
@@ -718,4 +775,4 @@ pub fn has_address(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -36,8 +36,11 @@ import {
     formatCalendarDate,
     formatDateTime,
 } from '../../server/resources/js/lib/dates';
+import { LastBillStrip, useReceiptPrinter } from './bill-printing';
 import { billBack, billHolds, billKeeper, billQueue, customerOf } from './held';
 import type { CustomerRow, OpenAnswer } from './held';
+import { lastBill } from './printer';
+import type { LastBill } from './printer';
 import type { Locale } from './i18n';
 import { log } from './log';
 
@@ -54,8 +57,11 @@ import { log } from './log';
  * counter's own series and kept with its outbox entry for the server.
  * The bill's UUID is kept with the open bill from its first line, so a
  * bill saved just before the app stopped is found again on restart
- * (`bill_saved`) and shown. Nothing prints yet (A5-2), and credit waits
- * for A8.
+ * (`bill_saved`) and shown. Credit waits for A8.
+ *
+ * Once saved, the receipt prints on the PC's receipt printer (A5-2,
+ * `./bill-printing`): Rust prints it off the screen's thread and records
+ * it; the last bill saved here can be printed again after a restart.
  *
  * Shift+F2 holds the bill and Shift+F9 recalls one (A4-2, `./held`). The
  * open bill is kept in the encrypted database and comes back after a
@@ -314,6 +320,22 @@ function discountOf(
     return paise !== null ? { paise } : null;
 }
 
+/** What the receipt prints above the lines: the shop as the last pull sent it. */
+export function receiptHeader(shop: ShopRow): BillingTill['receipt'] {
+    const state = STATE_ROWS.find((row) => row.code === shop.state_code);
+
+    return {
+        name: shop.name,
+        legal_name: legalName(shop),
+        gstin: shop.gstin,
+        address: shop.address,
+        state_code: shop.state_code ?? '',
+        state_name: state?.name ?? shop.state_code ?? '',
+        intra_state_levy: state?.intra_state_levy ?? 'SGST',
+        signatory: shop.signatory,
+    };
+}
+
 /** The till BillingScreen reads, from the context and the device's names. */
 export function tillOf(
     context: BillingContext,
@@ -321,8 +343,6 @@ export function tillOf(
     names: { branch: string | null; counter: string | null },
     today: string,
 ): BillingTill {
-    const state = STATE_ROWS.find((row) => row.code === shop.state_code);
-
     return {
         id: '',
         name: names.counter ?? shop.counter_code ?? '',
@@ -335,16 +355,7 @@ export function tillOf(
         max_discount_basis_points: context.max_discount_basis_points,
         paper: context.paper,
         registered: true,
-        receipt: {
-            name: shop.name,
-            legal_name: legalName(shop),
-            gstin: shop.gstin,
-            address: shop.address,
-            state_code: shop.state_code ?? '',
-            state_name: state?.name ?? shop.state_code ?? '',
-            intra_state_levy: state?.intra_state_levy ?? 'SGST',
-            signatory: shop.signatory,
-        },
+        receipt: receiptHeader(shop),
         upi_id: context.upi_id,
         buyer_details_from_paise: BUYER_DETAILS_FROM_PAISE,
         states: STATE_ROWS.filter(
@@ -570,8 +581,23 @@ export function saveRefusal(
     }
 }
 
-/** The bill and its payments as `bill_save` reads them. */
-export function saveBody(request: SaveRequest, terms: EntryTerms) {
+/** What a bill's receipt prints, saved with it (`bills.receipt`). */
+type SavedReceipt = {
+    header: BillingTill['receipt'];
+    counter: string | null;
+    bill: NonNullable<BuiltBill['bill']>;
+};
+
+/**
+ * The bill and its payments as `bill_save` reads them, with its receipt as
+ * the screen showed it (A5-2): kept with the bill, so a reprint prints what
+ * was saved. Rust puts the shop's own details in its header.
+ */
+export function saveBody(
+    request: SaveRequest,
+    terms: EntryTerms,
+    receipt: SavedReceipt,
+) {
     return {
         id: request.id,
         ...terms,
@@ -581,6 +607,7 @@ export function saveBody(request: SaveRequest, terms: EntryTerms) {
             amount_paise: payment.amount_paise,
             tendered_paise: payment.tendered_paise,
         })),
+        receipt,
     };
 }
 
@@ -607,7 +634,13 @@ export async function saveBill(
         const answer = await queue.run(() =>
             invoke<{ saved: SavedRow | null; refused: RefusalRow | null }>(
                 'bill_save',
-                { bill: saveBody(request, built.terms) },
+                {
+                    bill: saveBody(request, built.terms, {
+                        header: receiptHeader(shop),
+                        counter: shop.counter_code,
+                        bill: built.bill,
+                    }),
+                },
             ),
         );
 
@@ -908,6 +941,19 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
         (date: string) => formatCalendarDate(date, locale),
         [locale],
     );
+    // The last bill saved here, to print after a restart or once "New bill"
+    // has closed it (A5-2); read again after every save and print.
+    const [last, setLast] = useState<LastBill | null>(null);
+    const [showing, setShowing] = useState<string | null>(null);
+    const readLast = useCallback(() => {
+        lastBill()
+            .then(setLast)
+            .catch(() => setLast(null));
+    }, []);
+    const receiptPrinter = useReceiptPrinter(readLast);
+    useEffect(() => {
+        readLast();
+    }, [readLast, showing]);
 
     if (failed) {
         return (
@@ -973,6 +1019,13 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     <dd>{withCode(names.counter, shop.counter_code)}</dd>
                 </dl>
             </header>
+            {last !== null && last.id !== showing && (
+                <LastBillStrip
+                    key={`${last.id}-${last.prints}`}
+                    last={last}
+                    printer={receiptPrinter}
+                />
+            )}
             {opened?.savedAs != null && (
                 <p role="status" className="text-sm">
                     {t(
@@ -994,8 +1047,9 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 lookup={lookup}
                 preview={preview}
                 save={save}
-                printing={false}
                 creditLater
+                receiptPrinter={receiptPrinter}
+                onSavedChange={setShowing}
                 findCustomers={findCustomers}
                 formatDate={formatDate}
                 keeper={keeper}

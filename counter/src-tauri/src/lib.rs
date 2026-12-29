@@ -52,7 +52,7 @@ fn client_log(level: String, message: String, fields: Option<Map<String, Value>>
 }
 
 /// Now, in milliseconds since 1970.
-fn now_millis() -> i64 {
+pub(crate) fn now_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as i64)
@@ -149,7 +149,9 @@ pub fn run() {
             print::save_printer,
             print::begin_print,
             print::print_test,
-            print::print_receipt,
+            print::bill_print,
+            print::last_bill,
+            print::bills_waiting,
             update::check_update,
             update::install_update,
             store::database_status,

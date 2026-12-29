@@ -78,6 +78,7 @@ describe('app updates', () => {
     it('offers to install a newer version, through install_update only', async () => {
         rust({
             check_update: () => ({ current: '0.1.0', available: '0.1.1' }),
+            bills_waiting: () => 0,
             install_update: () => null,
         });
         await show();
@@ -98,7 +99,37 @@ describe('app updates', () => {
 
         expect(invoke.mock.calls.map(([command]) => command)).toEqual([
             'check_update',
+            'bills_waiting',
             'install_update',
+        ]);
+        expect(screen.queryByText(/reached the server/)).toBeNull();
+    });
+
+    it('says how many saved bills haven’t reached the server before installing (A5-2)', async () => {
+        rust({
+            check_update: () => ({ current: '0.1.0', available: '0.1.1' }),
+            bills_waiting: () => 3,
+        });
+        await show();
+        await press('Check for updates');
+
+        expect(
+            screen.getByText(
+                '3 bills saved on this PC haven’t reached the server yet. They stay saved through the update.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('button', { name: 'Install and restart' }),
+        ).toBeTruthy();
+    });
+
+    it('asks nothing about saved bills when this is the latest version', async () => {
+        rust({ check_update: () => ({ current: '0.1.0', available: null }) });
+        await show();
+        await press('Check for updates');
+
+        expect(invoke.mock.calls.map(([command]) => command)).toEqual([
+            'check_update',
         ]);
     });
 
