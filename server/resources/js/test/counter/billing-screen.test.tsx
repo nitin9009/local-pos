@@ -1,4 +1,4 @@
-import { BillingScreen, ReprintRefusal } from '@local-pos/ui';
+import { BillingScreen, PAGE_STYLES, ReprintRefusal } from '@local-pos/ui';
 import type {
     BillKeeper,
     CounterCustomer,
@@ -1022,13 +1022,36 @@ describe('BillingScreen', () => {
             nothingCameOut: false,
         });
         expect(context.print).toHaveBeenCalledTimes(1);
-        // No page margin, so no browser header or footer prints; the margin
-        // is the copy's padding instead, on every page.
-        expect(pageStyles()).toContain('@page { size: A4; margin: 0; }');
+        // No page margin and no paper size, so no browser header or footer
+        // prints, whatever paper the dialog has; the margin is the copy's
+        // padding instead, on every page.
+        expect(pageStyles()).toContain('@page { margin: 0; }');
+        expect(pageStyles()).not.toContain('size:');
         const page = screen.getByRole('article', { name: 'A4 copy' });
         expect(page.className).toContain('print:p-[12mm]');
         expect(page.className).toContain('print:box-decoration-clone');
         expect(page.textContent).toContain('DUPLICATE / REPRINT');
+
+        // The A5 copy the same, with its own padding.
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print an A5 copy' }),
+        );
+        await act(async () => {
+            fireEvent.click(
+                within(
+                    screen.getByRole('alertdialog', { name: 'Print again?' }),
+                ).getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        expect(printer.print).toHaveBeenLastCalledWith(
+            expect.objectContaining({ purpose: 'reprint', format: 'A5' }),
+        );
+        expect(context.print).toHaveBeenCalledTimes(2);
+        expect(pageStyles()).toContain('@page { margin: 0; }');
+        expect(pageStyles()).not.toContain('size:');
+        const a5 = screen.getByRole('article', { name: 'A5 copy' });
+        expect(a5.className).toContain('print:p-[8mm]');
+        expect(a5.className).toContain('print:box-decoration-clone');
     });
 
     it('keeps the reprint question open with the reason when the printer refuses, and tries again with a new start', async () => {
@@ -1666,6 +1689,8 @@ describe('BillingScreen', () => {
             { mode: 'credit', amount_paise: 10_000, tendered_paise: null },
         ]);
 
+        // The receipt prints on the roll with no page margin, as before.
+        expect(pageStyles()).toContain('@page { margin: 0; }');
         const receipt = screen.getByRole('article', { name: 'Receipt' });
         expect(receipt.textContent).toContain('Buyer: Patel Traders');
         expect(receipt.textContent).toContain('GSTIN: 27AAAPP1234C1Z5');
@@ -1700,9 +1725,18 @@ describe('BillingScreen', () => {
         ]) {
             expect(copy.textContent).toContain(particular);
         }
-        // The web counter's page keeps its margin (the counter app's has none).
+        // The web counter's page keeps its size and margin (the counter
+        // app's has neither).
         expect(pageStyles()).toContain('@page { size: A4; margin: 12mm; }');
         expect(copy.className).not.toContain('print:p-');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print an A5 copy' }),
+        );
+        expect(context.print).toHaveBeenCalledTimes(3);
+        expect(pageStyles()).toContain('@page { size: A5; margin: 8mm; }');
+        expect(
+            screen.getByRole('article', { name: 'A5 copy' }).className,
+        ).not.toContain('print:p-');
 
         // The customer isn't kept for the next bill.
         fireEvent.click(screen.getByRole('button', { name: 'New bill' }));
@@ -1843,5 +1877,17 @@ describe('BillingScreen', () => {
         });
 
         expect(result.violations.map((violation) => violation.id)).toEqual([]);
+    });
+});
+
+describe('PAGE_STYLES', () => {
+    // The web counter, its returns and exchanges, and the bills pages print
+    // copies at these sizes and margins; only the counter app's differ
+    // (ADR 0047 §14).
+    it('keeps the web pages’ paper sizes and margins', () => {
+        expect(PAGE_STYLES).toEqual({
+            A4: '@page { size: A4; margin: 12mm; }',
+            A5: '@page { size: A5; margin: 8mm; }',
+        });
     });
 });
