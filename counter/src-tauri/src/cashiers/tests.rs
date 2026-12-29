@@ -587,6 +587,16 @@ fn offline_only_a_cashier_with_a_check_signs_in() {
         Refusal::plain("needs_online")
     );
     assert!(desk.events().is_empty(), "no check, so nothing was tried");
+    // The log says why, by the word the screen shows, and never the PIN.
+    let lines = desk.lines.lock().unwrap();
+    let refused: Vec<&String> = lines
+        .iter()
+        .filter(|l| l.contains("refused a PIN sign-in before checking the PIN"))
+        .collect();
+    assert_eq!(refused.len(), 2);
+    assert!(refused
+        .iter()
+        .all(|l| l.contains("\"reason\":\"needs_online\"") && !l.contains(PIN)));
 }
 
 #[test]

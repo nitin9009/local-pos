@@ -10,7 +10,7 @@ use rusqlite::params;
 use serde_json::json;
 
 use super::*;
-use crate::device::tests::{device_json, enrolled, first_page, rig, run, Rig, Seen, Stub};
+use crate::device::tests::{device_json, enrolled, first_page, rig, run, Rig, Seen, Stub, START};
 use crate::store::{outbox::CURRENT_DEVICE, win};
 
 /// What the stub server holds and how it answers; tests change it.
@@ -25,6 +25,8 @@ struct World {
     conflict: bool,
     /// The next push is received, then the connection closes unanswered.
     drop_answer: bool,
+    /// Every call gets a 503: the server can't be used.
+    down: bool,
 }
 
 impl World {
@@ -88,6 +90,9 @@ fn push_answer(world: &mut World, seen: &Seen) -> (u16, Value) {
 fn server(world: Shared) -> crate::device::tests::Answer {
     Box::new(move |seen| {
         let mut world = world.lock().unwrap();
+        if world.down {
+            return (503, json!({ "message": "Down" }));
+        }
         let active = world.status == "active";
         match (seen.method.as_str(), seen.path.as_str()) {
             ("POST", "/api/v1/devices/enrol") => enrolled(seen),
@@ -493,4 +498,114 @@ fn a_new_sign_up_never_sends_the_old_device_s_pin_events() {
         "the new device's own event goes: {sent:?}"
     );
     assert!(sent.iter().all(|(id, device)| device != &new || id == NEW));
+}
+
+const HOUR: i64 = 60 * 60 * 1000;
+
+fn set_now(rig: &Rig, at: i64) {
+    *rig.now.lock().unwrap() = at;
+}
+
+#[test]
+fn the_screen_notes_bills_waiting_an_hour_and_warns_beyond_the_setting() {
+    let world = world();
+    let (_stub, rig) = approved("push-screen", &world);
+    let shown = rig.device.status().outbox;
+    assert_eq!((shown.bills, shown.entries, shown.level), (0, 0, "none"));
+    let hours = i64::from(shown.warning_hours);
+    assert!(hours >= 2, "the counter's setting, pulled");
+
+    // Two bills saved at 10:01 and 10:02; it is 10:15.
+    bills(&rig, 2);
+    let shown = rig.device.status().outbox;
+    assert_eq!(shown.bills, 2);
+    assert_eq!(shown.oldest_at.as_deref(), Some("2027-01-03T10:01:00.000Z"));
+    assert_eq!(shown.level, "none", "under an hour: nothing on screen");
+
+    set_now(&rig, START + HOUR);
+    assert_eq!(rig.device.status().outbox.level, "note");
+    set_now(&rig, START + hours * HOUR - 14 * 60 * 1000);
+    assert_eq!(
+        rig.device.status().outbox.level,
+        "warning",
+        "the oldest has waited the setting's hours"
+    );
+    set_now(&rig, START + hours * HOUR - 15 * 60 * 1000);
+    assert_eq!(rig.device.status().outbox.level, "note");
+
+    // Sent: nothing waits.
+    run(rig.device.cycle());
+    let shown = rig.device.status().outbox;
+    assert_eq!((shown.bills, shown.level), (0, "none"));
+}
+
+#[test]
+fn a_sequence_conflict_shows_as_needing_attention() {
+    let world = world();
+    let (_stub, rig) = approved("push-screen-409", &world);
+    world.lock().unwrap().conflict = true;
+    bills(&rig, 1);
+    run(rig.device.cycle());
+    let shown = rig.device.status().outbox;
+    assert_eq!(shown.attention.as_deref(), Some("sequence_conflict"));
+    assert_eq!(shown.bills, 1, "the bill stays on the PC");
+}
+
+#[test]
+fn tries_again_within_a_minute_while_entries_wait() {
+    let world = world();
+    let (_stub, rig) = approved("push-retry", &world);
+    world.lock().unwrap().down = true;
+    bills(&rig, 1);
+    let waits: Vec<u64> = (0..4).map(|_| run(rig.device.cycle()).as_secs()).collect();
+    assert_eq!(waits, [30, 60, 60, 60]);
+    // Back: it goes, and the loop returns to its usual round.
+    world.lock().unwrap().down = false;
+    assert_eq!(run(rig.device.cycle()), PULL_EVERY);
+    assert_eq!(waiting(&rig), 0);
+}
+
+#[test]
+fn a_sign_up_after_a_revoke_waits_for_the_old_device_s_entries() {
+    let world = world();
+    let (_stub, rig) = approved("push-sign-up-waits", &world);
+    world.lock().unwrap().status = "revoked";
+    run(rig.device.cycle());
+    run(rig.device.cycle());
+    assert_eq!(rig.device.status().state, "revoked");
+    let seen_at = rig.device.identity().unwrap().finished_at;
+    assert_eq!(seen_at.as_deref(), Some("2027-01-03T10:15:00.000Z"));
+
+    // A bill it saved before the revoke, and the server can't be reached.
+    world.lock().unwrap().down = true;
+    bills(&rig, 1);
+    let shown = rig.device.status().outbox;
+    assert_eq!((shown.entries, shown.sign_up_waits), (1, true));
+    world.lock().unwrap().status = "active";
+    let refused = run(rig.device.sign_up("NEW-CODE", "Front PC")).unwrap_err();
+    assert_eq!(refused.refused, "old_entries_waiting");
+    assert_eq!(rig.device.status().state, "revoked", "still the old device");
+
+    // 90 days after the PC saw the revoke, it no longer waits.
+    set_now(&rig, START + REVOKED_HEARD_MS);
+    assert!(!rig.device.status().outbox.sign_up_waits);
+    set_now(&rig, START + HOUR);
+
+    // Once they've gone, it doesn't wait.
+    world.lock().unwrap().down = false;
+    run(rig.device.cycle());
+    let shown = rig.device.status().outbox;
+    assert_eq!((shown.entries, shown.sign_up_waits), (0, false));
+    run(rig.device.sign_up("NEW-CODE", "Front PC")).unwrap();
+}
+
+#[test]
+fn shows_when_items_were_updated_after_a_restart() {
+    let world = world();
+    let (_stub, rig) = approved("push-last-pull", &world);
+    let seen = rig.device.status().last_pull_at;
+    assert!(seen.is_some());
+    // A restart forgets the round's own record; the database keeps it.
+    *lock(&rig.device.link) = Link::default();
+    assert_eq!(rig.device.status().last_pull_at, seen);
 }

@@ -284,6 +284,16 @@ pub fn settle(
     Ok(Settled { accepted, resend })
 }
 
+/// How many of `device`'s entries, of every kind, the server hasn't
+/// accepted (the revoked screen's count, and whether a sign-up waits).
+pub fn waiting(conn: &Connection, device: &str) -> rusqlite::Result<i64> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM outbox WHERE device_id = ?1 AND accepted_at IS NULL",
+        [device],
+        |row| row.get(0),
+    )
+}
+
 /// The outbox report for `device` (ADR 0039 §8): how many of its bills
 /// the server hasn't accepted, and when the oldest was saved.
 pub fn report(conn: &Connection, device: &str) -> rusqlite::Result<(i64, Option<String>)> {

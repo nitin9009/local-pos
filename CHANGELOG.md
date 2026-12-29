@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter app shows what waits to be sent, A6-2)
+
+- **The counter shows bills waiting to reach the server** (ADR 0047 §16). Nothing for the first hour; then a plain line with how many and since when; and a warning beyond the hours set in “Warn at the counter app when bills haven’t reached the server for”, saying to connect the PC today. Billing always goes on.
+- **A PC whose bills can't be sent says so and keeps billing**, when the server already has other entries under its numbers. An Admin revokes it and records its last numbers.
+- **A revoked PC shows what it still has to send**, and is signed up again only once that has gone (or 90 days after the revoke, or once the server stops taking it).
+- **Bills go within a minute of the network coming back**, instead of up to five.
+- **"Items updated" survives a restart**, instead of "Getting items from the server…" on a PC restarted offline.
+- An offline PIN sign-in refused before the PIN is checked is logged by its reason, never the PIN.
+- The offline test runbook for NFR-1 (`docs/runbooks/counter-offline-test.md`).
+
 ### Added (the counter app sends its bills to the server, A6-1)
 
 - **Bills saved at the counter app now reach the server by themselves** (ADR 0047 §15): at once after each save when the network is up, and every few minutes otherwise. The back office gets them as it gets any counter's bills, and posts them as printed.
