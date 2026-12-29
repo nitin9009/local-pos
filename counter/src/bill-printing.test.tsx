@@ -117,7 +117,7 @@ describe('the last bill on this PC', () => {
         expect(after).toHaveBeenCalledTimes(1);
     });
 
-    it('asks before printing again, and records that nothing came out', async () => {
+    it('asks before printing again, records that nothing came out, and says it printed', async () => {
         rust({
             bill_print: () => ({
                 prints: 2,
@@ -156,6 +156,8 @@ describe('the last bill on this PC', () => {
             nothingCameOut: true,
         });
         expect(screen.queryByRole('alertdialog')).toBeNull();
+        // Said on the screen, not only by the printer (#206).
+        expect(screen.getByRole('status').textContent).toBe('Printed again.');
     });
 
     it('sends a bill saved before printing came to the back office, and offers no print', async () => {

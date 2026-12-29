@@ -67,10 +67,19 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
         saveLocale(storage, next);
     };
 
-    const closeSetup = () => {
-        setSetupOpen(false);
-        setupButton.current?.focus();
-    };
+    // Focus goes back once the panel has gone: until then the bar is inert
+    // and can't take it.
+    const wasOpen = useRef(false);
+
+    useEffect(() => {
+        if (wasOpen.current && !setupOpen) {
+            setupButton.current?.focus();
+        }
+
+        wasOpen.current = setupOpen;
+    }, [setupOpen]);
+
+    const closeSetup = () => setSetupOpen(false);
 
     const linked = device?.state === 'active' ? device : null;
     const where =
@@ -92,9 +101,9 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
                 <div className="flex h-screen flex-col overflow-hidden print:block print:h-auto print:overflow-visible">
                     <header
                         inert={setupOpen}
-                        className="flex min-h-16 shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-border px-5 py-2 print:hidden"
+                        className="flex min-h-16 shrink-0 items-center gap-x-5 border-b border-border px-5 py-2 print:hidden"
                     >
-                        <div className="flex min-w-0 flex-col leading-tight">
+                        <div className="flex shrink-0 flex-col leading-tight">
                             <h1 className="text-lg font-bold">
                                 {where ?? 'Local POS Counter'}
                             </h1>
@@ -104,13 +113,17 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
                                 </span>
                             )}
                         </div>
-                        <div role="status" className="ml-auto min-w-0">
+                        {/* Its words wrap in its own space: the bar stays one row. */}
+                        <div
+                            role="status"
+                            className="flex min-w-0 flex-1 justify-end"
+                        >
                             <DeviceSummary status={device} locale={locale} />
                         </div>
                         <div
                             role="group"
                             aria-label={t('Language')}
-                            className="inline-flex items-center gap-1 rounded-lg bg-muted p-1"
+                            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-muted p-1"
                         >
                             {(Object.keys(LOCALES) as Locale[]).map((code) => (
                                 <button

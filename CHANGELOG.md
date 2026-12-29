@@ -4,6 +4,18 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (the counter's screen at every size)
+
+- **The web counter fits from a phone to a wide screen** (ADR 0047 §17). From 768 px wide the page holds still. On a phone it scrolls as one column, with **Take payment** pinned to the foot of the screen and nothing on top of anything else.
+- **Save and print stays in view** while the payment panel scrolls, and the web counter is no longer 4 px wider than the window.
+- **The line's buttons fit on one row** where there is room, and never break a label over two lines.
+- **The key strip lists only the keys with no button** (scan, close, Tab), and is hidden on a phone.
+- **Closing Setup with Esc puts the keyboard back on Setup**, not at the start of the page.
+- **"Print again" says "Printed again."** once the reprint has gone.
+- The clear-the-bill question's button now reads "Yes, clear the bill", as screen readers already heard it.
+- The counter app's top bar stays one row, in Hindi too. The web counter's header links show only their icons on a phone.
+- **Layout checks in a real browser** run in CI at every supported size, in English and Hindi (`npm run test:layout` in `counter/`), with `playwright-core` driving the browser already installed.
+
 ### Changed (one screen at the counter, for anyone to use)
 
 - **The counter app and the web counter fit one screen** (ADR 0047 §17): the bill fills the window, only the list of lines scrolls, and the total and **Take payment** stay in view.

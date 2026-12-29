@@ -2164,6 +2164,7 @@
     "Print this list": "यह सूची प्रिंट करें",
     "Printed": "छपा",
     "Printed :when": ":when को प्रिंट हुआ",
+    "Printed again.": "फिर से प्रिंट हो गया।",
     "Printed figures and the server’s": "छपे आँकड़े और सर्वर के आँकड़े",
     "Printed under “Authorised signatory”. Leave it empty to leave the line out.": "“अधिकृत हस्ताक्षरकर्ता” के नीचे छपता है। ख़ाली छोड़ें तो यह लाइन नहीं छपेगी।",
     "Printer": "प्रिंटर",
@@ -3536,6 +3537,5 @@
     "₹:amount per unit": "हर यूनिट पर ₹:amount",
     "₹:note notes": "₹:note के नोट",
     "₹:over more than the bill": "बिल से ₹:over ज़्यादा",
-    "₹:over more than the refund": "रिफ़ंड से ₹:over ज़्यादा",
-    "↑ and ↓ choose a line.": "↑ और ↓ से लाइन चुनें।"
+    "₹:over more than the refund": "रिफ़ंड से ₹:over ज़्यादा"
 }

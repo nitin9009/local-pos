@@ -28,8 +28,12 @@ export default defineConfig(
         },
     },
     {
-        // Build scripts run in Node (notices, A1c).
-        files: ['scripts/**/*.mjs'],
+        // Build scripts (notices, A1c) and the layout checks run in Node.
+        files: [
+            'scripts/**/*.mjs',
+            'layout/layout.test.ts',
+            'layout/vitest.config.ts',
+        ],
         languageOptions: {
             globals: globals.node,
         },

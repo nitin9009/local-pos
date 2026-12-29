@@ -1,0 +1,463 @@
+/**
+ * Layout checks for the counter's one screen (ADR 0047 §17), in a real
+ * browser: the counter app's window (./app.html) and the web counter's page
+ * (server/resources/js/test/layout/web.html), each with an empty bill,
+ * eight lines, and the payment open, in English and Hindi, at the sizes
+ * below. At each one:
+ *
+ *  - no two controls a cashier can see overlap, and no text spills out of
+ *    its button;
+ *  - nothing is wider than the window;
+ *  - "Take payment" (or "Save and print") is in view, not covered;
+ *  - from 768 px wide the page itself doesn't scroll (only the lines and a
+ *    tall panel do); below that, nothing is left under the pinned
+ *    "Take payment" bar at the foot of the page.
+ *
+ * playwright-core drives a browser already on the machine and downloads
+ * none: Microsoft Edge on Windows, Google Chrome elsewhere (as on GitHub's
+ * Ubuntu runners), or LAYOUT_BROWSER. LAYOUT_SHOTS names a folder for a
+ * screenshot of each state. Run it with `npm run test:layout` in counter/.
+ */
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
+import type { Browser, Page } from 'playwright-core';
+import { createServer } from 'vite';
+import type { Alias, ViteDevServer } from 'vite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const counterDir = join(repo, 'counter');
+const serverDir = join(repo, 'server');
+
+type Size = [width: number, height: number];
+
+/** The web counter: phones, tablets, laptops and a desktop (#206's checks). */
+const WEB_SIZES: Size[] = [
+    [360, 740],
+    [390, 844],
+    [440, 956],
+    [768, 1024],
+    [1024, 768],
+    [1150, 762],
+    [1366, 768],
+    [1920, 1080],
+];
+
+/** The counter app: its smallest window, its first window, and full screens. */
+const APP_SIZES: Size[] = [
+    [1024, 600],
+    [1280, 800],
+    [1366, 768],
+    [1920, 1080],
+];
+
+/** From this width the page holds still (ADR 0047 §17). */
+const STILL_FROM = 768;
+
+const PAY = '[aria-keyshortcuts="F9"]';
+const SAVE = 'aside form button[type="submit"]';
+
+let browser: Browser;
+const servers: ViteDevServer[] = [];
+
+async function serve(
+    root: string,
+    page: string,
+    alias: Alias[],
+): Promise<string> {
+    const server = await createServer({
+        configFile: false,
+        root,
+        plugins: [react(), tailwindcss()],
+        resolve: { alias, dedupe: ['react', 'react-dom'] },
+        // Only the page's own imports: the whole workspace (Rust's target,
+        // Composer's vendor) is too much to scan or watch.
+        optimizeDeps: { entries: [page] },
+        server: {
+            watch: null,
+            host: '127.0.0.1',
+            port: 5300 + servers.length,
+            fs: { allow: [repo] },
+        },
+        logLevel: 'error',
+        clearScreen: false,
+    });
+    servers.push(server);
+    await server.listen();
+    const url = server.resolvedUrls?.local[0];
+
+    if (url === undefined) {
+        throw new Error(`The layout check's server for ${root} didn't start.`);
+    }
+
+    return `${url}${page}`;
+}
+
+let appUrl: string;
+let webUrl: string;
+
+beforeAll(async () => {
+    appUrl = await serve(counterDir, 'layout/app.html', [
+        {
+            find: '@tauri-apps/api/core',
+            replacement: join(counterDir, 'layout/fake-tauri.ts'),
+        },
+    ]);
+    webUrl = await serve(serverDir, 'resources/js/test/layout/web.html', [
+        {
+            find: '@inertiajs/react',
+            replacement: join(serverDir, 'resources/js/test/inertia.tsx'),
+        },
+        { find: /^@\/(.*)$/, replacement: `${serverDir}/resources/js/$1` },
+    ]);
+    browser = await chromium.launch({
+        channel:
+            process.env.LAYOUT_BROWSER ??
+            (process.platform === 'win32' ? 'msedge' : 'chrome'),
+    });
+
+    // The first visit to each lets Vite find and bundle what they import,
+    // which reloads the page once; the checks start after that.
+    for (const url of [appUrl, webUrl]) {
+        const page = await browser.newPage();
+        await page.goto(url);
+        await page.locator('[role="combobox"]').waitFor({ timeout: 60_000 });
+        await page.waitForLoadState('networkidle');
+        await page.close();
+    }
+}, 120_000);
+
+afterAll(async () => {
+    await browser?.close();
+    await Promise.all(servers.map((server) => server.close()));
+});
+
+/** What is wrong with the screen as it stands, in words. Runs in the page. */
+function problemsOnScreen({
+    still,
+    mustSee,
+}: {
+    still: boolean;
+    mustSee: string[];
+}): string[] {
+    const problems: string[] = [];
+    const width = document.documentElement.clientWidth;
+    const height = window.innerHeight;
+    const page = document.scrollingElement ?? document.documentElement;
+
+    if (page.scrollWidth > width + 1) {
+        problems.push(
+            `the page is ${page.scrollWidth - width} px wider than the window`,
+        );
+    }
+    // Or wider than the part of it that scrolls (#206's 4 px).
+    for (const scroller of document.querySelectorAll('main, aside')) {
+        if (scroller.scrollWidth > scroller.clientWidth + 1) {
+            problems.push(
+                `<${scroller.tagName.toLowerCase()}> is ${scroller.scrollWidth - scroller.clientWidth} px wider than its box`,
+            );
+        }
+    }
+
+    type Box = { left: number; top: number; right: number; bottom: number };
+
+    // The part of an element on screen, inside every box that clips it.
+    const shown = (element: Element): Box | null => {
+        const rect = element.getBoundingClientRect();
+        let box: Box = {
+            left: Math.max(rect.left, 0),
+            top: Math.max(rect.top, 0),
+            right: Math.min(rect.right, width),
+            bottom: Math.min(rect.bottom, height),
+        };
+        for (
+            let parent = element.parentElement;
+            parent !== null && parent !== document.body;
+            parent = parent.parentElement
+        ) {
+            const style = getComputedStyle(parent);
+            if (
+                style.overflowX !== 'visible' ||
+                style.overflowY !== 'visible'
+            ) {
+                const clip = parent.getBoundingClientRect();
+                box = {
+                    left: Math.max(box.left, clip.left),
+                    top: Math.max(box.top, clip.top),
+                    right: Math.min(box.right, clip.right),
+                    bottom: Math.min(box.bottom, clip.bottom),
+                };
+            }
+        }
+
+        return box.right - box.left > 0.5 && box.bottom - box.top > 0.5
+            ? box
+            : null;
+    };
+    const pinnedBy = (element: Element): string | null => {
+        for (
+            let at: Element | null = element;
+            at !== null;
+            at = at.parentElement
+        ) {
+            const position = getComputedStyle(at).position;
+            if (position === 'fixed' || position === 'sticky') {
+                return position;
+            }
+        }
+
+        return null;
+    };
+    const named = (element: Element) =>
+        (
+            element.getAttribute('aria-label') ??
+            (element.textContent?.trim() ||
+                element.getAttribute('placeholder') ||
+                element.tagName.toLowerCase())
+        )
+            .replace(/\s+/g, ' ')
+            .slice(0, 40);
+
+    const controls = [
+        ...document.querySelectorAll(
+            'button, a[href], input:not([type="hidden"]), select, textarea, [role="listbox"]',
+        ),
+    ]
+        .filter(
+            (element) =>
+                element.closest('[inert], [hidden]') === null &&
+                element.checkVisibility({ visibilityProperty: true }),
+        )
+        .flatMap((element) => {
+            const box = shown(element);
+
+            return box === null
+                ? []
+                : [{ element, box, pinned: pinnedBy(element) }];
+        });
+
+    controls.forEach((one, index) => {
+        if (
+            one.element instanceof HTMLButtonElement &&
+            one.element.scrollWidth > one.element.clientWidth + 1
+        ) {
+            problems.push(`"${named(one.element)}" spills out of its button`);
+        }
+
+        for (const other of controls.slice(index + 1)) {
+            if (
+                one.element.contains(other.element) ||
+                other.element.contains(one.element) ||
+                // A pinned bar over the page that scrolls under it.
+                one.pinned !== other.pinned
+            ) {
+                continue;
+            }
+            const across =
+                Math.min(one.box.right, other.box.right) -
+                Math.max(one.box.left, other.box.left);
+            const down =
+                Math.min(one.box.bottom, other.box.bottom) -
+                Math.max(one.box.top, other.box.top);
+            if (across > 1 && down > 1) {
+                problems.push(
+                    `"${named(one.element)}" and "${named(other.element)}" overlap`,
+                );
+            }
+        }
+    });
+
+    if (still) {
+        for (const scroller of [page, ...document.querySelectorAll('main')]) {
+            if (scroller.scrollHeight > scroller.clientHeight + 1) {
+                problems.push(
+                    `the page scrolls: ${scroller.scrollHeight} px in ${scroller.clientHeight} px`,
+                );
+            }
+        }
+    }
+
+    for (const selector of mustSee) {
+        const element = document.querySelector(selector);
+        if (element === null) {
+            problems.push(`nothing matches ${selector}`);
+            continue;
+        }
+        const rect = element.getBoundingClientRect();
+        const atCentre = document.elementFromPoint(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+        );
+        if (
+            rect.top < 0 ||
+            rect.bottom > height + 0.5 ||
+            atCentre === null ||
+            !element.contains(atCentre)
+        ) {
+            problems.push(`"${named(element)}" is not in view`);
+        }
+    }
+
+    return problems;
+}
+
+/** Below 768 px: scrolled to the end, is anything left under the pinned bar? */
+function hiddenUnderTheBar(): string[] {
+    for (const scroller of [
+        document.scrollingElement,
+        ...document.querySelectorAll('main'),
+    ]) {
+        scroller?.scrollTo({ top: scroller.scrollHeight });
+    }
+    const bars = [...document.querySelectorAll('*')].filter(
+        (element) =>
+            getComputedStyle(element).position === 'fixed' &&
+            element.closest('[inert], [hidden]') === null &&
+            element.getBoundingClientRect().height > 0,
+    );
+    const problems: string[] = [];
+
+    for (const bar of bars) {
+        const under = bar.getBoundingClientRect();
+        for (const element of document.querySelectorAll(
+            'button, a[href], input, select, textarea',
+        )) {
+            if (
+                bar.contains(element) ||
+                element.closest('[inert], [hidden]') !== null
+            ) {
+                continue;
+            }
+            const rect = element.getBoundingClientRect();
+            if (
+                rect.height > 0 &&
+                rect.bottom > under.top + 1 &&
+                rect.top < under.bottom - 1
+            ) {
+                problems.push(
+                    `"${(element.textContent ?? '').trim().slice(0, 40)}" is left under the pinned bar`,
+                );
+            }
+        }
+    }
+
+    return problems;
+}
+
+async function check(
+    page: Page,
+    state: string,
+    [width]: Size,
+    mustSee: string[],
+    name: string,
+): Promise<string[]> {
+    await shot(page, `${name}-${state.replace(/\s+/g, '-')}`);
+    const still = width >= STILL_FROM;
+    const problems = await page.evaluate(problemsOnScreen, { still, mustSee });
+    if (!still) {
+        problems.push(...(await page.evaluate(hiddenUnderTheBar)));
+        await page.evaluate(() => {
+            for (const scroller of [
+                document.scrollingElement,
+                ...document.querySelectorAll('main'),
+            ]) {
+                scroller?.scrollTo({ top: 0 });
+            }
+        });
+    }
+
+    return problems.map((problem) => `${state}: ${problem}`);
+}
+
+async function shot(page: Page, name: string) {
+    const folder = process.env.LAYOUT_SHOTS;
+    if (folder !== undefined && folder !== '') {
+        mkdirSync(folder, { recursive: true });
+        await page.screenshot({ path: join(folder, `${name}.png`) });
+    }
+}
+
+/** The three states, one after the other on one page. */
+async function problemsAt(
+    url: string,
+    size: Size,
+    lang: 'en' | 'hi',
+    name: string,
+): Promise<string[]> {
+    const page = await browser.newPage({
+        viewport: { width: size[0], height: size[1] },
+    });
+
+    try {
+        await page.goto(`${url}?lang=${lang}`);
+        const search = page.locator('[role="combobox"]');
+        await search.waitFor();
+        await page.waitForLoadState('networkidle');
+        const problems = await check(page, 'empty bill', size, [PAY], name);
+
+        const lines = page.locator(
+            '[role="listbox"][aria-label] [role="option"]',
+        );
+        for (let item = 1; item <= 8; item++) {
+            await search.fill(`LP${item}`);
+            await search.press('Enter');
+            await expect.poll(() => lines.count()).toBe(item);
+        }
+        await page.waitForLoadState('networkidle');
+        problems.push(...(await check(page, 'eight lines', size, [PAY], name)));
+
+        await page.keyboard.press('F9');
+        await page.locator(SAVE).waitFor();
+        problems.push(
+            ...(await check(page, 'payment open', size, [SAVE], name)),
+        );
+
+        return problems;
+    } finally {
+        await page.close();
+    }
+}
+
+const LANGS = ['en', 'hi'] as const;
+
+describe.each([
+    { shell: 'the counter app', sizes: APP_SIZES, url: () => appUrl },
+    { shell: 'the web counter', sizes: WEB_SIZES, url: () => webUrl },
+])('$shell', ({ shell, sizes, url }) => {
+    for (const size of sizes) {
+        for (const lang of LANGS) {
+            const name = `${shell.replace(/\s+/g, '-')}-${size[0]}x${size[1]}-${lang}`;
+            it(`at ${size[0]} × ${size[1]} in ${lang === 'en' ? 'English' : 'Hindi'}`, async () => {
+                expect(await problemsAt(url(), size, lang, name)).toEqual([]);
+            });
+        }
+    }
+});
+
+// jsdom has no `inert`, so this needs a browser: closing Setup gives the
+// keyboard back to its button, not to the start of the page (#206).
+it('gives the focus back to Setup when Esc closes it', async () => {
+    const page = await browser.newPage({
+        viewport: { width: 1280, height: 800 },
+    });
+
+    try {
+        await page.goto(`${appUrl}?lang=en`);
+        await page.locator('[role="combobox"]').waitFor();
+        const setup = page.locator('button[aria-haspopup="dialog"]');
+        await setup.click();
+        await page.getByRole('dialog').waitFor();
+        await page.keyboard.press('Escape');
+        await expect
+            .poll(() =>
+                setup.evaluate((button) => document.activeElement === button),
+            )
+            .toBe(true);
+    } finally {
+        await page.close();
+    }
+});

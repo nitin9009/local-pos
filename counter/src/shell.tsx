@@ -57,7 +57,7 @@ export function InSlot({
 }
 
 const button =
-    'inline-flex h-11 items-center justify-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
+    'inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-md border border-input bg-background px-4 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring';
 
 /** The Setup button, with its gear. */
 export function SetupButton({

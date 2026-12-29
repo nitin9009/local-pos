@@ -546,26 +546,45 @@ export default function CounterPage({
                         className="ml-auto flex flex-wrap items-center gap-2"
                     >
                         {till !== null && counters.length > 1 && (
-                            <Link href={show()} className={linkStyle}>
+                            <Link
+                                href={show()}
+                                className={linkStyle}
+                                title={t('Change counter')}
+                            >
                                 <MonitorSmartphone
                                     className="size-4"
                                     aria-hidden="true"
                                 />
-                                {t('Change counter')}
+                                <span className="max-sm:sr-only">
+                                    {t('Change counter')}
+                                </span>
                             </Link>
                         )}
                         {backOffice && (
-                            <Link href={dashboard()} className={linkStyle}>
+                            <Link
+                                href={dashboard()}
+                                className={linkStyle}
+                                title={t('Back to back office')}
+                            >
                                 <ArrowLeft
                                     className="size-4"
                                     aria-hidden="true"
                                 />
-                                {t('Back to back office')}
+                                <span className="max-sm:sr-only">
+                                    {t('Back to back office')}
+                                </span>
                             </Link>
                         )}
-                        <Link href={logout()} as="button" className={linkStyle}>
+                        <Link
+                            href={logout()}
+                            as="button"
+                            className={linkStyle}
+                            title={t('Log out')}
+                        >
                             <LogOut className="size-4" aria-hidden="true" />
-                            {t('Log out')}
+                            <span className="max-sm:sr-only">
+                                {t('Log out')}
+                            </span>
                         </Link>
                     </nav>
                 </header>
