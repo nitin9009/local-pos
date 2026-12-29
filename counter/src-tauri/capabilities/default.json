@@ -36,6 +36,8 @@
         "allow-bill-discard",
         "allow-bill-open-lines",
         "allow-bill-hold-open",
-        "allow-bill-clear-open"
+        "allow-bill-clear-open",
+        "allow-bill-save",
+        "allow-bill-saved"
     ]
 }

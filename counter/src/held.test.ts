@@ -33,6 +33,7 @@ const customer = {
     gstin: '27AAPFU0939F1ZV',
     phone: '98xxxxxx01',
     state: { code: '27', name: 'Maharashtra' },
+    has_address: true,
 };
 
 describe('the open bill’s queue', () => {
@@ -117,6 +118,7 @@ describe('a bill back from Rust', () => {
                 gstin: customer.gstin,
                 phone: '98xxxxxx01',
                 state_code: '27',
+                has_address: true,
             },
         });
 

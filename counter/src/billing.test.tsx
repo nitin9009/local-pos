@@ -22,11 +22,21 @@ const {
     legalName,
     lookupCustomers,
     lookupItems,
+    openBill,
     previewBill,
     refusalText,
     SaleScreen,
+    saveBill,
+    saveRefusal,
+    tillOf,
     withCode,
 } = await import('./billing');
+
+const BILL = '0194f3a0-0000-7000-8000-0000000000b1';
+const words = {
+    counter: 'DEV1',
+    formatDate: (date: string) => `on ${date}`,
+};
 
 const english = textFor('en').t;
 
@@ -451,20 +461,241 @@ describe('the sale screen', () => {
         expect(logged.join(' ')).not.toContain('basmati');
     });
 
-    it('takes no payment yet: F9 says so', async () => {
-        rust({
+    it('says when the open bill was saved before the app closed', async () => {
+        const calls = rust({
             billing_context: () => context,
             device_status: () => ({ branch: 'Gwalior', counter: 'DEV1' }),
+            bill_open: () => ({
+                open: {
+                    id: BILL,
+                    bill: { id: BILL, lines: [], billDiscount: null },
+                    figures: null,
+                    held: null,
+                    recalled: null,
+                    customer: null,
+                },
+                held_from: null,
+            }),
+            bill_saved: () => ({ number: 'DEV1/2627/00007' }),
         });
 
         renderScreen();
-        await screen.findByLabelText('Scan a barcode, or type a name or SKU');
-        await act(async () => {
-            fireEvent.keyDown(window, { key: 'F9' });
+
+        expect(
+            (await screen.findByText(/was saved before the app closed/))
+                .textContent,
+        ).toBe(
+            'Bill DEV1/2627/00007 was saved before the app closed. Start the next bill.',
+        );
+        expect(calls).toContainEqual(['bill_saved', { id: BILL }]);
+    });
+});
+
+describe('saving a bill (A5-1)', () => {
+    const saveRequest = {
+        ...request([riceLine]),
+        id: BILL,
+        payments: [
+            { mode: 'cash', amount_paise: 110_000, tendered_paise: 200_000 },
+        ],
+    };
+
+    it('sends Rust the bill as worked out, every figure printed, and shows its number', async () => {
+        const calls = rust({
+            bill_catalogue: () => catalogue,
+            bill_save: () => ({
+                saved: {
+                    id: BILL,
+                    doc_type: 'sales_invoice',
+                    number: 'DEV1/2627/00001',
+                    entry: { buyer: null, buyer_gstin: null },
+                },
+                refused: null,
+            }),
         });
 
-        expect(document.body.textContent).toContain(
-            'Taking payment and saving bills come in the next update of the counter app.',
+        const answer = await saveBill(
+            saveRequest,
+            context,
+            dev1,
+            words,
+            english,
         );
+
+        const sent = calls.find(([command]) => command === 'bill_save')?.[1];
+        const body = sent?.bill as Record<string, unknown> & {
+            lines: Record<string, unknown>[];
+        };
+        expect(body.id).toBe(BILL);
+        expect(body.place_of_supply).toBe('23');
+        expect(body.inter_state).toBe(false);
+        expect(body.prices_include_tax).toBe(true);
+        expect(body.rounding).toBe('1.00');
+        expect(body.total_paise).toBe(110_000);
+        expect(body.buyer).toBeNull();
+        expect(body.payments).toEqual(saveRequest.payments);
+        expect(body.lines[0]).toMatchObject({
+            variant_id: RICE,
+            pack_id: null,
+            quantity: '2',
+            factor: '1',
+            unit_price_paise: 55_000,
+            price_source: expect.any(String),
+            tax_kind: 'taxable',
+            tax_rate: '5',
+            total_paise: 110_000,
+        });
+        expect(answer.errors).toBeNull();
+        expect(answer.invoice?.number).toBe('DEV1/2627/00001');
+        expect(answer.invoice?.bill.totals.total_paise).toBe(110_000);
+        expect(answer.invoice?.payments).toEqual(saveRequest.payments);
+    });
+
+    it('names the document and the back-office setting when there is no series', () => {
+        const invoice = saveRefusal(
+            {
+                key: 'no_series',
+                doc_type: 'sales_invoice',
+                field: null,
+                date: null,
+            },
+            words,
+            english,
+        ).bill;
+        expect(invoice).toContain(
+            'This counter can’t number tax invoices yet.',
+        );
+        expect(invoice).toContain('Business → Settings');
+        expect(invoice).toContain('“Counter: DEV1” under “Settings for”');
+        expect(invoice).toContain('“Invoice number format”');
+
+        const supply = saveRefusal(
+            {
+                key: 'no_series',
+                doc_type: 'bill_of_supply',
+                field: null,
+                date: null,
+            },
+            words,
+            english,
+        ).bill;
+        expect(supply).toContain(
+            'This counter can’t number bills of supply yet.',
+        );
+        expect(supply).toContain('“Bill of supply number format”');
+    });
+
+    it('says why the clock refused the save', () => {
+        expect(
+            saveRefusal(
+                {
+                    key: 'date_behind',
+                    doc_type: null,
+                    field: null,
+                    date: '2026-12-29',
+                },
+                words,
+                english,
+            ).bill,
+        ).toContain(
+            'before on 2026-12-29, the date of the last bill saved here',
+        );
+        expect(
+            saveRefusal(
+                {
+                    key: 'clock_behind',
+                    doc_type: null,
+                    field: null,
+                    date: null,
+                },
+                words,
+                english,
+            ).bill,
+        ).toContain('clock is behind a time it has already seen');
+        expect(
+            saveRefusal(
+                {
+                    key: 'address_needed',
+                    doc_type: null,
+                    field: null,
+                    date: null,
+                },
+                words,
+                english,
+            ),
+        ).toHaveProperty('buyer.address');
+    });
+
+    it('shows a failed save as the PC’s, never the server’s, and saves nothing', async () => {
+        rust({
+            bill_catalogue: () => catalogue,
+            bill_save: () => {
+                throw new Error('save_failed');
+            },
+        });
+
+        const answer = await saveBill(
+            saveRequest,
+            context,
+            dev1,
+            words,
+            english,
+        );
+
+        expect(answer.invoice).toBeNull();
+        expect(answer.errors?.payments).toContain(
+            'The bill wasn’t saved on this PC, and nothing was printed.',
+        );
+    });
+
+    it('doesn’t ask Rust to save a bill the builder refuses', async () => {
+        const calls = rust({
+            bill_catalogue: () => ({ ...catalogue, variants: [] }),
+        });
+
+        const answer = await saveBill(
+            saveRequest,
+            context,
+            dev1,
+            words,
+            english,
+        );
+
+        expect(answer.invoice).toBeNull();
+        expect(calls.map(([command]) => command)).not.toContain('bill_save');
+    });
+
+    it('finds an open bill already saved, and opens it no more', async () => {
+        rust({
+            bill_open: () => ({
+                open: {
+                    id: BILL,
+                    bill: { id: BILL, lines: [], billDiscount: null },
+                    figures: null,
+                    held: null,
+                    recalled: null,
+                    customer: null,
+                },
+                held_from: null,
+            }),
+            bill_saved: () => ({ number: 'DEV1/2627/00001' }),
+        });
+
+        expect(await openBill()).toEqual({
+            kept: null,
+            heldFrom: null,
+            savedAs: 'DEV1/2627/00001',
+        });
+    });
+
+    it('takes no credit until A8', () => {
+        const till = tillOf(
+            { ...context, payment_modes: ['cash', 'credit', 'upi'] },
+            dev1,
+            { branch: null, counter: null },
+            '2026-12-29',
+        );
+
+        expect(till.payment_modes).toEqual(['cash', 'upi']);
     });
 });

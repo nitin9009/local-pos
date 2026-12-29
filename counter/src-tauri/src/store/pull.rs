@@ -414,8 +414,9 @@ pub struct Wiped {
 /// §6: on a revoke or a rejection, before anything else; the caller
 /// deletes the PIN key itself), and the held and open bills (A4-2). Kept:
 /// the database itself and its key, the escrow blobs, the device's own
-/// records and keys, the PIN events, the discarded bills' counts and
-/// (from A6) the outbox, so what is unsent still reaches the server.
+/// records and keys, the PIN events, the discarded bills' counts, and the
+/// saved bills, the counter's own series and the outbox (A5-1), so what is
+/// unsent still reaches the server and no number is used twice.
 pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut wiped = Wiped::default();

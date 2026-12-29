@@ -278,6 +278,9 @@ fn customers_are_found_by_phone_or_gstin_only_with_the_phone_masked() {
     }
     let by_gstin = customers(&conn, &customer_query("27aapfu0939f1zv").unwrap()).unwrap();
     assert_eq!(by_gstin[0].name, "Asha Traders");
+    // Whether an address is on file, never the address (A5-1).
+    assert!(by_gstin[0].has_address);
+    assert!(!customers(&conn, &customer_query("98765 00002").unwrap()).unwrap()[0].has_address);
 
     // Never by name.
     assert_eq!(customer_query("Meena"), None);

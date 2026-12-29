@@ -326,6 +326,12 @@ pub fn load_open(
     let tx = immediate(conn)?;
     let answer = match open_row(&tx)? {
         None => (None, None),
+        // Saved before the app stopped (A5-1): another cashier gets nothing
+        // to hold; its own cashier finds it saved by its UUID.
+        Some(row) if row.membership_id != by.id && saved(&tx, &row.bill_id)? => {
+            tx.execute("DELETE FROM open_bill WHERE slot = 1", [])?;
+            (None, None)
+        }
         Some(row) if row.membership_id != by.id => {
             hold_row(&tx, &row, now)?;
             (None, Some(row.name))
@@ -350,6 +356,14 @@ pub fn load_open(
     };
     tx.commit()?;
     Ok(answer)
+}
+
+fn saved(conn: &Connection, bill_id: &str) -> rusqlite::Result<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM bills WHERE id = ?1)",
+        [bill_id],
+        |row| row.get(0),
+    )
 }
 
 /// The cashier's open bill, if it has lines: for signing out.

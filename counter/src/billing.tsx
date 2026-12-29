@@ -18,10 +18,14 @@ import type {
     CustomerLookup,
     Discount,
     GstState,
+    BuiltBill,
+    EntryTerms,
     KeptBill,
     PreviewAnswer,
     PreviewRequest,
     Rounding,
+    SaveAnswer,
+    SaveRequest,
     TaxKind,
     Translate,
 } from '@local-pos/ui';
@@ -32,8 +36,8 @@ import {
     formatCalendarDate,
     formatDateTime,
 } from '../../server/resources/js/lib/dates';
-import { billBack, billHolds, billKeeper } from './held';
-import type { OpenAnswer } from './held';
+import { billBack, billHolds, billKeeper, billQueue, customerOf } from './held';
+import type { CustomerRow, OpenAnswer } from './held';
 import type { Locale } from './i18n';
 import { log } from './log';
 
@@ -43,7 +47,15 @@ import { log } from './log';
  * customer picker read the local database through Rust (`bill_lookup`,
  * `find_customers`), and every figure comes from the ported `buildBill`
  * and `InvoiceMath` on what `bill_catalogue` reads: never a call to the
- * server. Payment, saving and printing come later (A5), so F9 says so.
+ * server.
+ *
+ * F9 takes the payment and saves the bill on this PC (A5-1, `bill_save`):
+ * worked out again with `buildBill`, then numbered by Rust in the
+ * counter's own series and kept with its outbox entry for the server.
+ * The bill's UUID is kept with the open bill from its first line, so a
+ * bill saved just before the app stopped is found again on restart
+ * (`bill_saved`) and shown. Nothing prints yet (A5-2), and credit waits
+ * for A8.
  *
  * Shift+F2 holds the bill and Shift+F9 recalls one (A4-2, `./held`). The
  * open bill is kept in the encrypted database and comes back after a
@@ -139,14 +151,6 @@ type CatalogueRow = {
             fixed: Record<string, Record<string, number>>;
         } | null;
     } | null;
-};
-
-type CustomerRow = {
-    id: string;
-    name: string;
-    gstin: string | null;
-    phone: string | null;
-    state_code: string | null;
 };
 
 type StateRow = {
@@ -324,7 +328,10 @@ export function tillOf(
         name: names.counter ?? shop.counter_code ?? '',
         code: shop.counter_code,
         branch: names.branch ?? shop.branch_code,
-        payment_modes: context.payment_modes,
+        // Credit needs the customer's account on the server: A8.
+        payment_modes: context.payment_modes.filter(
+            (mode) => mode !== 'credit',
+        ),
         max_discount_basis_points: context.max_discount_basis_points,
         paper: context.paper,
         registered: true,
@@ -348,6 +355,8 @@ export function tillOf(
     };
 }
 
+type BillAsked = Omit<PreviewRequest, 'seq'>;
+
 /**
  * The bill's figures, worked out here: the masters from the local
  * database, then buildBill. A failure to read them is shown as the bill's
@@ -364,12 +373,23 @@ export async function previewBill(
         return { seq: request.seq, bill: null, errors: null };
     }
 
+    const built = await workOut(request, context, shop, today, t);
+
+    return { seq: request.seq, bill: built.bill, errors: built.errors };
+}
+
+async function workOut(
+    request: BillAsked,
+    context: BillingContext,
+    shop: ShopRow,
+    today: string,
+    t: Translate,
+): Promise<BuiltBill> {
     const sixDigits = shop.six_digit_hsn.find(
         (year) => year.financial_year === financialYear(today),
     );
     if (sixDigits === undefined || shop.state_code === null) {
         return {
-            seq: request.seq,
             bill: null,
             errors: {
                 bill: t(
@@ -392,7 +412,6 @@ export async function previewBill(
         void log('warn', 'The sale screen could not read the bill’s items');
 
         return {
-            seq: request.seq,
             bill: null,
             errors: {
                 bill: t(
@@ -408,7 +427,8 @@ export async function previewBill(
         turnoverAbove5Crore: sixDigits.required,
     };
     const buyerState = request.buyer?.state_code ?? '';
-    const built = buildBill(
+
+    return buildBill(
         billShop,
         {
             date: today,
@@ -433,8 +453,231 @@ export async function previewBill(
         catalogueOf(row, t),
         t,
     );
+}
 
-    return { seq: request.seq, bill: built.bill, errors: built.errors };
+/** What `bill_save` gives back. */
+type SavedRow = {
+    id: string;
+    doc_type: string;
+    number: string;
+    entry: {
+        buyer: {
+            name: string | null;
+            address: string | null;
+            delivery_address: string | null;
+            state_code: string | null;
+        } | null;
+        buyer_gstin: string | null;
+    };
+};
+
+type RefusalRow = {
+    key: string;
+    doc_type: string | null;
+    field: string | null;
+    date: string | null;
+};
+
+/** Where the counter's number formats are set: quoted in the messages. */
+type SaveWords = {
+    counter: string;
+    formatDate: (date: string) => string;
+};
+
+/** Why the save was refused, by the field the screen shows it under. */
+export function saveRefusal(
+    refused: RefusalRow,
+    words: SaveWords,
+    t: Translate,
+): Record<string, string> {
+    const { counter } = words;
+    switch (refused.key) {
+        case 'no_series':
+            return {
+                bill:
+                    refused.doc_type === 'bill_of_supply'
+                        ? t(
+                              'This counter can’t number bills of supply yet. In the back office, open Business → Settings, choose “Counter: :counter” under “Settings for”, and check “Bill of supply number format”: it must end with the running number, such as {CTR}/B{FY}/{SEQ:4}. Then wait for the items to update here.',
+                              { counter },
+                          )
+                        : t(
+                              'This counter can’t number tax invoices yet. In the back office, open Business → Settings, choose “Counter: :counter” under “Settings for”, and check “Invoice number format”: it must end with the running number, such as {CTR}/{FY}/{SEQ:5}. Then wait for the items to update here.',
+                              { counter },
+                          ),
+            };
+        case 'series_full':
+            return {
+                bill:
+                    refused.doc_type === 'bill_of_supply'
+                        ? t(
+                              'This counter has used every bill of supply number its format allows this year. In the back office, open Business → Settings, choose “Counter: :counter” under “Settings for”, and give “Bill of supply number format” more digits. Then wait for the items to update here.',
+                              { counter },
+                          )
+                        : t(
+                              'This counter has used every tax invoice number its format allows this year. In the back office, open Business → Settings, choose “Counter: :counter” under “Settings for”, and give “Invoice number format” more digits. Then wait for the items to update here.',
+                              { counter },
+                          ),
+            };
+        case 'date_behind':
+            return {
+                bill: t(
+                    'The bill wasn’t saved: this PC’s date is before :date, the date of the last bill saved here. Correct the PC’s date and time, then save again.',
+                    { date: words.formatDate(refused.date ?? '') },
+                ),
+            };
+        case 'clock_behind':
+            return {
+                bill: t(
+                    'The bill wasn’t saved: this PC’s clock is behind a time it has already seen. Correct the PC’s date and time, and connect to the internet.',
+                ),
+            };
+        case 'lease_expired':
+            return {
+                bill: t(
+                    'The bill wasn’t saved: this counter hasn’t reached the server for 7 days. Connect to the internet, then save again.',
+                ),
+            };
+        case 'no_shop':
+            return { bill: refusalText('no_shop', t) };
+        case 'address_needed':
+            return {
+                'buyer.address': t(
+                    'Type the buyer’s address: this customer has none in Customers.',
+                ),
+            };
+        case 'payments_dont_add':
+            return {
+                payments: t('The payments must add up to the bill’s total.'),
+            };
+        case 'cash_limit':
+            return {
+                payments: t(
+                    'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.',
+                ),
+            };
+        case 'credit_later':
+            return {
+                payments: t(
+                    'Credit comes with a later update of the counter app. Take cash, UPI or card.',
+                ),
+            };
+        default:
+            return {
+                bill: t(
+                    'The bill couldn’t be read for saving. Clear it and bill again; if it keeps happening, restart the app.',
+                ),
+            };
+    }
+}
+
+/** The bill and its payments as `bill_save` reads them. */
+export function saveBody(request: SaveRequest, terms: EntryTerms) {
+    return {
+        id: request.id,
+        ...terms,
+        buyer: request.buyer,
+        payments: request.payments.map((payment) => ({
+            mode: payment.mode,
+            amount_paise: payment.amount_paise,
+            tendered_paise: payment.tendered_paise,
+        })),
+    };
+}
+
+/**
+ * Saves the bill on this PC: worked out again on today's date, then
+ * numbered and kept by Rust. Never throws: a failure is a refusal the
+ * cashier reads, and nothing is saved.
+ */
+export async function saveBill(
+    request: SaveRequest,
+    context: BillingContext,
+    shop: ShopRow,
+    words: SaveWords,
+    t: Translate,
+    queue = billQueue,
+): Promise<SaveAnswer> {
+    const built = await workOut(request, context, shop, indiaToday(), t);
+
+    if (built.bill === null) {
+        return { invoice: null, errors: built.errors };
+    }
+
+    try {
+        const answer = await queue.run(() =>
+            invoke<{ saved: SavedRow | null; refused: RefusalRow | null }>(
+                'bill_save',
+                { bill: saveBody(request, built.terms) },
+            ),
+        );
+
+        if (answer.saved === null) {
+            return {
+                invoice: null,
+                errors: saveRefusal(
+                    answer.refused ?? {
+                        key: '',
+                        doc_type: null,
+                        field: null,
+                        date: null,
+                    },
+                    words,
+                    t,
+                ),
+            };
+        }
+
+        return {
+            invoice: savedInvoice(answer.saved, built.bill, request.payments),
+            errors: null,
+        };
+    } catch {
+        void log('warn', 'A bill could not be saved on this PC');
+
+        return {
+            invoice: null,
+            errors: {
+                payments: t(
+                    'The bill wasn’t saved on this PC, and nothing was printed. Save again; if it keeps happening, restart the app.',
+                ),
+            },
+        };
+    }
+}
+
+/** The saved bill as its receipt shows it, with the buyer as saved. */
+function savedInvoice(
+    saved: SavedRow,
+    bill: NonNullable<BuiltBill['bill']>,
+    payments: SaveRequest['payments'],
+) {
+    const buyer = saved.entry.buyer;
+    const code = buyer?.state_code ?? null;
+
+    return {
+        id: saved.id,
+        number: saved.number,
+        bill: {
+            ...bill,
+            buyer:
+                bill.buyer === null && buyer === null
+                    ? null
+                    : {
+                          name: buyer?.name ?? bill.buyer?.name ?? null,
+                          gstin: saved.entry.buyer_gstin,
+                          address: buyer?.address ?? null,
+                          delivery_address: buyer?.delivery_address ?? null,
+                          state:
+                              code === null
+                                  ? (bill.buyer?.state ?? null)
+                                  : {
+                                        code,
+                                        name: GST_STATES[code]?.name ?? code,
+                                    },
+                      },
+        },
+        payments,
+    };
 }
 
 /** What a scan or typed text found, as BillingScreen lists it. */
@@ -482,17 +725,7 @@ export async function lookupCustomers(
 
         return {
             error: null,
-            customers: found.map((row) => {
-                const code = row.state_code ?? '';
-
-                return {
-                    id: row.id,
-                    name: row.name,
-                    gstin: row.gstin,
-                    phone: row.phone,
-                    state: { code, name: GST_STATES[code]?.name ?? code },
-                };
-            }),
+            customers: found.map(customerOf),
         };
     } catch (error) {
         return {
@@ -505,6 +738,38 @@ export async function lookupCustomers(
                       ),
         };
     }
+}
+
+/**
+ * The open bill on signing in. One already saved (the app stopped between
+ * the save and the screen) is found by its UUID and not opened again.
+ */
+export async function openBill(): Promise<{
+    kept: KeptBill | null;
+    heldFrom: string | null;
+    savedAs: string | null;
+}> {
+    const answer = await invoke<OpenAnswer>('bill_open');
+
+    if (answer.open !== null) {
+        const saved = await invoke<{ number: string } | null>('bill_saved', {
+            id: answer.open.id,
+        });
+
+        if (saved !== null) {
+            return {
+                kept: null,
+                heldFrom: answer.held_from,
+                savedAs: saved.number,
+            };
+        }
+    }
+
+    return {
+        kept: answer.open === null ? null : billBack(answer.open),
+        heldFrom: answer.held_from,
+        savedAs: null,
+    };
 }
 
 /** "Gwalior (GWLPOS)": a name with its code, once when they're the same. */
@@ -532,6 +797,8 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     const [opened, setOpened] = useState<{
         kept: KeptBill | null;
         heldFrom: string | null;
+        /** The open bill's number when it was saved before the app stopped. */
+        savedAs: string | null;
     } | null>(null);
 
     useEffect(() => {
@@ -566,19 +833,15 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
             return;
         }
         let current = true;
-        invoke<OpenAnswer>('bill_open')
-            .then((answer) => {
+        openBill()
+            .then((found) => {
                 if (current) {
-                    setOpened({
-                        kept:
-                            answer.open === null ? null : billBack(answer.open),
-                        heldFrom: answer.held_from,
-                    });
+                    setOpened(found);
                 }
             })
             .catch(() => {
                 if (current) {
-                    setOpened({ kept: null, heldFrom: null });
+                    setOpened({ kept: null, heldFrom: null, savedAs: null });
                 }
                 void log('warn', 'The open bill could not be read on this PC');
             });
@@ -615,6 +878,26 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                       errors: null,
                   }),
         [context, shop, today, t],
+    );
+    const save = useCallback(
+        (request: SaveRequest) =>
+            context !== null && shop !== null
+                ? saveBill(
+                      request,
+                      context,
+                      shop,
+                      {
+                          counter: names.counter ?? shop.counter_code ?? '',
+                          formatDate: (date: string) =>
+                              formatCalendarDate(date, locale),
+                      },
+                      t,
+                  )
+                : Promise.resolve<SaveAnswer>({
+                      invoice: null,
+                      errors: { bill: refusalText('no_shop', t) },
+                  }),
+        [context, shop, names, locale, t],
     );
     const lookup = useCallback((text: string) => lookupItems(text, t), [t]);
     const findCustomers = useCallback(
@@ -690,6 +973,14 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     <dd>{withCode(names.counter, shop.counter_code)}</dd>
                 </dl>
             </header>
+            {opened?.savedAs != null && (
+                <p role="status" className="text-sm">
+                    {t(
+                        'Bill :number was saved before the app closed. Start the next bill.',
+                        { number: opened.savedAs },
+                    )}
+                </p>
+            )}
             {opened?.heldFrom !== null && opened?.heldFrom !== undefined && (
                 <p role="status" className="text-sm">
                     {t(
@@ -702,6 +993,8 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 till={till}
                 lookup={lookup}
                 preview={preview}
+                save={save}
+                printing={false}
                 upiQr={() => Promise.resolve(null)}
                 findCustomers={findCustomers}
                 formatDate={formatDate}

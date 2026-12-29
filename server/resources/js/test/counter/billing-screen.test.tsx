@@ -229,6 +229,7 @@ function setUp(
         keeper?: BillKeeper;
         customers?: CustomerLookup;
         recordReprint?: RecordReprint;
+        printing?: boolean;
     } = {},
 ) {
     const lookup = vi.fn(async (): Promise<CounterLookup> => lookupAnswer);
@@ -269,6 +270,7 @@ function setUp(
             print={print}
             recordReprint={recordReprint}
             formatDate={(date) => `on ${date}`}
+            printing={options.printing}
         />,
     );
 
@@ -644,6 +646,123 @@ describe('BillingScreen', () => {
         fireEvent.click(screen.getByRole('button', { name: 'New bill' }));
         expect(screen.queryByRole('article')).toBeNull();
         expect(document.activeElement).toBe(context.scan);
+    });
+
+    it('saves without printing where printing hasn’t come yet (the counter app, A5-1)', async () => {
+        const context = setUp(undefined, { printing: false });
+        await readyToPay(context);
+
+        expect(
+            screen.queryByRole('button', { name: 'Save and print' }),
+        ).toBeNull();
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        });
+
+        expect(context.save).toHaveBeenCalledTimes(1);
+        expect(context.print).not.toHaveBeenCalled();
+        expect(screen.getByText('Saved: W1/2627/0001')).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Saved on this PC. Printing comes with the next update of the counter app.',
+            ),
+        ).toBeTruthy();
+        for (const name of [
+            'Print the bill',
+            'Print again',
+            'Print an A4 copy',
+            'Print an A5 copy',
+        ]) {
+            expect(screen.queryByRole('button', { name })).toBeNull();
+        }
+        expect(document.activeElement).toBe(
+            screen.getByRole('button', { name: 'New bill' }),
+        );
+    });
+
+    it('asks a registered customer’s address on the bill when none is on file (Rule 46)', async () => {
+        const context = setUp(undefined, {
+            printing: false,
+            customers: {
+                customers: [{ ...trader, has_address: false }],
+                error: null,
+            },
+        });
+        await scan(context.scan, '8901234567890');
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 10_000),
+            errors: null,
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98123 45621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+        const again = context.calls.at(-1);
+        await again?.answer({
+            bill: billFor(again.request, 10_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(
+            screen.getByRole('group', { name: 'Buyer’s details' }).textContent,
+        ).toContain('no address in Customers');
+        // The state comes from the GSTIN: none is chosen.
+        expect(screen.queryByLabelText('Buyer’s state')).toBeNull();
+        expect(screen.queryByLabelText('Buyer’s name')).toBeNull();
+        fireEvent.change(screen.getByLabelText('Buyer’s address'), {
+            target: { value: '5 Ring Road, Pune' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        });
+
+        expect(context.save.mock.calls[0]?.[0].buyer).toEqual({
+            name: '',
+            address: '5 Ring Road, Pune',
+            delivery_address: '',
+            state_code: '',
+        });
+    });
+
+    it('asks no address of a registered customer with one on file', async () => {
+        const context = setUp(undefined, {
+            customers: {
+                customers: [{ ...trader, has_address: true }],
+                error: null,
+            },
+        });
+        await scan(context.scan, '8901234567890');
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 10_000),
+            errors: null,
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98123 45621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+        const again = context.calls.at(-1);
+        await again?.answer({
+            bill: billFor(again.request, 10_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(
+            screen.queryByRole('group', { name: 'Buyer’s details' }),
+        ).toBeNull();
     });
 
     it('asks before printing again, with the print count, and prints a recorded copy marked DUPLICATE / REPRINT', async () => {

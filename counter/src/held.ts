@@ -48,6 +48,8 @@ export type CustomerRow = {
     gstin: string | null;
     phone: string | null;
     state_code: string | null;
+    /** Whether an address is on file, never the address (A5-1). */
+    has_address: boolean;
 };
 
 type StateRow = { code: string; name: string };
@@ -68,6 +70,7 @@ export function customerOf(row: CustomerRow): CounterCustomer {
         gstin: row.gstin,
         phone: row.phone,
         state: { code, name: STATE_NAMES.get(code) ?? code },
+        has_address: row.has_address,
     };
 }
 

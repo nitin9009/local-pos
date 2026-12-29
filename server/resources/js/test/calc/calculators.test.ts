@@ -572,6 +572,49 @@ describe('the bill builder (bill-builder.json)', () => {
         }
     });
 
+    // A5-1: what the device saves is what the screen shows, line by line.
+    it.each(fx.cases.filter((c) => c.errors === undefined))(
+        'saves the figures it shows: $name',
+        (c) => {
+            const built = builtCase(fx, catalogue, c);
+
+            if (built.bill === null) {
+                throw new Error('expected a bill');
+            }
+
+            const { bill, terms } = built;
+
+            expect(terms.lines).toHaveLength(bill.lines.length);
+            terms.lines.forEach((line, index) => {
+                const shown = bill.lines[index];
+
+                expect(line.variant_id).toBe(shown?.variant_id);
+                expect(line.unit_price_paise).toBe(shown?.price_paise);
+                expect(line.gross_paise).toBe(shown?.gross_paise);
+                expect(
+                    line.line_discount_paise + line.bill_discount_paise,
+                ).toBe(shown?.discount_paise);
+                expect(line.taxable_paise).toBe(shown?.taxable_paise);
+                expect(
+                    line.cgst_paise +
+                        line.sgst_paise +
+                        line.igst_paise +
+                        line.cess_paise,
+                ).toBe(shown?.tax_paise);
+                expect(line.total_paise).toBe(shown?.total_paise);
+                expect(line.tax_kind).toBe(shown?.tax_kind);
+            });
+            expect(
+                terms.lines.reduce((sum, line) => sum + line.total_paise, 0) +
+                    terms.round_off_paise,
+            ).toBe(bill.totals.total_paise);
+            expect(terms.total_paise).toBe(bill.totals.total_paise);
+            expect(terms.place_of_supply).toBe(bill.place_of_supply.code);
+            expect(terms.inter_state).toBe(bill.inter_state);
+            expect(terms.prices_include_tax).toBe(bill.prices_include_tax);
+        },
+    );
+
     it('names every state as gst-states.json does', () => {
         expect(Object.keys(catalogue.states)).toHaveLength(40);
         expect(catalogue.states['27']?.name).toBe('Maharashtra');
