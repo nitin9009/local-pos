@@ -1,72 +1,118 @@
 {
-    "header": {
-        "name": "Asha Stores",
-        "legal_name": "Asha Stores Private Limited",
-        "gstin": "27AAACA1234A1Z5",
-        "address": "12 MG Road, Pune 411001",
-        "state_code": "27",
-        "state_name": "Maharashtra",
-        "intra_state_levy": "SGST"
+    "saved": {
+        "header": {
+            "name": "Asha Stores",
+            "legal_name": "Asha Stores Private Limited",
+            "gstin": "27AAACA1234A1Z5",
+            "address": "12 MG Road, Pune 411001",
+            "state_code": "27",
+            "state_name": "Maharashtra",
+            "intra_state_levy": "SGST",
+            "signatory": "Asha Kulkarni"
+        },
+        "counter": "W1",
+        "bill": {
+            "document_kind": "tax_invoice",
+            "place_of_supply": { "code": "27", "name": "Maharashtra" },
+            "buyer": null,
+            "lines": [
+                {
+                    "name": "Herbal shampoo 200 ml",
+                    "hsn": "33051090",
+                    "uqc": "PCS",
+                    "quantity": "2",
+                    "tax_kind": "taxable",
+                    "price_paise": 10000,
+                    "discount_paise": 0,
+                    "taxable_paise": 16950,
+                    "rate": "18.000",
+                    "cess_rate": "0.000",
+                    "total_paise": 20000
+                },
+                {
+                    "name": "Basmati rice, premium long grain, 5 kg bag",
+                    "hsn": "10063020",
+                    "uqc": "BAG",
+                    "quantity": "1",
+                    "tax_kind": "taxable",
+                    "price_paise": 54500,
+                    "discount_paise": 2600,
+                    "taxable_paise": 49429,
+                    "rate": "5.000",
+                    "cess_rate": "0.000",
+                    "total_paise": 51900
+                },
+                {
+                    "name": "Loose wheat",
+                    "hsn": "1001",
+                    "uqc": "KGS",
+                    "quantity": "3",
+                    "tax_kind": "nil_rated",
+                    "price_paise": 4000,
+                    "discount_paise": 0,
+                    "taxable_paise": 12000,
+                    "rate": "0",
+                    "cess_rate": "0",
+                    "total_paise": 12000
+                }
+            ],
+            "tax_summary": [
+                {
+                    "rate": "5.000",
+                    "cess_rate": "0.000",
+                    "tax_kind": "taxable",
+                    "taxable_paise": 49429,
+                    "cgst_paise": 1236,
+                    "sgst_paise": 1235,
+                    "igst_paise": 0,
+                    "cess_paise": 0
+                },
+                {
+                    "rate": "18.000",
+                    "cess_rate": "0.000",
+                    "tax_kind": "taxable",
+                    "taxable_paise": 16950,
+                    "cgst_paise": 1525,
+                    "sgst_paise": 1525,
+                    "igst_paise": 0,
+                    "cess_paise": 0
+                },
+                {
+                    "rate": "0",
+                    "cess_rate": "0",
+                    "tax_kind": "nil_rated",
+                    "taxable_paise": 12000,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0
+                }
+            ],
+            "totals": {
+                "discount_paise": 2600,
+                "taxable_paise": 66379,
+                "exempt_paise": 0,
+                "nil_rated_paise": 12000,
+                "non_gst_paise": 0,
+                "cgst_paise": 2761,
+                "sgst_paise": 2760,
+                "igst_paise": 0,
+                "cess_paise": 0,
+                "round_off_paise": 0,
+                "total_paise": 83900
+            }
+        }
     },
-    "number": "W1/26-27/00042",
-    "date": "25 Dec 2026, 11:45 am",
-    "document_kind": "tax_invoice",
-    "lines": [
-        {
-            "name": "Herbal shampoo 200 ml",
-            "hsn": "33051090",
-            "quantity": "2 pcs",
-            "per_unit": "pc",
-            "price_paise": 10000,
-            "total_paise": 20000,
-            "rate": "18"
-        },
-        {
-            "name": "Basmati rice, premium long grain, 5 kg bag",
-            "hsn": "10063020",
-            "quantity": "1 pc",
-            "per_unit": "pc",
-            "price_paise": 54500,
-            "total_paise": 54500,
-            "rate": "5"
-        },
-        {
-            "name": "Mint toothpaste 100 g",
-            "hsn": "33061020",
-            "quantity": "3 pcs",
-            "per_unit": "pc",
-            "price_paise": 4000,
-            "total_paise": 12000,
-            "rate": "18"
-        }
-    ],
-    "tax_summary": [
-        {
-            "rate": "5",
-            "taxable_paise": 51904,
-            "cgst_paise": 1298,
-            "sgst_paise": 1298,
-            "igst_paise": 0
-        },
-        {
-            "rate": "18",
-            "taxable_paise": 27120,
-            "cgst_paise": 2440,
-            "sgst_paise": 2440,
-            "igst_paise": 0
-        }
-    ],
-    "totals": {
-        "discount_paise": 0,
-        "taxable_paise": 79024,
-        "cgst_paise": 3738,
-        "sgst_paise": 3738,
-        "igst_paise": 0,
-        "round_off_paise": 0,
-        "total_paise": 86500
+    "number": "W1/2627/00042",
+    "date": "25 Dec 2026",
+    "buyer": {
+        "name": "Patel Traders",
+        "gstin": "27AAPFP1234A1Z5",
+        "address": "Shop 4, Laxmi Road, Pune 411030",
+        "delivery_address": null,
+        "state": { "code": "27", "name": "Maharashtra" }
     },
     "payments": [
-        { "mode": "cash", "amount_paise": 86500, "tendered_paise": 100000 }
-    ],
-    "upi_uri": "upi://pay?pa=ashastores@examplebank&pn=Asha%20Stores&am=865.00&cu=INR"
+        { "mode": "cash", "amount_paise": 83900, "tendered_paise": 100000 }
+    ]
 }

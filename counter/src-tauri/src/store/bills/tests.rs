@@ -14,8 +14,8 @@ use crate::store::pull;
 
 const ANSWERS: &str = include_str!("../../../../../server/tests/Fixtures/sync/pull-answers.json");
 const NOW: &str = "2026-12-26T10:15:00.000Z";
-const CASHIER: &str = "0194f3a0-0000-7000-8000-000000000101";
-const ASHA: &str = "0194f3a0-0000-7000-8000-000000000026";
+pub(crate) const CASHIER: &str = "0194f3a0-0000-7000-8000-000000000101";
+pub(crate) const ASHA: &str = "0194f3a0-0000-7000-8000-000000000026";
 const MEENA: &str = "0194f3a0-0000-7000-8000-000000000027";
 const VARIANT: &str = "0194f3a0-0000-7000-8000-000000000011";
 
@@ -26,7 +26,7 @@ fn pull_first_two(conn: &mut Connection) {
     }
 }
 
-fn pulled() -> Connection {
+pub(crate) fn pulled() -> Connection {
     let mut conn = Connection::open_in_memory().unwrap();
     migrate(&mut conn).unwrap();
     pull_first_two(&mut conn);
@@ -38,12 +38,12 @@ fn at(day: &str) -> i64 {
     parse_iso(&format!("{day}T04:30:00Z")).unwrap()
 }
 
-fn id(n: u32) -> String {
+pub(crate) fn id(n: u32) -> String {
     format!("0194f3a0-0000-7000-8000-{n:012}")
 }
 
 /// One line of ₹100 at 18% inside the state, paid as given.
-fn bill(tax_kind: &str, payments: Value) -> Value {
+pub(crate) fn bill(tax_kind: &str, payments: Value) -> Value {
     let (cgst, sgst, total) = if tax_kind == "taxable" {
         (900, 900, 11_800)
     } else {
@@ -82,14 +82,64 @@ fn bill(tax_kind: &str, payments: Value) -> Value {
         "round_off_paise": 0,
         "total_paise": total,
         "payments": payments,
+        "receipt": receipt_for(tax_kind, total),
     })
 }
 
-fn cash(amount: i64) -> Value {
+/// The receipt the screen sends with the bill (A5-2): the bill as shown,
+/// with a header the save overwrites from the shop.
+fn receipt_for(tax_kind: &str, total: i64) -> Value {
+    let taxed = tax_kind == "taxable";
+    json!({
+        "header": {
+            "name": "Whatever the screen had",
+            "legal_name": "",
+            "gstin": null,
+            "address": "",
+            "state_code": "27",
+            "state_name": "Maharashtra",
+            "intra_state_levy": "SGST",
+            "signatory": ""
+        },
+        "counter": null,
+        "bill": {
+            "document_kind": if taxed { "tax_invoice" } else { "bill_of_supply" },
+            "place_of_supply": { "code": "27", "name": "Maharashtra" },
+            "buyer": null,
+            "lines": [{
+                "variant_id": VARIANT,
+                "name": "Cotton kurta",
+                "hsn": "6211",
+                "uqc": "PCS",
+                "quantity": "1",
+                "tax_kind": tax_kind,
+                "price_paise": 10_000,
+                "discount_paise": 0,
+                "taxable_paise": 10_000,
+                "rate": if taxed { "18" } else { "0" },
+                "cess_rate": "0",
+                "total_paise": total,
+            }],
+            "tax_summary": [],
+            "totals": {
+                "discount_paise": 0,
+                "taxable_paise": if taxed { 10_000 } else { 0 },
+                "exempt_paise": if taxed { 0 } else { 10_000 },
+                "cgst_paise": if taxed { 900 } else { 0 },
+                "sgst_paise": if taxed { 900 } else { 0 },
+                "igst_paise": 0,
+                "round_off_paise": 0,
+                "total_paise": total,
+            },
+        },
+    })
+}
+
+pub(crate) fn cash(amount: i64) -> Value {
     json!([{ "mode": "cash", "amount_paise": amount, "tendered_paise": null }])
 }
 
-fn taxable() -> Value {
+pub(crate) fn taxable() -> Value {
     bill("taxable", cash(11_800))
 }
 
@@ -113,7 +163,7 @@ fn try_save(
     )
 }
 
-fn saved(conn: &mut Connection, bill_id: &str, day: &str, bill: &Value) -> Saved {
+pub(crate) fn saved(conn: &mut Connection, bill_id: &str, day: &str, bill: &Value) -> Saved {
     try_save(conn, bill_id, day, Clock::Ok, bill).unwrap()
 }
 
@@ -373,6 +423,7 @@ fn payments_must_add_up_stay_under_the_cash_limit_and_wait_for_credit() {
         big["lines"][0][key] = json!(CASH_LIMIT_PAISE);
     }
     big["total_paise"] = json!(CASH_LIMIT_PAISE);
+    big["receipt"] = receipt_for("exempt", CASH_LIMIT_PAISE);
     assert_eq!(
         refusal(&mut conn, &id(1), "2026-12-29", Clock::Ok, &big),
         Refusal::CashLimit
@@ -573,4 +624,76 @@ fn a_saved_open_bill_is_found_by_its_uuid_and_never_held() {
     };
     assert_eq!(load_open(&mut conn, other, NOW).unwrap(), (None, None));
     assert_eq!(count(&conn, "open_bill") + count(&conn, "held_bills"), 0);
+}
+
+#[test]
+fn keeps_the_receipt_with_the_shop_s_own_details_and_marks_the_original() {
+    let mut conn = pulled();
+    let invoice = saved(&mut conn, &id(1), "2026-12-26", &taxable());
+    assert_eq!(invoice.entry["copy"], json!("original"));
+    let supply = saved(
+        &mut conn,
+        &id(2),
+        "2026-12-26",
+        &bill("exempt", cash(10_000)),
+    );
+    assert_eq!(
+        supply.entry["copy"],
+        Value::Null,
+        "a bill of supply has no marking"
+    );
+
+    let receipt: String = conn
+        .query_row("SELECT receipt FROM bills WHERE id = ?1", [id(1)], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    let receipt: Value = serde_json::from_str(&receipt).unwrap();
+    assert_eq!(receipt["header"]["name"], json!("Saanvi Fashions"));
+    assert_eq!(
+        receipt["header"]["legal_name"],
+        json!("Saanvi Garments Private Limited")
+    );
+    assert_eq!(receipt["header"]["gstin"], json!("27AABCU9603R1Z5"));
+    assert_eq!(
+        receipt["header"]["address"],
+        json!("12 FC Road, Pune 411004")
+    );
+    assert_eq!(receipt["header"]["signatory"], json!("Ramesh Gupta"));
+    assert_eq!(receipt["counter"], json!("P1"));
+    assert_eq!(receipt["bill"]["lines"][0]["name"], json!("Cotton kurta"));
+    assert_eq!(receipt["bill"]["lines"][0]["hsn"], json!("6211"));
+}
+
+#[test]
+fn refuses_a_receipt_that_isn_t_this_bill_s() {
+    let mut conn = pulled();
+    let mut missing = taxable();
+    missing.as_object_mut().unwrap().remove("receipt");
+    let mut other_total = taxable();
+    other_total["receipt"]["bill"]["totals"]["total_paise"] = json!(11_900);
+    let mut other_kind = taxable();
+    other_kind["receipt"]["bill"]["document_kind"] = json!("bill_of_supply");
+    let mut more_lines = taxable();
+    let line = more_lines["receipt"]["bill"]["lines"][0].clone();
+    more_lines["receipt"]["bill"]["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(line);
+    for (n, wrong) in [missing, other_total, other_kind, more_lines]
+        .iter()
+        .enumerate()
+    {
+        assert_eq!(
+            refusal(
+                &mut conn,
+                &id(10 + n as u32),
+                "2026-12-26",
+                Clock::Ok,
+                wrong
+            ),
+            Refusal::Malformed("receipt")
+        );
+    }
+    assert_eq!(count(&conn, "bills"), 0, "nothing saved, no number used");
 }

@@ -1,4 +1,4 @@
-import { BillingScreen } from '@local-pos/ui';
+import { BillingScreen, ReprintRefusal } from '@local-pos/ui';
 import type {
     BillKeeper,
     CounterCustomer,
@@ -9,6 +9,7 @@ import type {
     PreviewAnswer,
     PreviewBill,
     PreviewRequest,
+    ReceiptPrinter,
     RecordReprint,
     SaveAnswer,
     SaveRequest,
@@ -233,6 +234,7 @@ function setUp(
         /** What the QR maker answers; 'none' passes no QR maker at all. */
         qr?: string | null | 'none';
         creditLater?: boolean;
+        receiptPrinter?: ReceiptPrinter;
     } = {},
 ) {
     const lookup = vi.fn(async (): Promise<CounterLookup> => lookupAnswer);
@@ -276,6 +278,7 @@ function setUp(
             formatDate={(date) => `on ${date}`}
             printing={options.printing}
             creditLater={options.creditLater}
+            receiptPrinter={options.receiptPrinter}
         />,
     );
 
@@ -289,6 +292,37 @@ function setUp(
         ...held,
         scan: screen.getByRole('combobox'),
     };
+}
+
+/**
+ * The counter app's receipt printer (A5-2): each start is numbered, and
+ * each print answers in turn from `answers`, a refusal thrown, anything
+ * else printing as the next print.
+ */
+function pcPrinter(answers: (ReprintRefusal | undefined)[] = []) {
+    let started = 0;
+    let prints = 0;
+    const begin = vi.fn<ReceiptPrinter['begin']>(async (purpose) => {
+        started += 1;
+
+        return `t-${purpose}-${started}`;
+    });
+    const print = vi.fn<ReceiptPrinter['print']>(async () => {
+        const answer = answers.shift();
+
+        if (answer !== undefined) {
+            throw answer;
+        }
+        prints += 1;
+
+        return {
+            prints,
+            printed: '29 Dec 2026, 10:01 am',
+            drawer: prints === 1,
+        };
+    });
+
+    return { begin, print };
 }
 
 /** Scans one shampoo, lets its ₹100 bill arrive, and opens the payment. */
@@ -817,6 +851,12 @@ describe('BillingScreen', () => {
         expect(document.activeElement).toBe(
             within(ask).getByRole('button', { name: 'Cancel' }),
         );
+        // "Nothing came out" is the counter app's alone (A5-2).
+        expect(
+            within(ask).queryByRole('button', {
+                name: 'Nothing came out: print again',
+            }),
+        ).toBeNull();
 
         // Escape asks nothing more and records nothing.
         fireEvent.keyDown(ask, { key: 'Escape' });
@@ -856,6 +896,163 @@ describe('BillingScreen', () => {
             },
         });
         expect(result.violations.map((violation) => violation.id)).toEqual([]);
+    });
+
+    it('prints on the counter app’s receipt printer once saved, never through the browser (A5-2)', async () => {
+        const printer = pcPrinter();
+        const context = setUp(undefined, { receiptPrinter: printer });
+        await readyToPay(context);
+        await saveAndPrint();
+
+        const id = context.save.mock.calls[0]?.[0].id;
+        // Started with the Save click, before the bill was saved.
+        expect(printer.begin).toHaveBeenCalledWith('print', id);
+        expect(printer.begin.mock.invocationCallOrder[0]).toBeLessThan(
+            context.save.mock.invocationCallOrder[0] ?? 0,
+        );
+        expect(printer.print).toHaveBeenCalledWith({
+            token: 't-print-1',
+            purpose: 'print',
+            billId: id,
+            format: 'receipt',
+            nothingCameOut: false,
+        });
+        expect(context.print).not.toHaveBeenCalled();
+        expect(screen.queryByText('Printing…')).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Print again' }),
+        ).toBeTruthy();
+        expect(document.activeElement).toBe(
+            screen.getByRole('button', { name: 'New bill' }),
+        );
+    });
+
+    it('says why the receipt didn’t print, and that the drawer didn’t open, then prints it when asked', async () => {
+        const printer = pcPrinter([
+            new ReprintRefusal(
+                'The receipt printer is out of paper. Load a roll, then print again.',
+                'paper_out',
+            ),
+        ]);
+        const context = setUp(undefined, { receiptPrinter: printer });
+        await readyToPay(context);
+        await saveAndPrint();
+
+        expect(
+            screen.getByText(
+                'The receipt printer is out of paper. Load a roll, then print again.',
+            ),
+        ).toBeTruthy();
+        expect(screen.getByText('The drawer didn’t open either.')).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'Print again' }),
+        ).toBeNull();
+
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Print the bill' }),
+            );
+        });
+        expect(printer.print).toHaveBeenCalledTimes(2);
+        expect(printer.print.mock.calls[1]?.[0]).toMatchObject({
+            token: 't-print-2',
+            purpose: 'print',
+            format: 'receipt',
+        });
+        expect(screen.queryByText('The drawer didn’t open either.')).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Print again' }),
+        ).toBeTruthy();
+        expect(context.print).not.toHaveBeenCalled();
+    });
+
+    it('reprints on the PC after asking, recording that nothing came out, and asks before a later A4 copy', async () => {
+        const printer = pcPrinter();
+        const context = setUp(undefined, { receiptPrinter: printer });
+        await readyToPay(context);
+        await saveAndPrint();
+        const id = context.save.mock.calls[0]?.[0].id;
+
+        fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
+        // The reprint starts as its question opens.
+        expect(printer.begin).toHaveBeenLastCalledWith('reprint', id);
+        const ask = screen.getByRole('alertdialog', { name: 'Print again?' });
+        expect(ask.textContent).toContain('This bill has printed 1 time.');
+        await act(async () => {
+            fireEvent.click(
+                within(ask).getByRole('button', {
+                    name: 'Nothing came out: print again',
+                }),
+            );
+        });
+        expect(printer.print).toHaveBeenLastCalledWith({
+            token: 't-reprint-2',
+            purpose: 'reprint',
+            billId: id,
+            format: 'receipt',
+            nothingCameOut: true,
+        });
+        expect(screen.queryByRole('alertdialog')).toBeNull();
+        expect(context.print).not.toHaveBeenCalled();
+
+        // After the first print, a page copy is a reprint: asked first,
+        // then its dialog opens marked as a copy.
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print an A4 copy' }),
+        );
+        const copy = screen.getByRole('alertdialog', { name: 'Print again?' });
+        expect(copy.textContent).toContain('This bill has printed 2 times.');
+        await act(async () => {
+            fireEvent.click(
+                within(copy).getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        expect(printer.print).toHaveBeenLastCalledWith({
+            token: 't-reprint-3',
+            purpose: 'reprint',
+            billId: id,
+            format: 'A4',
+            nothingCameOut: false,
+        });
+        expect(context.print).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the reprint question open with the reason when the printer refuses, and tries again with a new start', async () => {
+        const printer = pcPrinter([
+            undefined,
+            new ReprintRefusal(
+                'The receipt printer is off or not connected. Switch it on and check its cable, then print again.',
+                'printer_offline',
+            ),
+        ]);
+        const context = setUp(undefined, { receiptPrinter: printer });
+        await readyToPay(context);
+        await saveAndPrint();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        const ask = screen.getByRole('alertdialog', { name: 'Print again?' });
+        expect(ask.textContent).toContain(
+            'The receipt printer is off or not connected.',
+        );
+        // The failed print spent its start: another begins at once.
+        expect(printer.begin).toHaveBeenCalledTimes(3);
+        await act(async () => {
+            fireEvent.click(
+                within(ask).getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        expect(printer.print).toHaveBeenLastCalledWith(
+            expect.objectContaining({
+                token: 't-reprint-3',
+                purpose: 'reprint',
+            }),
+        );
+        expect(screen.queryByRole('alertdialog')).toBeNull();
     });
 
     it('prints nothing again when the reprint can’t be recorded', async () => {

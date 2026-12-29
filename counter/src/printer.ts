@@ -19,6 +19,17 @@ export type Printed = {
     prints: number;
     /** When, as a reprint prints it. */
     printed: string;
+    /** Whether the job opened the cash drawer. */
+    drawer: boolean;
+};
+
+/** The last bill saved on this PC (A5-2), for a reprint after a restart. */
+export type LastBill = {
+    id: string;
+    number: string;
+    prints: number;
+    /** False for a bill saved before printing came: the back office reprints it. */
+    printable: boolean;
 };
 
 export type Purpose = 'print' | 'reprint';
@@ -60,6 +71,30 @@ export const beginPrint = (purpose: Purpose, document: string) =>
 export const printTest = (token: string, purpose: Purpose) =>
     call<Printed>('print_test', { token, purpose });
 
+/**
+ * A saved bill (A5-2): its receipt printed, answering once the printer has
+ * it, or its A4 or A5 copy recorded as the page's print dialog opens.
+ */
+export const billPrint = (
+    token: string,
+    purpose: Purpose,
+    id: string,
+    format: 'receipt' | 'A4' | 'A5',
+    nothingCameOut: boolean,
+) =>
+    call<Printed>('bill_print', {
+        token,
+        purpose,
+        id,
+        format,
+        nothingCameOut,
+    });
+
+export const lastBill = () => call<LastBill | null>('last_bill');
+
+/** How many saved bills wait to reach the server. */
+export const billsWaiting = () => call<number>('bills_waiting');
+
 /** What each refusal says, in English (tk): callers translate it with t(). */
 export function refusalText(key: string): string {
     switch (key) {
@@ -80,6 +115,49 @@ export function refusalText(key: string): string {
             return tk(
                 'The printer didn’t take the receipt. Check that it is on and has paper, then try again.',
             );
+        case 'printer_offline':
+            return tk(
+                'The receipt printer is off or not connected. Switch it on and check its cable, then print again.',
+            );
+        case 'paper_out':
+            return tk(
+                'The receipt printer is out of paper. Load a roll, then print again.',
+            );
+        case 'paper_jam':
+            return tk(
+                'The paper is stuck in the receipt printer. Clear it, then print again.',
+            );
+        case 'door_open':
+            return tk(
+                'The receipt printer’s cover is open. Close it, then print again.',
+            );
+        case 'printer_attention':
+        case 'printer_error':
+            return tk(
+                'The receipt printer needs attention. Check it, then print again.',
+            );
+        case 'printer_stuck':
+            return tk(
+                'The receipt didn’t print in time and was taken off the printer’s queue. Check that the printer is on and has paper, then print again.',
+            );
+        case 'busy':
+            return tk(
+                'Another print is still going. Wait for it, then try again.',
+            );
+        case 'no_receipt':
+            return tk(
+                'This bill was saved before printing came. Reprint it from the back office once it reaches the server.',
+            );
+        case 'already_printed':
+            return tk('This bill has printed already. Use “Print again”.');
+        case 'not_printed_yet':
+            return tk('This bill hasn’t printed yet. Use “Print the bill”.');
+        case 'unknown_bill':
+            return tk('This bill isn’t on this PC.');
+        case 'signed_out':
+            return tk('Sign in again to print.');
+        case 'must_change':
+            return tk('Change your PIN first, then print.');
         case 'unknown_printer':
             return tk('Choose a printer from the list.');
         case 'unknown_paper':

@@ -257,6 +257,33 @@ pub const MIGRATIONS: &[&str] = &[
          data TEXT NOT NULL,
          accepted_at TEXT
      );",
+    // 7 (A5-2): what each saved bill's receipt prints, and every print of
+    // a bill (ADR 0047 amendment "printing bills"). `receipt` is the bill
+    // as the screen showed it with the shop's header, saved with the bill,
+    // so a reprint prints what was saved, never today's names or prices;
+    // bills saved before it have none. `bill_prints` is insert-only (its
+    // triggers refuse a change or a removal): the receipts, and the A4 and
+    // A5 copies as their dialog opened, with who, when, on which printer,
+    // and whether the cashier said nothing came out of the last one. Kept
+    // through a revoke for A6 to send (ADR 0039 §4), and never logged.
+    "ALTER TABLE bills ADD COLUMN receipt TEXT;
+     CREATE TABLE bill_prints (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         bill_id TEXT NOT NULL,
+         format TEXT NOT NULL CHECK (format IN ('receipt', 'A4', 'A5')),
+         reprint INTEGER NOT NULL CHECK (reprint IN (0, 1)),
+         print_number INTEGER NOT NULL CHECK (print_number >= 1),
+         nothing_came_out INTEGER NOT NULL DEFAULT 0 CHECK (nothing_came_out IN (0, 1)),
+         printer TEXT,
+         membership_id TEXT NOT NULL,
+         cashier_name TEXT NOT NULL,
+         printed_at TEXT NOT NULL
+     );
+     CREATE INDEX bill_prints_bill ON bill_prints (bill_id);
+     CREATE TRIGGER bill_prints_insert_only_update BEFORE UPDATE ON bill_prints
+     BEGIN SELECT RAISE(ABORT, 'bill_prints is insert-only'); END;
+     CREATE TRIGGER bill_prints_insert_only_delete BEFORE DELETE ON bill_prints
+     BEGIN SELECT RAISE(ABORT, 'bill_prints is insert-only'); END;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -334,6 +361,7 @@ mod tests {
             .map(|table| table.name)
             .collect();
         expected.extend([
+            "bill_prints",
             "bills",
             "cashiers",
             "discarded_bills",

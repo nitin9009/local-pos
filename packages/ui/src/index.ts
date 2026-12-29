@@ -32,6 +32,7 @@ export type {
     ExchangeTools,
 } from './counter/exchange';
 export {
+    keptToken,
     mayPrintNow,
     ReprintConfirm,
     ReprintRefusal,
@@ -39,6 +40,8 @@ export {
     useReprintAsk,
 } from './counter/reprint';
 export type {
+    BillPrinted,
+    ReceiptPrinter,
     RecordReprint,
     ReprintDocument,
     ReprintRecorded,

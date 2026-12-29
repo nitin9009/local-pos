@@ -1,4 +1,5 @@
-//! The print service (A1b-2, ADR 0047 §5).
+//! The print service (A1b-2 and A5-2; ADR 0047 §5 and its amendment
+//! "printing bills").
 //!
 //! Receipts are ESC/POS bytes built here (`escpos`) and written RAW to the
 //! spooler (`spool`, `win`). Around every job the shop's default printer is
@@ -7,10 +8,17 @@
 //! is confirmed first, waits a moment, and prints "DUPLICATE / REPRINT"
 //! with the time and its print number.
 //!
-//! The screens reach it through five commands: `printers`, `save_printer`,
-//! `begin_print`, `print_test` and `print_receipt`. Until A5 the counts of
-//! prints live in memory and in the log; A5 keeps them in the database
-//! and A6 pushes reprints to the server.
+//! A bill is saved first and printed after: printing runs off the screen's
+//! thread, one job at a time (a second gets `busy`), checks the printer
+//! before sending, and watches the job until it leaves the queue, deleting
+//! one that reports a problem or stays stuck. Only a job that left the
+//! queue counts, recorded in `bill_prints` with the bill's count
+//! (`store::prints`). The drawer opens in the same job, after the cut, only
+//! on the original of a bill that took cash. An A4 or A5 copy prints from
+//! the page through Windows' dialog, recorded as the dialog opens.
+//!
+//! The log names a bill by its ID, type, year and running number, never
+//! its number's text or anything on it.
 
 pub mod escpos;
 pub mod gate;
@@ -21,23 +29,30 @@ pub mod win;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::{AppHandle, Manager, State};
 
+use crate::cashiers::Cashiers;
 use crate::log;
-use escpos::{Copy, Paper, Receipt};
+use crate::store::prints::{self, Format, LastBill, Print, Printable};
+use crate::store::Local;
+use escpos::{Copy, Paper};
 use gate::{Purpose, Refusal, Tokens, WindowFacts, WindowState};
 use keeper::{DefaultPrinter, Keeper};
-use spool::Spooler;
+use spool::{Failure, Spooler, Watch};
 
 /// The papers a receipt printer takes.
 pub const PAPERS: [&str; 2] = ["58mm", "80mm"];
 
 /// The document name of the printer settings' test receipt.
 pub const TEST_DOCUMENT: &str = "test-receipt";
+
+/// The document name a bill's receipt has in Windows' print queue: never
+/// its number, which the queue would show and keep.
+pub const BILL_DOCUMENT: &str = "receipt";
 
 /// Which printer and paper this counter prints receipts on, kept in the
 /// app's data folder. Never the Windows default: the app prints to the
@@ -62,6 +77,14 @@ impl From<Refusal> for PrintError {
     }
 }
 
+impl From<&Failure> for PrintError {
+    fn from(failure: &Failure) -> Self {
+        Self {
+            refused: failure.problem.key(),
+        }
+    }
+}
+
 impl PrintError {
     const NO_PRINTER: Self = Self {
         refused: "no_printer",
@@ -78,15 +101,65 @@ impl PrintError {
     const NOT_SAVED: Self = Self {
         refused: "not_saved",
     };
+    /// Another job is printing: one at a time.
+    const BUSY: Self = Self { refused: "busy" };
+    const UNKNOWN_BILL: Self = Self {
+        refused: "unknown_bill",
+    };
+    /// Saved before printing came (A5-1): the back office reprints it.
+    const NO_RECEIPT: Self = Self {
+        refused: "no_receipt",
+    };
+    const ALREADY_PRINTED: Self = Self {
+        refused: "already_printed",
+    };
+    const NOT_PRINTED_YET: Self = Self {
+        refused: "not_printed_yet",
+    };
+    const UNKNOWN_FORMAT: Self = Self {
+        refused: "unknown_format",
+    };
+    const READ_FAILED: Self = Self {
+        refused: "read_failed",
+    };
+    const DATABASE_NOT_READY: Self = Self {
+        refused: "database_not_ready",
+    };
 }
 
-/// A print that went to the printer.
+/// A print that went to the printer, or a copy whose dialog opens.
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Printed {
     /// How many times the document has printed now: 1 for the original.
     pub prints: u32,
     /// When, as printed on a reprint.
     pub printed: String,
+    /// Whether the job opened the cash drawer.
+    pub drawer: bool,
+}
+
+/// Where a bill's prints are read and recorded: the counter's database.
+pub trait BillBook {
+    fn printable(&self, id: &str) -> Result<Option<Printable>, PrintError>;
+    fn record(&self, print: &Print<'_>) -> Result<(), PrintError>;
+}
+
+/// One bill to print, or to open in the print dialog.
+pub struct BillJob<'a> {
+    pub token: &'a str,
+    pub purpose: Purpose,
+    pub bill_id: &'a str,
+    pub format: Format,
+    /// On a reprint: the cashier said nothing came out of the last print.
+    pub nothing_came_out: bool,
+    /// The local time a reprint shows.
+    pub now: &'a str,
+    /// When, as recorded.
+    pub stamp: &'a str,
+    /// Milliseconds since the epoch, for the time from save to printer.
+    pub now_ms: i64,
+    pub membership_id: &'a str,
+    pub cashier_name: &'a str,
 }
 
 type Lister = Box<dyn Fn() -> Vec<String> + Send + Sync>;
@@ -97,6 +170,8 @@ pub struct PrintService {
     spooler: Box<dyn Spooler + Send + Sync>,
     list: Lister,
     settings_file: PathBuf,
+    watch: Watch,
+    /// The test receipt's prints: it is no bill, so they stay in memory.
     counts: Mutex<HashMap<String, u32>>,
     /// One job at a time: the keeper's saved default and the counts follow.
     one_at_a_time: Mutex<()>,
@@ -116,6 +191,16 @@ fn note(level: log::Level, message: &str, fields: &[(&str, Value)]) {
     log::write(level, "print", message, &map);
 }
 
+/// How the log names a bill: never by its number's text.
+fn bill_fields(bill: &Printable) -> Vec<(&'static str, Value)> {
+    vec![
+        ("bill_id", Value::String(bill.id.clone())),
+        ("doc_type", Value::String(bill.doc_type.clone())),
+        ("financial_year", Value::from(bill.financial_year)),
+        ("running_number", Value::from(bill.running_number)),
+    ]
+}
+
 impl PrintService {
     pub fn new(
         data: &Path,
@@ -123,6 +208,7 @@ impl PrintService {
         printers: Arc<dyn DefaultPrinter>,
         list: Lister,
         tokens: Tokens,
+        watch: Watch,
     ) -> Self {
         Self {
             keeper: Keeper::new(printers, data),
@@ -130,6 +216,7 @@ impl PrintService {
             spooler,
             list,
             settings_file: data.join("printer.json"),
+            watch,
             counts: Mutex::new(HashMap::new()),
             one_at_a_time: Mutex::new(()),
         }
@@ -199,9 +286,67 @@ impl PrintService {
             })
     }
 
-    /// Prints `document` once its token is taken: `build` makes the bytes
-    /// for the marking, paper and printer. The count goes up only when the
-    /// printer took the job.
+    /// The one job at a time: a second one is refused as busy, never queued
+    /// behind a printer that may be off.
+    fn exclusive(&self) -> Result<MutexGuard<'_, ()>, PrintError> {
+        match self.one_at_a_time.try_lock() {
+            Ok(guard) => Ok(guard),
+            Err(TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
+            Err(TryLockError::WouldBlock) => Err(PrintError::BUSY),
+        }
+    }
+
+    /// Takes the action's token.
+    fn take(
+        &self,
+        window: &dyn WindowState,
+        token: &str,
+        purpose: Purpose,
+        document: &str,
+    ) -> Result<(), PrintError> {
+        self.tokens
+            .take(window, token, purpose, document)
+            .map_err(|refusal| {
+                if refusal != Refusal::TooSoon {
+                    note(
+                        log::Level::Warn,
+                        "A print was refused",
+                        &[
+                            ("refused", Value::String(refusal.key().into())),
+                            ("document", Value::String(document.into())),
+                        ],
+                    );
+                }
+                refusal.into()
+            })
+    }
+
+    /// The chosen receipt printer and its paper.
+    fn chosen(&self) -> Result<(String, Paper), PrintError> {
+        let settings = self.settings();
+        let Some(printer) = settings.printer.filter(|name| !name.is_empty()) else {
+            return Err(PrintError::NO_PRINTER);
+        };
+        Ok((
+            printer,
+            escpos::paper(settings.paper.as_deref().unwrap_or("80mm")),
+        ))
+    }
+
+    fn send(&self, printer: &str, document: &str, bytes: &[u8]) -> Result<usize, Failure> {
+        spool::send(
+            self.spooler.as_ref(),
+            &self.keeper,
+            printer,
+            document,
+            bytes,
+            self.watch,
+        )
+    }
+
+    /// Prints the printer settings' test receipt once its token is taken:
+    /// `build` makes the bytes for the marking, paper and printer. The
+    /// count goes up only when the job left the queue.
     pub fn print(
         &self,
         window: &dyn WindowState,
@@ -211,25 +356,9 @@ impl PrintService {
         now: &str,
         build: impl FnOnce(&Copy, Paper, &str) -> Vec<u8>,
     ) -> Result<Printed, PrintError> {
-        let _one = lock(&self.one_at_a_time);
-        if let Err(refusal) = self.tokens.take(window, token, purpose, document) {
-            if refusal != Refusal::TooSoon {
-                note(
-                    log::Level::Warn,
-                    "A print was refused",
-                    &[
-                        ("refused", Value::String(refusal.key().into())),
-                        ("document", Value::String(document.into())),
-                    ],
-                );
-            }
-            return Err(refusal.into());
-        }
-        let settings = self.settings();
-        let Some(printer) = settings.printer.filter(|name| !name.is_empty()) else {
-            return Err(PrintError::NO_PRINTER);
-        };
-        let paper = escpos::paper(settings.paper.as_deref().unwrap_or("80mm"));
+        let _one = self.exclusive()?;
+        self.take(window, token, purpose, document)?;
+        let (printer, paper) = self.chosen()?;
 
         let before = lock(&self.counts).get(document).copied().unwrap_or(0);
         let (copy, prints) = match purpose {
@@ -247,22 +376,12 @@ impl PrintService {
         };
         let bytes = build(&copy, paper, &printer);
 
-        match spool::send(
-            self.spooler.as_ref(),
-            &self.keeper,
-            &printer,
-            document,
-            &bytes,
-        ) {
+        match self.send(&printer, document, &bytes) {
             Ok(sent) => {
                 lock(&self.counts).insert(document.to_string(), prints);
                 note(
                     log::Level::Info,
-                    if purpose == Purpose::Reprint {
-                        "A reprint was printed"
-                    } else {
-                        "A receipt was printed"
-                    },
+                    "A test receipt was printed",
                     &[
                         ("document", Value::String(document.into())),
                         ("print_number", Value::from(prints)),
@@ -273,21 +392,120 @@ impl PrintService {
                 Ok(Printed {
                     prints,
                     printed: now.to_string(),
+                    drawer: false,
                 })
             }
-            Err(error) => {
+            Err(failure) => {
                 note(
                     log::Level::Error,
                     "A print failed",
                     &[
                         ("document", Value::String(document.into())),
                         ("printer", Value::String(printer)),
-                        ("detail", Value::String(error)),
+                        ("problem", Value::String(failure.problem.key().into())),
+                        ("detail", Value::String(failure.detail.clone())),
                     ],
                 );
-                Err(PrintError::PRINTER_FAILED)
+                Err(PrintError::from(&failure))
             }
         }
+    }
+
+    /// Prints a saved bill's receipt, or records its A4 or A5 copy as the
+    /// dialog opens. The original prints once (until then, a reprint is
+    /// refused); every later print is a reprint, marked with its number and
+    /// time, even after "nothing came out", since a reprint is never the
+    /// original (ADR 0047 §5).
+    pub fn print_bill(
+        &self,
+        window: &dyn WindowState,
+        book: &dyn BillBook,
+        job: &BillJob<'_>,
+    ) -> Result<Printed, PrintError> {
+        let _one = self.exclusive()?;
+        self.take(window, job.token, job.purpose, job.bill_id)?;
+
+        let bill = book
+            .printable(job.bill_id)?
+            .ok_or(PrintError::UNKNOWN_BILL)?;
+        let reprint = job.purpose == Purpose::Reprint;
+        match (reprint, bill.print_count) {
+            (false, count) if count > 0 => return Err(PrintError::ALREADY_PRINTED),
+            (true, 0) => return Err(PrintError::NOT_PRINTED_YET),
+            _ => {}
+        }
+        let prints = u32::try_from(bill.print_count + 1).map_err(|_| PrintError::READ_FAILED)?;
+        let copy = if reprint {
+            Copy::Reprint {
+                printed: job.now.to_string(),
+                print: prints,
+            }
+        } else {
+            Copy::Original
+        };
+        let mut fields = bill_fields(&bill);
+        fields.push(("print_number", Value::from(prints)));
+        fields.push(("format", Value::String(job.format.name().into())));
+
+        let (printer, drawer) = match job.format {
+            Format::Receipt => {
+                let receipt = prints::receipt_of(&bill).ok_or(PrintError::NO_RECEIPT)?;
+                let (printer, paper) = self.chosen()?;
+                let drawer = !reprint && prints::took_cash(&bill.entry);
+                let bytes = escpos::receipt(&receipt, paper, &copy, drawer);
+                fields.push(("printer", Value::String(printer.clone())));
+                fields.push(("drawer", Value::Bool(drawer)));
+                if let Err(failure) = self.send(&printer, BILL_DOCUMENT, &bytes) {
+                    fields.push(("problem", Value::String(failure.problem.key().into())));
+                    fields.push(("detail", Value::String(failure.detail.clone())));
+                    note(log::Level::Error, "A bill's receipt didn't print", &fields);
+                    return Err(PrintError::from(&failure));
+                }
+                (Some(printer), drawer)
+            }
+            Format::A4 | Format::A5 => (None, false),
+        };
+
+        if !reprint {
+            if let Some(saved) = crate::device::lease::parse_iso(&bill.issued_at) {
+                fields.push(("ms_since_save", Value::from(job.now_ms - saved)));
+            }
+        }
+        let recorded = book.record(&Print {
+            bill_id: &bill.id,
+            format: job.format,
+            reprint,
+            print_number: i64::from(prints),
+            nothing_came_out: reprint && job.nothing_came_out,
+            printer: printer.as_deref(),
+            membership_id: job.membership_id,
+            cashier_name: job.cashier_name,
+            printed_at: job.stamp,
+        });
+        if recorded.is_err() {
+            // It printed: the screen says so. The count stays where it was.
+            note(
+                log::Level::Error,
+                "A bill printed but its print wasn't recorded",
+                &fields,
+            );
+        } else {
+            note(
+                log::Level::Info,
+                match (job.format, reprint) {
+                    (Format::Receipt, false) => "A bill's receipt was printed",
+                    (Format::Receipt, true) => "A bill's receipt was reprinted",
+                    (_, false) => "A bill's page copy was opened to print",
+                    (_, true) => "A bill's page reprint was opened to print",
+                },
+                &fields,
+            );
+        }
+        Ok(Printed {
+            prints,
+            printed: job.now.to_string(),
+            drawer,
+        })
     }
 }
 
@@ -349,7 +567,52 @@ pub fn service(data: &Path) -> PrintService {
         Arc::new(win::WinDefault),
         Box::new(win::printers),
         Tokens::default(),
+        Watch::STANDARD,
     )
+}
+
+/// The counter's database as the print service reads and records it.
+struct LocalBook<'a>(&'a Local);
+
+impl BillBook for LocalBook<'_> {
+    fn printable(&self, id: &str) -> Result<Option<Printable>, PrintError> {
+        self.0
+            .with_store(|store| prints::printable(store.connection(), id))
+            .ok_or(PrintError::DATABASE_NOT_READY)?
+            .map_err(|_| PrintError::READ_FAILED)
+    }
+
+    fn record(&self, print: &Print<'_>) -> Result<(), PrintError> {
+        self.0
+            .with_store(|store| prints::record(store.connection_mut(), print))
+            .ok_or(PrintError::DATABASE_NOT_READY)?
+            .map_err(|_| PrintError::NOT_SAVED)
+    }
+}
+
+/// Runs a print off the screen's thread: a printer that is off or out of
+/// paper never freezes the app.
+async fn off_screen<T: Send + 'static>(
+    app: AppHandle,
+    work: impl FnOnce(&AppHandle) -> Result<T, PrintError> + Send + 'static,
+) -> Result<T, PrintError> {
+    tauri::async_runtime::spawn_blocking(move || work(&app))
+        .await
+        .map_err(|_| PrintError::PRINTER_FAILED)?
+}
+
+/// The cashier who may print: signed in, not made to change their PIN.
+async fn printing_cashier(cashiers: &Cashiers) -> Result<(String, String), PrintError> {
+    match crate::billing::billing_session(cashiers).await {
+        Ok(session) => Ok((session.membership_id, session.name)),
+        Err(key) => Err(PrintError {
+            refused: if key == "must_change" {
+                "must_change"
+            } else {
+                "signed_out"
+            },
+        }),
+    }
 }
 
 #[derive(Serialize)]
@@ -399,48 +662,86 @@ pub fn begin_print(
 }
 
 #[tauri::command]
-pub fn print_test(
+pub async fn print_test(
     app: AppHandle,
-    service: State<'_, PrintService>,
     token: String,
     purpose: Purpose,
 ) -> Result<Printed, PrintError> {
-    let window = main_window(&app)?;
-    let now = local_time();
-    service.print(
-        &window,
-        &token,
-        purpose,
-        TEST_DOCUMENT,
-        &now,
-        |copy, paper, printer| escpos::test_receipt(paper, printer, &now, copy),
-    )
+    off_screen(app, move |app| {
+        let window = main_window(app)?;
+        let now = local_time();
+        app.state::<PrintService>().print(
+            &window,
+            &token,
+            purpose,
+            TEST_DOCUMENT,
+            &now,
+            |copy, paper, printer| escpos::test_receipt(paper, printer, &now, copy),
+        )
+    })
+    .await
 }
 
-/// A saved bill's receipt, by its number. The drawer opens only on the
-/// original, never on a reprint.
+/// A saved bill: its receipt printed, or its A4 or A5 copy recorded as the
+/// page's print dialog opens.
 #[tauri::command]
-pub fn print_receipt(
+pub async fn bill_print(
     app: AppHandle,
-    service: State<'_, PrintService>,
+    cashiers: State<'_, Arc<Cashiers>>,
     token: String,
     purpose: Purpose,
-    receipt: Receipt,
-    drawer: bool,
+    id: String,
+    format: String,
+    nothing_came_out: bool,
 ) -> Result<Printed, PrintError> {
-    let window = main_window(&app)?;
-    let now = local_time();
-    let number = receipt.number.clone();
-    service.print(
-        &window,
-        &token,
-        purpose,
-        &number,
-        &now,
-        |copy, paper, _printer| {
-            escpos::receipt(&receipt, paper, copy, drawer && *copy == Copy::Original)
-        },
-    )
+    let (membership_id, cashier_name) = printing_cashier(&cashiers).await?;
+    let format = Format::parse(&format).ok_or(PrintError::UNKNOWN_FORMAT)?;
+    off_screen(app, move |app| {
+        let window = main_window(app)?;
+        let local = app.state::<Arc<Local>>();
+        let now = local_time();
+        let stamp = crate::store::now_stamp();
+        app.state::<PrintService>().print_bill(
+            &window,
+            &LocalBook(&local),
+            &BillJob {
+                token: &token,
+                purpose,
+                bill_id: &id,
+                format,
+                nothing_came_out,
+                now: &now,
+                stamp: &stamp,
+                now_ms: crate::now_millis(),
+                membership_id: &membership_id,
+                cashier_name: &cashier_name,
+            },
+        )
+    })
+    .await
+}
+
+/// The last bill saved on this PC, for a reprint after a restart. Older
+/// bills are reprinted from the back office once they reach it (A6).
+#[tauri::command]
+pub async fn last_bill(
+    cashiers: State<'_, Arc<Cashiers>>,
+    local: State<'_, Arc<Local>>,
+) -> Result<Option<LastBill>, PrintError> {
+    printing_cashier(&cashiers).await?;
+    local
+        .with_store(|store| prints::last(store.connection()))
+        .ok_or(PrintError::DATABASE_NOT_READY)?
+        .map_err(|_| PrintError::READ_FAILED)
+}
+
+/// How many saved entries wait to reach the server: an update warns first.
+#[tauri::command]
+pub async fn bills_waiting(local: State<'_, Arc<Local>>) -> Result<i64, PrintError> {
+    local
+        .with_store(|store| prints::waiting(store.connection()))
+        .ok_or(PrintError::DATABASE_NOT_READY)?
+        .map_err(|_| PrintError::READ_FAILED)
 }
 
 #[cfg(test)]
@@ -460,6 +761,7 @@ mod tests {
             windows,
             Box::new(|| vec!["Office laser".into(), "Receipt printer".into()]),
             Tokens::new(Duration::ZERO, Duration::from_secs(60)),
+            spool::tests::QUICK,
         )
     }
 
@@ -630,5 +932,336 @@ mod tests {
             Err(PrintError::from(Refusal::NotInFront))
         );
         assert_eq!(printer.jobs(), 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // Saved bills.
+
+    use std::cell::RefCell;
+
+    use serde_json::json;
+    use spool::tests::{reporting, waiting};
+    use spool::Problem;
+
+    const SAMPLE: &str = include_str!("../../fixtures/receipt.json");
+
+    /// A print as recorded: format, number, reprint, nothing came out,
+    /// printer.
+    type Recorded = (&'static str, i64, bool, bool, Option<String>);
+
+    /// The counter's database as far as printing goes: one bill.
+    struct FakeBook {
+        bill: RefCell<Option<Printable>>,
+        prints: RefCell<Vec<Recorded>>,
+    }
+
+    fn book(payments: Value) -> FakeBook {
+        let sample: Value = serde_json::from_str(SAMPLE).unwrap();
+        FakeBook {
+            bill: RefCell::new(Some(Printable {
+                id: "bill-1".into(),
+                doc_type: "sales_invoice".into(),
+                financial_year: 2026,
+                running_number: 7,
+                number: "P1/2627/00007".into(),
+                document_date: "2026-12-29".into(),
+                issued_at: "2026-12-29T04:30:00.000Z".into(),
+                receipt: Some(sample["saved"].to_string()),
+                entry: json!({ "payments": payments, "buyer": null, "buyer_gstin": null }),
+                print_count: 0,
+            })),
+            prints: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn cash_and_upi() -> Value {
+        json!([
+            { "mode": "upi", "amount_paise": 50_000, "tendered_paise": null },
+            { "mode": "cash", "amount_paise": 33_900, "tendered_paise": 50_000 },
+        ])
+    }
+
+    impl BillBook for FakeBook {
+        fn printable(&self, id: &str) -> Result<Option<Printable>, PrintError> {
+            Ok(self.bill.borrow().clone().filter(|bill| bill.id == id))
+        }
+
+        fn record(&self, print: &Print<'_>) -> Result<(), PrintError> {
+            let mut bill = self.bill.borrow_mut();
+            let bill = bill.as_mut().unwrap();
+            assert_eq!(bill.print_count, print.print_number - 1);
+            bill.print_count = print.print_number;
+            self.prints.borrow_mut().push((
+                print.format.name(),
+                print.print_number,
+                print.reprint,
+                print.nothing_came_out,
+                print.printer.map(str::to_string),
+            ));
+            Ok(())
+        }
+    }
+
+    fn job<'a>(token: &'a str, purpose: Purpose, format: Format) -> BillJob<'a> {
+        BillJob {
+            token,
+            purpose,
+            bill_id: "bill-1",
+            format,
+            nothing_came_out: false,
+            now: "29 Dec 2026, 10:01 am",
+            stamp: "2026-12-29T04:31:00.000Z",
+            now_ms: 0,
+            membership_id: "0194f3a0-0000-7000-8000-000000000101",
+            cashier_name: "Priya",
+        }
+    }
+
+    fn ready(name: &str) -> (PrintService, FakeSpooler, Fake) {
+        let windows = FakeDefault::new("Office laser");
+        let dir = folder(name);
+        let printer = FakeSpooler::new(usize::MAX, windows.clone(), "Receipt printer");
+        let service = service_on(&dir, printer.clone(), windows);
+        service.save("Receipt printer", "80mm").unwrap();
+        (service, printer, Fake(Cell::new(FRONT)))
+    }
+
+    #[test]
+    fn prints_a_bill_s_original_once_and_opens_the_drawer_for_cash() {
+        let (service, printer, window) = ready("bill-original");
+        let book = book(cash_and_upi());
+
+        let issued = token(&service, &window, Purpose::Print, "bill-1");
+        let printed = service
+            .print_bill(
+                &window,
+                &book,
+                &job(&issued, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        assert_eq!((printed.prints, printed.drawer), (1, true));
+        assert_eq!(printer.jobs(), 1);
+        assert_eq!(
+            *book.prints.borrow(),
+            vec![("receipt", 1, false, false, Some("Receipt printer".into()))]
+        );
+
+        let again = token(&service, &window, Purpose::Print, "bill-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&again, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError::ALREADY_PRINTED)
+        );
+        assert_eq!(printer.jobs(), 1);
+    }
+
+    #[test]
+    fn the_drawer_stays_shut_without_cash() {
+        let (service, _printer, window) = ready("bill-no-cash");
+        let book = book(json!([
+            { "mode": "upi", "amount_paise": 83_900, "tendered_paise": null },
+        ]));
+        let issued = token(&service, &window, Purpose::Print, "bill-1");
+        let printed = service
+            .print_bill(
+                &window,
+                &book,
+                &job(&issued, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        assert!(!printed.drawer);
+    }
+
+    #[test]
+    fn a_reprint_is_numbered_never_opens_the_drawer_and_records_nothing_came_out() {
+        let (service, _printer, window) = ready("bill-reprint");
+        let book = book(cash_and_upi());
+
+        let early = token(&service, &window, Purpose::Reprint, "bill-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&early, Purpose::Reprint, Format::Receipt)
+            ),
+            Err(PrintError::NOT_PRINTED_YET)
+        );
+
+        let first = token(&service, &window, Purpose::Print, "bill-1");
+        service
+            .print_bill(
+                &window,
+                &book,
+                &job(&first, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        let again = token(&service, &window, Purpose::Reprint, "bill-1");
+        let printed = service
+            .print_bill(
+                &window,
+                &book,
+                &BillJob {
+                    nothing_came_out: true,
+                    ..job(&again, Purpose::Reprint, Format::Receipt)
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            printed,
+            Printed {
+                prints: 2,
+                printed: "29 Dec 2026, 10:01 am".into(),
+                drawer: false,
+            }
+        );
+        assert_eq!(
+            book.prints.borrow()[1],
+            ("receipt", 2, true, true, Some("Receipt printer".into()))
+        );
+    }
+
+    #[test]
+    fn a_failed_print_counts_nothing_and_says_why() {
+        let (service, printer, window) = ready("bill-fails");
+        let book = book(cash_and_upi());
+
+        printer.reports(Some(Problem::PaperOut));
+        let issued = token(&service, &window, Purpose::Print, "bill-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&issued, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError {
+                refused: "paper_out"
+            })
+        );
+
+        printer.reports(None);
+        printer.job_reports(vec![waiting()]);
+        let stuck = token(&service, &window, Purpose::Print, "bill-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&stuck, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError {
+                refused: "printer_stuck"
+            })
+        );
+        printer.job_reports(vec![reporting(Problem::Offline)]);
+        let offline = token(&service, &window, Purpose::Print, "bill-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&offline, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError {
+                refused: "printer_offline"
+            })
+        );
+        assert_eq!(printer.deletes(), 2);
+        assert!(book.prints.borrow().is_empty());
+        assert_eq!(book.bill.borrow().as_ref().unwrap().print_count, 0);
+
+        // Once it's fixed, the original prints.
+        printer.job_reports(vec![]);
+        let fixed = token(&service, &window, Purpose::Print, "bill-1");
+        let printed = service
+            .print_bill(
+                &window,
+                &book,
+                &job(&fixed, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        assert_eq!((printed.prints, printed.drawer), (1, true));
+    }
+
+    #[test]
+    fn a_second_job_while_one_prints_is_busy() {
+        let (service, printer, window) = ready("bill-busy");
+        let book = book(cash_and_upi());
+        let issued = token(&service, &window, Purpose::Print, "bill-1");
+
+        let printing = service.one_at_a_time.lock().unwrap();
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&issued, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError::BUSY)
+        );
+        drop(printing);
+        assert_eq!(printer.jobs(), 0);
+        // The token wasn't taken: the same click can try again.
+        service
+            .print_bill(
+                &window,
+                &book,
+                &job(&issued, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_bill_saved_before_printing_came_isn_t_printed_here() {
+        let (service, printer, window) = ready("bill-no-receipt");
+        let book = book(cash_and_upi());
+        book.bill.borrow_mut().as_mut().unwrap().receipt = None;
+
+        let issued = token(&service, &window, Purpose::Print, "bill-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&issued, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError::NO_RECEIPT)
+        );
+        let other = token(&service, &window, Purpose::Print, "bill-2");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &BillJob {
+                    bill_id: "bill-2",
+                    ..job(&other, Purpose::Print, Format::Receipt)
+                }
+            ),
+            Err(PrintError::UNKNOWN_BILL)
+        );
+        assert_eq!(printer.jobs(), 0);
+    }
+
+    #[test]
+    fn a_page_copy_is_recorded_as_its_dialog_opens_without_the_receipt_printer() {
+        let windows = FakeDefault::new("Office laser");
+        let dir = folder("bill-page");
+        let printer = FakeSpooler::new(usize::MAX, windows.clone(), "Receipt printer");
+        let service = service_on(&dir, printer.clone(), windows);
+        let window = Fake(Cell::new(FRONT));
+        let book = book(cash_and_upi());
+
+        let issued = token(&service, &window, Purpose::Print, "bill-1");
+        let printed = service
+            .print_bill(&window, &book, &job(&issued, Purpose::Print, Format::A5))
+            .unwrap();
+        assert_eq!((printed.prints, printed.drawer), (1, false));
+        let again = token(&service, &window, Purpose::Reprint, "bill-1");
+        service
+            .print_bill(&window, &book, &job(&again, Purpose::Reprint, Format::A4))
+            .unwrap();
+        assert_eq!(printer.jobs(), 0);
+        assert_eq!(
+            *book.prints.borrow(),
+            vec![("A5", 1, false, false, None), ("A4", 2, true, false, None)]
+        );
     }
 }

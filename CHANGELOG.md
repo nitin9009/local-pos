@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (printing bills in the counter app, A5-2)
+
+- **The counter app prints a saved bill's receipt on the PC's receipt printer** (ADR 0047 §14). The bill is saved first, then printed while the screen says "Printing…"; a printer that is off or out of paper never freezes the app or stops a save.
+- **A print that fails says why**: off or not connected, out of paper, paper stuck, cover open, or not printed in time. A stuck job is taken off the printer's queue, nothing is counted, and "Print the bill" prints the original again. For a cash bill the screen adds that the drawer didn't open either.
+- **The receipt prints every Rule 46 particular**: the counter, the place of supply and "Reverse charge No", the buyer with their GSTIN, address (on file or typed), delivery address and state, each line's HSN, quantity with its unit code, discount and taxable value, cess, exempt, nil-rated and non-GST values, and "For <legal name>" with the signatory. It prints what was saved with the bill, never today's names or prices. Item names in Hindi print as "?" until #195.
+- **The drawer opens only on the original of a bill that took cash**, alone or in a split; never on a reprint.
+- **Every print is recorded on the PC**, who, when and on which printer, and counted only once the printer has it. "Print again" asks first, as before, and now lets the cashier say "Nothing came out: print again": many receipt printers can't tell the app, so the answer is recorded with the reprint, which is still marked "DUPLICATE / REPRINT".
+- **The last bill saved on the PC can be printed again after a restart** ("Last bill on this PC"). Older bills are reprinted from the back office once they reach it (A6).
+- **A4 and A5 copies print through the Windows print dialog.** After the first print, a copy asks first and is marked as a copy.
+- **Before installing an update, the app says how many saved bills haven't reached the server yet**; they stay saved through the update.
+
 ### Fixed (the counter app, after A5-1's staging on DEV1)
 
 - **"Held by … · Recalled by …" no longer stays on screen after a recalled bill is saved.** It showed on the next bill too, until that one was cleared. Only the screen was wrong: the saved bills record who held and recalled them correctly.

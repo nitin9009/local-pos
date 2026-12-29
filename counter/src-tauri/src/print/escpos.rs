@@ -11,7 +11,7 @@
 //! A reprint is never the original: it prints "COPY", then "DUPLICATE /
 //! REPRINT" with the time it printed and its print number, between rules.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Paper {
@@ -249,25 +249,21 @@ pub fn rupees(paise: i64) -> String {
 }
 
 // ---------------------------------------------------------------------------
-// The receipt: a subset of the billing screen's saved invoice and the till's
-// receipt header (packages/ui/src/counter/types.ts). A5 fills it from the
-// bill the app saved; until then the printer settings print a test receipt.
+// The receipt (A5-2, ADR 0047 amendment "printing bills"): what the bill
+// saved (`bills.receipt`: the bill as the screen showed it, with the
+// shop's header and the counter's code), with the number, the date, the
+// buyer and the payments from the bill's entry. It prints every CGST Rule
+// 46 particular the web counter's receipt shows (`ReceiptPreview`), in
+// English: the printer's own characters have no Hindi (#195).
 
-#[derive(Debug, Deserialize)]
-pub struct Receipt {
-    pub header: Header,
-    pub number: String,
-    pub date: String,
-    pub document_kind: String,
-    #[serde(default)]
-    pub buyer_gstin: Option<String>,
-    pub lines: Vec<Line>,
-    pub tax_summary: Vec<TaxRow>,
-    pub totals: Totals,
-    pub payments: Vec<Payment>,
+/// A state by its code and name: "Madhya Pradesh (23)".
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct State {
+    pub code: String,
+    pub name: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Header {
     pub name: String,
     pub legal_name: String,
@@ -276,44 +272,135 @@ pub struct Header {
     pub state_code: String,
     pub state_name: String,
     pub intra_state_levy: String,
+    #[serde(default)]
+    pub signatory: String,
 }
 
-#[derive(Debug, Deserialize)]
+/// A buyer as the screen showed them (the bill's own, before the save).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, Default)]
+pub struct BillBuyer {
+    #[serde(default)]
+    pub state: Option<State>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Line {
     pub name: String,
     pub hsn: Option<String>,
+    #[serde(default)]
+    pub uqc: String,
     pub quantity: String,
+    #[serde(default = "taxable_kind")]
+    pub tax_kind: String,
     pub price_paise: i64,
-    pub total_paise: i64,
+    #[serde(default)]
+    pub discount_paise: i64,
+    #[serde(default)]
+    pub taxable_paise: i64,
     pub rate: String,
+    #[serde(default = "zero_rate")]
+    pub cess_rate: String,
+    pub total_paise: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct TaxRow {
     pub rate: String,
+    #[serde(default = "zero_rate")]
+    pub cess_rate: String,
+    #[serde(default = "taxable_kind")]
+    pub tax_kind: String,
     pub taxable_paise: i64,
     pub cgst_paise: i64,
     pub sgst_paise: i64,
     pub igst_paise: i64,
+    #[serde(default)]
+    pub cess_paise: i64,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Totals {
     pub discount_paise: i64,
     pub taxable_paise: i64,
+    #[serde(default)]
+    pub exempt_paise: i64,
+    #[serde(default)]
+    pub nil_rated_paise: i64,
+    #[serde(default)]
+    pub non_gst_paise: i64,
     pub cgst_paise: i64,
     pub sgst_paise: i64,
     pub igst_paise: i64,
+    #[serde(default)]
+    pub cess_paise: i64,
     pub round_off_paise: i64,
     pub total_paise: i64,
 }
 
-#[derive(Debug, Deserialize)]
+fn taxable_kind() -> String {
+    "taxable".into()
+}
+
+fn zero_rate() -> String {
+    "0".into()
+}
+
+/// The bill as the screen showed it (`PreviewBill`); what else it carries
+/// is left out.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Bill {
+    pub document_kind: String,
+    pub place_of_supply: State,
+    #[serde(default)]
+    pub buyer: Option<BillBuyer>,
+    pub lines: Vec<Line>,
+    pub tax_summary: Vec<TaxRow>,
+    pub totals: Totals,
+}
+
+/// What a bill's receipt prints, saved with the bill (`bills.receipt`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct SavedReceipt {
+    pub header: Header,
+    pub counter: Option<String>,
+    pub bill: Bill,
+}
+
+/// The buyer as saved in the bill's entry: their name, GSTIN and the
+/// address on file or typed (Rule 46), or what was typed for Rule 46(f).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+pub struct Buyer {
+    pub name: Option<String>,
+    pub gstin: Option<String>,
+    pub address: Option<String>,
+    pub delivery_address: Option<String>,
+    pub state: Option<State>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 pub struct Payment {
     pub mode: String,
     pub amount_paise: i64,
     pub tendered_paise: Option<i64>,
 }
+
+/// One receipt to print.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Receipt {
+    pub saved: SavedReceipt,
+    pub number: String,
+    /// "29 Dec 2026"
+    pub date: String,
+    #[serde(default)]
+    pub buyer: Option<Buyer>,
+    pub payments: Vec<Payment>,
+}
+
+pub const DOCUMENT_KINDS: [&str; 3] = [
+    "tax_invoice",
+    "bill_of_supply",
+    "invoice_cum_bill_of_supply",
+];
 
 fn kind_title(kind: &str) -> &'static str {
     match kind {
@@ -325,7 +412,7 @@ fn kind_title(kind: &str) -> &'static str {
 
 /// Rule 48(1) marks an original tax invoice for goods; a bill of supply
 /// carries no such marking (ADR 0043, `originalFor` in packages/ui).
-fn needs_rule_48(kind: &str) -> bool {
+pub fn needs_rule_48(kind: &str) -> bool {
     kind != "bill_of_supply"
 }
 
@@ -337,13 +424,53 @@ fn trim_rate(rate: &str) -> String {
     }
 }
 
+/// A line's tax as printed: "@18%", "@18% + cess 12%", or its kind.
+fn line_tax(line: &Line) -> String {
+    match line.tax_kind.as_str() {
+        "exempt" => "Exempt".into(),
+        "nil_rated" => "Nil-rated".into(),
+        "non_gst" => "Non-GST".into(),
+        _ => {
+            let cess = trim_rate(&line.cess_rate);
+            if cess == "0" {
+                format!("@{}%", trim_rate(&line.rate))
+            } else {
+                format!("@{}% + cess {cess}%", trim_rate(&line.rate))
+            }
+        }
+    }
+}
+
+/// "2026-12-29" → "29 Dec 2026"; anything else as it is.
+pub fn shown_date(day: &str) -> String {
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let parts: Vec<&str> = day.split('-').collect();
+    match parts.as_slice() {
+        [year, month, date] => {
+            let month: usize = month.parse().unwrap_or(0);
+            let date: u32 = date.parse().unwrap_or(0);
+            match MONTHS.get(month.wrapping_sub(1)) {
+                Some(name) if date > 0 => format!("{date} {name} {year}"),
+                _ => day.to_string(),
+            }
+        }
+        _ => day.to_string(),
+    }
+}
+
 /// A bill's receipt for the paper, marked as `copy`. `drawer` adds the
 /// drawer kick (never on a reprint: the caller decides).
 pub fn receipt(receipt: &Receipt, paper: Paper, copy: &Copy, drawer: bool) -> Vec<u8> {
     let mut p = Escpos::new(paper);
-    let h = &receipt.header;
+    let saved = &receipt.saved;
+    let h = &saved.header;
+    let bill = &saved.bill;
     let wide = paper.columns >= 48;
+    let taxed = bill.document_kind != "bill_of_supply";
 
+    // The shop (Rule 46(a)).
     p.align(Align::Centre)
         .bold(true)
         .size(2, 2)
@@ -360,45 +487,118 @@ pub fn receipt(receipt: &Receipt, paper: Paper, copy: &Copy, drawer: bool) -> Ve
     p.wrapped(&format!("State {} ({})", h.state_name, h.state_code));
     p.feed(1)
         .bold(true)
-        .line(kind_title(&receipt.document_kind))
+        .line(kind_title(&bill.document_kind))
         .bold(false);
-    p.marking(copy, needs_rule_48(&receipt.document_kind));
+    p.marking(copy, needs_rule_48(&bill.document_kind));
     p.align(Align::Left).rule('-');
-    p.pair(&format!("No. {}", receipt.number), &receipt.date);
-    if let Some(gstin) = &receipt.buyer_gstin {
-        p.line(&format!("Buyer GSTIN {gstin}"));
+
+    // The number and date (Rule 46(b), (c)), the counter, and for a taxed
+    // document the place of supply and reverse charge (Rule 46(n), (p)).
+    let label = if taxed { "Invoice no." } else { "Bill no." };
+    p.pair(&format!("{label} {}", receipt.number), &receipt.date);
+    if let Some(counter) = saved.counter.as_deref().filter(|c| !c.is_empty()) {
+        p.wrapped(&format!("Counter {counter}"));
+    }
+    if taxed {
+        p.wrapped(&format!(
+            "Place of supply {} ({})",
+            bill.place_of_supply.name, bill.place_of_supply.code
+        ));
+        p.line("Reverse charge No");
+    }
+
+    // The buyer (Rule 46(d), (e), (f)): name, GSTIN, the address on file
+    // or the one typed, the delivery address and the state.
+    if let Some(buyer) = &receipt.buyer {
+        p.rule('-');
+        p.wrapped(&format!(
+            "Buyer: {}",
+            buyer
+                .name
+                .as_deref()
+                .filter(|n| !n.is_empty())
+                .unwrap_or("-")
+        ));
+        if let Some(gstin) = &buyer.gstin {
+            p.line(&format!("GSTIN {gstin}"));
+        }
+        if let Some(address) = buyer.address.as_deref().filter(|a| !a.is_empty()) {
+            p.wrapped(&format!("Address: {address}"));
+        }
+        if let Some(delivery) = buyer.delivery_address.as_deref().filter(|a| !a.is_empty()) {
+            p.wrapped(&format!("Delivery address: {delivery}"));
+        }
+        if let Some(state) = &buyer.state {
+            p.wrapped(&format!("State {} ({})", state.name, state.code));
+        }
     }
     p.rule('-');
 
-    for line in &receipt.lines {
+    // Each line (Rule 46(g) to (l)): HSN, quantity with its unit, price,
+    // tax, and the discount and taxable value where discounted.
+    for line in &bill.lines {
         p.wrapped(&line.name);
-        // HSN fits on 80 mm only; 58 mm keeps quantity, price and tax rate.
-        let hsn = match (&line.hsn, wide) {
-            (Some(h), true) => format!("HSN {h}  "),
-            _ => String::new(),
+        let hsn = line.hsn.as_deref().filter(|h| !h.is_empty());
+        let quantity = if line.uqc.is_empty() {
+            line.quantity.clone()
+        } else {
+            format!("{} {}", line.quantity, line.uqc)
         };
-        p.pair(
-            &format!(
-                "  {hsn}{} x {} @{}%",
-                line.quantity,
-                rupees(line.price_paise),
-                trim_rate(&line.rate)
-            ),
-            &rupees(line.total_paise),
+        let terms = format!(
+            "{quantity} x {} {}",
+            rupees(line.price_paise),
+            line_tax(line)
         );
+        match (hsn, wide) {
+            (Some(hsn), true) => {
+                p.pair(&format!("  HSN {hsn}  {terms}"), &rupees(line.total_paise));
+            }
+            (Some(hsn), false) => {
+                p.line(&format!("  HSN {hsn}"));
+                p.pair(&format!("  {terms}"), &rupees(line.total_paise));
+            }
+            (None, _) => {
+                p.pair(&format!("  {terms}"), &rupees(line.total_paise));
+            }
+        }
+        if line.discount_paise != 0 {
+            p.pair("  Discount", &rupees(-line.discount_paise));
+            let value = if line.tax_kind == "taxable" {
+                "  Taxable value"
+            } else {
+                "  Value"
+            };
+            p.pair(value, &rupees(line.taxable_paise));
+        }
     }
     p.rule('-');
 
-    let t = &receipt.totals;
+    let t = &bill.totals;
     if t.discount_paise != 0 {
         p.pair("Discount", &rupees(-t.discount_paise));
     }
-    p.pair("Taxable value", &rupees(t.taxable_paise));
-    if t.igst_paise != 0 {
-        p.pair("IGST", &rupees(t.igst_paise));
-    } else {
-        p.pair("CGST", &rupees(t.cgst_paise));
-        p.pair(&h.intra_state_levy, &rupees(t.sgst_paise));
+    if t.taxable_paise != 0 || taxed {
+        p.pair("Taxable value", &rupees(t.taxable_paise));
+    }
+    for (label, value) in [
+        ("Exempt", t.exempt_paise),
+        ("Nil-rated", t.nil_rated_paise),
+        ("Non-GST", t.non_gst_paise),
+    ] {
+        if value != 0 {
+            p.pair(label, &rupees(value));
+        }
+    }
+    if taxed {
+        if t.igst_paise != 0 {
+            p.pair("IGST", &rupees(t.igst_paise));
+        } else {
+            p.pair("CGST", &rupees(t.cgst_paise));
+            p.pair(&h.intra_state_levy, &rupees(t.sgst_paise));
+        }
+    }
+    if t.cess_paise != 0 {
+        p.pair("Cess", &rupees(t.cess_paise));
     }
     if t.round_off_paise != 0 {
         p.pair("Round off", &rupees(t.round_off_paise));
@@ -411,35 +611,62 @@ pub fn receipt(receipt: &Receipt, paper: Paper, copy: &Copy, drawer: bool) -> Ve
     p.rule('-');
 
     // Tax by rate, as Rule 46 asks for each rate.
-    let row = |rate: &str, taxable: &str, c: &str, s: &str| {
-        if wide {
-            format!("{rate:<6}{taxable:>14}{c:>14}{s:>14}")
-        } else {
-            format!("{rate:<5}{taxable:>11}{c:>8}{s:>8}")
-        }
-    };
-    let levy: String = h
-        .intra_state_levy
-        .chars()
-        .take(if wide { 14 } else { 8 })
+    let rows: Vec<&TaxRow> = bill
+        .tax_summary
+        .iter()
+        .filter(|row| row.tax_kind == "taxable")
         .collect();
-    p.line(&row("Rate", "Taxable", "CGST", &levy));
-    for tax in &receipt.tax_summary {
-        let rate = format!("{}%", trim_rate(&tax.rate));
-        let (c, s) = if tax.igst_paise != 0 {
-            (tax.igst_paise, 0)
-        } else {
-            (tax.cgst_paise, tax.sgst_paise)
+    if !rows.is_empty() {
+        let row = |rate: &str, taxable: &str, c: &str, s: &str| {
+            if wide {
+                format!("{rate:<6}{taxable:>14}{c:>14}{s:>14}")
+            } else {
+                format!("{rate:<5}{taxable:>11}{c:>8}{s:>8}")
+            }
         };
-        let line = row(&rate, &rupees(tax.taxable_paise), &rupees(c), &rupees(s));
-        // A figure too long for its column still prints whole, wrapped.
-        if line.len() <= paper.columns {
-            p.line(&line);
+        let inter = rows.iter().any(|tax| tax.igst_paise != 0);
+        let levy: String = h
+            .intra_state_levy
+            .chars()
+            .take(if wide { 14 } else { 8 })
+            .collect();
+        if inter {
+            p.line(&row("Rate", "Taxable", "IGST", ""));
         } else {
-            p.wrapped(&line);
+            p.line(&row("Rate", "Taxable", "CGST", &levy));
         }
+        for tax in rows {
+            let rate = format!("{}%", trim_rate(&tax.rate));
+            let line = if inter {
+                row(
+                    &rate,
+                    &rupees(tax.taxable_paise),
+                    &rupees(tax.igst_paise),
+                    "",
+                )
+            } else {
+                row(
+                    &rate,
+                    &rupees(tax.taxable_paise),
+                    &rupees(tax.cgst_paise),
+                    &rupees(tax.sgst_paise),
+                )
+            };
+            // A figure too long for its column still prints whole, wrapped.
+            if line.trim_end().len() <= paper.columns {
+                p.line(line.trim_end());
+            } else {
+                p.wrapped(&line);
+            }
+            if tax.cess_paise != 0 {
+                p.pair(
+                    &format!("  Cess {}%", trim_rate(&tax.cess_rate)),
+                    &rupees(tax.cess_paise),
+                );
+            }
+        }
+        p.rule('-');
     }
-    p.rule('-');
 
     for pay in &receipt.payments {
         p.pair(&pay.mode.to_uppercase(), &rupees(pay.amount_paise));
@@ -448,6 +675,13 @@ pub fn receipt(receipt: &Receipt, paper: Paper, copy: &Copy, drawer: bool) -> Ve
             p.pair("  Change", &rupees(tendered - pay.amount_paise));
         }
     }
+
+    // The signature (Rule 46(q)).
+    p.feed(1).wrapped(&format!("For {}", h.legal_name));
+    if !h.signatory.trim().is_empty() {
+        p.wrapped(&h.signatory);
+    }
+    p.line("Authorised signatory");
 
     p.align(Align::Centre)
         .feed(1)
@@ -545,7 +779,7 @@ mod tests {
     #[test]
     fn fits_every_line_and_cuts_nothing() {
         let mut long = sample();
-        long.lines[0].name = "Extra-long product name ".repeat(6);
+        long.saved.bill.lines[0].name = "Extra-long product name ".repeat(6);
         long.number = "WEB2/2627/000000042-LONG".into();
         for paper in [MM58, MM80] {
             let text = text_of(&receipt(&long, paper, &Copy::Original, false));
@@ -574,7 +808,7 @@ mod tests {
         assert!(!original.contains("DUPLICATE"));
 
         let mut supply = sample();
-        supply.document_kind = "bill_of_supply".into();
+        supply.saved.bill.document_kind = "bill_of_supply".into();
         let supply = text_of(&receipt(&supply, MM80, &Copy::Original, false));
         assert!(supply.contains("BILL OF SUPPLY"));
         assert!(!supply.contains("ORIGINAL FOR RECIPIENT"));
@@ -591,6 +825,171 @@ mod tests {
             assert!(reprint.contains("Print number 2"));
             assert!(!reprint.contains("ORIGINAL FOR RECIPIENT"));
         }
+    }
+
+    /// Every Rule 46 particular the web receipt shows, for a registered
+    /// buyer with an address, on both papers.
+    #[test]
+    fn prints_every_rule_46_particular_for_a_registered_buyer() {
+        for paper in [MM58, MM80] {
+            let text = text_of(&receipt(&sample(), paper, &Copy::Original, false));
+            let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+            for expected in [
+                "Asha Stores Private Limited",
+                "12 MG Road, Pune 411001",
+                "GSTIN 27AAACA1234A1Z5",
+                "State Maharashtra (27)",
+                "TAX INVOICE",
+                "ORIGINAL FOR RECIPIENT",
+                "Invoice no. W1/2627/00042",
+                "25 Dec 2026",
+                "Counter W1",
+                "Place of supply Maharashtra (27)",
+                "Reverse charge No",
+                "Buyer: Patel Traders",
+                "GSTIN 27AAPFP1234A1Z5",
+                "Address: Shop 4, Laxmi Road, Pune 411030",
+                "HSN 33051090",
+                "2 PCS x 100.00 @18%",
+                "1 BAG x 545.00 @5%",
+                "Discount -26.00",
+                "Taxable value 494.29",
+                "3 KGS x 40.00 Nil-rated",
+                "Nil-rated 120.00",
+                "CGST 27.61",
+                "SGST 27.60",
+                "TOTAL Rs. 839.00",
+                "Tendered 1,000.00",
+                "Change 161.00",
+                "For Asha Stores Private Limited",
+                "Asha Kulkarni",
+                "Authorised signatory",
+            ] {
+                assert!(
+                    joined.contains(expected),
+                    "{}: {expected:?} in {joined}",
+                    paper.name
+                );
+            }
+            for line in text.lines() {
+                assert!(line.len() <= paper.columns, "{}: {line:?}", paper.name);
+            }
+        }
+    }
+
+    #[test]
+    fn prints_a_typed_address_and_delivery_address_and_an_inter_state_bill_s_igst() {
+        let mut bill = sample();
+        bill.buyer = Some(Buyer {
+            name: Some("QA No Address Customer".into()),
+            gstin: Some("23ZZZQA0001Z1Z4".into()),
+            address: Some("Typed at the counter, Gwalior".into()),
+            delivery_address: Some("Godown 2, Morar".into()),
+            state: Some(State {
+                code: "23".into(),
+                name: "Madhya Pradesh".into(),
+            }),
+        });
+        bill.saved.bill.place_of_supply = State {
+            code: "23".into(),
+            name: "Madhya Pradesh".into(),
+        };
+        for row in &mut bill.saved.bill.tax_summary {
+            row.igst_paise = row.cgst_paise + row.sgst_paise;
+            row.cgst_paise = 0;
+            row.sgst_paise = 0;
+        }
+        bill.saved.bill.totals.igst_paise = 5521;
+        bill.saved.bill.totals.cgst_paise = 0;
+        bill.saved.bill.totals.sgst_paise = 0;
+        let text = text_of(&receipt(&bill, MM80, &Copy::Original, false));
+        let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        for expected in [
+            "Buyer: QA No Address Customer",
+            "GSTIN 23ZZZQA0001Z1Z4",
+            "Address: Typed at the counter, Gwalior",
+            "Delivery address: Godown 2, Morar",
+            "State Madhya Pradesh (23)",
+            "Place of supply Madhya Pradesh (23)",
+            "IGST 55.21",
+        ] {
+            assert!(joined.contains(expected), "{expected:?} in {joined}");
+        }
+        assert!(!joined.contains("CGST 0.00"));
+    }
+
+    #[test]
+    fn a_bill_of_supply_prints_no_tax_place_of_supply_or_reverse_charge() {
+        let mut supply = sample();
+        supply.buyer = None;
+        supply.saved.bill.document_kind = "bill_of_supply".into();
+        supply.saved.bill.lines.clear();
+        supply.saved.bill.lines.push(Line {
+            name: "QA Loose Rice".into(),
+            hsn: None,
+            uqc: "KGS".into(),
+            quantity: "1".into(),
+            tax_kind: "exempt".into(),
+            price_paise: 5200,
+            discount_paise: 0,
+            taxable_paise: 5200,
+            rate: "0".into(),
+            cess_rate: "0".into(),
+            total_paise: 5200,
+        });
+        supply.saved.bill.tax_summary.clear();
+        supply.saved.bill.totals = Totals {
+            discount_paise: 0,
+            taxable_paise: 0,
+            exempt_paise: 5200,
+            nil_rated_paise: 0,
+            non_gst_paise: 0,
+            cgst_paise: 0,
+            sgst_paise: 0,
+            igst_paise: 0,
+            cess_paise: 0,
+            round_off_paise: 0,
+            total_paise: 5200,
+        };
+        let text = text_of(&receipt(&supply, MM58, &Copy::Original, false));
+        let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(joined.contains("BILL OF SUPPLY"));
+        assert!(joined.contains("Bill no. W1/2627/00042"));
+        assert!(joined.contains("1 KGS x 52.00 Exempt"));
+        assert!(joined.contains("Exempt 52.00"));
+        for absent in [
+            "ORIGINAL FOR RECIPIENT",
+            "Place of supply",
+            "Reverse charge",
+            "CGST",
+            "Taxable value",
+            "Buyer:",
+        ] {
+            assert!(!joined.contains(absent), "{absent:?} in {joined}");
+        }
+    }
+
+    #[test]
+    fn prints_cess_by_line_by_rate_and_in_the_totals() {
+        let mut bill = sample();
+        bill.saved.bill.lines[0].cess_rate = "12.000".into();
+        bill.saved.bill.tax_summary[1].cess_rate = "12.000".into();
+        bill.saved.bill.tax_summary[1].cess_paise = 2034;
+        bill.saved.bill.totals.cess_paise = 2034;
+        let joined = text_of(&receipt(&bill, MM80, &Copy::Original, false))
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(joined.contains("@18% + cess 12%"));
+        assert!(joined.contains("Cess 12% 20.34"));
+        assert!(joined.contains("Cess 20.34"));
+    }
+
+    #[test]
+    fn shows_dates_as_the_screens_do() {
+        assert_eq!(shown_date("2026-12-29"), "29 Dec 2026");
+        assert_eq!(shown_date("2027-04-01"), "1 Apr 2027");
+        assert_eq!(shown_date("someday"), "someday");
     }
 
     #[test]

@@ -545,6 +545,31 @@ describe('saving a bill (A5-1)', () => {
             tax_rate: '5',
             total_paise: 110_000,
         });
+        // The receipt as the screen showed it goes with the bill (A5-2): the
+        // header from the shop, the counter's code and every line's figures.
+        const receipt = body.receipt as {
+            header: Record<string, unknown>;
+            counter: string | null;
+            bill: {
+                document_kind: string;
+                lines: Record<string, unknown>[];
+                totals: { total_paise: number };
+            };
+        };
+        expect(receipt.header).toMatchObject({
+            name: dev1.name,
+            gstin: dev1.gstin,
+            state_code: dev1.state_code,
+        });
+        expect(receipt.counter).toBe(dev1.counter_code);
+        expect(receipt.bill.document_kind).toBe('tax_invoice');
+        expect(receipt.bill.lines).toHaveLength(1);
+        expect(receipt.bill.lines[0]).toMatchObject({
+            hsn: expect.anything(),
+            quantity: '2',
+            total_paise: 110_000,
+        });
+        expect(receipt.bill.totals.total_paise).toBe(110_000);
         expect(answer.errors).toBeNull();
         expect(answer.invoice?.number).toBe('DEV1/2627/00001');
         expect(answer.invoice?.bill.totals.total_paise).toBe(110_000);

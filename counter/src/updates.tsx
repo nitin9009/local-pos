@@ -1,6 +1,7 @@
 import { tk, useUiText } from '@local-pos/ui';
 import { invoke } from '@tauri-apps/api/core';
 import { useId, useState } from 'react';
+import { billsWaiting } from './printer';
 
 /**
  * Signed updates (A1c, ADR 0047 §10), through the app's own two commands.
@@ -8,6 +9,10 @@ import { useId, useState } from 'react';
  * installer signed by our update key for the version announced. Installing
  * closes the app, runs the installer with a progress bar and opens the new
  * version.
+ *
+ * Before "Install and restart" it says how many bills saved here haven't
+ * reached the server yet (A5-2): they stay saved through the update, and
+ * the cashier knows before the app closes.
  */
 
 type Found = { current: string; available: string | null };
@@ -38,9 +43,11 @@ export function updateRefusalText(key: string): string {
 }
 
 export function AppUpdates() {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const id = useId();
     const [found, setFound] = useState<Found | null>(null);
+    // Saved bills not yet on the server, read when an update is found.
+    const [waiting, setWaiting] = useState(0);
     const [message, setMessage] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
 
@@ -51,6 +58,11 @@ export function AppUpdates() {
         try {
             const answer = await invoke<Found>('check_update');
             setFound(answer);
+            setWaiting(
+                answer.available === null
+                    ? 0
+                    : await billsWaiting().catch(() => 0),
+            );
             setMessage(
                 answer.available === null
                     ? t('This is the latest version (:version).', {
@@ -120,6 +132,14 @@ export function AppUpdates() {
                     className="text-sm text-muted-foreground"
                 >
                     {t('The app closes, installs the update and opens again.')}
+                </p>
+            )}
+            {available !== null && waiting > 0 && (
+                <p className="text-sm font-medium">
+                    {tc(
+                        ':count bill saved on this PC hasn’t reached the server yet. It stays saved through the update.|:count bills saved on this PC haven’t reached the server yet. They stay saved through the update.',
+                        waiting,
+                    )}
                 </p>
             )}
             <p role="status" className="text-sm">
