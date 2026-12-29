@@ -40,7 +40,12 @@ import type {
     HeldFigures,
     HeldSummary,
 } from './held';
-import { InvoicePage, PAGE_STYLES } from './invoice-page';
+import {
+    EDGE_PADDING,
+    EDGE_PAGE_STYLES,
+    InvoicePage,
+    PAGE_STYLES,
+} from './invoice-page';
 import { button, field, PanelFrame, primary } from './panel-frame';
 import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
@@ -1951,7 +1956,9 @@ function SavedBill({
             <style>
                 {format === 'receipt'
                     ? '@page { margin: 0; }'
-                    : PAGE_STYLES[format]}
+                    : onPc
+                      ? EDGE_PAGE_STYLES[format]
+                      : PAGE_STYLES[format]}
             </style>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div role="status">
@@ -2103,7 +2110,10 @@ function SavedBill({
                     payments={payments}
                     size={format}
                     formatDate={formatDate}
-                    className="hidden print:block"
+                    className={cn(
+                        'hidden print:block',
+                        onPc && EDGE_PADDING[format],
+                    )}
                     copy={copy ?? original}
                 />
             )}

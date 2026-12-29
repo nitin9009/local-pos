@@ -997,8 +997,11 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     const state = STATE_ROWS.find((row) => row.code === shop.state_code);
 
     return (
-        <section aria-labelledby={`${id}-shop`} className="w-full space-y-3">
-            <header className="rounded-md border border-border p-3 text-sm">
+        <section
+            aria-labelledby={`${id}-shop`}
+            className="w-full space-y-3 print:space-y-0"
+        >
+            <header className="rounded-md border border-border p-3 text-sm print:hidden">
                 <h2 id={`${id}-shop`} className="text-base font-medium">
                     {shop.name}
                 </h2>
@@ -1027,7 +1030,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 />
             )}
             {opened?.savedAs != null && (
-                <p role="status" className="text-sm">
+                <p role="status" className="text-sm print:hidden">
                     {t(
                         'Bill :number was saved before the app closed. Start the next bill.',
                         { number: opened.savedAs },
@@ -1035,7 +1038,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 </p>
             )}
             {opened?.heldFrom !== null && opened?.heldFrom !== undefined && (
-                <p role="status" className="text-sm">
+                <p role="status" className="text-sm print:hidden">
                     {t(
                         'The bill :name had open was held. Shift+F9 brings it back.',
                         { name: opened.heldFrom },

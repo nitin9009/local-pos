@@ -23,6 +23,24 @@ export const PAGE_STYLES = {
 export type PageSize = keyof typeof PAGE_STYLES;
 
 /**
+ * The counter app's page styles (ADR 0047 §14): no page margin, so its
+ * web view prints none of Chromium's own headers and footers (the date,
+ * the title, the address and the page count), which it adds wherever the
+ * margin leaves room. The margin becomes the copy's padding
+ * (`EDGE_PADDING`), repeated on every page it runs onto.
+ */
+export const EDGE_PAGE_STYLES = {
+    A4: '@page { size: A4; margin: 0; }',
+    A5: '@page { size: A5; margin: 0; }',
+} as const satisfies Record<PageSize, string>;
+
+/** The copy's margin as padding, with `EDGE_PAGE_STYLES`. */
+export const EDGE_PADDING = {
+    A4: 'print:p-[12mm] print:box-decoration-clone',
+    A5: 'print:p-[8mm] print:box-decoration-clone',
+} as const satisfies Record<PageSize, string>;
+
+/**
  * The A5 lines table's column widths, in percent of the page's printable
  * width (148 mm less two 8 mm margins: 132 mm, about 499 px). The table is
  * laid out fixed at the full width, so it never grows past the page, and

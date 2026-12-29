@@ -141,6 +141,12 @@ describe('the cashiers at the counter', () => {
             screen.getByRole('heading', { name: 'Signed in: Chhaya Cashier' }),
         ).toBeTruthy();
         expect(screen.getByText('Online')).toBeTruthy();
+        // The cashier's card stays off a printed copy (A5-2).
+        expect(
+            screen
+                .getByRole('heading', { name: 'Signed in: Chhaya Cashier' })
+                .closest('section')?.className,
+        ).toContain('print:hidden');
     });
 
     it('shows a wrong PIN under the field, and a lock as a message', async () => {

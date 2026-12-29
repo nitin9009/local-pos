@@ -86,6 +86,14 @@ describe('the last bill on this PC', () => {
                 name: 'Last bill on this PC: DEV1/2627/00008',
             }),
         ).toBeTruthy();
+        // It stays off a printed copy.
+        expect(
+            screen
+                .getByRole('heading', {
+                    name: 'Last bill on this PC: DEV1/2627/00008',
+                })
+                .closest('section')?.className,
+        ).toContain('print:hidden');
         await act(async () => {
             fireEvent.click(
                 screen.getByRole('button', { name: 'Print the bill' }),

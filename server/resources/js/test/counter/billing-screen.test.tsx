@@ -325,6 +325,13 @@ function pcPrinter(answers: (ReprintRefusal | undefined)[] = []) {
     return { begin, print };
 }
 
+/** The page styles the screen has put in the document. */
+function pageStyles(): string {
+    return Array.from(document.querySelectorAll('style'))
+        .map((style) => style.textContent ?? '')
+        .join('\n');
+}
+
 /** Scans one shampoo, lets its ₹100 bill arrive, and opens the payment. */
 async function readyToPay(context: ReturnType<typeof setUp>) {
     await scan(context.scan, '8901234567890');
@@ -1015,6 +1022,13 @@ describe('BillingScreen', () => {
             nothingCameOut: false,
         });
         expect(context.print).toHaveBeenCalledTimes(1);
+        // No page margin, so no browser header or footer prints; the margin
+        // is the copy's padding instead, on every page.
+        expect(pageStyles()).toContain('@page { size: A4; margin: 0; }');
+        const page = screen.getByRole('article', { name: 'A4 copy' });
+        expect(page.className).toContain('print:p-[12mm]');
+        expect(page.className).toContain('print:box-decoration-clone');
+        expect(page.textContent).toContain('DUPLICATE / REPRINT');
     });
 
     it('keeps the reprint question open with the reason when the printer refuses, and tries again with a new start', async () => {
@@ -1686,6 +1700,9 @@ describe('BillingScreen', () => {
         ]) {
             expect(copy.textContent).toContain(particular);
         }
+        // The web counter's page keeps its margin (the counter app's has none).
+        expect(pageStyles()).toContain('@page { size: A4; margin: 12mm; }');
+        expect(copy.className).not.toContain('print:p-');
 
         // The customer isn't kept for the next bill.
         fireEvent.click(screen.getByRole('button', { name: 'New bill' }));

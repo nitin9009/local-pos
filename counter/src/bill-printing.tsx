@@ -162,7 +162,7 @@ export function LastBillStrip({
     return (
         <section
             aria-labelledby={id}
-            className="space-y-2 rounded-md border border-border p-3 text-sm"
+            className="space-y-2 rounded-md border border-border p-3 text-sm print:hidden"
         >
             <div className="flex flex-wrap items-center gap-3">
                 <h2 id={id} className="font-medium">

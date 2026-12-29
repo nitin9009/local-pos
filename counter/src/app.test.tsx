@@ -76,6 +76,30 @@ describe('the counter shell', () => {
         expect(invoke).toHaveBeenCalledWith('app_info');
     });
 
+    it('keeps everything but the bill off a printed copy (A5-2)', async () => {
+        render(<App storage={memoryStorage()} />);
+        await screen.findByText('Version 0.1.0');
+
+        // Each part of the window is hidden on paper, by itself or a wrapper;
+        // the cashier's desk (with the bill) isn't, and hides its own parts.
+        const hidden = (element: HTMLElement) =>
+            element.closest('.print\\:hidden') !== null;
+        for (const part of [
+            screen.getByRole('heading', { name: 'Local POS Counter' }),
+            screen.getByRole('searchbox', { name: 'Find an item' }),
+            screen.getByRole('heading', {
+                name: 'Sign up this PC as a counter',
+            }),
+            screen.getByRole('heading', { name: 'Receipt printer' }),
+            screen.getByRole('heading', { name: 'App updates' }),
+            screen.getByRole('group', { name: 'Language' }),
+            screen.getByText('Version 0.1.0'),
+        ]) {
+            expect(hidden(part)).toBe(true);
+        }
+        expect(screen.getByRole('main').className).toContain('print:p-0');
+    });
+
     it('switches to Hindi and keeps the choice for this Windows user', async () => {
         const storage = memoryStorage();
         render(<App storage={storage} />);
