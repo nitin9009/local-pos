@@ -7,6 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Fixed (the counter app, after A5-2's staging on DEV1)
 
 - **An A4 or A5 copy from the counter app prints only the copy.** It printed the whole app window around it (three sheets for one A4 copy), with the date, the address and the page count in the corners. Now the rest of the window stays off the paper, and the copy has no page margin, so no browser header or footer prints; its margin is kept inside the copy, on every page. Receipts and the web counter's copies are unchanged.
+- **An A5 copy from the counter app no longer prints the date, title, address and page number in its corners.** The app's web view prints on the printer's default paper whatever size the page asks for, so the A5 page sat in the middle of a larger sheet with room for the browser's header and footer. The counter app's copies now set no paper size and fill the paper they print on; for a true A5 copy choose A5 in the print dialog, or make it the printer's default (runbook). The web counter, receipts and the bills pages are unchanged.
 
 ### Added (printing bills in the counter app, A5-2)
 

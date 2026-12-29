@@ -88,6 +88,7 @@ npx tauri build -- --offline
 
 **To install:** run the setup file. It asks for no admin rights. It installs into `%LOCALAPPDATA%\Local POS Counter`, adds "Local POS Counter" to the Start menu and opens the app.
 - The window shows the version at the bottom, a "Receipt printer" panel and an "App updates" panel.
+- **A4 and A5 copies** print through Windows' print dialog, on the paper chosen there, which starts at the printer's own default. The copy fills that paper inside its margin. For a true A5 copy, choose A5 under More settings → Paper size, or make A5 the office printer's default paper (Settings → Printers & scanners → the printer → Printing preferences). Printing through the app's own settings is #198.
 - A PC without WebView2 fetches Microsoft's bootstrapper while installing, which needs the internet; Windows 11 already has WebView2.
 
 **To uninstall:** Settings → Apps → Installed apps → Local POS Counter → Uninstall. The data folder `%LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter` (logs, settings) stays; delete it by hand if wanted.
