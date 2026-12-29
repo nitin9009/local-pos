@@ -530,8 +530,9 @@ export default function CounterPage({
     return (
         <UiTextProvider text={text}>
             <Head title={till === null ? t('POS counter') : till.name} />
-            <div className="flex min-h-svh flex-col gap-4 bg-background p-4 text-foreground print:min-h-0 print:p-0">
-                <header className="flex flex-wrap items-center gap-3 border-b border-border pb-3 print:hidden">
+            {/* One screen: the bill's own lists scroll, never the page (ADR 0047 §17). */}
+            <div className="flex h-svh flex-col gap-3 overflow-hidden bg-background px-4 pt-3 pb-2 text-foreground print:h-auto print:overflow-visible print:p-0">
+                <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-border pb-3 print:hidden">
                     <h1 className="text-lg font-semibold">
                         {till === null
                             ? t('POS counter')
@@ -570,7 +571,7 @@ export default function CounterPage({
                 </header>
 
                 {till !== null && !till.registered ? (
-                    <main className="mx-auto flex w-full max-w-xl flex-col gap-3">
+                    <main className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 overflow-y-auto">
                         <h2 className="text-base font-medium">
                             {t('This business can’t bill at the counter yet')}
                         </h2>
@@ -595,7 +596,7 @@ export default function CounterPage({
                         )}
                     </main>
                 ) : till !== null ? (
-                    <main className="flex min-h-0 flex-1 flex-col">
+                    <main className="flex min-h-0 flex-1 flex-col overflow-y-auto print:overflow-visible">
                         <ShiftGate
                             key={till.id}
                             shift={till.shift}
@@ -649,7 +650,7 @@ export default function CounterPage({
                         </ShiftGate>
                     </main>
                 ) : counters.length === 0 ? (
-                    <main>
+                    <main className="min-h-0 flex-1 overflow-y-auto">
                         <EmptyState
                             icon={<MonitorSmartphone className="size-6" />}
                             title={t('No web counter for you yet')}
@@ -659,7 +660,7 @@ export default function CounterPage({
                         />
                     </main>
                 ) : (
-                    <main className="mx-auto flex w-full max-w-xl flex-col gap-3">
+                    <main className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col gap-3 overflow-y-auto">
                         <h2 className="text-base font-medium">
                             {t('Choose a counter')}
                         </h2>

@@ -6,6 +6,7 @@ import { SaleScreen } from './billing';
 import { billQueue, heldRefusal } from './held';
 import type { Locale } from './i18n';
 import { log } from './log';
+import { InSlot } from './shell';
 
 /**
  * The cashiers (A2-2; ADR 0023): who's at the counter. A cashier picks
@@ -351,9 +352,9 @@ function SignIn({
     return (
         <section
             aria-labelledby={`${id}-title`}
-            className="w-full max-w-md space-y-3 rounded-md border border-border p-4"
+            className="mt-6 w-full max-w-md space-y-4 rounded-lg border border-border p-6"
         >
-            <h2 id={`${id}-title`} className="text-base font-medium">
+            <h2 id={`${id}-title`} className="text-2xl font-bold">
                 {t('Who’s at the counter?')}
             </h2>
             {listed.length === 0 ? (
@@ -368,7 +369,7 @@ function SignIn({
                         <li key={cashier.membership_id}>
                             <button
                                 type="button"
-                                className={`${button} w-full justify-between`}
+                                className={`${button} h-14 w-full justify-between text-base`}
                                 onClick={() => {
                                     setChosen(cashier);
                                     setError(null);
@@ -478,6 +479,43 @@ function SignedIn({
     // Lines on the open bill: signing out asks to hold or clear it (A4-2).
     const [asking, setAsking] = useState<number | null>(null);
     const [refusal, setRefusal] = useState<string | null>(null);
+    const [menu, setMenu] = useState(false);
+    const menuButton = useRef<HTMLButtonElement>(null);
+    const menuBox = useRef<HTMLDivElement>(null);
+
+    // A click anywhere else closes the menu (not while it asks about the bill).
+    useEffect(() => {
+        if (!menu || asking !== null) {
+            return;
+        }
+        const away = (event: PointerEvent) => {
+            if (!menuBox.current?.contains(event.target as Node)) {
+                setMenu(false);
+            }
+        };
+        document.addEventListener('pointerdown', away);
+
+        return () => document.removeEventListener('pointerdown', away);
+    }, [menu, asking]);
+
+    // Esc closes the menu and goes back to its button.
+    useEffect(() => {
+        if (!menu && asking === null) {
+            return;
+        }
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.stopPropagation();
+                setMenu(false);
+                setAsking(null);
+                setRefusal(null);
+                menuButton.current?.focus();
+            }
+        };
+        window.addEventListener('keydown', onKey, true);
+
+        return () => window.removeEventListener('keydown', onKey, true);
+    }, [menu, asking]);
 
     const endSession = () => {
         invoke('cashier_sign_out')
@@ -517,21 +555,122 @@ function SignedIn({
             );
     };
 
+    const asks = asking !== null && (
+        <section
+            aria-labelledby={`${id}-asking`}
+            className="space-y-2 rounded-md border border-border p-3"
+        >
+            <h3 id={`${id}-asking`} className="text-sm font-medium">
+                {tc(
+                    'The open bill has :count line. Hold it or clear it before signing out?|The open bill has :count lines. Hold it or clear it before signing out?',
+                    asking,
+                )}
+            </h3>
+            {refusal !== null && (
+                <p role="status" className="text-sm">
+                    {refusal}
+                </p>
+            )}
+            <div className="flex flex-col gap-2">
+                <button
+                    type="button"
+                    autoFocus
+                    className={button}
+                    onClick={holdAndSignOut}
+                >
+                    {t('Hold the bill and sign out')}
+                </button>
+                <button
+                    type="button"
+                    className={button}
+                    onClick={clearAndSignOut}
+                >
+                    {t('Clear the bill and sign out')}
+                </button>
+                <button
+                    type="button"
+                    className={button}
+                    onClick={() => {
+                        setAsking(null);
+                        setRefusal(null);
+                        setMenu(false);
+                    }}
+                >
+                    {t('Stay signed in')}
+                </button>
+            </div>
+        </section>
+    );
+    // #205: how the cashier signed in, not whether the PC is online now.
+    const how = session.online
+        ? t('Signed in online')
+        : t('Signed in offline: checked on this PC');
+
     return (
         <>
-            <section
-                aria-labelledby={`${id}-title`}
-                className="w-full max-w-md space-y-3 rounded-md border border-border p-4 print:hidden"
-            >
-                <h2 id={`${id}-title`} className="text-base font-medium">
-                    {t('Signed in: :name', { name: session.name })}
-                </h2>
-                <p className="text-sm">
-                    {session.online
-                        ? t('Online')
-                        : t('Offline: checked on this PC')}
-                </p>
-                {session.must_change || changing ? (
+            {/* In the top bar: who is signed in, and their menu. */}
+            <InSlot slot="cashier">
+                <div ref={menuBox} className="relative print:hidden">
+                    <button
+                        ref={menuButton}
+                        type="button"
+                        aria-expanded={menu}
+                        aria-controls={`${id}-menu`}
+                        className={`${button} h-auto min-h-11 flex-col items-start gap-0 py-1 leading-tight`}
+                        onClick={() => setMenu((open) => !open)}
+                    >
+                        <span className="font-semibold">{session.name}</span>{' '}
+                        <span className="text-xs font-normal text-muted-foreground">
+                            {how}
+                        </span>
+                    </button>
+                    <section
+                        id={`${id}-menu`}
+                        hidden={!menu && asking === null}
+                        aria-labelledby={`${id}-title`}
+                        className="absolute top-full right-0 z-30 mt-2 w-80 space-y-3 rounded-md border border-border bg-popover p-4 text-popover-foreground shadow-lg"
+                    >
+                        <h2
+                            id={`${id}-title`}
+                            className="text-base font-medium"
+                        >
+                            {t('Signed in: :name', { name: session.name })}
+                        </h2>
+                        <p className="text-sm">{how}</p>
+                        {asks || (
+                            <div className="flex flex-col gap-2">
+                                {session.online && !session.must_change && (
+                                    <button
+                                        type="button"
+                                        className={button}
+                                        onClick={() => {
+                                            setMenu(false);
+                                            setChanging(true);
+                                        }}
+                                    >
+                                        {t('Change my PIN')}
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    className={button}
+                                    onClick={signOut}
+                                >
+                                    {t('Sign out')}
+                                </button>
+                            </div>
+                        )}
+                    </section>
+                </div>
+            </InSlot>
+            {(session.must_change || changing) && (
+                <section
+                    aria-labelledby={`${id}-pin`}
+                    className="w-full max-w-md space-y-3 rounded-md border border-border p-4 print:hidden"
+                >
+                    <h2 id={`${id}-pin`} className="text-base font-medium">
+                        {t('Change my PIN')}
+                    </h2>
                     <ChangePin
                         required={session.must_change}
                         onDone={(next) => {
@@ -544,77 +683,8 @@ function SignedIn({
                                 : () => setChanging(false)
                         }
                     />
-                ) : (
-                    <div className="flex gap-2">
-                        {session.online && (
-                            <button
-                                type="button"
-                                className={button}
-                                onClick={() => setChanging(true)}
-                            >
-                                {t('Change my PIN')}
-                            </button>
-                        )}
-                        <button
-                            type="button"
-                            className={button}
-                            onClick={signOut}
-                        >
-                            {t('Sign out')}
-                        </button>
-                    </div>
-                )}
-                {session.must_change && (
-                    <button type="button" className={button} onClick={signOut}>
-                        {t('Sign out')}
-                    </button>
-                )}
-                {asking !== null && (
-                    <section
-                        aria-labelledby={`${id}-asking`}
-                        className="space-y-2 rounded-md border border-border p-3"
-                    >
-                        <h3 id={`${id}-asking`} className="text-sm font-medium">
-                            {tc(
-                                'The open bill has :count line. Hold it or clear it before signing out?|The open bill has :count lines. Hold it or clear it before signing out?',
-                                asking,
-                            )}
-                        </h3>
-                        {refusal !== null && (
-                            <p role="status" className="text-sm">
-                                {refusal}
-                            </p>
-                        )}
-                        <div className="flex flex-wrap gap-2">
-                            <button
-                                type="button"
-                                autoFocus
-                                className={button}
-                                onClick={holdAndSignOut}
-                            >
-                                {t('Hold the bill and sign out')}
-                            </button>
-                            <button
-                                type="button"
-                                className={button}
-                                onClick={clearAndSignOut}
-                            >
-                                {t('Clear the bill and sign out')}
-                            </button>
-                            <button
-                                type="button"
-                                className={button}
-                                onClick={() => {
-                                    setAsking(null);
-                                    setRefusal(null);
-                                }}
-                            >
-                                {t('Stay signed in')}
-                            </button>
-                        </div>
-                    </section>
-                )}
-            </section>
+                </section>
+            )}
             {/* Billing only once a temporary PIN is changed; each cashier their own screen and limits. */}
             {!session.must_change && !changing && (
                 <SaleScreen key={session.membership_id} locale={locale} />

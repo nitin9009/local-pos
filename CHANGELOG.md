@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (one screen at the counter, for anyone to use)
+
+- **The counter app and the web counter fit one screen** (ADR 0047 §17): the bill fills the window, only the list of lines scrolls, and the total and **Take payment** stay in view.
+- **Every key has a button with the key on it**: quantity, unit or pack, line discount, remove the line, bill discount, payment, hold, recall, clear the bill and take a return. Nobody needs to know the keys; seeing them teaches them.
+- **The screen says what to do next**: an empty bill says to scan or type the first item, and Take payment says "Add an item first." until there is one.
+- **The counter app has a top bar**: the counter and branch, whether bills have gone and when items last came, the language, the cashier and **Setup**. A yellow strip shows only when something needs doing.
+- **Setup** holds this PC's details, the shop's details on the bill, the receipt printer, updates and the item search check.
+- **The cashier's menu says how they signed in**: "Signed in online" or "Signed in offline: checked on this PC" (#205), with Change my PIN and Sign out.
+
 ### Added (the counter app shows what waits to be sent, A6-2)
 
 - **The counter shows bills waiting to reach the server** (ADR 0047 §16). Nothing for the first hour; then a plain line with how many and since when; and a warning beyond the hours set in “Warn at the counter app when bills haven’t reached the server for”, saying to connect the PC today. Billing always goes on.

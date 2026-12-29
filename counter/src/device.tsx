@@ -1,6 +1,6 @@
 import { tk, useUiText } from '@local-pos/ui';
 import { invoke } from '@tauri-apps/api/core';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { formatDateTime } from '../../server/resources/js/lib/dates';
 import type { Locale } from './i18n';
@@ -121,12 +121,28 @@ export function signUpRefusalText(key: string): string {
 export function DeviceSetup({
     locale,
     askAgainMs = ASK_AGAIN_MS,
+    details = true,
+    onStatus,
 }: {
     locale: Locale;
     askAgainMs?: number;
+    /**
+     * False in the shell (ADR 0047 §17): a linked PC's details go to Setup
+     * (`DeviceDetails`), and only what needs doing shows here, as a strip.
+     */
+    details?: boolean;
+    /** Every answer, for the shell's top bar. */
+    onStatus?: (status: DeviceStatus) => void;
 }) {
     const { t } = useUiText();
     const [status, setStatus] = useState<DeviceStatus | null>(null);
+    const told = useEffectEvent((answer: DeviceStatus) => onStatus?.(answer));
+
+    useEffect(() => {
+        if (status !== null) {
+            told(status);
+        }
+    }, [status]);
 
     useEffect(() => {
         let current = true;
@@ -204,7 +220,11 @@ export function DeviceSetup({
                 </div>
             );
         default:
-            return <Linked status={status} locale={locale} />;
+            return details ? (
+                <Linked status={status} locale={locale} />
+            ) : (
+                <DeviceAlert status={status} locale={locale} />
+            );
     }
 }
 
@@ -418,7 +438,8 @@ function Pending({ status }: { status: DeviceStatus }) {
     );
 }
 
-function Linked({ status, locale }: { status: DeviceStatus; locale: Locale }) {
+/** A linked PC's sentences, for its details, the strip and the top bar. */
+function useLinked(status: DeviceStatus, locale: Locale) {
     const { t, tc } = useUiText();
     const place = [status.name, status.branch, status.counter]
         .filter((part): part is string => part !== null && part !== '')
@@ -489,6 +510,25 @@ function Linked({ status, locale }: { status: DeviceStatus; locale: Locale }) {
         outbox.level === 'warning' ||
         outbox.attention === 'sequence_conflict';
 
+    return { place, lease, problem, waiting, warn };
+}
+
+/** A linked PC's details: in Setup, in the shell (ADR 0047 §17). */
+export function DeviceDetails({
+    status,
+    locale,
+}: {
+    status: DeviceStatus;
+    locale: Locale;
+}) {
+    return <Linked status={status} locale={locale} />;
+}
+
+function Linked({ status, locale }: { status: DeviceStatus; locale: Locale }) {
+    const { t } = useUiText();
+    const { place, lease, problem, waiting, warn } = useLinked(status, locale);
+    const { outbox } = status;
+
     return (
         <section
             role="status"
@@ -519,3 +559,125 @@ function Linked({ status, locale }: { status: DeviceStatus; locale: Locale }) {
         </section>
     );
 }
+
+/**
+ * What needs doing on a linked PC, as a strip under the top bar (ADR 0047
+ * §17): the lease, a clock behind, bills waiting past the setting, or a
+ * stopped push. Nothing otherwise; billing goes on either way.
+ */
+function DeviceAlert({
+    status,
+    locale,
+}: {
+    status: DeviceStatus;
+    locale: Locale;
+}) {
+    const { lease, waiting, warn } = useLinked(status, locale);
+
+    if (!warn) {
+        return null;
+    }
+
+    return (
+        <section
+            role="status"
+            className="flex w-full items-start gap-3 rounded-md bg-warning px-4 py-2.5 text-sm font-medium text-warning-foreground print:hidden"
+        >
+            <svg
+                aria-hidden="true"
+                className="mt-0.5 size-5 shrink-0"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            >
+                <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+            </svg>
+            <div className="space-y-0.5">
+                {waiting !== null &&
+                    (status.outbox.level === 'warning' ||
+                        status.outbox.attention !== null) && <p>{waiting}</p>}
+                {(status.lease === 'expired' ||
+                    status.lease === 'clock_behind') &&
+                    lease !== null && <p>{lease}</p>}
+            </div>
+        </section>
+    );
+}
+
+/**
+ * The top bar's one line about the link (ADR 0047 §17): whether bills have
+ * gone, and when items last came. Words and an icon, never colour alone.
+ */
+export function DeviceSummary({
+    status,
+    locale,
+}: {
+    status: DeviceStatus | null;
+    locale: Locale;
+}) {
+    const { t, tc } = useUiText();
+
+    if (status === null || !LINKED.includes(status.state)) {
+        return null;
+    }
+
+    const { bills, entries } = status.outbox;
+    const sent =
+        bills > 0
+            ? tc(
+                  ':count bill waiting to send.|:count bills waiting to send.',
+                  bills,
+              )
+            : entries > 0
+              ? t('Sending to the server…')
+              : t('All bills sent.');
+    const pulled =
+        status.last_pull_at === null
+            ? t('Getting items from the server…')
+            : t('Items updated :when.', {
+                  when: formatDateTime(status.last_pull_at, locale),
+              });
+    const offline = status.problem === 'offline';
+
+    return (
+        <p className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
+            <svg
+                aria-hidden="true"
+                className="size-4 shrink-0 text-foreground"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            >
+                {offline ? (
+                    <>
+                        <path d="M2 2l20 20" />
+                        <path d="M5.8 10.2A6 6 0 0 0 6 22h11" />
+                        <path d="M20.7 17.5A4.5 4.5 0 0 0 17.5 10h-1.3a7 7 0 0 0-5-4.9" />
+                    </>
+                ) : bills > 0 || entries > 0 ? (
+                    <>
+                        <circle cx="12" cy="12" r="9" />
+                        <path d="M12 7v5l3 3" />
+                    </>
+                ) : (
+                    <path d="M20 6 9 17l-5-5" />
+                )}
+            </svg>
+            <span className="truncate">
+                {offline && `${t('Offline: billing goes on.')} `}
+                {sent} {pulled}
+            </span>
+        </p>
+    );
+}
+
+/** The states of a PC that bills. */
+const LINKED: readonly DeviceState[] = ['active'];
