@@ -277,9 +277,13 @@ pub fn record_event(
     device_time: &str,
     detail: &Value,
 ) -> rusqlite::Result<()> {
+    // Recorded with the device signed up now: only it ever sends the event.
     conn.execute(
-        "INSERT INTO pin_events (id, kind, membership_id, device_time, detail)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        &format!(
+            "INSERT INTO pin_events (id, kind, membership_id, device_time, detail, device_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, {})",
+            crate::store::outbox::CURRENT_DEVICE
+        ),
         params![id, kind, membership_id, device_time, detail.to_string()],
     )
     .map(|_| ())

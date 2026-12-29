@@ -570,10 +570,14 @@ pub fn discard(
         return Err(Refusal::NotFound.into());
     };
     tx.execute("DELETE FROM held_bills WHERE id = ?1", [id])?;
+    // Recorded with the device signed up now: only it ever sends the discard.
     tx.execute(
-        "INSERT INTO discarded_bills (id, discarded_by, discarded_at, line_count, total_paise)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (id) DO NOTHING",
+        &format!(
+            "INSERT INTO discarded_bills (id, discarded_by, discarded_at, line_count, total_paise, device_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, {})
+             ON CONFLICT (id) DO NOTHING",
+            crate::store::outbox::CURRENT_DEVICE
+        ),
         params![id, by.id, now, line_count, total],
     )?;
     tx.commit()?;

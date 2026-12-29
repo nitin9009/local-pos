@@ -321,8 +321,13 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
     let entry = Value::Object(entry);
     let text = entry.to_string();
 
+    // The entry belongs to the device signed up now (store::outbox).
     tx.execute(
-        "INSERT INTO outbox (id, kind, at, data) VALUES (?1, ?2, ?3, ?4)",
+        &format!(
+            "INSERT INTO outbox (id, kind, at, data, device_id)
+             VALUES (?1, ?2, ?3, ?4, {})",
+            crate::store::outbox::CURRENT_DEVICE
+        ),
         params![input.id, checked.doc_type, input.issued_at, text],
     )?;
     let outbox_seq = tx.last_insert_rowid();

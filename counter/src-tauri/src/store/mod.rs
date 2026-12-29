@@ -32,6 +32,7 @@ pub mod escrow;
 pub mod held;
 pub mod keyfile;
 pub mod migrations;
+pub mod outbox;
 pub mod pins;
 pub mod prints;
 pub mod pull;

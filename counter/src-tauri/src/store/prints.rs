@@ -133,10 +133,14 @@ pub fn last(conn: &Connection) -> rusqlite::Result<Option<LastBill>> {
 /// fails the transaction rather than count twice.
 pub fn record(conn: &mut Connection, print: &Print<'_>) -> rusqlite::Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // Recorded with the device signed up now: only it ever sends a reprint.
     tx.execute(
-        "INSERT INTO bill_prints (bill_id, format, reprint, print_number, nothing_came_out,
-                                  printer, membership_id, cashier_name, printed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        &format!(
+            "INSERT INTO bill_prints (bill_id, format, reprint, print_number, nothing_came_out,
+                                      printer, membership_id, cashier_name, printed_at, device_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, {})",
+            crate::store::outbox::CURRENT_DEVICE
+        ),
         params![
             print.bill_id,
             print.format.name(),
