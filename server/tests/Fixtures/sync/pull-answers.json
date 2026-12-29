@@ -1,5 +1,5 @@
 {
-    "_about": "Pull answers (ADR 0038 §7) as GET /api/v1/sync/pull sends them, in order, for the counter app's applier tests (counter/src-tauri/src/store/pull/tests.rs). PullFixtureTest holds every answer to what SyncPull sends today: the same keys, every SyncTables table and column with its type, the settings marked for counters, the cashier, shop and escrow fields. Cursors are placeholders; IDs are made up.",
+    "_about": "Pull answers (ADR 0038 §7) as GET /api/v1/sync/pull sends them, in order, for the counter app's applier tests (counter/src-tauri/src/store/pull/tests.rs). PullFixtureTest holds every answer to what SyncPull sends today: the same keys, every SyncTables table and column with its type, the settings marked for counters, the cashier, shop, series and escrow fields. Cursors are placeholders; IDs are made up.",
     "pages": [
         {
             "about": "A full pull begins: no cursor was sent. Cashiers, settings, the shop and the escrow key in full; the variant \"Kurta\" arrives before its item, which comes on the next page.",
@@ -53,6 +53,50 @@
                     ],
                     "einvoicing_from": null
                 },
+                "series": [
+                    {
+                        "doc_type": "sales_invoice",
+                        "financial_year": 2026,
+                        "prefix": "P1/2627/",
+                        "width": 5,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "sales_invoice",
+                        "financial_year": 2027,
+                        "prefix": "P1/2728/",
+                        "width": 5,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "bill_of_supply",
+                        "financial_year": 2026,
+                        "prefix": "P1/B2627/",
+                        "width": 4,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "bill_of_supply",
+                        "financial_year": 2027,
+                        "prefix": "P1/B2728/",
+                        "width": 4,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "credit_note",
+                        "financial_year": 2026,
+                        "prefix": "P1/R2627/",
+                        "width": 4,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "credit_note",
+                        "financial_year": 2027,
+                        "prefix": "P1/R2728/",
+                        "width": 4,
+                        "last_number": 0
+                    }
+                ],
                 "escrow": {
                     "key_id": null,
                     "stored_db_key_ids": []
@@ -318,7 +362,10 @@
                             "credit_limit_paise": 5000000,
                             "credit_days": 30,
                             "anonymised_at": null,
-                            "archived_at": null
+                            "archived_at": null,
+                            "address": "Shop 4, Laxmi Road",
+                            "city": "Pune",
+                            "pin_code": "411030"
                         },
                         {
                             "id": "0194f3a0-0000-7000-8000-000000000027",
@@ -332,7 +379,10 @@
                             "credit_limit_paise": null,
                             "credit_days": null,
                             "anonymised_at": null,
-                            "archived_at": null
+                            "archived_at": null,
+                            "address": null,
+                            "city": null,
+                            "pin_code": null
                         },
                         {
                             "id": "0194f3a0-0000-7000-8000-000000000028",
@@ -399,6 +449,50 @@
                     ],
                     "einvoicing_from": null
                 },
+                "series": [
+                    {
+                        "doc_type": "sales_invoice",
+                        "financial_year": 2026,
+                        "prefix": "P1/2627/",
+                        "width": 5,
+                        "last_number": 41
+                    },
+                    {
+                        "doc_type": "sales_invoice",
+                        "financial_year": 2027,
+                        "prefix": "P1/2728/",
+                        "width": 5,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "bill_of_supply",
+                        "financial_year": 2026,
+                        "prefix": "P1/B2627/",
+                        "width": 4,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "bill_of_supply",
+                        "financial_year": 2027,
+                        "prefix": "P1/B2728/",
+                        "width": 4,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "credit_note",
+                        "financial_year": 2026,
+                        "prefix": "P1/R2627/",
+                        "width": 4,
+                        "last_number": 3
+                    },
+                    {
+                        "doc_type": "credit_note",
+                        "financial_year": 2027,
+                        "prefix": "P1/R2728/",
+                        "width": 4,
+                        "last_number": 0
+                    }
+                ],
                 "escrow": {
                     "key_id": "v1",
                     "stored_db_key_ids": []
@@ -505,6 +599,50 @@
                     ],
                     "einvoicing_from": null
                 },
+                "series": [
+                    {
+                        "doc_type": "sales_invoice",
+                        "financial_year": 2026,
+                        "prefix": "P1/2627/",
+                        "width": 5,
+                        "last_number": 41
+                    },
+                    {
+                        "doc_type": "sales_invoice",
+                        "financial_year": 2027,
+                        "prefix": "P1/2728/",
+                        "width": 5,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "bill_of_supply",
+                        "financial_year": 2026,
+                        "prefix": "P1/B2627/",
+                        "width": 4,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "bill_of_supply",
+                        "financial_year": 2027,
+                        "prefix": "P1/B2728/",
+                        "width": 4,
+                        "last_number": 0
+                    },
+                    {
+                        "doc_type": "credit_note",
+                        "financial_year": 2026,
+                        "prefix": "P1/R2627/",
+                        "width": 4,
+                        "last_number": 3
+                    },
+                    {
+                        "doc_type": "credit_note",
+                        "financial_year": 2027,
+                        "prefix": "P1/R2728/",
+                        "width": 4,
+                        "last_number": 0
+                    }
+                ],
                 "escrow": {
                     "key_id": "v1",
                     "stored_db_key_ids": []
@@ -631,7 +769,10 @@
                             "credit_limit_paise": null,
                             "credit_days": null,
                             "anonymised_at": null,
-                            "archived_at": null
+                            "archived_at": null,
+                            "address": null,
+                            "city": null,
+                            "pin_code": null
                         }
                     ]
                 },

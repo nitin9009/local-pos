@@ -1,6 +1,6 @@
 # 0038. Sync API: what a counter pulls
 
-- Status: Accepted, amended 2026-12-22 (§7 apply order, §8 customers decided), and `accepted_through` (ADR 0039)
+- Status: Accepted, amended 2026-12-22 (§7 apply order, §8 customers decided), and `accepted_through` (ADR 0039); 2026-12-28 (the shop); 2026-12-28 (the series, registered buyers' addresses)
 - Date: 2026-12-22
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md §8 (offline counter and synchronisation, step 4: `GET /sync/pull?since=<cursor>`), security table; ADRs 0014 (tenancy), 0021 (privilege drift and table guards), 0022 (devices), 0023 (cashier PINs, §6 offline sign-in), 0025 (settings), 0029 (parties), 0037 (device-issued numbers); the Phase 2 plan, S6
@@ -119,7 +119,7 @@ The previous release neither reads nor writes the columns, and the trigger stamp
   - on a pull's first page, `cashiers` and `settings` first; then on every page, `changes` (payload name → rows; only tables with rows), `has_more`, and `cursor`. While `has_more` is true, the cursor continues this pull; otherwise it starts the next one.
 - **Rows** are sent with their IDs and only the columns in `SyncTables::PAYLOAD`:
   - Never cost or margin. Billing doesn't need them, and a device has no role to check `see_cost_and_margin` against.
-  - Customers with name, registration type, GSTIN, state, customer group, phone in full (E.164; cashiers look customers up by it), credit limit and days, and when anonymised or archived. **Never their email, address, city or PIN code.** A party that isn't a customer is sent as `{"id": …, "is_customer": false}`, so the counter drops it.
+  - Customers with name, registration type, GSTIN, state, customer group, phone in full (E.164; cashiers look customers up by it), credit limit and days, and when anonymised or archived. **Never their email, address, city or PIN code** (amended 28 Dec 2026: the address, city and PIN code of a customer with a GSTIN, below). A party that isn't a customer is sent as `{"id": …, "is_customer": false}`, so the counter drops it.
 - Numbers are integers (paise), decimals are strings, timestamps are UTC ISO 8601.
 - **The counter applies pulled rows without enforcing parent-before-child order** (amendment of 22 Dec 2026). A child can arrive a pull before its parent: a parent changed during a pull comes in the next one. So the counter's local tables don't enforce foreign keys between synced rows, and a child whose parent hasn't arrived waits until it does (for example, a variant isn't sold until its item is there). Phase 2 plan, A3.
 
@@ -184,3 +184,29 @@ The S6 answers asked that customers be limited to the counter's company. **A par
 
 - A change to the company, its GSTIN, the shop's printed details, a turnover declaration or e-invoicing coverage reaches the counter on its next pull, not at once. A turnover declared after a counter last pulled can leave its `six_digit_hsn` out of date until the next pull. Bills still post as printed (ADR 0044).
 - The first page costs a few more queries: the company with the counter, the turnover declarations and the e-invoicing coverage. That is still fixed per page.
+
+## Amendment (2026-12-28): the counter's series and registered buyers' addresses (A5-0)
+
+**Context.** The counter app numbers and prints bills from A5 (ADR 0037: `record()` keeps what a device printed). It needs to know where its own series stands: the prefix its format gives, and the last number the server has. That includes a replacement PC after a handover, which must start after the Admin's cutoff (ADR 0037 §5). And a tax invoice to a registered buyer must print the buyer's address (CGST Rule 46(1)(e)), but §7 sent no customer's address.
+
+**Decision** (approved by Nitin, 28 Dec 2026):
+
+- **`series` on every pull's first page,** after `shop`, in full, from `App\Sync\CounterSeries`. It covers each document type the device numbers (`DocumentNumbering::TYPES`: `sales_invoice`, `bill_of_supply` and `credit_note`), in this financial year and the next. Each entry has:
+  - `doc_type` and `financial_year` (2026 for 2026-27);
+  - `prefix` and `width`, from the counter's format now (`DocumentNumbering::prefixFor()`);
+  - `last_number`: the server's last number in that series, a handover's cutoff included; 0 when the series has none yet.
+- The counter numbers from the higher of `last_number` and its own last number, never lower (A5-1). Next year's entry lets a counter offline over 31 March start the new year at 1.
+- **A type and year the device can't number is left out.** That happens when its format doesn't expand, or when a series of that prefix is numbered by the server or by another counter. The counter doesn't bill that document until a pull brings it.
+- **Registered buyers' addresses (option C, Nitin's starting point).** Customers gain `address`, `city` and `pin_code`, sent only for a customer with a GSTIN (`SyncTables::REGISTERED_ONLY`), and null for everyone else. A registered buyer's address is a business address, public on the GST portal, and their tax invoice prints it.
+  - Never a party's email.
+  - Never the address of a customer without a GSTIN. A consumer's details for a bill of ₹50,000 or more stay typed on the bill (Rule 46(1)(f)).
+  - When a GSTIN customer has no address on file (one made at the counter, say), the cashier types it on the bill. It is saved on that bill only, as at the web counter (A5-1).
+- **On the counter,** the series are kept like the shop: replaced by each first page, forgotten by a first page without them, and wiped on revoke (`store::series`). The addresses are a synced table's columns, wiped with it, and never logged. The app's migration 5 adds the columns and forgets the cursor, so the next pull is a full one and customers already kept get their addresses.
+- The recorded answers carry both, and `PullFixtureTest` holds them to the pull.
+
+**Consequences.**
+
+- §7's "never their email, address, city or PIN code" now reads: never their email, and an address only with a GSTIN.
+- A format changed at the back office reaches the counter with the settings, and its new prefix in `series`, on the same first page.
+- A number recorded or handed over after a counter last pulled isn't in its `last_number` until the next pull. The counter's own last number covers what it printed itself. A handover only follows a revoke, and the replacement's first pull brings the cutoff.
+- One more query on a first page (the company's series for the two years), still fixed per page.

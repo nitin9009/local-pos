@@ -41,9 +41,43 @@ fn the_first_page_keeps_the_shop_and_a_wipe_forgets_it() {
     );
     assert_eq!(shop::refusal(Some(&kept)), None);
 
+    assert_eq!(crate::store::series::load(&conn).unwrap().len(), 6);
+
     pull::wipe(&mut conn).unwrap();
     assert_eq!(shop::load(&conn).unwrap(), None);
     assert_eq!(shop::refusal(None), Some("no_shop"));
+    assert!(
+        crate::store::series::load(&conn).unwrap().is_empty(),
+        "the series go with the shop"
+    );
+}
+
+#[test]
+fn a_first_page_without_series_forgets_them_and_malformed_ones_change_nothing() {
+    let answers: Value = serde_json::from_str(ANSWERS).unwrap();
+    let mut conn = pulled();
+
+    let mut bad = answers["pages"][0]["answer"].clone();
+    bad["series"][0]["prefix"] = Value::from("P1 2627/");
+    let refused = pull::apply(&mut conn, &bad, NOW).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        pull::PullError::Malformed("series.prefix".into()).to_string()
+    );
+    assert!(
+        !refused.to_string().contains("P1 2627"),
+        "the value is never named"
+    );
+    assert_eq!(
+        crate::store::series::load(&conn).unwrap().len(),
+        6,
+        "a refused page changes nothing"
+    );
+
+    let mut without = answers["pages"][0]["answer"].clone();
+    without.as_object_mut().unwrap().remove("series");
+    pull::apply(&mut conn, &without, NOW).unwrap();
+    assert!(crate::store::series::load(&conn).unwrap().is_empty());
 }
 
 #[test]

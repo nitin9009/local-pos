@@ -11,8 +11,8 @@ namespace App\Sync;
  *
  * Each entry: the payload's name => the table and the columns sent, with
  * their types (s string, i integer, b boolean, d decimal as a string,
- * j JSON, t timestamp, date). Never cost or margin, and never a party's
- * email or address.
+ * j JSON, t timestamp, date). Never cost or margin, never a party's
+ * email, and an address only for a customer with a GSTIN (REGISTERED_ONLY).
  *
  * Every synced table carries `sync_seq` and `sync_xid`, stamped by its
  * `sync_stamp` trigger, and is either archive-only (in
@@ -22,6 +22,14 @@ namespace App\Sync;
  */
 final class SyncTables
 {
+    /**
+     * Customers' columns sent only when the customer has a GSTIN: a
+     * registered buyer's business address, which their tax invoice prints
+     * (Rule 46). Null for everyone else (ADR 0038 amendment of 28 Dec 2026,
+     * A5-0).
+     */
+    public const REGISTERED_ONLY = ['address', 'city', 'pin_code'];
+
     /**
      * @var array<string, array{table: string, columns: array<string, 's'|'i'|'b'|'d'|'j'|'t'|'date'>}>
      */
@@ -73,6 +81,8 @@ final class SyncTables
             'is_customer' => 'b', 'name' => 's', 'registration_type' => 's', 'gstin' => 's', 'state_code' => 's',
             'customer_group_id' => 's', 'phone' => 's', 'credit_limit_paise' => 'i', 'credit_days' => 'i',
             'anonymised_at' => 't', 'archived_at' => 't',
+            // Only for a customer with a GSTIN (REGISTERED_ONLY): null otherwise.
+            'address' => 's', 'city' => 's', 'pin_code' => 's',
         ]],
         // A company's directors, for the owner's cash (ADR 0044 D3): never the DIN.
         'company_directors' => ['table' => 'company_directors', 'columns' => [
