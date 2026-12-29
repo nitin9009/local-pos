@@ -34,6 +34,22 @@ export type DeviceStatus = {
     offline_until: string | null;
     last_pull_at: string | null;
     problem: 'offline' | 'refused' | 'pull_refused' | null;
+    outbox: OutboxStatus;
+};
+
+/** What waits to go to the server (A6-2, ADR 0047 §16). */
+export type OutboxStatus = {
+    /** Bills the server hasn't accepted. */
+    bills: number;
+    oldest_at: string | null;
+    /** Entries of every kind the server hasn't accepted. */
+    entries: number;
+    /** A note once a bill has waited an hour; a warning beyond the setting. */
+    level: 'none' | 'note' | 'warning';
+    warning_hours: number;
+    attention: 'sequence_conflict' | 'not_heard' | null;
+    /** A revoked PC: a new sign-up waits until its entries have gone. */
+    sign_up_waits: boolean;
 };
 
 type Refusal = { refused: string; field: 'code' | 'name' | null };
@@ -87,6 +103,10 @@ export function signUpRefusalText(key: string): string {
         case 'key_not_made':
             return tk(
                 'This PC couldn’t make its key. Close the app and open it again; if it happens again, ask your administrator.',
+            );
+        case 'old_entries_waiting':
+            return tk(
+                'This PC still has entries to send for its revoked sign-up. Connect it to the internet and wait until they have gone.',
             );
         case 'database_not_ready':
         case 'database_error':
@@ -161,8 +181,11 @@ export function DeviceSetup({
                                 'Its items, cashiers and settings were removed from this PC. To use it as a counter again, sign it up with a new code.',
                             )}
                         </p>
+                        <Leftovers status={status} />
                     </div>
-                    <SignUp onDone={setStatus} />
+                    {!status.outbox.sign_up_waits && (
+                        <SignUp onDone={setStatus} />
+                    )}
                 </div>
             );
         case 'pending':
@@ -183,6 +206,43 @@ export function DeviceSetup({
         default:
             return <Linked status={status} locale={locale} />;
     }
+}
+
+/** A revoked PC's entries still to go (ADR 0039 §4), and whether a new
+ * sign-up waits for them. */
+function Leftovers({ status }: { status: DeviceStatus }) {
+    const { t, tc } = useUiText();
+    const { entries, attention, sign_up_waits } = status.outbox;
+
+    if (status.state !== 'revoked' || entries === 0) {
+        return null;
+    }
+    if (attention !== null) {
+        return (
+            <p>
+                {tc(
+                    'The server no longer takes this PC’s entries, so :count stays on this PC. The last numbers recorded in the back office must cover its bills.|The server no longer takes this PC’s entries, so :count stay on this PC. The last numbers recorded in the back office must cover its bills.',
+                    entries,
+                )}
+            </p>
+        );
+    }
+
+    return (
+        <>
+            <p>
+                {tc(
+                    ':count entry from this PC still goes to the server, by itself while the PC is online.|:count entries from this PC still go to the server, by themselves while the PC is online.',
+                    entries,
+                )}
+            </p>
+            {sign_up_waits && (
+                <p className="font-medium">
+                    {t('It can be signed up again once they have gone.')}
+                </p>
+            )}
+        </>
+    );
 }
 
 function SignUp({ onDone }: { onDone: (status: DeviceStatus) => void }) {
@@ -359,7 +419,7 @@ function Pending({ status }: { status: DeviceStatus }) {
 }
 
 function Linked({ status, locale }: { status: DeviceStatus; locale: Locale }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const place = [status.name, status.branch, status.counter]
         .filter((part): part is string => part !== null && part !== '')
         .join(' · ');
@@ -399,7 +459,35 @@ function Linked({ status, locale }: { status: DeviceStatus; locale: Locale }) {
         }
     })();
 
-    const warn = status.lease === 'expired' || status.lease === 'clock_behind';
+    const { outbox } = status;
+    const waiting = (() => {
+        if (outbox.attention === 'sequence_conflict') {
+            return t(
+                'This PC’s bills can’t be sent: the server already has other entries under the same numbers. Keep billing. An Admin must revoke this PC and record its last numbers.',
+            );
+        }
+        if (outbox.level === 'none' || outbox.oldest_at === null) {
+            return null;
+        }
+        const count = tc(
+            ':count bill not yet sent to the server, the oldest from :when.|:count bills not yet sent to the server, the oldest from :when.',
+            outbox.bills,
+            { when: formatDateTime(outbox.oldest_at, locale) },
+        );
+
+        return outbox.level === 'warning'
+            ? `${tc(
+                  'Bills haven’t reached the server for more than :count hour. Connect this PC to the internet today.|Bills haven’t reached the server for more than :count hours. Connect this PC to the internet today.',
+                  outbox.warning_hours,
+              )} ${count}`
+            : count;
+    })();
+
+    const warn =
+        status.lease === 'expired' ||
+        status.lease === 'clock_behind' ||
+        outbox.level === 'warning' ||
+        outbox.attention === 'sequence_conflict';
 
     return (
         <section
@@ -415,6 +503,17 @@ function Linked({ status, locale }: { status: DeviceStatus; locale: Locale }) {
                       })}
             </p>
             {problem !== null && <p>{problem}</p>}
+            {waiting !== null && (
+                <p
+                    className={
+                        outbox.level === 'warning' || outbox.attention !== null
+                            ? 'font-medium'
+                            : undefined
+                    }
+                >
+                    {waiting}
+                </p>
+            )}
             {lease !== null && <p>{lease}</p>}
             <KeyHome home={status.key_home} />
         </section>

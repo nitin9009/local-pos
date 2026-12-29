@@ -718,6 +718,7 @@ fn offline_it_backs_off_from_30_seconds_to_5_minutes() {
         counter: None,
         offline_until: Some("2027-01-10T10:15:00+00:00".into()),
         signed_up_at: "2027-01-01T10:15:00.000Z".into(),
+        finished_at: None,
     };
     assert!(rig.device.save(&identity));
     let waits: Vec<u64> = (0..6).map(|_| run(rig.device.cycle()).as_secs()).collect();

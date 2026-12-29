@@ -368,6 +368,18 @@ A6 is three PRs (Nitin, 29 Dec 2026): the server's new entry kinds and the warni
 - **Logged.** "A batch reached the server" with the device, the first and last sequence numbers, how many were accepted and held, and `accepted_through`; what goes again; refusals with their code and status word. Never a body, an entry's data, a signature or a token.
 - **As built.** `store::outbox` (`adopt` with `belongs`, `claim`, `next_batch`, `mark_accepted`, `settle`, `report`, `attention`), `device::push` (`push_current`, `push_leftovers`, `settle_from_pull`) and `device::server::Server::push`, with the pull's `outbox_count` and `outbox_oldest_at`. No new package.
 
+### 16. What waits, on screen (A6-2; amendment of 29 Dec 2026)
+
+A6-2 shows the outbox to the cashier and finishes A6 (Nitin approved the plan, 29 Dec 2026). No new package; the entry format stays v1.
+
+- **Bills waiting.** The device panel shows nothing while every bill is under an hour old. Once the oldest unsent bill has waited an hour, a plain line says how many bills wait and since when. Beyond the counter's `sync.unpushed_warning_hours` (ADR 0039 §6), the panel takes the warning border and says to connect the PC today. Billing always goes on. The level is worked out in Rust on the device's clock (`OutboxStatus.level`), so the screen and the tests agree.
+- **Needs attention.** After a 409 (§15), the panel keeps a warning that the server already has other entries under this PC's numbers: keep billing, and an Admin revokes the PC and records its last numbers (ADR 0037).
+- **A revoked PC.** The revoked screen says how many entries still go, by the PC's signature (ADR 0039 §4). A new sign-up waits until they have gone (`old_entries_waiting`), so the handover sees every bill the old device printed (Nitin, 29 Dec 2026). It stops waiting once 90 days have passed since the PC saw the revoke (`finished_at`, the server's limit for hearing it), or once the server stops hearing it or its push has stopped (`not_heard`, `sequence_conflict`). The screen then says the rest stay on the PC and the recorded last numbers must cover them. A rejected PC never billed, so it doesn't wait.
+- **Retries.** While entries wait and could still go, the loop's back-off stops at 60 seconds instead of 5 minutes (`RETRY_WHILE_WAITING`), so a bill goes within a minute of the network coming back. The cost is one small request a minute while offline.
+- **After a restart.** The panel's "Items updated" comes from the last finished pull kept in the database (`sync.finished_at`), so a PC restarted offline no longer says "Getting items from the server…".
+- **The log.** An offline PIN sign-in refused before the PIN is checked (no check on this PC, the lease, the pause, a lock) is logged by its reason word with the cashier's membership ID, never the PIN. A wrong PIN is logged where it counts, as before.
+- **The test.** NFR-1's hands-on run is `docs/runbooks/counter-offline-test.md`: bill offline, cut the power, reconnect and kill the app mid-send, then check the back office by count and totals. Its result table is filled on the reference PC before A9.
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).

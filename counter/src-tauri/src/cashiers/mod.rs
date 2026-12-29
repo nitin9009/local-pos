@@ -612,14 +612,29 @@ impl Cashiers {
 
     /// The offline sign-in (ADR 0023 §6).
     async fn offline(&self, id: &str, pin: &str) -> Result<SessionView, Refusal> {
-        let identity = self.active().ok_or(Refusal::plain("device_not_ready"))?;
+        // Refused before the PIN is checked: logged by its word alone, as
+        // the screen shows it (A6-2). A wrong PIN is logged where it counts.
+        let before_check = |refusal: Refusal| -> Result<SessionView, Refusal> {
+            self.note(
+                Level::Info,
+                "The offline check refused a PIN sign-in before checking the PIN",
+                &[
+                    ("membership_id", Value::String(id.to_string())),
+                    ("reason", Value::String(refusal.refused.into())),
+                ],
+            );
+            Err(refusal)
+        };
+        let Some(identity) = self.active() else {
+            return before_check(Refusal::plain("device_not_ready"));
+        };
         let (lease, _) = self.device.lease_now(&identity);
         self.device.sweep_pin_checks(&identity);
         match lease {
             Lease::Valid => {}
-            Lease::Expired => return Err(Refusal::plain("lease_expired")),
-            Lease::ClockBehind => return Err(Refusal::plain("clock_behind")),
-            Lease::None => return Err(Refusal::plain("offline")),
+            Lease::Expired => return before_check(Refusal::plain("lease_expired")),
+            Lease::ClockBehind => return before_check(Refusal::plain("clock_behind")),
+            Lease::None => return before_check(Refusal::plain("offline")),
         }
         let now = self.now();
         let local = self.device.local();
@@ -649,7 +664,7 @@ impl Cashiers {
         });
         let (row, key) = match ready {
             Some(Ok(Ok(found))) => found,
-            Some(Ok(Err(refusal))) => return Err(refusal),
+            Some(Ok(Err(refusal))) => return before_check(refusal),
             Some(Err(error)) => {
                 self.note(
                     Level::Error,
@@ -661,7 +676,7 @@ impl Cashiers {
             None => return Err(Refusal::plain("device_not_ready")),
         };
         let Some(key) = key.filter(|k| k.name == keys::pin_key_name(&identity.device_id)) else {
-            return Err(Refusal::plain("needs_online"));
+            return before_check(Refusal::plain("needs_online"));
         };
         let salt = row.salt.as_deref().and_then(check::decode);
         let argon = row.argon.as_deref().and_then(Argon::parse);

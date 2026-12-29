@@ -43,7 +43,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::log::Level;
-use crate::store::{pins, pull, Local};
+use crate::store::{outbox, pins, pull, settings::CounterSettings, Local};
 use keys::{DeviceKeys, KeyHome};
 use lease::Lease;
 use server::{Failure, Named, Pushed, Server, Token};
@@ -57,6 +57,14 @@ pub const PENDING_EVERY: Duration = Duration::from_secs(15);
 pub const PULL_EVERY: Duration = Duration::from_secs(300);
 /// The first wait after a failure; it doubles up to `PULL_EVERY`.
 pub const BACKOFF_FIRST: Duration = Duration::from_secs(30);
+/// The longest wait between tries while entries wait to go (A6-2): a bill
+/// goes within a minute of the network coming back.
+pub const RETRY_WHILE_WAITING: Duration = Duration::from_secs(60);
+/// A bill waiting this long gets a plain note on screen (A6-2).
+pub const WAITING_NOTE_AFTER_MS: i64 = 60 * 60 * 1000;
+/// A revoked device is heard by its signature for this long (ADR 0039 §4);
+/// after it, a sign-up no longer waits for its entries.
+pub const REVOKED_HEARD_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// A token is replaced this long after it was issued (it lasts 60 minutes).
 pub const TOKEN_REFRESH: Duration = Duration::from_secs(50 * 60);
 /// Most pages one round of pulling takes, so a server that never says
@@ -91,6 +99,9 @@ pub struct Identity {
     pub counter: Option<Named>,
     pub offline_until: Option<String>,
     pub signed_up_at: String,
+    /// When this PC saw the revoke or rejection, by its own clock (A6-2).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_at: Option<String>,
 }
 
 impl Identity {
@@ -120,6 +131,28 @@ pub struct DeviceStatus {
     /// The last round's trouble, if it had any: `offline`, `refused`,
     /// `pull_refused`.
     pub problem: Option<&'static str>,
+    /// What waits to go to the server (A6-2).
+    pub outbox: OutboxStatus,
+}
+
+/// The outbox as the screens show it (A6-2, ADR 0047 §16).
+#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+pub struct OutboxStatus {
+    /// Bills and notes the server hasn't accepted.
+    pub bills: i64,
+    /// When the oldest of them was saved.
+    pub oldest_at: Option<String>,
+    /// Entries of every kind the server hasn't accepted.
+    pub entries: i64,
+    /// `none`; `note` once a bill has waited an hour; `warning` beyond
+    /// the counter's `sync.unpushed_warning_hours`.
+    pub level: &'static str,
+    pub warning_hours: u32,
+    /// Why this device's push stopped, if it has: `sequence_conflict` or
+    /// `not_heard`.
+    pub attention: Option<String>,
+    /// A revoked device: a new sign-up waits for its entries.
+    pub sign_up_waits: bool,
 }
 
 /// Why a sign-up didn't happen, by a key the screens translate.
@@ -396,6 +429,10 @@ impl Device {
             offline_until: None,
             last_pull_at: link.last_pull_at,
             problem: link.problem,
+            outbox: OutboxStatus {
+                level: "none",
+                ..OutboxStatus::default()
+            },
         };
         if self.local.with_store(|_| ()).is_none() {
             shown.state = "no_database".into();
@@ -405,6 +442,7 @@ impl Device {
             return shown;
         };
         shown.lease = self.lease_now(&identity).0;
+        shown.outbox = self.outbox_status(&identity);
         shown.state = identity.status;
         shown.name = Some(identity.name);
         shown.fingerprint = Some(identity.fingerprint);
@@ -412,7 +450,82 @@ impl Device {
         shown.branch = identity.branch.map(|b| b.name);
         shown.counter = identity.counter.map(|c| c.name);
         shown.offline_until = identity.offline_until;
+        if shown.last_pull_at.is_none() {
+            // After a restart: the last finished pull, kept with the data.
+            shown.last_pull_at = self
+                .local
+                .with_store(|store| pull::meta(store.connection(), pull::FINISHED_AT))
+                .and_then(Result::ok)
+                .flatten();
+        }
         shown
+    }
+
+    /// What waits to go for `identity`, and how long the oldest bill has.
+    fn outbox_status(&self, identity: &Identity) -> OutboxStatus {
+        let now = self.now();
+        let read = self.local.with_store(|store| {
+            let conn = store.connection();
+            let (bills, oldest_at) = outbox::report(conn, &identity.device_id)?;
+            let entries = outbox::waiting(conn, &identity.device_id)?;
+            let attention = outbox::attention(conn, &identity.device_id)?;
+            let hours = CounterSettings::load(conn)?.unpushed_warning_hours();
+            Ok::<_, rusqlite::Error>((bills, oldest_at, entries, attention, hours))
+        });
+        let Some(Ok((bills, oldest_at, entries, attention, warning_hours))) = read else {
+            return OutboxStatus {
+                level: "none",
+                ..OutboxStatus::default()
+            };
+        };
+        let waited = oldest_at
+            .as_deref()
+            .and_then(lease::parse_iso)
+            .map(|oldest| now - oldest);
+        let level = match waited {
+            Some(ms) if ms >= i64::from(warning_hours) * 60 * 60 * 1000 => "warning",
+            Some(ms) if ms >= WAITING_NOTE_AFTER_MS => "note",
+            _ => "none",
+        };
+        let sign_up_waits = self.sign_up_waits(identity, entries, attention.as_deref());
+        OutboxStatus {
+            bills,
+            oldest_at,
+            entries,
+            level,
+            warning_hours,
+            attention,
+            sign_up_waits,
+        }
+    }
+
+    /// A revoked device's entries go by its signature for 90 days after
+    /// the revoke: until they have, or that time has passed, a new sign-up
+    /// waits (Nitin, 29 Dec 2026). Not after a rejection (it never billed),
+    /// nor once the server stops hearing it or its push stopped.
+    fn sign_up_waits(&self, identity: &Identity, entries: i64, attention: Option<&str>) -> bool {
+        if identity.status != STATUS_REVOKED || entries == 0 || attention.is_some() {
+            return false;
+        }
+        let since = identity.finished_at.as_deref().and_then(lease::parse_iso);
+        !since.is_some_and(|at| self.now() - at >= REVOKED_HEARD_MS)
+    }
+
+    /// Whether entries wait that this round could still send.
+    fn entries_to_send(&self) -> bool {
+        let Some(identity) = self.identity() else {
+            return false;
+        };
+        self.local
+            .with_store(|store| {
+                let conn = store.connection();
+                Ok::<_, rusqlite::Error>(
+                    outbox::waiting(conn, &identity.device_id)? > 0
+                        && outbox::attention(conn, &identity.device_id)?.is_none(),
+                )
+            })
+            .and_then(Result::ok)
+            .unwrap_or(false)
     }
 
     // --- Sign-up -------------------------------------------------------
@@ -449,6 +562,11 @@ impl Device {
         if let Some(existing) = self.identity() {
             if !existing.finished() {
                 return Err(SignUpError::plain("already_signed_up"));
+            }
+            // The old device's last entries go first (ADR 0047 §16).
+            self.adopt_outbox();
+            if self.outbox_status(&existing).sign_up_waits {
+                return Err(SignUpError::plain("old_entries_waiting"));
             }
             if !self.retire(&existing) {
                 return Err(SignUpError::plain("database_error"));
@@ -563,6 +681,7 @@ impl Device {
             counter: None,
             offline_until: None,
             signed_up_at: stamp(self.now()),
+            finished_at: None,
         };
         if !self.save(&identity) {
             // The server has it as pending; the key stays, but without a
@@ -604,7 +723,12 @@ impl Device {
     fn backoff(&self, problem: &'static str) -> Duration {
         lock(&self.link).problem = Some(problem);
         let n = self.failures.fetch_add(1, Ordering::SeqCst).min(8);
-        (BACKOFF_FIRST * 2u32.pow(n)).min(PULL_EVERY)
+        let longest = if self.entries_to_send() {
+            RETRY_WHILE_WAITING
+        } else {
+            PULL_EVERY
+        };
+        (BACKOFF_FIRST * 2u32.pow(n)).min(longest)
     }
 
     fn settled(&self) {
@@ -628,7 +752,11 @@ impl Device {
             // Its last entries go by its signature alone (ADR 0039 §4).
             self.adopt_outbox();
             self.push_leftovers(None).await;
-            return PULL_EVERY;
+            return if self.entries_to_send() {
+                RETRY_WHILE_WAITING
+            } else {
+                PULL_EVERY
+            };
         }
         let Some(home) = identity.home() else {
             self.note(Level::Error, "The device's record names no key store", &[]);
@@ -846,7 +974,11 @@ impl Device {
                     "The device was refused: everything pulled was wiped",
                     pairs,
                 );
-                self.update(&identity.device_id, |id| id.status = status.into());
+                let at = stamp(self.now());
+                self.update(&identity.device_id, |id| {
+                    id.status = status.into();
+                    id.finished_at.get_or_insert(at);
+                });
                 *lock(&self.link) = Link::default();
                 self.settled();
                 self.delete_pin_key(pin_key.as_deref());

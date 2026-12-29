@@ -26,6 +26,15 @@ const notSignedUp = {
     offline_until: null,
     last_pull_at: null,
     problem: null,
+    outbox: {
+        bills: 0,
+        oldest_at: null,
+        entries: 0,
+        level: 'none',
+        warning_hours: 24,
+        attention: null,
+        sign_up_waits: false,
+    },
 };
 
 function memoryStorage(initial: Record<string, string> = {}): Storage {

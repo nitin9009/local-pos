@@ -29,6 +29,15 @@ const base: DeviceStatus = {
     offline_until: null,
     last_pull_at: null,
     problem: null,
+    outbox: {
+        bills: 0,
+        oldest_at: null,
+        entries: 0,
+        level: 'none',
+        warning_hours: 24,
+        attention: null,
+        sign_up_waits: false,
+    },
 };
 
 const pending: DeviceStatus = {
@@ -214,6 +223,117 @@ describe('the device', () => {
 
         expect(
             screen.getByText('This PC was revoked in the back office.'),
+        ).toBeTruthy();
+        expect(
+            screen.getByRole('heading', {
+                name: 'Sign up this PC as a counter',
+            }),
+        ).toBeTruthy();
+    });
+
+    it('says nothing about bills waiting under an hour, then notes them, then warns beyond the setting', async () => {
+        const waiting = {
+            ...active.outbox,
+            bills: 2,
+            entries: 3,
+            oldest_at: '2027-01-03T08:00:00.000Z',
+        };
+        rust([{ ...active, outbox: waiting }]);
+        await show();
+        expect(screen.queryByText(/not yet sent/)).toBeNull();
+        cleanup();
+
+        rust([{ ...active, outbox: { ...waiting, level: 'note' } }]);
+        await show();
+        const note = screen.getByText(
+            /^2 bills not yet sent to the server, the oldest from /,
+        );
+        expect(note.textContent).toContain('3 Jan 2027');
+        expect(note.closest('section')?.className).not.toContain(
+            'border-destructive',
+        );
+        cleanup();
+
+        rust([
+            {
+                ...active,
+                outbox: { ...waiting, level: 'warning', warning_hours: 12 },
+            },
+        ]);
+        await show();
+        const warning = screen.getByText(
+            /^Bills haven’t reached the server for more than 12 hours\. Connect this PC to the internet today\. 2 bills not yet sent/,
+        );
+        expect(warning.closest('section')?.className).toContain(
+            'border-destructive',
+        );
+    });
+
+    it('says when the server has other entries under this PC’s numbers, and billing goes on', async () => {
+        rust([
+            {
+                ...active,
+                outbox: {
+                    ...active.outbox,
+                    bills: 1,
+                    entries: 1,
+                    attention: 'sequence_conflict',
+                },
+            },
+        ]);
+        await show();
+        const text = screen.getByText(
+            'This PC’s bills can’t be sent: the server already has other entries under the same numbers. Keep billing. An Admin must revoke this PC and record its last numbers.',
+        );
+        expect(text.closest('section')?.className).toContain(
+            'border-destructive',
+        );
+    });
+
+    it('holds a revoked PC’s new sign-up until its entries have gone', async () => {
+        const revoked: DeviceStatus = {
+            ...active,
+            state: 'revoked',
+            outbox: {
+                ...active.outbox,
+                bills: 1,
+                entries: 3,
+                sign_up_waits: true,
+            },
+        };
+        rust([revoked]);
+        await show();
+        expect(
+            screen.getByText(
+                '3 entries from this PC still go to the server, by themselves while the PC is online.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText('It can be signed up again once they have gone.'),
+        ).toBeTruthy();
+        expect(
+            screen.queryByRole('heading', {
+                name: 'Sign up this PC as a counter',
+            }),
+        ).toBeNull();
+        cleanup();
+
+        // The server no longer hears it: the sign-up is offered.
+        rust([
+            {
+                ...revoked,
+                outbox: {
+                    ...revoked.outbox,
+                    attention: 'not_heard',
+                    sign_up_waits: false,
+                },
+            },
+        ]);
+        await show();
+        expect(
+            screen.getByText(
+                'The server no longer takes this PC’s entries, so 3 stay on this PC. The last numbers recorded in the back office must cover its bills.',
+            ),
         ).toBeTruthy();
         expect(
             screen.getByRole('heading', {
