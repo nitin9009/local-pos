@@ -279,6 +279,22 @@ return [
             'counter' => true,
         ],
 
+        // When a counter app warns that bills haven't reached the server
+        // (ADR 0047 §6, A6): beyond this many hours since the oldest one
+        // was saved, plainly and until they go. Before it, from one hour,
+        // the app only shows how many wait, quietly. The counter keeps the
+        // value within 2 to 72 (store::settings).
+        'sync.unpushed_warning_hours' => [
+            'label' => 'Warn at the counter app when bills haven’t reached the server for (hours, 2 to 72)',
+            'group' => 'billing',
+            'type' => 'int',
+            'default' => 24,
+            'scopes' => ['tenant', 'branch', 'counter'],
+            'permission' => 'settings.manage',
+            'rules' => ['min:2', 'max:72'],
+            'counter' => true,
+        ],
+
         'einvoice.threshold_paise' => [
             'label' => 'E-invoicing applies once yearly turnover exceeds (₹)',
             'group' => 'einvoice',

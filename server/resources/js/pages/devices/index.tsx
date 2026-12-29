@@ -1597,6 +1597,10 @@ function heldKind(
                 : t('Credit note');
         case 'pin_event':
             return t('PIN event');
+        case 'bill_reprinted':
+            return t('Bill reprinted');
+        case 'bill_discarded':
+            return t('Held bill discarded');
         case 'customer':
             return t('New customer');
         default:

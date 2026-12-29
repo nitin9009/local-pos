@@ -62,7 +62,7 @@ fn applies_the_recorded_pull_answers_in_order() {
     );
     assert_eq!(meta(&conn, GENERATION).unwrap().as_deref(), Some("1"));
     assert_eq!(count(&conn, "cashiers"), 2);
-    assert_eq!(count(&conn, "settings"), 11);
+    assert_eq!(count(&conn, "settings"), 12);
     assert_eq!(meta(&conn, ESCROW_KEY_ID).unwrap(), None);
     assert_eq!(meta(&conn, ESCROW_STORED).unwrap().as_deref(), Some("[]"));
     assert_eq!(meta(&conn, ACCEPTED_THROUGH).unwrap().as_deref(), Some("0"));
@@ -155,6 +155,7 @@ fn applies_the_recorded_pull_answers_in_order() {
     assert_eq!(settings.rounding(), Rounding::FiftyPaise);
     assert_eq!(settings.paper(), Paper::Thermal58);
     assert_eq!(settings.scan_max_gap_ms(), 50);
+    assert_eq!(settings.unpushed_warning_hours(), 12);
     assert_eq!(meta(&conn, ESCROW_KEY_ID).unwrap().as_deref(), Some("v1"));
     assert_eq!(meta(&conn, ACCEPTED_THROUGH).unwrap().as_deref(), Some("2"));
     let series = crate::store::series::load(&conn).unwrap();

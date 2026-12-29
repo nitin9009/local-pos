@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the server, for the counter app's outbox, A6-0)
+
+- **The server now receives a counter app's reprints and discarded held bills** (ADR 0039 §13). Each is audited with the PC as actor and the cashier named: a reprint with its bill, format, print number, printer and whether nothing came out of the last print; a discard with its line count and total, never its lines or customer. One the server can't read is held for review, never refused. The counter app sends them from A6-1.
+- **A new setting, "Warn at the counter app when bills haven't reached the server for (hours, 2 to 72)"**, default 24, for the business, a branch or a counter. The counter app receives it on its next pull and shows the warning from A6-2.
+- The Devices page names held reprints and discards ("Bill reprinted", "Held bill discarded").
+
 ### Fixed (the counter app, after A5-2's staging on DEV1)
 
 - **An A4 or A5 copy from the counter app prints only the copy.** It printed the whole app window around it (three sheets for one A4 copy), with the date, the address and the page count in the corners. Now the rest of the window stays off the paper, and the copy has no page margin, so no browser header or footer prints; its margin is kept inside the copy, on every page. Receipts and the web counter's copies are unchanged.

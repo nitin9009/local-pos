@@ -29,7 +29,8 @@
                     "shifts.blind_count": true,
                     "shifts.close_tolerance_paise": 0,
                     "printing.paper": "80mm",
-                    "counter.scan_max_gap_ms": 35
+                    "counter.scan_max_gap_ms": 35,
+                    "sync.unpushed_warning_hours": 24
                 },
                 "shop": {
                     "company_id": "0194f3a0-0000-7000-8000-0000000000a1",
@@ -425,7 +426,8 @@
                     "shifts.blind_count": true,
                     "shifts.close_tolerance_paise": 0,
                     "printing.paper": "58mm",
-                    "counter.scan_max_gap_ms": 50
+                    "counter.scan_max_gap_ms": 50,
+                    "sync.unpushed_warning_hours": 12
                 },
                 "shop": {
                     "company_id": "0194f3a0-0000-7000-8000-0000000000a1",
@@ -575,7 +577,8 @@
                     "shifts.blind_count": true,
                     "shifts.close_tolerance_paise": 0,
                     "printing.paper": "80mm",
-                    "counter.scan_max_gap_ms": 35
+                    "counter.scan_max_gap_ms": 35,
+                    "sync.unpushed_warning_hours": 24
                 },
                 "shop": {
                     "company_id": "0194f3a0-0000-7000-8000-0000000000a1",

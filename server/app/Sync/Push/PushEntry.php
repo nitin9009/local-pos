@@ -35,6 +35,15 @@ final readonly class PushEntry
 
     public const SHIFT_CLOSE = 'shift_close';
 
+    /** A bill reprinted at the counter app (A6-0), by CounterBillEvents. */
+    public const BILL_REPRINTED = 'bill_reprinted';
+
+    /** A held bill discarded at the counter app (A6-0), by CounterBillEvents. */
+    public const BILL_DISCARDED = 'bill_discarded';
+
+    /** The kinds that name the cashier's membership. */
+    public const NAME_MEMBERSHIPS = [self::PIN_EVENT, self::BILL_REPRINTED, self::BILL_DISCARDED];
+
     public const BILLS = [self::SALES_INVOICE, self::BILL_OF_SUPPLY, self::CREDIT_NOTE];
 
     /**

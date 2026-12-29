@@ -54,6 +54,9 @@ pub enum Paper {
 /// The scan gap's bounds (ADR 0047 §9, `SCAN_GAP_MS` in packages/ui).
 pub const SCAN_GAP_MS: (u32, u32) = (20, 80);
 
+/// The unpushed warning's bounds, in hours (`sync.unpushed_warning_hours`).
+pub const UNPUSHED_WARNING_HOURS: (u32, u32) = (2, 72);
+
 /// The settings as stored after the last pull.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CounterSettings {
@@ -180,6 +183,20 @@ impl CounterSettings {
                 gap.clamp(SCAN_GAP_MS.0.into(), SCAN_GAP_MS.1.into()) as u32
             })
     }
+
+    /// When the screen warns that bills haven't reached the server (ADR
+    /// 0047 §6, A6): hours since the oldest was saved, kept within 2 to 72.
+    pub fn unpushed_warning_hours(&self) -> u32 {
+        self.values
+            .get("sync.unpushed_warning_hours")
+            .and_then(Value::as_i64)
+            .map_or(24, |hours| {
+                hours.clamp(
+                    UNPUSHED_WARNING_HOURS.0.into(),
+                    UNPUSHED_WARNING_HOURS.1.into(),
+                ) as u32
+            })
+    }
 }
 
 #[cfg(test)]
@@ -217,6 +234,7 @@ mod tests {
             "shifts.close_tolerance_paise" => json!(settings.close_tolerance_paise()),
             "printing.paper" => json!(settings.paper()),
             "counter.scan_max_gap_ms" => json!(settings.scan_max_gap_ms()),
+            "sync.unpushed_warning_hours" => json!(settings.unpushed_warning_hours()),
             other => panic!("{other} is a counter setting with no accessor here"),
         }
     }
@@ -268,6 +286,7 @@ mod tests {
             ("shifts.close_tolerance_paise", "500"),
             ("printing.paper", "\"58mm\""),
             ("counter.scan_max_gap_ms", "50"),
+            ("sync.unpushed_warning_hours", "12"),
             ("billing.upi_id", "\"shop@upi\""),
         ] {
             conn.execute(
@@ -287,6 +306,7 @@ mod tests {
         assert_eq!(settings.close_tolerance_paise(), 500);
         assert_eq!(settings.paper(), Paper::Thermal58);
         assert_eq!(settings.scan_max_gap_ms(), 50);
+        assert_eq!(settings.unpushed_warning_hours(), 12);
         assert_eq!(settings.upi_id(), "shop@upi");
     }
 
@@ -325,5 +345,16 @@ mod tests {
             with(json!({"counter.scan_max_gap_ms": "40"})).scan_max_gap_ms(),
             35
         );
+    }
+
+    #[test]
+    fn keeps_the_unpushed_warning_within_2_to_72_hours() {
+        let hours = |value: Value| {
+            with(json!({ "sync.unpushed_warning_hours": value })).unpushed_warning_hours()
+        };
+        assert_eq!(hours(json!(1)), 2);
+        assert_eq!(hours(json!(500)), 72);
+        assert_eq!(hours(json!(48)), 48);
+        assert_eq!(hours(json!("6")), 24);
     }
 }

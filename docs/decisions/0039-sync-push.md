@@ -1,6 +1,6 @@
 # 0039. Sync API: what a counter pushes
 
-- Status: Accepted, amended 2026-12-22 (§11 where a counter resends from, §12 reports)
+- Status: Accepted, amended 2026-12-22 (§11 where a counter resends from, §12 reports) and 2026-12-29 (§13 reprints and discarded held bills)
 - Date: 2026-12-22
 - Deciders: Nitin (product owner)
 - Relates to: architecture.md §8 (offline counter and synchronisation, steps 2 and 3: `POST /sync/push`), security table; ADRs 0015 (audit log), 0021 (privilege drift and table guards), 0022 (devices, §7 offline), 0023 (cashier PINs, §6 offline), 0029 (parties), 0037 (device-issued numbers), 0038 (sync pull); the Phase 2 plan, S7
@@ -94,6 +94,7 @@ What can't be applied is **held in the quarantine** (`sync_held_entries`), store
 - **`sales_invoice` and `credit_note`**: §1. `data` holds the bill's UUID, its number, prefix and running number, its date, and the rest for the poster.
 - **`pin_event`**: a failed PIN, an offline lockout, or an offline session started or ended (ADR 0023 §6). Audited with the device as actor (`cashier.pin_failed_offline`, `cashier.pin_locked_offline`, `counter_session.started_offline`, `counter_session.ended_offline`). The entry carries the membership, the session if any, and **both the device's time and the server's receipt time**. Never a PIN.
 - **`customer`**: §7.
+- **`bill_reprinted`** and **`bill_discarded`**: §13.
 
 ### 7. Customers a counter creates
 
@@ -137,6 +138,15 @@ A restored server database loses what counters pushed after the restore point, t
 
 - Until S3 posts them, counter bills aren't in the books. The trial balance shows "N counter bills received, not yet posted" whenever any exist for the company, and the bills held for review, with a link to the Devices page for those who may see it (`PendingCounterBills`, the `CounterBillsNotice` component).
 - Every report on the books added later (day reports, ledgers by day, the sales register) shows the same notice. It links to the list of waiting bills once that list exists.
+
+### 13. Reprints and discarded held bills (amendment of 29 Dec 2026, A6-0)
+
+The counter app records two things about its bills besides the bills themselves: each reprint (ADR 0047 §14) and each held bill a cashier discards (ADR 0047 §12). A6 sends them; the server receives them through `App\Sync\Push\CounterBillEvents`:
+
+- **`bill_reprinted`**: `bill_id` (the bill's UUID), `format` (`receipt`, `A4` or `A5`), `print_number` (2 or more: the first print is the original), `printer` (Windows' name for it, up to 255 characters, or null for an A4 or A5 copy printed through the dialog), `nothing_came_out` (whether the cashier said nothing came out of the last one) and `membership_id` (who reprinted it). Audited as `counter_bill.reprinted`.
+- **`bill_discarded`**: `held_bill_id` (the held bill's UUID), `line_count`, `total_paise` (or null when the held bill had no total yet) and `membership_id` (who discarded it). Never its lines or its customer. Audited as `counter_bill.held_discarded`.
+- Both are stored as received (`sync_entries`) and audited like PIN events: the device as actor, the cashier's membership as subject, the counter's own time and the time received. Either needs the counter's time. One that can't be read is held as `invalid_entry`, never refused.
+- For now they are only audited (Nitin, 29 Dec 2026). Showing a counter bill's print count on its bill page is for later.
 
 ## Consequences
 

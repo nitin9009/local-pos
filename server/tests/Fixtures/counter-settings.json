@@ -47,6 +47,10 @@
         "counter.scan_max_gap_ms": {
             "type": "int",
             "default": 35
+        },
+        "sync.unpushed_warning_hours": {
+            "type": "int",
+            "default": 24
         }
     }
 }
