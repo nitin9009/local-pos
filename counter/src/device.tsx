@@ -671,7 +671,7 @@ export function DeviceSummary({
                     <path d="M20 6 9 17l-5-5" />
                 )}
             </svg>
-            <span className="truncate">
+            <span className="min-w-0 leading-snug">
                 {offline && `${t('Offline: billing goes on.')} `}
                 {sent} {pulled}
             </span>

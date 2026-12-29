@@ -307,12 +307,19 @@ describe('on the web counter', () => {
 });
 
 describe('in the counter app', () => {
-    it('lists Shift+F2 and Shift+F9 among the keys', () => {
+    it('shows Shift+F2 and Shift+F9 on their buttons', () => {
         renderScreen(holdsWith());
-        const keys = screen.getByRole('region', { name: 'Keys' });
 
-        expect(within(keys).getByText('Shift+F2')).toBeTruthy();
-        expect(within(keys).getByText('Shift+F9')).toBeTruthy();
+        expect(
+            screen
+                .getByRole('button', { name: /^Hold the bill/ })
+                .getAttribute('aria-keyshortcuts'),
+        ).toBe('Shift+F2');
+        expect(
+            screen
+                .getByRole('button', { name: /^Recall a held bill/ })
+                .getAttribute('aria-keyshortcuts'),
+        ).toBe('Shift+F9');
     });
 
     it('holds the bill with its figures and starts a new one', async () => {

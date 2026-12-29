@@ -316,6 +316,11 @@ jobs:
       - name: Front-end tests (Vitest, axe)
         run: npm test
 
+      # The counter's one screen in a real browser (ADR 0047 §17): the
+      # runner's own Google Chrome, driven by playwright-core (no download).
+      - name: Counter screen layout checks (Chrome)
+        run: npm run test:layout --workspace @local-pos/counter
+
       - name: The manifest check catches what it should
         run: node scripts/check-vite-manifest.mjs --self-test
 

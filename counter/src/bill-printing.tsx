@@ -116,7 +116,7 @@ export function LastBillStrip({
                     nothingCameOut,
                 });
                 token.current = null;
-                setStatus(null);
+                setStatus(t('Printed again.'));
             } catch (error) {
                 // A token a failed print took is spent: start another.
                 if (!(

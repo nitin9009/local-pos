@@ -1241,8 +1241,8 @@ export function BillingScreen({
     const stale = updating || refused || unreachable;
 
     return (
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)_auto] print:block">
-            <div className="flex min-h-0 flex-col gap-3 print:block">
+        <div className="grid gap-4 max-md:pb-24 md:min-h-0 md:flex-1 md:grid-rows-[minmax(12rem,1fr)_minmax(0,auto)_auto] lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)_auto] print:block print:pb-0">
+            <div className="flex flex-col gap-3 md:min-h-0 print:block">
                 <form
                     onSubmit={find}
                     className="flex flex-col gap-1 print:hidden"
@@ -1492,16 +1492,17 @@ export function BillingScreen({
 
                 {panel !== 'receipt' && (
                     <div className="flex flex-wrap items-center gap-2 print:hidden">
-                        <p className="mr-auto text-sm text-muted-foreground">
-                            {lines.length === 0
-                                ? t('Add an item to use these.')
-                                : t('↑ and ↓ choose a line.')}
-                        </p>
+                        {lines.length === 0 && (
+                            <p className="basis-full text-sm text-muted-foreground">
+                                {t('Add an item to use these.')}
+                            </p>
+                        )}
                         {(['quantity', 'pack', 'lineDiscount'] as const).map(
                             (action) => (
                                 <KeyButton
                                     key={action}
                                     action={action}
+                                    className="flex-auto"
                                     disabled={lines.length === 0}
                                     onClick={() => onLineButton(action)}
                                 />
@@ -1509,7 +1510,7 @@ export function BillingScreen({
                         )}
                         <KeyButton
                             action="removeLine"
-                            className="text-destructive"
+                            className="flex-auto text-destructive"
                             disabled={lines.length === 0}
                             onClick={() => onLineButton('remove')}
                         />
@@ -1517,7 +1518,7 @@ export function BillingScreen({
                 )}
             </div>
 
-            <aside className="-m-1 flex min-h-0 flex-col gap-3 p-1 lg:overflow-y-auto print:hidden">
+            <aside className="flex flex-col gap-3 md:min-h-0 md:overflow-y-auto md:p-0.5 print:hidden">
                 {exchange !== undefined && (
                     <section
                         aria-labelledby={`${ids}-exchange`}
@@ -1544,7 +1545,7 @@ export function BillingScreen({
                         </button>
                     </section>
                 )}
-                {takesReturns && (
+                {takesReturns && panel !== 'payment' && (
                     <KeyButton
                         action="takeReturn"
                         onClick={() => perform('takeReturn')}
@@ -1617,6 +1618,7 @@ export function BillingScreen({
                 </section>
                 <section
                     aria-labelledby={`${ids}-totals`}
+                    hidden={panel === 'payment'}
                     className="rounded-md border border-border bg-muted/40 p-4"
                 >
                     <h2
@@ -1729,7 +1731,7 @@ export function BillingScreen({
                                 onClick={() => perform('billDiscount')}
                             />
                             {(save !== undefined || exchange !== undefined) && (
-                                <>
+                                <div className="flex flex-col gap-2 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-20 max-md:border-t max-md:border-border max-md:bg-background max-md:px-4 max-md:py-3">
                                     <KeyButton
                                         action="payment"
                                         label={
@@ -1754,7 +1756,7 @@ export function BillingScreen({
                                             {t('Add an item first.')}
                                         </p>
                                     )}
-                                </>
+                                </div>
                             )}
                         </div>
                     )}
@@ -1815,11 +1817,9 @@ export function BillingScreen({
                                 type="button"
                                 autoFocus
                                 className={primary}
-                                // Apart from the "Clear the bill" button that opened it.
-                                aria-label={t('Yes, clear the bill')}
                                 onClick={clearBill}
                             >
-                                {t('Clear the bill')}
+                                {t('Yes, clear the bill')}
                             </button>
                             <button
                                 type="button"
@@ -1981,7 +1981,8 @@ export function BillingScreen({
             </aside>
 
             <KeyHelp
-                className="lg:col-span-2 print:hidden"
+                className="hidden md:block lg:col-span-2 print:hidden"
+                only={['scan', 'close']}
                 shown={holds === undefined ? [] : ['hold', 'recall']}
                 hidden={[
                     ...(takesReturns ? [] : (['takeReturn'] as const)),
@@ -2272,7 +2273,7 @@ function PanelButtons({
     const { t } = useUiText();
 
     return (
-        <div className="flex gap-2">
+        <div className="sticky bottom-0 z-10 flex gap-2 bg-background py-2">
             <button
                 type="submit"
                 className={primary}
@@ -3419,7 +3420,7 @@ export function KeyButton({
             className={cn(
                 filled
                     ? cn(primary, 'h-14 w-full text-lg font-semibold')
-                    : cn(button, 'h-11'),
+                    : cn(button, 'h-11 whitespace-nowrap'),
                 'gap-2 disabled:cursor-not-allowed',
                 className,
             )}
@@ -3440,12 +3441,15 @@ export function KeyHelp({
     className,
     hidden = [],
     shown = [],
+    only,
 }: {
     className?: string;
     /** Keys this user has no use for here, such as a return without returns. */
     hidden?: CounterAction[];
     /** Reserved keys this screen does use: hold and recall in the counter app (A4-2). */
     shown?: CounterAction[];
+    /** Only these: the sale screen lists only keys with no button (ADR 0047 §17). */
+    only?: CounterAction[];
 }) {
     const { t } = useUiText();
 
@@ -3458,7 +3462,8 @@ export function KeyHelp({
                 {COUNTER_KEYS.filter(
                     (key) =>
                         (key.reserved !== true || shown.includes(key.action)) &&
-                        !hidden.includes(key.action),
+                        !hidden.includes(key.action) &&
+                        (only === undefined || only.includes(key.action)),
                 ).map((key) => (
                     <li key={key.action}>
                         <Kbd>{key.shown}</Kbd> {t(key.label)}

@@ -393,6 +393,21 @@ The counter app stacked every panel in one centred column, and the web counter l
 - **The web counter** keeps its header and its links (Change counter, Back to back office, Log out) in view, which is easier to find than a menu, and gets the same sale screen; shift pages and reports scroll inside the page.
 - **The last bill** on the PC sits at the foot of the bill's column, with Print the bill or Print again.
 
+**Sizes, and checks in a browser (amendment of 29 Dec 2026, after #206 on staging).** Staging found the web counter 4 px wider than its box, "Save and print" below the visible part of the column at 1150 × 762, and controls on top of each other on a phone. Nitin approved (29 Dec 2026):
+
+- **Sizes.** The web counter is fully supported from 768 px wide, and usable on a phone with nothing overlapping. The counter app from its smallest window (1024 × 600).
+  - From 768 px the page holds still: one column up to 1024 px (the bill, then the customer and total), two from there.
+  - Below 768 px the page scrolls as one column (search, lines, the line's buttons, customer, total and bill discount), with "Take payment" pinned to the foot of the screen, and the key strip hidden: every key's button shows its key anyway.
+  - The key strip lists only the keys with no button on the screen (scan, close, Tab).
+  - While paying, the payment panel shows the total, so the totals card and Take a return step aside; the panel's buttons stay at the foot of the column while it scrolls.
+  - The counter app's top bar stays one row: its line about the link wraps in its own space.
+  - The web counter's header links show only their icons below 640 px, with their names for screen readers and as a tooltip.
+- **Checks in a browser.** `playwright-core` (1.66.1, pinned, dev-only, in `counter/`) drives a browser already on the machine and downloads none: Microsoft Edge on Windows, the runner's Google Chrome in CI.
+  - `counter/layout/layout.test.ts` (`npm run test:layout` in `counter/`) opens the real counter app against a stand-in for Rust (`fake-tauri.ts`) and the real web counter page against stand-in answers (`server/resources/js/test/layout/web.tsx`).
+  - It checks an empty bill, eight lines and the payment open, in English and Hindi. The web counter at 360 × 740, 390 × 844, 440 × 956, 768 × 1024, 1024 × 768, 1150 × 762, 1366 × 768 and 1920 × 1080; the app at 1024 × 600, 1280 × 800, 1366 × 768 and 1920 × 1080.
+  - At each: no two visible controls overlap and no text spills out of its button; nothing is wider than the window or its scrolling box; Take payment or Save and print is in view and not covered; from 768 px the page doesn't scroll; below it, nothing is left under the pinned bar.
+  - It also checks that closing Setup with Esc gives the focus back to its button, which jsdom can't (it has no `inert`).
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).

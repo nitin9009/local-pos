@@ -610,7 +610,7 @@ function SignedIn({
         <>
             {/* In the top bar: who is signed in, and their menu. */}
             <InSlot slot="cashier">
-                <div ref={menuBox} className="relative print:hidden">
+                <div ref={menuBox} className="relative shrink-0 print:hidden">
                     <button
                         ref={menuButton}
                         type="button"
