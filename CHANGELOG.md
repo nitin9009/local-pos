@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (the counter app, after A5-1's staging on DEV1)
+
+- **"Held by … · Recalled by …" no longer stays on screen after a recalled bill is saved.** It showed on the next bill too, until that one was cleared. Only the screen was wrong: the saved bills record who held and recalled them correctly.
+- **The UPI note no longer talks of a QR code in the counter app**, which offers none by decision. It says "The customer can pay ₹… to …" instead. The web counter still shows its QR.
+- **Choosing a customer in the counter app no longer says "Credit isn't turned on for this counter."** There's no setting to turn on; it says credit comes with a later update of the counter app (A8). The web counter's message is unchanged.
+
 ### Added (saving a bill in the counter app, A5-1)
 
 - **A cashier can take the payment and save a bill in the counter app, offline** (ADR 0047 §13). F9 opens the payment panel the web counter uses: cash with change, UPI with the "money has arrived" tick, card, or a split; cash of ₹2,00,000 or more is refused. The bill is numbered on the PC from the counter's own series, one after the higher of the PC's last number and the server's, and kept with its entry for the server in one transaction. A6 sends it. Credit comes with A8.
