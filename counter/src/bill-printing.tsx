@@ -162,9 +162,9 @@ export function LastBillStrip({
     return (
         <section
             aria-labelledby={id}
-            className="space-y-2 rounded-md border border-border p-3 text-sm print:hidden"
+            className="space-y-2 text-sm print:hidden"
         >
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
                 <h2 id={id} className="font-medium">
                     {t('Last bill on this PC: :number', {
                         number: last.number,
@@ -199,7 +199,9 @@ export function LastBillStrip({
                     )}
                 </p>
             )}
-            <p role="status">{status}</p>
+            <p role="status" className="empty:hidden">
+                {status}
+            </p>
             {again.asking !== null && (
                 <ReprintConfirm
                     counts={[

@@ -16,7 +16,7 @@ vi.mock('@tauri-apps/api/core', () => ({
     invoke: (...args: unknown[]) => invoke(...args),
 }));
 
-const { DeviceSetup } = await import('./device');
+const { DeviceSetup, DeviceSummary } = await import('./device');
 
 const base: DeviceStatus = {
     state: 'not_signed_up',
@@ -340,6 +340,72 @@ describe('the device', () => {
                 name: 'Sign up this PC as a counter',
             }),
         ).toBeTruthy();
+    });
+
+    it('in the shell, shows a linked PC as one line in the top bar, and a strip only for what needs doing (ADR 0047 §17)', async () => {
+        const inShell = async (status: DeviceStatus) => {
+            rust([status]);
+            render(
+                <UiTextProvider text={textFor('en')}>
+                    <DeviceSetup
+                        locale="en"
+                        askAgainMs={60_000}
+                        details={false}
+                    />
+                    <DeviceSummary status={status} locale="en" />
+                </UiTextProvider>,
+            );
+            await act(async () => {});
+        };
+
+        await inShell(active);
+        // Its details are in Setup, not here.
+        expect(screen.queryByText('Front PC · Pune · Till 1')).toBeNull();
+        expect(
+            screen.getByText(
+                'All bills sent. Items updated 3 Jan 2027, 10:15 am.',
+            ),
+        ).toBeTruthy();
+        expect(screen.queryByRole('status')).toBeNull();
+        cleanup();
+
+        await inShell({
+            ...active,
+            problem: 'offline',
+            outbox: {
+                ...active.outbox,
+                bills: 2,
+                entries: 3,
+                oldest_at: '2027-01-03T08:00:00.000Z',
+                level: 'warning',
+                warning_hours: 12,
+            },
+        });
+        expect(
+            screen.getByText(
+                'Offline: billing goes on. 2 bills waiting to send. Items updated 3 Jan 2027, 10:15 am.',
+            ),
+        ).toBeTruthy();
+        const strip = screen.getByRole('status');
+        expect(strip.className).toContain('bg-warning');
+        expect(strip.textContent).toMatch(
+            /^Bills haven’t reached the server for more than 12 hours\. Connect this PC to the internet today\. 2 bills not yet sent/,
+        );
+        cleanup();
+
+        // Not much to say about a note: it waits in Setup.
+        await inShell({
+            ...active,
+            outbox: {
+                ...active.outbox,
+                bills: 1,
+                entries: 1,
+                oldest_at: '2027-01-03T08:00:00.000Z',
+                level: 'note',
+            },
+        });
+        expect(screen.queryByRole('status')).toBeNull();
+        expect(screen.getByText(/^1 bill waiting to send\./)).toBeTruthy();
     });
 
     it('speaks Hindi', async () => {

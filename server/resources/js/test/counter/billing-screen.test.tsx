@@ -1860,6 +1860,58 @@ describe('BillingScreen', () => {
         ).toBeTruthy();
     });
 
+    it('shows every key as a button, so nobody needs the keys (ADR 0047 §17)', async () => {
+        const { calls, scan: box } = setUp();
+
+        // An empty bill says what to do, and why payment waits.
+        expect(
+            screen.getByText('No items yet. Scan the first one.'),
+        ).toBeTruthy();
+        const pay = screen.getByRole('button', { name: 'Take payment' });
+        expect(pay.hasAttribute('disabled')).toBe(true);
+        expect(pay.getAttribute('aria-keyshortcuts')).toBe('F9');
+        expect(
+            document.getElementById(pay.getAttribute('aria-describedby') ?? '')
+                ?.textContent,
+        ).toBe('Add an item first.');
+        for (const name of [
+            'Quantity',
+            'Unit or pack',
+            'Line discount',
+            'Remove the line',
+        ]) {
+            expect(
+                screen.getByRole('button', { name }).hasAttribute('disabled'),
+            ).toBe(true);
+        }
+        // The key shows on the button; its name stays the action's.
+        expect(
+            screen.getByRole('button', { name: 'Line discount' }).textContent,
+        ).toBe('Line discountF8');
+
+        await scan(box, '8901234567890');
+        await calls[0]?.answer({
+            bill: billFor(calls[0].request, 10_000),
+            errors: null,
+        });
+
+        // A button does what its key does.
+        fireEvent.click(screen.getByRole('button', { name: 'Quantity' }));
+        const quantity = screen.getByLabelText('Quantity in pcs');
+        expect(document.activeElement).toBe(quantity);
+        fireEvent.keyDown(quantity, { key: 'Escape' });
+        expect(document.activeElement).toBe(box);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Take payment' }));
+        expect(
+            screen.getByRole('button', { name: 'Save and print' }),
+        ).toBeTruthy();
+        // While paying, the bill's own buttons step aside.
+        expect(
+            screen.queryByRole('button', { name: 'Take payment' }),
+        ).toBeNull();
+    });
+
     it('has no accessibility violations with a line and the payment open', async () => {
         const { calls, scan: box } = setUp();
         await scan(box, '8901234567890');

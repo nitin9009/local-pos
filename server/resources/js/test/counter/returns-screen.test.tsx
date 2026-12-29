@@ -869,7 +869,7 @@ describe('the return helpers', () => {
 });
 
 describe('the billing screen’s way into returns', () => {
-    it('shows "Take a return (Shift+F12)" and opens it by key or button', () => {
+    it('shows "Take a return" with its key, and opens it by key or button', () => {
         const onTakeReturn = vi.fn();
         render(
             <BillingScreen
@@ -885,7 +885,7 @@ describe('the billing screen’s way into returns', () => {
         );
 
         const button = screen.getByRole('button', {
-            name: 'Take a return (Shift+F12)',
+            name: 'Take a return',
         });
         expect(button.getAttribute('aria-keyshortcuts')).toBe('Shift+F12');
         fireEvent.click(button);

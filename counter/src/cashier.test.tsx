@@ -89,6 +89,11 @@ async function show(locale: Locale = 'en', touchEveryMs = 10_000) {
     await act(async () => {});
 }
 
+/** The cashier's menu in the top bar: their name and how they signed in. */
+function openMenu() {
+    fireEvent.click(screen.getByRole('button', { name: /^Chhaya Cashier / }));
+}
+
 async function typePin(pin: string) {
     fireEvent.change(screen.getByLabelText(/^PIN for/), {
         target: { value: pin },
@@ -137,16 +142,28 @@ describe('the cashiers at the counter', () => {
             'cashier_sign_in',
             { membershipId: CHHAYA, pin: '246810' },
         ]);
+        // #205: how they signed in, not whether the PC is online now.
+        const menu = screen.getByRole('button', {
+            name: 'Chhaya Cashier Signed in online',
+        });
+        expect(menu.getAttribute('aria-expanded')).toBe('false');
+        openMenu();
+        expect(menu.getAttribute('aria-expanded')).toBe('true');
         expect(
             screen.getByRole('heading', { name: 'Signed in: Chhaya Cashier' }),
         ).toBeTruthy();
-        expect(screen.getByText('Online')).toBeTruthy();
-        // The cashier's card stays off a printed copy (A5-2).
         expect(
-            screen
-                .getByRole('heading', { name: 'Signed in: Chhaya Cashier' })
-                .closest('section')?.className,
-        ).toContain('print:hidden');
+            screen.getByRole('button', { name: 'Change my PIN' }),
+        ).toBeTruthy();
+        // The cashier's menu stays off a printed copy (A5-2).
+        expect(menu.closest('.print\\:hidden')).not.toBeNull();
+
+        // Esc closes it and goes back to its button.
+        act(() => {
+            fireEvent.keyDown(window, { key: 'Escape' });
+        });
+        expect(menu.getAttribute('aria-expanded')).toBe('false');
+        expect(document.activeElement).toBe(menu);
     });
 
     it('shows a wrong PIN under the field, and a lock as a message', async () => {
@@ -277,6 +294,7 @@ describe('the cashiers at the counter', () => {
             'cashier_change_pin',
             { currentPin: '908172', newPin: '13579246' },
         ]);
+        openMenu();
         expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
         expect(screen.queryByLabelText('Current PIN')).toBeNull();
     });
@@ -287,7 +305,12 @@ describe('the cashiers at the counter', () => {
             { cashier_sign_out: () => null },
         );
         await show();
-        expect(screen.getByText('Offline: checked on this PC')).toBeTruthy();
+        expect(
+            screen.getByRole('button', {
+                name: 'Chhaya Cashier Signed in offline: checked on this PC',
+            }),
+        ).toBeTruthy();
+        openMenu();
         expect(
             screen.queryByRole('button', { name: 'Change my PIN' }),
         ).toBeNull();
@@ -310,6 +333,7 @@ describe('the cashiers at the counter', () => {
             },
         );
         await show();
+        openMenu();
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
         });
@@ -349,6 +373,7 @@ describe('the cashiers at the counter', () => {
             },
         );
         await show();
+        openMenu();
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
         });
@@ -386,6 +411,7 @@ describe('the cashiers at the counter', () => {
             { bill_open_lines: () => 0, cashier_sign_out: () => null },
         );
         await show();
+        openMenu();
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
         });

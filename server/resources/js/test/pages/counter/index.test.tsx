@@ -121,9 +121,7 @@ describe('counter/index', () => {
             />,
         );
 
-        fireEvent.click(
-            screen.getByRole('button', { name: 'Take a return (Shift+F12)' }),
-        );
+        fireEvent.click(screen.getByRole('button', { name: 'Take a return' }));
 
         expect(screen.getByLabelText('Bill number')).toBeTruthy();
         expect(screen.queryByRole('combobox')).toBeNull();

@@ -380,6 +380,19 @@ A6-2 shows the outbox to the cashier and finishes A6 (Nitin approved the plan, 2
 - **The log.** An offline PIN sign-in refused before the PIN is checked (no check on this PC, the lease, the pause, a lock) is logged by its reason word with the cashier's membership ID, never the PIN. A wrong PIN is logged where it counts, as before.
 - **The test.** NFR-1's hands-on run is `docs/runbooks/counter-offline-test.md`: bill offline, cut the power, reconnect and kill the app mid-send, then check the back office by count and totals. Its result table is filled on the reference PC before A9.
 
+### 17. One screen, easy for anyone (amendment of 29 Dec 2026)
+
+The counter app stacked every panel in one centred column, and the web counter let a long bill grow the page, so both scrolled and the total moved off screen. Nitin approved a one-screen layout for both, before A7, with a mockup of five screens (29 Dec 2026), and asked that any user can use it easily. No new package; colours stay the tokens in `tokens.css`, and the counter keeps Windows' own fonts.
+
+- **One screen.** The window never scrolls: a top bar, the bill below it, and the key strip at the foot. Only the lines list (and a panel that is taller than its column) scrolls, so the total and its payment button stay in view. On paper, nothing holds the page to the window's height.
+- **Every key has its button.** Quantity, unit or pack, line discount, removing the line, the bill discount, payment, hold, recall, clearing the bill and taking a return are labelled buttons, each showing its key (`KeyButton`, the key named by `aria-keyshortcuts`), and each runs the same code as its key. A cashier who knows no keys can bill with the mouse or a touch screen and learns the keys by seeing them. Buttons are at least 44 px tall.
+- **The next step is shown.** An empty bill says to scan the first item or type its name. "Take payment" is the screen's only filled button; on an empty bill it is off and says "Add an item first." beside it. A line's button with no line chosen acts on the last line, as Tab into the list does. While paying, the bill's own buttons step aside.
+- **The top bar (the counter app).** Where this is (counter and branch, and the PC's name), one line about the link in words and an icon (all bills sent, how many wait, offline, when items last came), the language, the cashier and Setup. A strip under it, in the warning colour, appears only for what needs doing: the lease run out, the clock behind, bills waiting past the setting (§16) or a stopped push. A note under the setting waits in Setup.
+- **The cashier's menu (#205).** The cashier's name with how they signed in, "Signed in online" or "Signed in offline: checked on this PC", so it no longer reads as the connection's state. It holds Change my PIN, Sign out, and the hold-or-clear question at sign-out. Esc or a click elsewhere closes it.
+- **Setup** is a side panel: this PC's details, the shop's details on the bill, the receipt printer, app updates, the item search check (A3-2) and the version. Esc or Close shuts it and focus goes back to Setup; while it is open the screen behind is inert and the sale screen takes no keys. It is always in the page, so each part keeps its state.
+- **The web counter** keeps its header and its links (Change counter, Back to back office, Log out) in view, which is easier to find than a menu, and gets the same sale screen; shift pages and reports scroll inside the page.
+- **The last bill** on the PC sits at the foot of the bill's column, with Print the bill or Print again.
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).

@@ -43,6 +43,7 @@ import { lastBill } from './printer';
 import type { LastBill } from './printer';
 import type { Locale } from './i18n';
 import { log } from './log';
+import { InSlot, useSetupOpen } from './shell';
 
 /**
  * The sale screen (A4-1b; ADR 0035 amendment of 28 Dec 2026): packages/ui's
@@ -819,6 +820,7 @@ type Names = { branch: string | null; counter: string | null };
 
 export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     const { t, tc } = useUiText();
+    const setupOpen = useSetupOpen();
     const id = useId();
     const [context, setContext] = useState<BillingContext | null>(null);
     const [failed, setFailed] = useState(false);
@@ -999,36 +1001,39 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     return (
         <section
             aria-labelledby={`${id}-shop`}
-            className="w-full space-y-3 print:space-y-0"
+            className="flex min-h-0 w-full flex-1 flex-col gap-2 self-stretch print:block"
         >
-            <header className="rounded-md border border-border p-3 text-sm print:hidden">
-                <h2 id={`${id}-shop`} className="text-base font-medium">
-                    {shop.name}
-                </h2>
-                <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
-                    <dt className="text-muted-foreground">{t('Legal name')}</dt>
-                    <dd>{legalName(shop)}</dd>
-                    <dt className="text-muted-foreground">{t('GSTIN')}</dt>
-                    <dd>{shop.gstin}</dd>
-                    <dt className="text-muted-foreground">{t('State')}</dt>
-                    <dd>
-                        {state === undefined
-                            ? shop.state_code
-                            : `${state.name} (${state.code})`}
-                    </dd>
-                    <dt className="text-muted-foreground">{t('Branch')}</dt>
-                    <dd>{withCode(names.branch, shop.branch_code)}</dd>
-                    <dt className="text-muted-foreground">{t('Counter')}</dt>
-                    <dd>{withCode(names.counter, shop.counter_code)}</dd>
-                </dl>
-            </header>
-            {last !== null && last.id !== showing && (
-                <LastBillStrip
-                    key={`${last.id}-${last.prints}`}
-                    last={last}
-                    printer={receiptPrinter}
-                />
-            )}
+            {/* In Setup (ADR 0047 §17): checked now and then, not while billing. */}
+            <InSlot slot="shop">
+                <header className="space-y-1 text-sm print:hidden">
+                    <p className="text-base font-semibold">
+                        {t('Shop’s details on the bill')}
+                    </p>
+                    <h2 id={`${id}-shop`} className="font-medium">
+                        {shop.name}
+                    </h2>
+                    <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+                        <dt className="text-muted-foreground">
+                            {t('Legal name')}
+                        </dt>
+                        <dd>{legalName(shop)}</dd>
+                        <dt className="text-muted-foreground">{t('GSTIN')}</dt>
+                        <dd>{shop.gstin}</dd>
+                        <dt className="text-muted-foreground">{t('State')}</dt>
+                        <dd>
+                            {state === undefined
+                                ? shop.state_code
+                                : `${state.name} (${state.code})`}
+                        </dd>
+                        <dt className="text-muted-foreground">{t('Branch')}</dt>
+                        <dd>{withCode(names.branch, shop.branch_code)}</dd>
+                        <dt className="text-muted-foreground">
+                            {t('Counter')}
+                        </dt>
+                        <dd>{withCode(names.counter, shop.counter_code)}</dd>
+                    </dl>
+                </header>
+            </InSlot>
             {opened?.savedAs != null && (
                 <p role="status" className="text-sm print:hidden">
                     {t(
@@ -1057,6 +1062,16 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 formatDate={formatDate}
                 keeper={keeper}
                 holds={holds}
+                active={!setupOpen}
+                asideFooter={
+                    last !== null && last.id !== showing ? (
+                        <LastBillStrip
+                            key={`${last.id}-${last.prints}`}
+                            last={last}
+                            printer={receiptPrinter}
+                        />
+                    ) : undefined
+                }
             />
         </section>
     );

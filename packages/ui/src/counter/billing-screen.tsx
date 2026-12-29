@@ -8,6 +8,7 @@ import {
     useState,
 } from 'react';
 import type {
+    ButtonHTMLAttributes,
     FormEvent,
     KeyboardEvent as ReactKeyboardEvent,
     ReactNode,
@@ -227,6 +228,7 @@ export function BillingScreen({
     creditLater = false,
     receiptPrinter,
     onSavedChange,
+    asideFooter,
 }: {
     till: BillingTill;
     lookup: (text: string) => Promise<CounterLookup>;
@@ -279,6 +281,8 @@ export function BillingScreen({
     receiptPrinter?: ReceiptPrinter;
     /** The saved bill on screen, by its ID, or null once "New bill" closes it. */
     onSavedChange?: (id: string | null) => void;
+    /** Shown at the foot of the bill's column, such as the last bill (A5-2). */
+    asideFooter?: ReactNode;
 }) {
     const { t, tc } = useUiText();
     const ids = useId();
@@ -1029,9 +1033,109 @@ export function BillingScreen({
         [current, t],
     );
 
-    // Hold and recall read the bill as it is when the key is pressed.
-    const onHoldKey = useEffectEvent(() => void holdBill());
-    const onRecallKey = useEffectEvent(() => void openRecall());
+    // A line's button with no line chosen acts on the last line, as Tab
+    // into the list does.
+    const onLineButton = (wanted: Panel) => {
+        if (current === undefined && lines.length > 0) {
+            setSelected(lines.length - 1);
+            setMatches(null);
+            setPanel(wanted);
+
+            return;
+        }
+
+        openForLine(wanted);
+    };
+
+    // What a key, or the button that shows it, asks for: every key has its
+    // button on screen, so nobody needs to know the keys (ADR 0047 §17).
+    const perform = (action: CounterAction) => {
+        switch (action) {
+            case 'takeReturn':
+                if (takesReturns) {
+                    onTakeReturn?.();
+                }
+                break;
+            case 'removeLine':
+                onLineButton('remove');
+                break;
+            case 'clearBill':
+                if (clearable) {
+                    setMatches(null);
+                    setPanel('clear');
+                }
+                break;
+            case 'scan':
+            case 'close':
+                focusScan();
+                break;
+            case 'quantity':
+                openForLine('quantity');
+                break;
+            case 'pack':
+                openForLine('pack');
+                break;
+            case 'lineDiscount':
+                openForLine('lineDiscount');
+                break;
+            case 'billDiscount':
+                setMatches(null);
+                setPanel('billDiscount');
+                break;
+            case 'payment':
+                if (save === undefined && exchange === undefined) {
+                    setMessage(
+                        t(
+                            'Taking payment and saving bills come in the next update of the counter app. This screen works out the bill only.',
+                        ),
+                    );
+                } else if (lines.length === 0) {
+                    setMessage(t('Add an item first.'));
+                } else if (refused) {
+                    // Nothing is paid for while a line or the bill is
+                    // refused; W2's save refuses it on the server too.
+                    setMessage(
+                        t('Correct the bill first: see what needs attention.'),
+                    );
+                } else {
+                    setMatches(null);
+                    setPanel('payment');
+                }
+                break;
+            case 'hold':
+                if (holds !== undefined) {
+                    void holdBill();
+                    break;
+                }
+                setMessage(
+                    save === undefined
+                        ? t(
+                              'Holding and recalling bills come in a later update of the counter app.',
+                          )
+                        : t(
+                              'Holding and recalling bills come with the counter app.',
+                          ),
+                );
+                break;
+            case 'recall':
+                if (holds !== undefined) {
+                    void openRecall();
+                    break;
+                }
+                setMessage(
+                    save === undefined
+                        ? t(
+                              'Holding and recalling bills come in a later update of the counter app.',
+                          )
+                        : t(
+                              'Holding and recalling bills come with the counter app.',
+                          ),
+                );
+                break;
+        }
+    };
+    // A key reads the bill as it is when it is pressed.
+    const onAction = useEffectEvent(perform);
 
     // The key map, wherever focus is on the screen.
     useEffect(() => {
@@ -1045,7 +1149,7 @@ export function BillingScreen({
             if (action === 'takeReturn') {
                 if (takesReturns) {
                     event.preventDefault();
-                    onTakeReturn?.();
+                    onAction(action);
                 }
 
                 return;
@@ -1062,96 +1166,13 @@ export function BillingScreen({
             }
 
             event.preventDefault();
-
-            switch (action) {
-                case 'scan':
-                case 'close':
-                    focusScan();
-                    break;
-                case 'quantity':
-                    openForLine('quantity');
-                    break;
-                case 'pack':
-                    openForLine('pack');
-                    break;
-                case 'lineDiscount':
-                    openForLine('lineDiscount');
-                    break;
-                case 'billDiscount':
-                    setMatches(null);
-                    setPanel('billDiscount');
-                    break;
-                case 'payment':
-                    if (save === undefined && exchange === undefined) {
-                        setMessage(
-                            t(
-                                'Taking payment and saving bills come in the next update of the counter app. This screen works out the bill only.',
-                            ),
-                        );
-                    } else if (lines.length === 0) {
-                        setMessage(t('Add an item first.'));
-                    } else if (refused) {
-                        // Nothing is paid for while a line or the bill is
-                        // refused; W2's save refuses it on the server too.
-                        setMessage(
-                            t(
-                                'Correct the bill first: see what needs attention.',
-                            ),
-                        );
-                    } else {
-                        setMatches(null);
-                        setPanel('payment');
-                    }
-                    break;
-                case 'hold':
-                    if (holds !== undefined) {
-                        onHoldKey();
-                        break;
-                    }
-                    setMessage(
-                        save === undefined
-                            ? t(
-                                  'Holding and recalling bills come in a later update of the counter app.',
-                              )
-                            : t(
-                                  'Holding and recalling bills come with the counter app.',
-                              ),
-                    );
-                    break;
-                case 'recall':
-                    if (holds !== undefined) {
-                        onRecallKey();
-                        break;
-                    }
-                    setMessage(
-                        save === undefined
-                            ? t(
-                                  'Holding and recalling bills come in a later update of the counter app.',
-                              )
-                            : t(
-                                  'Holding and recalling bills come with the counter app.',
-                              ),
-                    );
-                    break;
-            }
+            onAction(action);
         };
 
         window.addEventListener('keydown', onKey);
 
         return () => window.removeEventListener('keydown', onKey);
-    }, [
-        active,
-        exchange,
-        focusScan,
-        holds,
-        lines.length,
-        onTakeReturn,
-        openForLine,
-        refused,
-        save,
-        t,
-        takesReturns,
-    ]);
+    }, [active, takesReturns]);
 
     // Back from the return screen: the scan box again.
     useEffect(() => {
@@ -1220,9 +1241,12 @@ export function BillingScreen({
     const stale = updating || refused || unreachable;
 
     return (
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_22rem]">
-            <div className="flex min-h-0 flex-col gap-3 print:hidden">
-                <form onSubmit={find} className="flex flex-col gap-1">
+        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)_auto] print:block">
+            <div className="flex min-h-0 flex-col gap-3 print:block">
+                <form
+                    onSubmit={find}
+                    className="flex flex-col gap-1 print:hidden"
+                >
                     <label
                         htmlFor={`${ids}-scan`}
                         className="text-sm font-medium"
@@ -1295,12 +1319,12 @@ export function BillingScreen({
                     </ul>
                 </form>
 
-                <p role="status" className="min-h-5 text-sm">
+                <p role="status" className="min-h-5 text-sm print:hidden">
                     {message}
                 </p>
 
                 {holds !== undefined && heldInfo !== null && (
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-xs text-muted-foreground print:hidden">
                         {heldInfo.held !== null &&
                             t('Held by :name, :when', {
                                 name: heldInfo.held.name,
@@ -1320,10 +1344,17 @@ export function BillingScreen({
                     </p>
                 )}
 
-                {lines.length === 0 && (
-                    <p className="min-h-40 rounded-md border border-border p-4 text-sm text-muted-foreground">
-                        {t('No items yet. Scan the first one.')}
-                    </p>
+                {lines.length === 0 && panel !== 'receipt' && (
+                    <div className="flex min-h-40 flex-1 flex-col items-center justify-center gap-2 rounded-md border border-border p-6 text-center print:hidden">
+                        <p className="text-lg font-medium">
+                            {t('No items yet. Scan the first one.')}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                'Or type its name or SKU in the box above, then choose it from the list.',
+                            )}
+                        </p>
+                    </div>
                 )}
                 <ul
                     ref={listRef}
@@ -1344,7 +1375,7 @@ export function BillingScreen({
                             setSelected(lines.length - 1);
                         }
                     }}
-                    className="min-h-40 flex-1 overflow-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="min-h-40 flex-1 overflow-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
                 >
                     {lines.map((line, index) => {
                         const unit = lineUnit(line);
@@ -1364,7 +1395,7 @@ export function BillingScreen({
                                 }
                                 onClick={() => setSelected(index)}
                                 className={cn(
-                                    'grid grid-cols-[1fr_auto] gap-x-3 border-b border-border px-3 py-2 text-sm last:border-b-0',
+                                    'grid grid-cols-[1fr_auto] gap-x-3 border-b border-border px-3 py-2.5 text-base last:border-b-0',
                                     index === selected && 'bg-accent',
                                 )}
                             >
@@ -1384,7 +1415,7 @@ export function BillingScreen({
                                           // reason, not "updating…".
                                           updating && t('updating…')}
                                 </span>
-                                <span className="text-muted-foreground">
+                                <span className="text-sm text-muted-foreground">
                                     {formatQuantity(
                                         line.quantity,
                                         unit.unit,
@@ -1395,7 +1426,7 @@ export function BillingScreen({
                                     {line.discount !== null &&
                                         ` · ${t('discount :amount', { amount: discountText(line.discount) })}`}
                                 </span>
-                                <span className="text-right text-muted-foreground tabular-nums">
+                                <span className="text-right text-sm text-muted-foreground tabular-nums">
                                     {figures !== undefined &&
                                         (updating
                                             ? t('updating…')
@@ -1404,7 +1435,7 @@ export function BillingScreen({
                                 {lineErrors.length > 0 && (
                                     <span
                                         id={`${ids}-line-${line.key}-error`}
-                                        className="col-span-2 text-destructive"
+                                        className="col-span-2 text-sm text-destructive"
                                     >
                                         {lineErrors.join(' ')}
                                     </span>
@@ -1413,9 +1444,80 @@ export function BillingScreen({
                         );
                     })}
                 </ul>
+                {panel === 'receipt' && saved !== null && (
+                    <div className="min-h-0 flex-1 overflow-auto print:overflow-visible">
+                        <SavedBill
+                            saved={saved}
+                            till={till}
+                            modeLabels={modeLabels}
+                            format={printJob?.format ?? 'receipt'}
+                            copy={printJob?.copy}
+                            prints={prints}
+                            printing={printing}
+                            printState={printState}
+                            onPc={receiptPrinter !== undefined}
+                            onPrint={printOriginal}
+                            onReprint={
+                                receiptPrinter !== undefined
+                                    ? reprintOnPc
+                                    : recordReprint === undefined
+                                      ? undefined
+                                      : reprint
+                            }
+                            onAsk={
+                                receiptPrinter === undefined
+                                    ? undefined
+                                    : () => {
+                                          reprintToken.current = quietly(
+                                              receiptPrinter.begin(
+                                                  'reprint',
+                                                  saved.id,
+                                              ),
+                                          );
+                                      }
+                            }
+                            onNewBill={() => {
+                                setSaved(null);
+                                setPrintJob(null);
+                                setPrints(0);
+                                setPrintState(null);
+                                shownBill.current = null;
+                                reprintToken.current = null;
+                                focusScan();
+                            }}
+                            formatDate={formatDate}
+                        />
+                    </div>
+                )}
+
+                {panel !== 'receipt' && (
+                    <div className="flex flex-wrap items-center gap-2 print:hidden">
+                        <p className="mr-auto text-sm text-muted-foreground">
+                            {lines.length === 0
+                                ? t('Add an item to use these.')
+                                : t('↑ and ↓ choose a line.')}
+                        </p>
+                        {(['quantity', 'pack', 'lineDiscount'] as const).map(
+                            (action) => (
+                                <KeyButton
+                                    key={action}
+                                    action={action}
+                                    disabled={lines.length === 0}
+                                    onClick={() => onLineButton(action)}
+                                />
+                            ),
+                        )}
+                        <KeyButton
+                            action="removeLine"
+                            className="text-destructive"
+                            disabled={lines.length === 0}
+                            onClick={() => onLineButton('remove')}
+                        />
+                    </div>
+                )}
             </div>
 
-            <aside className="flex min-h-0 flex-col gap-3 print:hidden">
+            <aside className="-m-1 flex min-h-0 flex-col gap-3 p-1 lg:overflow-y-auto print:hidden">
                 {exchange !== undefined && (
                     <section
                         aria-labelledby={`${ids}-exchange`}
@@ -1443,14 +1545,10 @@ export function BillingScreen({
                     </section>
                 )}
                 {takesReturns && (
-                    <button
-                        type="button"
-                        className={button}
-                        aria-keyshortcuts="Shift+F12"
-                        onClick={onTakeReturn}
-                    >
-                        {t('Take a return (Shift+F12)')}
-                    </button>
+                    <KeyButton
+                        action="takeReturn"
+                        onClick={() => perform('takeReturn')}
+                    />
                 )}
                 <section
                     aria-labelledby={`${ids}-customer`}
@@ -1490,7 +1588,7 @@ export function BillingScreen({
                         <div className="flex gap-2">
                             <button
                                 type="button"
-                                className={button}
+                                className={cn(button, 'h-11')}
                                 onClick={() => {
                                     setMatches(null);
                                     setPanel('customer');
@@ -1503,7 +1601,7 @@ export function BillingScreen({
                             {customer !== null && (
                                 <button
                                     type="button"
-                                    className={button}
+                                    className={cn(button, 'h-11')}
                                     aria-label={t('Remove the customer')}
                                     onClick={() => {
                                         setCustomer(null);
@@ -1519,14 +1617,17 @@ export function BillingScreen({
                 </section>
                 <section
                     aria-labelledby={`${ids}-totals`}
-                    className="rounded-md border border-border p-3"
+                    className="rounded-md border border-border bg-muted/40 p-4"
                 >
-                    <h2 id={`${ids}-totals`} className="text-sm font-medium">
+                    <h2
+                        id={`${ids}-totals`}
+                        className="text-sm font-medium text-muted-foreground"
+                    >
                         {t('Bill total')}
                     </h2>
                     <p
                         className={cn(
-                            'text-3xl font-semibold tabular-nums',
+                            'text-5xl leading-tight font-bold tracking-tight tabular-nums',
                             stale && totals !== null && 'opacity-60',
                         )}
                     >
@@ -1619,20 +1720,71 @@ export function BillingScreen({
                             )}
                         </p>
                     )}
-                    {clearable && (
-                        <button
-                            type="button"
-                            className={cn(button, 'mt-3 w-full')}
-                            aria-keyshortcuts="Shift+Delete"
-                            onClick={() => {
-                                setMatches(null);
-                                setPanel('clear');
-                            }}
-                        >
-                            {t('Clear the bill')}
-                        </button>
+                    {panel !== 'payment' && (
+                        <div className="mt-3 flex flex-col gap-2">
+                            <KeyButton
+                                action="billDiscount"
+                                className="self-start"
+                                disabled={lines.length === 0}
+                                onClick={() => perform('billDiscount')}
+                            />
+                            {(save !== undefined || exchange !== undefined) && (
+                                <>
+                                    <KeyButton
+                                        action="payment"
+                                        label={
+                                            exchange === undefined
+                                                ? t('Take payment')
+                                                : t('Settle the exchange')
+                                        }
+                                        primary
+                                        disabled={lines.length === 0}
+                                        aria-describedby={
+                                            lines.length === 0
+                                                ? `${ids}-pay-why`
+                                                : undefined
+                                        }
+                                        onClick={() => perform('payment')}
+                                    />
+                                    {lines.length === 0 && (
+                                        <p
+                                            id={`${ids}-pay-why`}
+                                            className="text-sm text-muted-foreground"
+                                        >
+                                            {t('Add an item first.')}
+                                        </p>
+                                    )}
+                                </>
+                            )}
+                        </div>
                     )}
                 </section>
+                {panel !== 'payment' && (holds !== undefined || clearable) && (
+                    <div className="flex flex-wrap gap-2">
+                        {holds !== undefined && (
+                            <>
+                                <KeyButton
+                                    action="hold"
+                                    className="flex-1"
+                                    disabled={lines.length === 0}
+                                    onClick={() => perform('hold')}
+                                />
+                                <KeyButton
+                                    action="recall"
+                                    className="flex-1"
+                                    onClick={() => perform('recall')}
+                                />
+                            </>
+                        )}
+                        {clearable && (
+                            <KeyButton
+                                action="clearBill"
+                                className="flex-1"
+                                onClick={() => perform('clearBill')}
+                            />
+                        )}
+                    </div>
+                )}
 
                 {panel === 'recall' && holds !== undefined && (
                     <RecallPanel
@@ -1821,48 +1973,12 @@ export function BillingScreen({
                         }}
                     />
                 )}
+                {asideFooter !== undefined && (
+                    <div className="mt-auto border-t border-border pt-3">
+                        {asideFooter}
+                    </div>
+                )}
             </aside>
-
-            {panel === 'receipt' && saved !== null && (
-                <SavedBill
-                    saved={saved}
-                    till={till}
-                    modeLabels={modeLabels}
-                    format={printJob?.format ?? 'receipt'}
-                    copy={printJob?.copy}
-                    prints={prints}
-                    printing={printing}
-                    printState={printState}
-                    onPc={receiptPrinter !== undefined}
-                    onPrint={printOriginal}
-                    onReprint={
-                        receiptPrinter !== undefined
-                            ? reprintOnPc
-                            : recordReprint === undefined
-                              ? undefined
-                              : reprint
-                    }
-                    onAsk={
-                        receiptPrinter === undefined
-                            ? undefined
-                            : () => {
-                                  reprintToken.current = quietly(
-                                      receiptPrinter.begin('reprint', saved.id),
-                                  );
-                              }
-                    }
-                    onNewBill={() => {
-                        setSaved(null);
-                        setPrintJob(null);
-                        setPrints(0);
-                        setPrintState(null);
-                        shownBill.current = null;
-                        reprintToken.current = null;
-                        focusScan();
-                    }}
-                    formatDate={formatDate}
-                />
-            )}
 
             <KeyHelp
                 className="lg:col-span-2 print:hidden"
@@ -1949,7 +2065,7 @@ function SavedBill({
     return (
         <section
             aria-labelledby={id}
-            className="rounded-md border border-border p-3 lg:col-span-2 print:border-0 print:p-0"
+            className="rounded-md border border-border p-3 print:border-0 print:p-0"
         >
             {/* Receipts print on the roll with no page margin; the driver's
                 paper is the roll's width (runbook). A copy has its page. */}
@@ -3253,6 +3369,72 @@ function PaymentPanel({
     );
 }
 
+/** A key as it shows on a button or in the key strip. */
+export function Kbd({
+    children,
+    onPrimary = false,
+}: {
+    children: ReactNode;
+    onPrimary?: boolean;
+}) {
+    return (
+        <kbd
+            className={cn(
+                'rounded border px-1.5 py-px font-sans text-xs font-semibold whitespace-nowrap',
+                onPrimary
+                    ? 'border-primary-foreground/50 text-primary-foreground'
+                    : 'border-border bg-muted text-foreground',
+            )}
+        >
+            {children}
+        </kbd>
+    );
+}
+
+/**
+ * A key's action as a button, its key shown on it (ADR 0047 §17): a cashier
+ * who doesn't know the keys clicks or taps, and learns the key by seeing it.
+ * The key is shown, not read out: `aria-keyshortcuts` names it.
+ */
+export function KeyButton({
+    action,
+    label,
+    primary: filled = false,
+    className,
+    ...rest
+}: {
+    action: CounterAction;
+    /** Instead of the key map's own label. */
+    label?: string;
+    /** The screen's one main action. */
+    primary?: boolean;
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'type'>) {
+    const { t } = useUiText();
+    const key = COUNTER_KEYS.find((one) => one.action === action);
+
+    return (
+        <button
+            type="button"
+            aria-keyshortcuts={key?.shown}
+            className={cn(
+                filled
+                    ? cn(primary, 'h-14 w-full text-lg font-semibold')
+                    : cn(button, 'h-11'),
+                'gap-2 disabled:cursor-not-allowed',
+                className,
+            )}
+            {...rest}
+        >
+            {label ?? (key !== undefined ? t(key.label) : action)}
+            {key !== undefined && (
+                <span aria-hidden="true">
+                    <Kbd onPrimary={filled}>{key.shown}</Kbd>
+                </span>
+            )}
+        </button>
+    );
+}
+
 /** The key map on screen, so nobody has to remember it. */
 export function KeyHelp({
     className,
@@ -3272,25 +3454,19 @@ export function KeyHelp({
             aria-label={t('Keys')}
             className={cn('border-t border-border pt-2', className)}
         >
-            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-foreground">
                 {COUNTER_KEYS.filter(
                     (key) =>
                         (key.reserved !== true || shown.includes(key.action)) &&
                         !hidden.includes(key.action),
                 ).map((key) => (
                     <li key={key.action}>
-                        <kbd className="rounded border border-border px-1 font-mono">
-                            {key.shown}
-                        </kbd>{' '}
-                        {t(key.label)}
+                        <Kbd>{key.shown}</Kbd> {t(key.label)}
                         {key.where !== undefined && ` (${t(key.where)})`}
                     </li>
                 ))}
                 <li>
-                    <kbd className="rounded border border-border px-1 font-mono">
-                        Tab
-                    </kbd>{' '}
-                    {t('To the lines')}
+                    <Kbd>Tab</Kbd> {t('To the lines')}
                 </li>
             </ul>
         </section>
