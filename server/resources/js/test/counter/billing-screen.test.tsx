@@ -230,6 +230,9 @@ function setUp(
         customers?: CustomerLookup;
         recordReprint?: RecordReprint;
         printing?: boolean;
+        /** What the QR maker answers; 'none' passes no QR maker at all. */
+        qr?: string | null | 'none';
+        creditLater?: boolean;
     } = {},
 ) {
     const lookup = vi.fn(async (): Promise<CounterLookup> => lookupAnswer);
@@ -238,9 +241,10 @@ function setUp(
         options.save ??
             (async (request: SaveRequest) => savedFor(request, 10_000)),
     );
-    const upiQr = vi.fn(
-        async (): Promise<string | null> =>
-            'data:image/svg+xml;base64,PHN2Zy8+',
+    const upiQr = vi.fn(async (): Promise<string | null> =>
+        options.qr === undefined || options.qr === 'none'
+            ? 'data:image/svg+xml;base64,PHN2Zy8+'
+            : options.qr,
     );
     const print = vi.fn();
     const findCustomers = vi.fn(
@@ -264,13 +268,14 @@ function setUp(
             lookup={lookup}
             preview={held.preview}
             save={save}
-            upiQr={upiQr}
+            upiQr={options.qr === 'none' ? undefined : upiQr}
             findCustomers={findCustomers}
             keeper={options.keeper}
             print={print}
             recordReprint={recordReprint}
             formatDate={(date) => `on ${date}`}
             printing={options.printing}
+            creditLater={options.creditLater}
         />,
     );
 
@@ -534,6 +539,39 @@ describe('BillingScreen', () => {
         expect(
             screen.getByText('Credit isn’t turned on for this counter.'),
         ).toBeTruthy();
+    });
+
+    it('says credit comes with a later update where it isn’t a setting (the counter app)', async () => {
+        const context = setUp(undefined, { creditLater: true });
+        await scan(context.scan, '8901234567890');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98123 45621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+        const latest = context.calls.at(-1);
+        await latest?.answer({
+            bill: billFor(latest.request, 10_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(
+            screen.queryByRole('radio', { name: 'Credit (pay later)' }),
+        ).toBeNull();
+        expect(
+            screen.getByText(
+                'Credit comes with a later update of the counter app. Take cash, UPI or card.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.queryByText('Credit isn’t turned on for this counter.'),
+        ).toBeNull();
     });
 
     it('changes the quantity with F4 and closes a panel with Esc', async () => {
@@ -985,6 +1023,80 @@ describe('BillingScreen', () => {
         expect(context.save.mock.calls[0]?.[0].payments).toEqual([
             { mode: 'upi', amount_paise: 10_000, tendered_paise: null },
         ]);
+    });
+
+    it('names the UPI ID and amount, with no QR, where no QR is offered (the counter app)', async () => {
+        const context = setUp(undefined, {
+            till: { ...till, upi_id: 'asha@okbank' },
+            qr: 'none',
+        });
+        await readyToPay(context);
+        fireEvent.click(screen.getByRole('radio', { name: 'UPI' }));
+        await act(async () => {});
+
+        expect(context.upiQr).not.toHaveBeenCalled();
+        expect(
+            screen.getByText('The customer can pay ₹100 to asha@okbank.'),
+        ).toBeTruthy();
+        expect(screen.queryByRole('img')).toBeNull();
+        expect(document.body.textContent).not.toContain('QR code');
+
+        fireEvent.click(
+            screen.getByRole('checkbox', { name: 'UPI payment received' }),
+        );
+        await saveAndPrint();
+        expect(context.save.mock.calls[0]?.[0].payments).toEqual([
+            { mode: 'upi', amount_paise: 10_000, tendered_paise: null },
+        ]);
+    });
+
+    it('keeps the web counter’s QR wording and credit setting when neither new prop is passed', async () => {
+        const context = setUp(undefined, {
+            till: { ...till, upi_id: 'asha@okbank' },
+            qr: null,
+        });
+        await scan(context.scan, '8901234567890');
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98123 45621' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+        const latest = context.calls.at(-1);
+        await latest?.answer({
+            bill: billFor(latest.request, 10_000),
+            errors: null,
+        });
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+
+        expect(
+            screen.getByText('Credit isn’t turned on for this counter.'),
+        ).toBeTruthy();
+        expect(
+            screen.queryByText(
+                'Credit comes with a later update of the counter app. Take cash, UPI or card.',
+            ),
+        ).toBeNull();
+
+        fireEvent.click(screen.getByRole('radio', { name: 'UPI' }));
+        await act(async () => {});
+
+        expect(context.upiQr).toHaveBeenCalledWith(10_000);
+        expect(
+            screen.getByText(
+                'The QR code could not be made. The customer can pay to asha@okbank.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.queryByText('The customer can pay ₹100 to asha@okbank.'),
+        ).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Save and print' }),
+        ).toBeTruthy();
     });
 
     it('splits a payment between modes, which must come to the total', async () => {

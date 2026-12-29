@@ -10,6 +10,8 @@ import type {
     PreviewBill,
     PreviewRequest,
     RecalledBill,
+    SaveAnswer,
+    SaveRequest,
 } from '@local-pos/ui';
 import {
     act,
@@ -173,7 +175,11 @@ function holdsWith(overrides: Partial<BillHolds> = {}): BillHolds {
     };
 }
 
-function renderScreen(holds?: BillHolds, kept: KeptBill | null = null) {
+function renderScreen(
+    holds?: BillHolds,
+    kept: KeptBill | null = null,
+    save?: (request: SaveRequest) => Promise<SaveAnswer>,
+) {
     const keeper = {
         keepsCustomer: true,
         load: () => kept,
@@ -194,6 +200,8 @@ function renderScreen(holds?: BillHolds, kept: KeptBill | null = null) {
             formatDate={(date) => date}
             keeper={holds === undefined ? undefined : keeper}
             holds={holds}
+            save={save}
+            printing={save === undefined}
         />,
     );
 
@@ -379,6 +387,46 @@ describe('in the counter app', () => {
         } finally {
             today.price = 16_500;
         }
+    });
+
+    it('drops who held and recalled it once the recalled bill is saved', async () => {
+        const save = vi.fn(
+            async (request: SaveRequest): Promise<SaveAnswer> => ({
+                invoice: {
+                    id: request.id,
+                    number: 'DEV1/2627/00009',
+                    bill: billFor({ seq: 0, ...request }),
+                    payments: request.payments,
+                },
+                errors: null,
+            }),
+        );
+        renderScreen(holdsWith(), null, save);
+        await press('F9', true);
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Recall' }));
+        });
+        expect(document.body.textContent).toContain(
+            'Held by Asha, at 10:00 · Recalled by Raju, at 11:00',
+        );
+
+        await press('F9');
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+        });
+
+        expect(save).toHaveBeenCalledTimes(1);
+        expect(screen.getByText('Saved: DEV1/2627/00009')).toBeTruthy();
+        expect(document.body.textContent).not.toContain('Held by Asha');
+        expect(document.body.textContent).not.toContain('Recalled by Raju');
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'New bill' }));
+        });
+        await scanDal();
+
+        expect(document.body.textContent).not.toContain('Held by Asha');
+        expect(document.body.textContent).not.toContain('Recalled by Raju');
     });
 
     it('carries on without a panel when nothing changed', async () => {

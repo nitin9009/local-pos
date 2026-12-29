@@ -2741,6 +2741,7 @@
     "The credit note needs its refunds, at most 20.": "क्रेडिट नोट में उसके रिफ़ंड चाहिए, ज़्यादा से ज़्यादा 20।",
     "The credit note needs to say whether it printed GST as reduced.": "क्रेडिट नोट को बताना होगा कि उसने GST घटा हुआ छापा या नहीं।",
     "The credit note sets ₹:set against the new bill, but the new bill takes ₹:taken from it.": "क्रेडिट नोट नए बिल में ₹:set लगाता है, पर नया बिल इससे ₹:taken लेता है।",
+    "The customer can pay ₹:amount to :upi.": "ग्राहक :upi को ₹:amount दे सकते हैं।",
     "The customer’s or supplier’s name.": "ग्राहक या सप्लायर का नाम।",
     "The customer’s state: :name (:code)": "ग्राहक का राज्य: :name (:code)",
     "The date or the cost of selling has changed. Show the items again before posting.": "तारीख़ या बेचने का ख़र्च बदल गया है। पोस्ट करने से पहले आइटम फिर से दिखाएँ।",

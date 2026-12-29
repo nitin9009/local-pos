@@ -995,7 +995,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                 preview={preview}
                 save={save}
                 printing={false}
-                upiQr={() => Promise.resolve(null)}
+                creditLater
                 findCustomers={findCustomers}
                 formatDate={formatDate}
                 keeper={keeper}

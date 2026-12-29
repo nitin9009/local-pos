@@ -170,6 +170,8 @@ const NO_REFUNDS: RefundSource = {
  * `printing` false says "Save", prints nothing and says printing comes
  * with the next update. A customer with a GSTIN
  * and no address on file (`has_address` false) has one typed (Rule 46).
+ * Without `upiQr` it makes no QR and names the UPI ID and amount; with
+ * `creditLater` a customer's bill says credit comes with a later update.
  */
 export function BillingScreen({
     till,
@@ -188,6 +190,7 @@ export function BillingScreen({
     exchange,
     holds,
     printing = true,
+    creditLater = false,
 }: {
     till: BillingTill;
     lookup: (text: string) => Promise<CounterLookup>;
@@ -197,8 +200,12 @@ export function BillingScreen({
      * A4-1b) the screen works bills out but takes no payment: F9 says so.
      */
     save?: (request: SaveRequest) => Promise<SaveAnswer>;
-    /** The QR for a UPI payment of the amount; null with no UPI ID set. */
-    upiQr: (amountPaise: number) => Promise<string | null>;
+    /**
+     * The QR for a UPI payment of the amount; null with no UPI ID set.
+     * Without it (the counter app, A5-1) no QR is offered: the panel says
+     * where the customer pays, and how much.
+     */
+    upiQr?: (amountPaise: number) => Promise<string | null>;
     /** Customers by phone or GSTIN, exactly. */
     findCustomers: (text: string) => Promise<CustomerLookup>;
     keeper?: BillKeeper;
@@ -227,6 +234,11 @@ export function BillingScreen({
     holds?: BillHolds;
     /** False while saved bills don't print yet (the counter app, A5-1). */
     printing?: boolean;
+    /**
+     * True where credit comes with a later update rather than a setting
+     * (the counter app until A8): a customer's bill says so.
+     */
+    creditLater?: boolean;
 }) {
     const { t, tc } = useUiText();
     const ids = useId();
@@ -551,6 +563,7 @@ export function BillingScreen({
                 setBillDiscount(null);
                 setCustomer(null);
                 setBuyerState('');
+                setHeldInfo(null);
                 setBillId(uuid7());
                 setMessage(null);
                 setPanel('receipt');
@@ -1606,6 +1619,7 @@ export function BillingScreen({
                         buyerState={buyerState}
                         onBuyerState={setBuyerState}
                         creditOff={creditOff}
+                        creditLater={creditLater}
                         buyerErrors={buyerErrors}
                         refused={refused}
                         modes={modes}
@@ -2428,6 +2442,7 @@ function PaymentPanel({
     buyerState,
     onBuyerState,
     creditOff,
+    creditLater,
     buyerErrors,
     refused,
     modes,
@@ -2458,12 +2473,15 @@ function PaymentPanel({
     onBuyerState: (code: string) => void;
     /** A customer is chosen, but Credit isn't a mode at this counter. */
     creditOff: boolean;
+    /** Credit comes with a later update, not a setting (the counter app). */
+    creditLater: boolean;
     buyerErrors: Record<string, string>;
     refused: boolean;
     modes: string[];
     modeLabels: Record<string, string>;
     upiId: string;
-    upiQr: (amountPaise: number) => Promise<string | null>;
+    /** Without it, no QR: the UPI ID and amount are named. */
+    upiQr: ((amountPaise: number) => Promise<string | null>) | undefined;
     saving: boolean;
     /** Why the save was refused or failed, for the cashier. */
     refusal: string | null;
@@ -2543,7 +2561,12 @@ function PaymentPanel({
 
     // The QR for the UPI amount, asked for again when the amount changes.
     useEffect(() => {
-        if (upiPaise === null || upiPaise <= 0 || upiId === '') {
+        if (
+            upiQr === undefined ||
+            upiPaise === null ||
+            upiPaise <= 0 ||
+            upiId === ''
+        ) {
             return;
         }
 
@@ -2757,7 +2780,13 @@ function PaymentPanel({
                         )}
                         {creditOff && (
                             <p className="text-sm text-muted-foreground">
-                                {t('Credit isn’t turned on for this counter.')}
+                                {creditLater
+                                    ? t(
+                                          'Credit comes with a later update of the counter app. Take cash, UPI or card.',
+                                      )
+                                    : t(
+                                          'Credit isn’t turned on for this counter.',
+                                      )}
                             </p>
                         )}
                         {modes.length > 1 && (
@@ -2858,6 +2887,16 @@ function PaymentPanel({
                                     <p className="text-sm">
                                         {t(
                                             'No UPI ID is set for this counter, so there is no QR code. An Admin adds it in Settings.',
+                                        )}
+                                    </p>
+                                ) : upiQr === undefined ? (
+                                    <p className="text-sm">
+                                        {t(
+                                            'The customer can pay ₹:amount to :upi.',
+                                            {
+                                                amount: formatRupees(upiPaise),
+                                                upi: upiId,
+                                            },
                                         )}
                                     </p>
                                 ) : qr?.paise === upiPaise &&
