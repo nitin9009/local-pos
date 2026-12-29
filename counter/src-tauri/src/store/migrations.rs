@@ -290,9 +290,15 @@ pub const MIGRATIONS: &[&str] = &[
     // `device_seq` is that device's own number, given when the entry is
     // first claimed for a push and never changed. `source` and `source_id`
     // name the row a PIN event, a discard or a reprint was made from, so it
-    // is put in the outbox once. Entries written before this belong to the
-    // device signed up now.
-    "ALTER TABLE outbox ADD COLUMN device_id TEXT;
+    // is put in the outbox once. Those rows record the device that wrote
+    // them (`device_id`), so a later sign-up never sends another device's.
+    // Rows written before this have no device: an entry belongs to the
+    // device signed up now only if it was written at or after that device
+    // signed up; older ones stay on the PC, unsent and not relabelled.
+    "ALTER TABLE pin_events ADD COLUMN device_id TEXT;
+     ALTER TABLE discarded_bills ADD COLUMN device_id TEXT;
+     ALTER TABLE bill_prints ADD COLUMN device_id TEXT;
+     ALTER TABLE outbox ADD COLUMN device_id TEXT;
      ALTER TABLE outbox ADD COLUMN device_seq INTEGER;
      ALTER TABLE outbox ADD COLUMN source TEXT;
      ALTER TABLE outbox ADD COLUMN source_id TEXT;
@@ -302,7 +308,10 @@ pub const MIGRATIONS: &[&str] = &[
          WHERE source IS NOT NULL;
      UPDATE outbox SET device_id = (
          SELECT json_extract(value, '$.device_id') FROM meta WHERE key = 'device.identity'
-     ) WHERE device_id IS NULL;",
+     ) WHERE device_id IS NULL
+       AND julianday(at) >= julianday((
+         SELECT json_extract(value, '$.signed_up_at') FROM meta WHERE key = 'device.identity'
+       ));",
 ];
 
 #[derive(Debug, PartialEq, Eq)]

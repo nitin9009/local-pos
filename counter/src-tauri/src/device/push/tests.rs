@@ -1,7 +1,8 @@
 //! The push against a stub of our server that keeps what it received, as
 //! the real one does (ADR 0039 §3, §11): signed batches, entries accepted
 //! once, a resend after a killed app or a restored server, a batch too
-//! large, a sequence conflict, and a revoked device's last entries.
+//! large, a sequence conflict, a revoked device's last entries, and a new
+//! sign-up on the same database never sending the old device's.
 
 use std::collections::BTreeMap;
 
@@ -398,4 +399,98 @@ fn a_revoked_device_sends_its_last_entries_by_its_signature_alone() {
     assert_ne!(last.body["device_id"], old.as_str());
     assert_eq!(seqs(&last), [1]);
     assert!(last.auth.is_some());
+}
+
+/// Every PIN event sent, as (the entry's ID, the device it went as).
+fn pin_events_sent(stub: &Stub) -> Vec<(String, String)> {
+    let mut sent = Vec::new();
+    for seen in pushes(stub) {
+        let device = seen.body["device_id"].as_str().unwrap().to_string();
+        for entry in seen.body["entries"].as_array().unwrap() {
+            if entry["kind"] == "pin_event" {
+                sent.push((entry["id"].as_str().unwrap().to_string(), device.clone()));
+            }
+        }
+    }
+    sent
+}
+
+fn pin_event(rig: &Rig, id: &str) {
+    rig.device
+        .local
+        .with_store(|store| {
+            crate::store::pins::record_event(
+                store.connection(),
+                id,
+                "pin_failed_offline",
+                "01a2c000-0000-7000-8000-0000000000c1",
+                "2027-01-03T10:30:00.000Z",
+                &json!({}),
+            )
+            .unwrap();
+        })
+        .unwrap();
+}
+
+#[test]
+fn a_new_sign_up_never_sends_the_old_device_s_pin_events() {
+    const OLD_1: &str = "01a2c0ee-0000-7000-8000-0000000000a1";
+    const OLD_2: &str = "01a2c0ee-0000-7000-8000-0000000000a2";
+    const NOBODYS: &str = "01a2c0ee-0000-7000-8000-0000000000a3";
+    const NEW: &str = "01a2c0ee-0000-7000-8000-0000000000b1";
+
+    let world = world();
+    let (stub, rig) = approved("push-old-pins", &world);
+    let old = rig.device.identity().unwrap().device_id;
+    // Revoked while two offline PIN events wait on the PC, and one from
+    // before migration 8 that no device recorded.
+    world.lock().unwrap().status = "revoked";
+    pin_event(&rig, OLD_1);
+    pin_event(&rig, OLD_2);
+    rig.device
+        .local
+        .with_store(|store| {
+            store
+                .connection()
+                .execute(
+                    "INSERT INTO pin_events (id, kind, membership_id, device_time, detail)
+                     VALUES (?1, 'pin_failed_offline', 'm', '2020-01-01T00:00:00.000Z', '{}')",
+                    [NOBODYS],
+                )
+                .unwrap();
+        })
+        .unwrap();
+    for _ in 0..3 {
+        run(rig.device.cycle());
+    }
+    assert_eq!(rig.device.status().state, "revoked");
+
+    // Signed up again on the same database.
+    world.lock().unwrap().status = "active";
+    world.lock().unwrap().stored.clear();
+    run(rig.device.sign_up("NEW-CODE", "Front PC")).unwrap();
+    run(rig.device.cycle());
+    let new = rig.device.identity().unwrap().device_id;
+    assert_ne!(new, old);
+    pin_event(&rig, NEW);
+    run(rig.device.cycle());
+
+    let sent = pin_events_sent(&stub);
+    for (id, device) in &sent {
+        if id == OLD_1 || id == OLD_2 {
+            assert_eq!(
+                device, &old,
+                "the old device's events go only as the old device"
+            );
+        }
+        assert_ne!(
+            id, NOBODYS,
+            "a row no device recorded, from before the sign-up, stays"
+        );
+    }
+    assert!(
+        sent.iter().any(|(id, device)| id == NEW && device == &new),
+        "the new device's own event goes: {sent:?}"
+    );
+    assert!(sent.iter().all(|(id, device)| device != &new || id == NEW));
 }

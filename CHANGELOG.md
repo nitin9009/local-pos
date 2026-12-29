@@ -7,7 +7,7 @@ All notable changes to this project are recorded here. The format follows [Keep 
 ### Added (the counter app sends its bills to the server, A6-1)
 
 - **Bills saved at the counter app now reach the server by themselves** (ADR 0047 §15): at once after each save when the network is up, and every few minutes otherwise. The back office gets them as it gets any counter's bills, and posts them as printed.
-- **Offline PIN events, discarded held bills and reprints go too**, each once, never a bill's lines or a customer.
+- **Offline PIN events, discarded held bills and reprints go too**, each once, never a bill's lines or a customer, and only as the device that recorded them: after a revoke and a new sign-up on the same PC, the old device's events never go as the new one. Those recorded before this version go only if made since the PC's current sign-up; older ones stay on the PC.
 - **Nothing is lost on the way.** An app closed mid-send sends the same again, and the server stores it once. If the server says it lacks something it had (after a restore), the app sends it again by itself.
 - **A PC revoked before its bills went still sends them**, by its own key, for an Admin to accept or reject in the back office.
 - The Devices page shows how many bills wait on the PC and since when, from every send and pull.

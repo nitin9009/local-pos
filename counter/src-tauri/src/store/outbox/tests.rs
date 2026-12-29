@@ -12,13 +12,44 @@ use crate::store::migrations::{migrate, MIGRATIONS};
 const A: &str = "01a2c000-0000-7000-8000-00000000000a";
 const B: &str = "01a2c000-0000-7000-8000-00000000000b";
 
+/// Before every row these tests write without a device.
+const EARLY: &str = "2026-12-28T00:00:00.000Z";
+
 fn signed_up(conn: &Connection, device: &str) {
+    signed_up_at(conn, device, EARLY);
+}
+
+fn signed_up_at(conn: &Connection, device: &str, at: &str) {
     conn.execute(
         "INSERT INTO meta (key, value) VALUES ('device.identity', ?1)
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        [json!({ "device_id": device, "tenant_id": "t" }).to_string()],
+        [json!({ "device_id": device, "tenant_id": "t", "signed_up_at": at }).to_string()],
     )
     .unwrap();
+}
+
+/// A PIN event as the app records one: with the device signed up now.
+fn pin_event(conn: &Connection, id: &str, at: &str) {
+    crate::store::pins::record_event(conn, id, "pin_failed_offline", CASHIER, at, &json!({}))
+        .unwrap();
+}
+
+/// A row of `pin_events` with no device, as migration 8 finds one.
+fn unmarked_pin_event(conn: &Connection, id: &str, at: &str) {
+    conn.execute(
+        "INSERT INTO pin_events (id, kind, membership_id, device_time, detail)
+         VALUES (?1, 'pin_failed_offline', ?2, ?3, '{}')",
+        rusqlite::params![id, CASHIER, at],
+    )
+    .unwrap();
+}
+
+fn batch_ids(conn: &Connection, device: &str) -> Vec<String> {
+    next_batch(conn, device, 100)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.id)
+        .collect()
 }
 
 fn rows(conn: &Connection) -> Vec<(String, Option<String>, Option<i64>)> {
@@ -68,23 +99,127 @@ fn an_entry_belongs_to_the_device_signed_up_when_written_and_is_numbered_for_it(
 }
 
 #[test]
-fn migration_8_gives_entries_written_before_it_to_the_device_signed_up() {
+fn migration_8_gives_the_device_signed_up_only_what_was_written_since_it_signed_up() {
     let mut conn = Connection::open_in_memory().unwrap();
     for sql in &MIGRATIONS[..7] {
         conn.execute_batch(sql).unwrap();
     }
     conn.pragma_update(None, "user_version", 7).unwrap();
-    signed_up(&conn, A);
+    // Revoked at 08:37, signed up again at 13:42 on the same database.
+    signed_up_at(&conn, B, "2026-12-28T13:42:07.728Z");
     conn.execute(
-        "INSERT INTO outbox (id, kind, at, data) VALUES ('x', 'sales_invoice', 't', '{}')",
+        "INSERT INTO outbox (id, kind, at, data)
+         VALUES ('old', 'sales_invoice', '2026-12-28T08:20:00.000Z', '{}'),
+                ('new', 'sales_invoice', '2026-12-29T02:36:05.062Z', '{}')",
         [],
     )
     .unwrap();
+    unmarked_pin_event(
+        &conn,
+        "01a2c0ee-0000-7000-8000-000000000001",
+        "2026-12-28T08:15:29.930Z",
+    );
+    unmarked_pin_event(
+        &conn,
+        "01a2c0ee-0000-7000-8000-000000000002",
+        "2026-12-28T14:18:31.219Z",
+    );
 
     migrate(&mut conn).unwrap();
     assert_eq!(
         rows(&conn),
-        [("sales_invoice".into(), Some(A.into()), None)]
+        [
+            ("sales_invoice".into(), None, None),
+            ("sales_invoice".into(), Some(B.into()), None),
+        ],
+        "the older bill is nobody's: not relabelled"
+    );
+    assert_eq!(adopt(&mut conn, &mut ids()).unwrap(), 1);
+    claim(&mut conn, B).unwrap();
+    assert_eq!(
+        batch_ids(&conn, B),
+        ["new", "01a2c0ee-0000-7000-8000-000000000002"]
+    );
+    assert_eq!(
+        devices_waiting(&conn).unwrap(),
+        [B],
+        "the older rows stay on the PC"
+    );
+}
+
+#[test]
+fn a_new_sign_up_never_sends_the_old_device_s_pin_events_discards_or_reprints() {
+    let mut conn = pulled();
+    signed_up_at(&conn, A, "2026-12-28T07:51:58.625Z");
+    saved(&mut conn, &id(1), "2026-12-28", &taxable());
+    // Written by A and not yet put in the outbox when B signs up.
+    pin_event(
+        &conn,
+        "01a2c0ee-0000-7000-8000-00000000000a",
+        "2026-12-28T08:15:29.930Z",
+    );
+    conn.execute(
+        &format!(
+            "INSERT INTO discarded_bills (id, discarded_by, discarded_at, line_count, total_paise, device_id)
+             VALUES ('01a2c0dd-0000-7000-8000-00000000000a', ?1, '2026-12-28T08:16:00.000Z', 1, 100, {CURRENT_DEVICE})"
+        ),
+        [CASHIER],
+    )
+    .unwrap();
+    conn.execute(
+        &format!(
+            "INSERT INTO bill_prints (bill_id, format, reprint, print_number, nothing_came_out,
+                                      printer, membership_id, cashier_name, printed_at, device_id)
+             VALUES (?1, 'receipt', 1, 2, 0, 'P', ?2, 'Priya', '2026-12-28T08:17:00.000Z', {CURRENT_DEVICE})"
+        ),
+        rusqlite::params![id(1), CASHIER],
+    )
+    .unwrap();
+
+    // Revoked, and signed up again later on the same database.
+    signed_up_at(&conn, B, "2026-12-28T13:42:07.728Z");
+    pin_event(
+        &conn,
+        "01a2c0ee-0000-7000-8000-00000000000b",
+        "2026-12-28T14:18:31.219Z",
+    );
+
+    assert_eq!(
+        adopt(&mut conn, &mut ids()).unwrap(),
+        1,
+        "B's own event only"
+    );
+    claim(&mut conn, B).unwrap();
+    assert_eq!(
+        batch_ids(&conn, B),
+        ["01a2c0ee-0000-7000-8000-00000000000b"]
+    );
+    let theirs: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM outbox WHERE source IS NOT NULL AND device_id IS NOT ?1",
+            [B],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(theirs, 0, "nothing of A's relabelled");
+
+    // While A was signed up, its rows were its own.
+    signed_up_at(&conn, A, "2026-12-28T07:51:58.625Z");
+    assert_eq!(adopt(&mut conn, &mut ids()).unwrap(), 3);
+    claim(&mut conn, A).unwrap();
+    let kinds: Vec<String> = next_batch(&conn, A, 10)
+        .unwrap()
+        .into_iter()
+        .map(|entry| entry.kind)
+        .collect();
+    assert_eq!(
+        kinds,
+        [
+            "sales_invoice",
+            "pin_event",
+            "bill_discarded",
+            "bill_reprinted"
+        ]
     );
 }
 

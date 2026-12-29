@@ -5,9 +5,13 @@
 //! - **Whose entry.** An entry belongs to the device signed up when it was
 //!   written (`device_id`). A bill's entry is written with the bill
 //!   (`store::bills`). PIN events, discarded held bills and reprints are
-//!   kept in their own tables and **adopted** into the outbox once, by the
-//!   row they were made from (`source`, `source_id`), before each push and
-//!   before a device is retired.
+//!   kept in their own tables, each row with the device that wrote it, and
+//!   **adopted** into the outbox once, by the row they were made from
+//!   (`source`, `source_id`), before each push and before a device is
+//!   retired: only the device signed up now's rows, never another's. A row
+//!   from before migration 8 has no device: it is that device's only if it
+//!   was written at or after the device signed up; older ones stay on the
+//!   PC, unsent and never relabelled.
 //! - **Its number.** The server counts each device's entries from 1,
 //!   without gaps (`accepted_through`), so an entry is numbered for its
 //!   device (`device_seq`) when it is first **claimed**, in the order it
@@ -49,13 +53,27 @@ fn immediate(conn: &mut Connection) -> rusqlite::Result<Transaction<'_>> {
     conn.transaction_with_behavior(TransactionBehavior::Immediate)
 }
 
+/// When the device signed up now did, as SQL.
+const CURRENT_SIGNED_UP: &str =
+    "(SELECT json_extract(value, '$.signed_up_at') FROM meta WHERE key = 'device.identity')";
+
+/// A row of `table` written at `at` belongs to the device signed up now
+/// (`?1`): it recorded that device, or it recorded none (written before
+/// migration 8) and was written at or after the device signed up.
+fn belongs(table: &str, at: &str) -> String {
+    format!(
+        "({table}.device_id = ?1
+          OR ({table}.device_id IS NULL AND julianday({table}.{at}) >= julianday({CURRENT_SIGNED_UP})))"
+    )
+}
+
 /// The device signed up now, if any.
 pub fn current_device(conn: &Connection) -> rusqlite::Result<Option<String>> {
     conn.query_row(&format!("SELECT {CURRENT_DEVICE}"), [], |row| row.get(0))
 }
 
-/// Puts PIN events, discarded held bills and reprints not yet in the
-/// outbox into it, for the device signed up now, each once. `new_id` makes
+/// Puts the device signed up now's PIN events, discarded held bills and
+/// reprints not yet in the outbox into it, each once (see [`belongs`]). `new_id` makes
 /// an entry's UUID. Answers how many were added.
 pub fn adopt(conn: &mut Connection, new_id: &mut dyn FnMut() -> String) -> rusqlite::Result<usize> {
     let tx = immediate(conn)?;
@@ -66,30 +84,36 @@ pub fn adopt(conn: &mut Connection, new_id: &mut dyn FnMut() -> String) -> rusql
 
     // PIN events keep their own UUID; the server names the event plainly.
     added += tx.execute(
-        "INSERT INTO outbox (id, kind, at, data, device_id, source, source_id)
-         SELECT id, 'pin_event', device_time,
-                json_object(
-                    'event', CASE kind
-                        WHEN 'pin_failed_offline' THEN 'failed'
-                        WHEN 'pin_locked_offline' THEN 'locked'
-                        WHEN 'session_started_offline' THEN 'session_started'
-                        WHEN 'session_ended_offline' THEN 'session_ended'
-                        ELSE kind END,
-                    'membership_id', membership_id),
-                ?1, 'pin_events', id
-         FROM pin_events
-         WHERE NOT EXISTS (SELECT 1 FROM outbox WHERE source = 'pin_events' AND source_id = pin_events.id)
-         ORDER BY seq",
+        &format!(
+            "INSERT INTO outbox (id, kind, at, data, device_id, source, source_id)
+             SELECT pin_events.id, 'pin_event', pin_events.device_time,
+                    json_object(
+                        'event', CASE pin_events.kind
+                            WHEN 'pin_failed_offline' THEN 'failed'
+                            WHEN 'pin_locked_offline' THEN 'locked'
+                            WHEN 'session_started_offline' THEN 'session_started'
+                            WHEN 'session_ended_offline' THEN 'session_ended'
+                            ELSE pin_events.kind END,
+                        'membership_id', pin_events.membership_id),
+                    ?1, 'pin_events', pin_events.id
+             FROM pin_events
+             WHERE {}
+               AND NOT EXISTS (SELECT 1 FROM outbox WHERE source = 'pin_events' AND source_id = pin_events.id)
+             ORDER BY pin_events.seq",
+            belongs("pin_events", "device_time")
+        ),
         [&device],
     )?;
 
     let discards: Vec<(String, String, String, i64, Option<i64>)> = {
-        let mut statement = tx.prepare(
+        let mut statement = tx.prepare(&format!(
             "SELECT id, discarded_by, discarded_at, line_count, total_paise FROM discarded_bills
-             WHERE NOT EXISTS (SELECT 1 FROM outbox WHERE source = 'discarded_bills' AND source_id = discarded_bills.id)
+             WHERE {}
+               AND NOT EXISTS (SELECT 1 FROM outbox WHERE source = 'discarded_bills' AND source_id = discarded_bills.id)
              ORDER BY discarded_at, id",
-        )?;
-        let rows = statement.query_map([], |row| {
+            belongs("discarded_bills", "discarded_at")
+        ))?;
+        let rows = statement.query_map([&device], |row| {
             Ok((
                 row.get(0)?,
                 row.get(1)?,
@@ -117,14 +141,16 @@ pub fn adopt(conn: &mut Connection, new_id: &mut dyn FnMut() -> String) -> rusql
     // Only reprints: the first print is the bill's own entry.
     // Each as (its row's ID, when it printed, the entry's data).
     let reprints: Vec<(i64, String, Value)> = {
-        let mut statement = tx.prepare(
+        let mut statement = tx.prepare(&format!(
             "SELECT id, bill_id, format, print_number, nothing_came_out, printer, membership_id, printed_at
              FROM bill_prints
              WHERE reprint = 1
+               AND {}
                AND NOT EXISTS (SELECT 1 FROM outbox WHERE source = 'bill_prints' AND source_id = CAST(bill_prints.id AS TEXT))
              ORDER BY id",
-        )?;
-        let rows = statement.query_map([], |row| {
+            belongs("bill_prints", "printed_at")
+        ))?;
+        let rows = statement.query_map([&device], |row| {
             let data = serde_json::json!({
                 "bill_id": row.get::<_, String>(1)?,
                 "format": row.get::<_, String>(2)?,
