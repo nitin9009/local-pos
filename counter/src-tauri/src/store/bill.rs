@@ -441,6 +441,26 @@ pub struct CustomerFound {
     /// Masked: "98xxxxxx21".
     pub phone: Option<String>,
     pub state_code: Option<String>,
+    /// Whether an address is on file (A5-1): a registered buyer without
+    /// one has it typed on the bill. Never the address itself.
+    pub has_address: bool,
+}
+
+/// The columns a `CustomerFound` is read from.
+const CUSTOMER_COLUMNS: &str = "id, name, gstin, phone, state_code,
+    (address IS NOT NULL AND TRIM(address) <> '') AS has_address";
+
+fn customer_found(row: &rusqlite::Row<'_>) -> rusqlite::Result<CustomerFound> {
+    Ok(CustomerFound {
+        id: row.get(0)?,
+        name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+        gstin: row.get(2)?,
+        phone: row
+            .get::<_, Option<String>>(3)?
+            .map(|phone| mask_phone(&phone)),
+        state_code: row.get(4)?,
+        has_address: row.get(5)?,
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -475,40 +495,22 @@ pub fn customers(conn: &Connection, query: &CustomerQuery) -> rusqlite::Result<V
         CustomerQuery::Gstin(gstin) => ("gstin", gstin),
     };
     conn.prepare_cached(&format!(
-        "SELECT id, name, gstin, phone, state_code FROM customers
+        "SELECT {CUSTOMER_COLUMNS} FROM customers
          WHERE {column} = ?1 AND archived_at IS NULL
          ORDER BY id DESC LIMIT {CUSTOMERS}"
     ))?
-    .query_map([value], |row| {
-        Ok(CustomerFound {
-            id: row.get(0)?,
-            name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-            gstin: row.get(2)?,
-            phone: row
-                .get::<_, Option<String>>(3)?
-                .map(|phone| mask_phone(&phone)),
-            state_code: row.get(4)?,
-        })
-    })?
+    .query_map([value], customer_found)?
     .collect()
 }
 
 /// The customer a held or kept bill names, by its ID, archived or not: the
 /// preview then refuses an archived one, as the server's builder does.
 pub fn customer_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<CustomerFound>> {
-    conn.prepare_cached("SELECT id, name, gstin, phone, state_code FROM customers WHERE id = ?1")?
-        .query_row([id], |row| {
-            Ok(CustomerFound {
-                id: row.get(0)?,
-                name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                gstin: row.get(2)?,
-                phone: row
-                    .get::<_, Option<String>>(3)?
-                    .map(|phone| mask_phone(&phone)),
-                state_code: row.get(4)?,
-            })
-        })
-        .optional()
+    conn.prepare_cached(&format!(
+        "SELECT {CUSTOMER_COLUMNS} FROM customers WHERE id = ?1"
+    ))?
+    .query_row([id], customer_found)
+    .optional()
 }
 
 /// An Indian number as E.164 (`Phone::normalise`): "098123 45621",

@@ -214,6 +214,49 @@ pub const MIGRATIONS: &[&str] = &[
      ALTER TABLE customers ADD COLUMN city TEXT;
      ALTER TABLE customers ADD COLUMN pin_code TEXT;
      DELETE FROM meta WHERE key = 'sync.cursor';",
+    // 6 (A5-1): saved bills, the counter's own series and the outbox
+    // (ADR 0047 amendment "saving a bill"). A bill keeps its entry exactly
+    // as printed (ADR 0044 format v1); the outbox holds what goes to the
+    // server, in the device's order, for A6 to push. Kept through a revoke
+    // (ADR 0039 §4), and never logged.
+    "CREATE TABLE series (
+         doc_type TEXT NOT NULL,
+         financial_year INTEGER NOT NULL,
+         prefix TEXT NOT NULL,
+         width INTEGER NOT NULL,
+         last_number INTEGER NOT NULL,
+         PRIMARY KEY (doc_type, financial_year, prefix)
+     ) WITHOUT ROWID;
+     CREATE TABLE bills (
+         id TEXT PRIMARY KEY NOT NULL,
+         doc_type TEXT NOT NULL,
+         financial_year INTEGER NOT NULL,
+         number TEXT NOT NULL,
+         prefix TEXT NOT NULL,
+         running_number INTEGER NOT NULL,
+         document_date TEXT NOT NULL,
+         issued_at TEXT NOT NULL,
+         cashier_membership_id TEXT NOT NULL,
+         line_count INTEGER NOT NULL,
+         total_paise INTEGER NOT NULL,
+         entry TEXT NOT NULL,
+         held_by_name TEXT,
+         held_at TEXT,
+         recalled_by_name TEXT,
+         recalled_at TEXT,
+         print_count INTEGER NOT NULL DEFAULT 0,
+         outbox_seq INTEGER NOT NULL,
+         UNIQUE (doc_type, financial_year, number)
+     ) WITHOUT ROWID;
+     CREATE INDEX bills_date ON bills (document_date);
+     CREATE TABLE outbox (
+         seq INTEGER PRIMARY KEY AUTOINCREMENT,
+         id TEXT NOT NULL UNIQUE,
+         kind TEXT NOT NULL,
+         at TEXT NOT NULL,
+         data TEXT NOT NULL,
+         accepted_at TEXT
+     );",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -291,6 +334,7 @@ mod tests {
             .map(|table| table.name)
             .collect();
         expected.extend([
+            "bills",
             "cashiers",
             "discarded_bills",
             "escrow_blobs",
@@ -298,9 +342,11 @@ mod tests {
             "item_search",
             "meta",
             "open_bill",
+            "outbox",
             "pin_checks",
             "pin_events",
             "pin_lockouts",
+            "series",
             "settings",
             "sqlite_sequence",
         ]);

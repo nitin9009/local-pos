@@ -31,6 +31,24 @@ final class SyncTables
     public const REGISTERED_ONLY = ['address', 'city', 'pin_code'];
 
     /**
+     * A customer's row with REGISTERED_ONLY blanked unless it has a GSTIN:
+     * a null, empty or blank GSTIN withholds the address (A5-1).
+     *
+     * @param  array<string, mixed>  $row
+     * @return array<string, mixed>
+     */
+    public static function withheldForUnregistered(array $row): array
+    {
+        $gstin = $row['gstin'] ?? null;
+
+        if (is_string($gstin) && trim($gstin) !== '') {
+            return $row;
+        }
+
+        return [...$row, ...array_fill_keys(self::REGISTERED_ONLY, null)];
+    }
+
+    /**
      * @var array<string, array{table: string, columns: array<string, 's'|'i'|'b'|'d'|'j'|'t'|'date'>}>
      */
     public const PAYLOAD = [

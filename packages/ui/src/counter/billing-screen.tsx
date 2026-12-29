@@ -165,6 +165,11 @@ const NO_REFUNDS: RefundSource = {
  *
  * With `exchange` (W2b-2) it bills the new side of an exchange: see
  * `ExchangeMode`.
+ *
+ * The counter app (A5-1) saves bills on the PC before it prints them:
+ * `printing` false says "Save", prints nothing and says printing comes
+ * with the next update. A customer with a GSTIN
+ * and no address on file (`has_address` false) has one typed (Rule 46).
  */
 export function BillingScreen({
     till,
@@ -182,6 +187,7 @@ export function BillingScreen({
     active = true,
     exchange,
     holds,
+    printing = true,
 }: {
     till: BillingTill;
     lookup: (text: string) => Promise<CounterLookup>;
@@ -219,6 +225,8 @@ export function BillingScreen({
      * it Shift+F2 and Shift+F9 only say they come with the counter app.
      */
     holds?: BillHolds;
+    /** False while saved bills don't print yet (the counter app, A5-1). */
+    printing?: boolean;
 }) {
     const { t, tc } = useUiText();
     const ids = useId();
@@ -532,7 +540,7 @@ export function BillingScreen({
                 keeper?.clear();
                 setSaved(answer.invoice);
                 // Only into a window in front; else it waits for "Print the bill".
-                if (mayPrintNow()) {
+                if (printing && mayPrintNow()) {
                     setPrints(1);
                     printAs('receipt');
                 } else {
@@ -1579,6 +1587,11 @@ export function BillingScreen({
                                 till.buyer_details_from_paise &&
                             (customer === null || customer.gstin === null)
                         }
+                        addressNeeded={
+                            customer?.gstin != null &&
+                            customer.has_address === false
+                        }
+                        printing={printing}
                         customer={customer}
                         states={till.states}
                         placeOfSupply={
@@ -1623,6 +1636,7 @@ export function BillingScreen({
                     format={printJob?.format ?? 'receipt'}
                     copy={printJob?.copy}
                     prints={prints}
+                    printing={printing}
                     onPrint={printOriginal}
                     onReprint={
                         recordReprint === undefined ? undefined : reprint
@@ -1668,6 +1682,7 @@ function SavedBill({
     format,
     copy,
     prints,
+    printing,
     onPrint,
     onReprint,
     onNewBill,
@@ -1680,6 +1695,8 @@ function SavedBill({
     /** The receipt's marking when it was last printed as a reprint. */
     copy: CopyMark | undefined;
     prints: number;
+    /** False: saved on the PC, nothing to print yet (A5-1). */
+    printing: boolean;
     onPrint: (format: 'receipt' | PageSize) => void;
     onReprint: ((what: 'receipt') => Promise<void>) | undefined;
     onNewBill: () => void;
@@ -1713,14 +1730,21 @@ function SavedBill({
                     <h2 id={id} className="text-sm font-medium">
                         {t('Saved: :number', { number: saved.number })}
                     </h2>
-                    {registered && (
+                    {!printing && (
+                        <p className="text-sm">
+                            {t(
+                                'Saved on this PC. Printing comes with the next update of the counter app.',
+                            )}
+                        </p>
+                    )}
+                    {printing && registered && (
                         <p className="text-sm">
                             {t(
                                 'A bill to a GST-registered buyer: print an A4 copy for them to sign.',
                             )}
                         </p>
                     )}
-                    {prints === 0 && (
+                    {printing && prints === 0 && (
                         <p className="text-sm">
                             {t(
                                 'Not printed: the counter wasn’t the window in front when the bill was saved.',
@@ -1729,7 +1753,7 @@ function SavedBill({
                     )}
                 </div>
                 <div className="flex flex-wrap gap-2">
-                    {prints === 0 ? (
+                    {!printing ? null : prints === 0 ? (
                         <button
                             type="button"
                             className={button}
@@ -1751,24 +1775,28 @@ function SavedBill({
                             </button>
                         )
                     )}
-                    <button
-                        type="button"
-                        className={registered ? primary : button}
-                        onClick={() => onPrint('A4')}
-                    >
-                        {t('Print an A4 copy')}
-                    </button>
-                    <button
-                        type="button"
-                        className={button}
-                        onClick={() => onPrint('A5')}
-                    >
-                        {t('Print an A5 copy')}
-                    </button>
+                    {printing && (
+                        <>
+                            <button
+                                type="button"
+                                className={registered ? primary : button}
+                                onClick={() => onPrint('A4')}
+                            >
+                                {t('Print an A4 copy')}
+                            </button>
+                            <button
+                                type="button"
+                                className={button}
+                                onClick={() => onPrint('A5')}
+                            >
+                                {t('Print an A5 copy')}
+                            </button>
+                        </>
+                    )}
                     <button
                         type="button"
                         autoFocus
-                        className={registered ? button : primary}
+                        className={printing && registered ? button : primary}
                         onClick={onNewBill}
                     >
                         {t('New bill')}
@@ -2193,6 +2221,7 @@ function CustomerPanel({
  * place of supply (IGST Act s.10(1)(ca), ADR 0035 §15), shown as it changes.
  */
 function BuyerFields({
+    registered,
     customer,
     states,
     placeOfSupply,
@@ -2213,6 +2242,11 @@ function BuyerFields({
     onBuyerState: (code: string) => void;
     errors: Record<string, string>;
     onChange: (buyer: Omit<BuyerInput, 'state_code'>) => void;
+    /**
+     * A customer with a GSTIN and no address on file: the address is typed
+     * (Rule 46); their state comes from the GSTIN, so none is chosen.
+     */
+    registered: boolean;
 }) {
     const { t } = useUiText();
     const id = useId();
@@ -2225,9 +2259,13 @@ function BuyerFields({
                 {t('Buyer’s details')}
             </legend>
             <p className="text-xs text-muted-foreground">
-                {t(
-                    'A bill of ₹50,000 or more to a buyer without a GSTIN names the buyer (CGST Rule 46(f)). These go on this bill only.',
-                )}
+                {registered
+                    ? t(
+                          'This customer has a GSTIN but no address in Customers, and a tax invoice to them prints it (CGST Rule 46). Type it here: it goes on this bill only.',
+                      )
+                    : t(
+                          'A bill of ₹50,000 or more to a buyer without a GSTIN names the buyer (CGST Rule 46(f)). These go on this bill only.',
+                      )}
             </p>
             {customer === null ? (
                 <>
@@ -2257,7 +2295,7 @@ function BuyerFields({
                 </p>
             )}
             <label htmlFor={`${id}-address`} className="text-sm">
-                {customer === null
+                {customer === null || registered
                     ? t('Buyer’s address')
                     : t('Buyer’s address, if not the one in Customers')}
             </label>
@@ -2299,69 +2337,76 @@ function BuyerFields({
                 id={`${id}-delivery_address-error`}
                 text={errors['buyer.delivery_address'] ?? null}
             />
-            <label htmlFor={`${id}-state`} className="text-sm">
-                {t('Buyer’s state')}
-            </label>
-            <select
-                id={`${id}-state`}
-                name="buyer.state_code"
-                className={field}
-                value={buyerState}
-                aria-invalid={described('state_code') !== undefined}
-                aria-describedby={[described('state_code'), `${id}-place`]
-                    .filter((one) => one !== undefined)
-                    .join(' ')}
-                onChange={(event) => onBuyerState(event.target.value)}
-            >
-                <option value="">
-                    {customer === null
-                        ? t('Choose the buyer’s state')
-                        : t('The customer’s state: :name (:code)', {
-                              name: customer.state.name,
-                              code: customer.state.code,
-                          })}
-                </option>
-                {states.map((state) => (
-                    <option key={state.code} value={state.code}>
-                        {t(':name (:code)', {
-                            name: state.name,
-                            code: state.code,
-                        })}
-                    </option>
-                ))}
-            </select>
-            <FieldError
-                id={`${id}-state_code-error`}
-                text={errors['buyer.state_code'] ?? null}
-            />
-            <p
-                id={`${id}-place`}
-                role="status"
-                className="text-xs text-muted-foreground"
-            >
-                {customer === null && buyerState === ''
-                    ? t(
-                          'The place of supply is the buyer’s state, once chosen.',
-                      )
-                    : placeOfSupply === null
-                      ? t('Place of supply: updating…')
-                      : placeOfSupply.interState
-                        ? t(
-                              'Place of supply: :name (:code), another state, so IGST.',
-                              {
-                                  name: placeOfSupply.name,
-                                  code: placeOfSupply.code,
-                              },
-                          )
-                        : t(
-                              'Place of supply: :name (:code), this shop’s state, so CGST and :levy.',
-                              {
-                                  name: placeOfSupply.name,
-                                  code: placeOfSupply.code,
-                                  levy,
-                              },
-                          )}
-            </p>
+            {!registered && (
+                <>
+                    <label htmlFor={`${id}-state`} className="text-sm">
+                        {t('Buyer’s state')}
+                    </label>
+                    <select
+                        id={`${id}-state`}
+                        name="buyer.state_code"
+                        className={field}
+                        value={buyerState}
+                        aria-invalid={described('state_code') !== undefined}
+                        aria-describedby={[
+                            described('state_code'),
+                            `${id}-place`,
+                        ]
+                            .filter((one) => one !== undefined)
+                            .join(' ')}
+                        onChange={(event) => onBuyerState(event.target.value)}
+                    >
+                        <option value="">
+                            {customer === null
+                                ? t('Choose the buyer’s state')
+                                : t('The customer’s state: :name (:code)', {
+                                      name: customer.state.name,
+                                      code: customer.state.code,
+                                  })}
+                        </option>
+                        {states.map((state) => (
+                            <option key={state.code} value={state.code}>
+                                {t(':name (:code)', {
+                                    name: state.name,
+                                    code: state.code,
+                                })}
+                            </option>
+                        ))}
+                    </select>
+                    <FieldError
+                        id={`${id}-state_code-error`}
+                        text={errors['buyer.state_code'] ?? null}
+                    />
+                    <p
+                        id={`${id}-place`}
+                        role="status"
+                        className="text-xs text-muted-foreground"
+                    >
+                        {customer === null && buyerState === ''
+                            ? t(
+                                  'The place of supply is the buyer’s state, once chosen.',
+                              )
+                            : placeOfSupply === null
+                              ? t('Place of supply: updating…')
+                              : placeOfSupply.interState
+                                ? t(
+                                      'Place of supply: :name (:code), another state, so IGST.',
+                                      {
+                                          name: placeOfSupply.name,
+                                          code: placeOfSupply.code,
+                                      },
+                                  )
+                                : t(
+                                      'Place of supply: :name (:code), this shop’s state, so CGST and :levy.',
+                                      {
+                                          name: placeOfSupply.name,
+                                          code: placeOfSupply.code,
+                                          levy,
+                                      },
+                                  )}
+                    </p>
+                </>
+            )}
         </fieldset>
     );
 }
@@ -2374,6 +2419,8 @@ function BuyerFields({
 function PaymentPanel({
     totalPaise: billPaise,
     buyerNeeded,
+    addressNeeded,
+    printing,
     customer,
     states,
     placeOfSupply,
@@ -2396,6 +2443,10 @@ function PaymentPanel({
     totalPaise: number | null;
     /** Rule 46(f): the buyer's details are asked for before saving. */
     buyerNeeded: boolean;
+    /** Rule 46: a registered buyer's address, with none on file. */
+    addressNeeded: boolean;
+    /** False: the button says "Save", as nothing prints yet. */
+    printing: boolean;
     customer: CounterCustomer | null;
     states: { code: string; name: string }[];
     /** Null while the bill is worked out again. */
@@ -2528,9 +2579,10 @@ function PaymentPanel({
             return;
         }
 
-        const buyerInput = buyerNeeded
-            ? { ...buyer, state_code: buyerState }
-            : null;
+        const buyerInput =
+            buyerNeeded || addressNeeded
+                ? { ...buyer, state_code: buyerState }
+                : null;
 
         if (!paying) {
             const refunds = refunding ? refund.collect() : [];
@@ -2866,8 +2918,9 @@ function PaymentPanel({
                     </>
                 )}
                 {refunding && refund.fields}
-                {buyerNeeded && (
+                {(buyerNeeded || addressNeeded) && (
                     <BuyerFields
+                        registered={addressNeeded}
                         customer={customer}
                         states={states}
                         placeOfSupply={placeOfSupply}
@@ -2890,9 +2943,9 @@ function PaymentPanel({
                     </p>
                 )}
                 <PanelButtons
-                    label={t('Save and print')}
+                    label={printing ? t('Save and print') : t('Save')}
                     disabled={saving}
-                    autoFocus={even && !buyerNeeded}
+                    autoFocus={even && !buyerNeeded && !addressNeeded}
                     onCancel={onCancel}
                 />
             </form>

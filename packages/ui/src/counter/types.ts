@@ -70,6 +70,11 @@ export type CounterCustomer = {
     /** Masked (98xxxxxx21) for those who may not manage customers. */
     phone: string | null;
     state: { code: string; name: string };
+    /**
+     * Whether an address is on file, where the counter app knows it (A5-1):
+     * false asks a GSTIN customer's address on the bill (Rule 46).
+     */
+    has_address?: boolean;
 };
 
 /** The picker's answer: the customers found, or why it can't search. */

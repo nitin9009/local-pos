@@ -44,7 +44,7 @@ import type {
 } from './invoice-math';
 import { big, parseDecimal, small, trimDecimal } from './numbers';
 import { resolvePrice } from './price-resolver';
-import type { ListPrices } from './price-resolver';
+import type { ListPrices, PriceSource } from './price-resolver';
 
 /** InvoiceBuilder::MAX_LINES */
 export const MAX_BILL_LINES = 1000;
@@ -147,9 +147,49 @@ export type BillRequest = {
     billDiscount: Discount | null;
 };
 
+/**
+ * A line as the counter's device saves it (ADR 0044 entry format v1): every
+ * figure printed, so the server posts it as printed.
+ */
+export type EntryLine = {
+    variant_id: string;
+    pack_id: string | null;
+    quantity: string;
+    factor: string;
+    unit_price_paise: number;
+    price_source: PriceSource;
+    tax_kind: TaxKind;
+    tax_rate: string;
+    cess_rate: string;
+    discount_basis_points: number | null;
+    gross_paise: number;
+    line_discount_paise: number;
+    bill_discount_paise: number;
+    taxable_paise: number;
+    cgst_paise: number;
+    sgst_paise: number;
+    igst_paise: number;
+    cess_paise: number;
+    total_paise: number;
+};
+
+/** The bill's terms as the device saves them, beside what the screen shows. */
+export type EntryTerms = {
+    party_id: string | null;
+    place_of_supply: string;
+    inter_state: boolean;
+    prices_include_tax: boolean;
+    rounding: Rounding;
+    price_list_id: string | null;
+    bill_discount_basis_points: number | null;
+    lines: EntryLine[];
+    round_off_paise: number;
+    total_paise: number;
+};
+
 export type BuiltBill =
-    | { bill: PreviewBill; errors: null }
-    | { bill: null; errors: Record<string, string> };
+    | { bill: PreviewBill; errors: null; terms: EntryTerms }
+    | { bill: null; errors: Record<string, string>; terms?: undefined };
 
 /** HsnRule::digits: 6 above ₹5 crore, else 4 for a registered buyer, else none. */
 export function hsnDigits(
@@ -176,6 +216,7 @@ type Line = {
     pack: BillPack | null;
     unit: BillUnit;
     pricePaise: number;
+    source: PriceSource;
     input: InvoiceLineInput;
 };
 
@@ -204,10 +245,9 @@ export function buildBill(
     const refusals = new Refusals();
 
     try {
-        return {
-            bill: build(shop, request, catalogue, t, refusals),
-            errors: null,
-        };
+        const { bill, terms } = build(shop, request, catalogue, t, refusals);
+
+        return { bill, errors: null, terms };
     } catch (error) {
         if (error instanceof Refused) {
             return { bill: null, errors: refusals.errors };
@@ -223,7 +263,7 @@ function build(
     catalogue: BillCatalogue,
     t: Translate,
     refusals: Refusals,
-): PreviewBill {
+): { bill: PreviewBill; terms: EntryTerms } {
     const { date } = request;
     let party =
         request.partyId === null
@@ -405,6 +445,7 @@ function build(
             pack,
             unit,
             pricePaise: price.pricePaise,
+            source: price.source,
             input,
         });
     });
@@ -479,7 +520,7 @@ function build(
             ? party.stateCode
             : (stateCode ?? party?.stateCode ?? null);
 
-    return shape(
+    const bill = shape(
         date,
         {
             name: party?.name ?? null,
@@ -492,6 +533,76 @@ function build(
         tax,
         catalogue.states,
     );
+
+    return {
+        bill,
+        terms: entryTerms(
+            party?.id ?? null,
+            placeOfSupply,
+            interState,
+            request,
+            party?.list?.id ?? null,
+            lines,
+            tax,
+        ),
+    };
+}
+
+function basisPointsOf(discount: Discount | null | undefined): number | null {
+    return discount != null && 'basisPoints' in discount
+        ? discount.basisPoints
+        : null;
+}
+
+function entryTerms(
+    partyId: string | null,
+    placeOfSupply: string,
+    interState: boolean,
+    request: BillRequest,
+    priceListId: string | null,
+    lines: Line[],
+    tax: InvoiceTax,
+): EntryTerms {
+    return {
+        party_id: partyId,
+        place_of_supply: placeOfSupply,
+        inter_state: interState,
+        prices_include_tax: lines[0]?.input.pricesIncludeTax ?? false,
+        rounding: request.rounding,
+        price_list_id: priceListId,
+        bill_discount_basis_points: basisPointsOf(request.billDiscount),
+        lines: lines.map((line, index) => {
+            const lineTax = tax.lines[index];
+
+            if (lineTax === undefined) {
+                throw new RangeError('A line without its tax.');
+            }
+
+            return {
+                variant_id: line.variant.id,
+                pack_id: line.pack?.id ?? null,
+                quantity: trimDecimal(line.input.quantity),
+                factor: line.input.factor ?? '1',
+                unit_price_paise: line.pricePaise,
+                price_source: line.source,
+                tax_kind: lineTax.taxKind,
+                tax_rate: trimDecimal(lineTax.rate),
+                cess_rate: trimDecimal(lineTax.cessRate),
+                discount_basis_points: basisPointsOf(line.input.discount),
+                gross_paise: lineTax.grossPaise,
+                line_discount_paise: lineTax.lineDiscountPaise,
+                bill_discount_paise: lineTax.billDiscountPaise,
+                taxable_paise: lineTax.taxablePaise,
+                cgst_paise: lineTax.cgstPaise,
+                sgst_paise: lineTax.sgstPaise,
+                igst_paise: lineTax.igstPaise,
+                cess_paise: lineTax.cessPaise,
+                total_paise: lineTax.totalPaise,
+            };
+        }),
+        round_off_paise: tax.roundOffPaise,
+        total_paise: tax.totalPaise,
+    };
 }
 
 /**

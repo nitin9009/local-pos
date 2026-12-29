@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (saving a bill in the counter app, A5-1)
+
+- **A cashier can take the payment and save a bill in the counter app, offline** (ADR 0047 §13). F9 opens the payment panel the web counter uses: cash with change, UPI with the "money has arrived" tick, card, or a split; cash of ₹2,00,000 or more is refused. The bill is numbered on the PC from the counter's own series, one after the higher of the PC's last number and the server's, and kept with its entry for the server in one transaction. A6 sends it. Credit comes with A8.
+- **Nothing prints yet.** The button says "Save", and the saved bill shows on screen with its number; printing comes with A5-2.
+- **When the counter can't number a document, it says which and where to fix it**: Business → Settings, "Counter: …" under "Settings for", then "Invoice number format" or "Bill of supply number format".
+- **The save refuses when the PC's clock looks wrong**: its date before the last saved bill's, or a clock gone back since it last saw the server, or 7 days without reaching the server.
+- **A bill saved just before the app stopped is found again on restart**, by the UUID kept with the open bill since its first line, and the screen says it was saved. Saving the same bill twice never takes a second number.
+- **A customer with a GSTIN but no address on file has their address typed on the bill**, which a tax invoice to them must print (Rule 46). It goes on that bill only.
+
+### Security (A5-1)
+
+- **The pull withholds a customer's address when their GSTIN is empty or blank, not only when it is missing**, with a unit test.
+
 ### Added (the counter's series and registered buyers' addresses, A5-0)
 
 - **Every pull's first page tells the counter where its own numbering stands** (ADR 0038 amendment "the counter's series and registered buyers' addresses"). For invoices, bills of supply and credit notes, in this financial year and the next, it sends the prefix the counter's format gives and the last number the server has. A replacement PC therefore carries on after the last numbers an Admin recorded at the handover. A series the counter can't number (one the server numbers, say) is left out. The app keeps it, ready for A5-1 to number bills; nothing is numbered yet.

@@ -160,11 +160,8 @@ final class SyncPull
             return ['id' => (string) $row['id'], 'is_customer' => false];
         }
 
-        // A registered buyer's address is a business address, printed on
-        // their tax invoice (Rule 46): sent only with a GSTIN, never for
-        // anyone else (ADR 0038 amendment of 28 Dec 2026, A5-0).
-        if ($name === 'customers' && ($row['gstin'] ?? null) === null) {
-            $row = [...$row, ...array_fill_keys(SyncTables::REGISTERED_ONLY, null)];
+        if ($name === 'customers') {
+            $row = SyncTables::withheldForUnregistered($row);
         }
 
         $shaped = ['id' => (string) $row['id']];

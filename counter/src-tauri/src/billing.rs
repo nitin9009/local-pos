@@ -16,6 +16,9 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::cashiers::{Cashiers, SessionView};
+use crate::device::lease::Lease;
+use crate::device::Device;
+use crate::store::bills::{self, Clock, RefusalView, SaveError, SaveInput};
 use crate::store::held::{self, BillInput, Cashier, HeldError, HeldSummary};
 use crate::store::settings::{Paper, PaymentMode, Rounding};
 use crate::store::shop::{self, Shop};
@@ -366,6 +369,102 @@ pub async fn bill_clear_open(
     })
 }
 
+// Saving a bill (A5-1; ADR 0047 amendment "saving a bill"). The screen
+// sends the bill as `buildBill` worked it out, with its payments; the
+// counter numbers it in its own series and stores it with its outbox entry
+// (`store::bills`). One log line a save: the document type, year and
+// running number, never an amount, a line or a customer.
+
+/// What the save gives back: the bill, or why not.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct SaveAnswer {
+    pub saved: Option<bills::Saved>,
+    pub refused: Option<RefusalView>,
+}
+
+/// What the lease says of the clock: no lease, or one run out, fails closed.
+pub fn clock_of(lease: Lease) -> Clock {
+    match lease {
+        Lease::Valid => Clock::Ok,
+        Lease::ClockBehind => Clock::Behind,
+        Lease::Expired | Lease::None => Clock::Expired,
+    }
+}
+
+#[tauri::command]
+pub async fn bill_save(
+    bill: serde_json::Value,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    device: tauri::State<'_, Arc<Device>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<SaveAnswer, String> {
+    let session = billing_session(&cashiers).await?;
+    let identity = device.identity().ok_or("device_not_ready")?;
+    let (lease, _) = device.lease_now(&identity);
+    let now_ms = device.now();
+    let issued_at = crate::log::timestamp(now_ms).1;
+    let id = bill
+        .get("id")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let answer = on_store(&local, |store| {
+        let input = SaveInput {
+            id: &id,
+            now_ms,
+            issued_at: &issued_at,
+            clock: clock_of(lease),
+            cashier_membership_id: &session.membership_id,
+            bill: &bill,
+        };
+        // The open bill stays until the screen has shown the saved bill and
+        // clears it: a crash in between finds the bill by its UUID.
+        match bills::save(store.connection_mut(), &input) {
+            Ok(saved) => Ok(SaveAnswer {
+                saved: Some(saved),
+                refused: None,
+            }),
+            Err(SaveError::Refused(refusal)) => Ok(SaveAnswer {
+                saved: None,
+                refused: Some(refusal.view()),
+            }),
+            Err(SaveError::Db(_)) => Err("save_failed".to_string()),
+        }
+    })?;
+    if let Some(saved) = &answer.saved {
+        let mut fields = serde_json::Map::new();
+        fields.insert("doc_type".into(), saved.doc_type.clone().into());
+        fields.insert(
+            "financial_year".into(),
+            bills::financial_year(saved.entry["date"].as_str().unwrap_or_default()).into(),
+        );
+        fields.insert(
+            "running_number".into(),
+            saved.entry["running_number"].clone(),
+        );
+        crate::log::write(crate::log::Level::Info, "billing", "Bill saved", &fields);
+    }
+    Ok(answer)
+}
+
+/// A bill saved before the screen showed it (a crash between the two):
+/// the open bill's UUID finds it on restart, and the open bill goes.
+#[tauri::command]
+pub async fn bill_saved(
+    id: String,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<Option<bills::Saved>, String> {
+    let session = billing_session(&cashiers).await?;
+    on_store(&local, |store| {
+        let saved = bills::find(store.connection(), &id).map_err(|_| "read_failed".to_string())?;
+        if saved.is_some() {
+            let _ = held::clear_open(store.connection_mut(), cashier(&session));
+        }
+        Ok(saved)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -400,5 +499,13 @@ mod tests {
             discount_limit(&session(json!({"max_discount_basis_points": "1000"}))),
             0
         );
+    }
+
+    #[test]
+    fn the_lease_fails_closed_for_a_save() {
+        assert_eq!(clock_of(Lease::Valid), Clock::Ok);
+        assert_eq!(clock_of(Lease::ClockBehind), Clock::Behind);
+        assert_eq!(clock_of(Lease::Expired), Clock::Expired);
+        assert_eq!(clock_of(Lease::None), Clock::Expired);
     }
 }

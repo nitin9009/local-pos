@@ -69,6 +69,8 @@ export type {
     BillUnit,
     BillVariant,
     BuiltBill,
+    EntryLine,
+    EntryTerms,
     GstState,
     Translate,
 } from './bill-builder';
