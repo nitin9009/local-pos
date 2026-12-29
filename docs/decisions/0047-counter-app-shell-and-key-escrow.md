@@ -86,7 +86,7 @@ A1 closes when the app installs and opens on the dev PC. The figures that depend
 
 ### 6. Bills waiting to be pushed (built in A6)
 
-- **A setting replaces the fixed 24-hour warning:** `sync.unpushed_warning_hours`, per counter (scopes tenant, branch and counter), default 24, range 2 to 72. Beyond it the counter warns, plainly and until the bills go.
+- **A setting replaces the fixed 24-hour warning:** `sync.unpushed_warning_hours`, per counter (scopes tenant, branch and counter), default 24, range 2 to 72. Beyond it the counter warns, plainly and until the bills go. Declared in A6-0 (`config/settings.php`, "Warn at the counter app when bills haven't reached the server for"), pulled with the counter's settings and read by `store::settings::CounterSettings::unpushed_warning_hours`, which keeps it within 2 to 72.
 - **The 1-hour notice stays, as a fixed, quiet status indicator, not a warning:** once a bill has waited an hour, the status bar shows how many wait and since when. It needs no action.
 - New bills stop only when the lease runs out (ADR 0022), as before.
 

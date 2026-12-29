@@ -418,6 +418,74 @@ it('audits PIN events with the device as actor, its own time and the time receiv
     });
 });
 
+it('audits a counter’s reprints and discarded held bills with the device as actor, never a bill’s contents, and holds one it can’t read (A6-0)', function () {
+    $cashier = puIn(fn () => Membership::query()->firstOrCreate(['user_id' => User::factory()->create()->id]));
+    $billId = (string) Str::uuid7();
+    $heldId = (string) Str::uuid7();
+
+    puPush(puBody([
+        puEntry(1, 'bill_reprinted', ['bill_id' => strtoupper($billId), 'format' => 'receipt', 'print_number' => 2, 'printer' => 'TVS RP 3160', 'nothing_came_out' => true, 'membership_id' => $cashier->id]),
+        puEntry(2, 'bill_reprinted', ['bill_id' => $billId, 'format' => 'A5', 'print_number' => 3, 'printer' => null, 'membership_id' => $cashier->id]),
+        puEntry(3, 'bill_discarded', ['held_bill_id' => $heldId, 'line_count' => 4, 'total_paise' => 52_000, 'membership_id' => $cashier->id]),
+        puEntry(4, 'bill_discarded', ['held_bill_id' => (string) Str::uuid7(), 'line_count' => 0, 'total_paise' => null, 'membership_id' => $cashier->id]),
+        // Can't be read: held, never refused.
+        puEntry(5, 'bill_reprinted', ['bill_id' => $billId, 'format' => 'receipt', 'print_number' => 1, 'membership_id' => $cashier->id]),
+        puEntry(6, 'bill_reprinted', ['bill_id' => $billId, 'format' => 'A3', 'print_number' => 2, 'membership_id' => $cashier->id]),
+        puEntry(7, 'bill_discarded', ['held_bill_id' => $heldId, 'line_count' => -1, 'membership_id' => $cashier->id]),
+        puEntry(8, 'bill_discarded', ['held_bill_id' => $heldId, 'line_count' => 1, 'total_paise' => '100.00', 'membership_id' => $cashier->id]),
+        puEntry(9, 'bill_reprinted', ['bill_id' => $billId, 'format' => 'receipt', 'print_number' => 2, 'membership_id' => 'Chhaya']),
+    ]))->assertOk()
+        ->assertJsonPath('accepted_through', 9)
+        ->assertJsonPath('results.0.result', 'stored')
+        ->assertJsonPath('results.1.result', 'stored')
+        ->assertJsonPath('results.2.result', 'stored')
+        ->assertJsonPath('results.3.result', 'stored')
+        ->assertJsonPath('results.4.reason', 'invalid_entry')
+        ->assertJsonPath('results.5.reason', 'invalid_entry')
+        ->assertJsonPath('results.6.reason', 'invalid_entry')
+        ->assertJsonPath('results.7.reason', 'invalid_entry')
+        ->assertJsonPath('results.8.reason', 'invalid_entry');
+
+    puIn(function () use ($cashier, $billId, $heldId) {
+        $reprints = DB::table('audit_log')->where('action', 'counter_bill.reprinted')->orderBy('id')->get();
+        $first = json_decode((string) $reprints[0]->context, true);
+
+        expect($reprints)->toHaveCount(2)
+            ->and($reprints[0]->actor_type)->toBe('device')
+            ->and($reprints[0]->device_id)->toBe($this->device->id)
+            ->and($reprints[0]->subject_type)->toBe('membership')
+            ->and($reprints[0]->subject_id)->toBe($cashier->id)
+            ->and($first)->toMatchArray([
+                'seq' => 1,
+                'device_time' => '2026-12-10T11:58:00+05:30',
+                'received_at' => CarbonImmutable::now()->toIso8601String(),
+                'membership_id' => $cashier->id,
+                'counter_id' => $this->device->counter_id,
+                'bill_id' => $billId,
+                'format' => 'receipt',
+                'print_number' => 2,
+                'printer' => 'TVS RP 3160',
+                'nothing_came_out' => true,
+            ])
+            ->and(json_decode((string) $reprints[1]->context, true))->toMatchArray(['format' => 'A5', 'print_number' => 3, 'printer' => null, 'nothing_came_out' => false]);
+
+        $discards = DB::table('audit_log')->where('action', 'counter_bill.held_discarded')->orderBy('id')->get();
+
+        expect($discards)->toHaveCount(2)
+            ->and($discards[0]->actor_type)->toBe('device')
+            ->and($discards[0]->subject_id)->toBe($cashier->id)
+            ->and(json_decode((string) $discards[0]->context, true))->toMatchArray(['seq' => 3, 'held_bill_id' => $heldId, 'line_count' => 4, 'total_paise' => 52_000])
+            ->and(json_decode((string) $discards[1]->context, true))->toMatchArray(['line_count' => 0, 'total_paise' => null])
+            ->and(SyncHeldEntry::query()->where('reason', SyncHeldEntry::INVALID_ENTRY)->orderBy('seq')->pluck('detail')->all())->toBe([
+                'A reprint’s print number is 2 or more.',
+                'A reprint is a receipt, an A4 copy or an A5 copy.',
+                'A discarded bill’s line count is a whole number, 0 or more.',
+                'A discarded bill’s total is in whole paise, or empty.',
+                'The entry names the cashier’s membership by UUID.',
+            ]);
+    });
+});
+
 it('creates counter customers by their own ID, links a GSTIN on file, flags a shared phone, and holds one PartyService refuses', function () {
     [$gupta, $mehta] = puIn(fn () => [
         app(PartyService::class)->create($this->admin, ['name' => 'Gupta Traders', 'is_customer' => true, 'is_supplier' => false, 'registration_type' => 'regular', 'gstin' => '27AAPFU0939F1ZV']),

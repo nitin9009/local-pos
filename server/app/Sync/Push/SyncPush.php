@@ -62,6 +62,7 @@ final readonly class SyncPush
         private DatabaseManager $db,
         private ReceivedBills $bills,
         private PinEvents $pins,
+        private CounterBillEvents $billEvents,
         private CounterCustomers $customers,
         private DeviceShiftEntries $shifts,
         private DeviceShiftSettling $settling,
@@ -318,6 +319,8 @@ final readonly class SyncPush
         $outcome = match ($pushed->kind) {
             PushEntry::SALES_INVOICE, PushEntry::BILL_OF_SUPPLY, PushEntry::CREDIT_NOTE => $this->bills->receive($device, $entry, $pushed),
             PushEntry::PIN_EVENT => $this->pins->record($device, $entry, $pushed, $memberships, $receivedAt),
+            PushEntry::BILL_REPRINTED => $this->billEvents->reprinted($device, $entry, $pushed, $memberships, $receivedAt),
+            PushEntry::BILL_DISCARDED => $this->billEvents->discarded($device, $entry, $pushed, $memberships, $receivedAt),
             PushEntry::CUSTOMER => $this->customers->apply($device, $entry, $pushed),
             PushEntry::SHIFT_OPEN, PushEntry::SHIFT_HANDOVER, PushEntry::CASH_MOVE, PushEntry::BILL_CLEARED, PushEntry::SHIFT_CLOSE => $this->shifts->apply($device, $entry, $pushed),
             default => EntryOutcome::held(SyncHeldEntry::UNKNOWN_KIND, (string) __('The server doesn’t know entries of kind “:kind” yet.', ['kind' => $pushed->kind])),
@@ -452,7 +455,8 @@ final readonly class SyncPush
     }
 
     /**
-     * The memberships the batch's PIN events name, in one query.
+     * The memberships the batch's PIN events, reprints and discards name,
+     * in one query.
      *
      * @param  list<PushEntry>  $entries
      * @return array<string, Membership>
@@ -464,7 +468,7 @@ final readonly class SyncPush
         foreach ($entries as $entry) {
             $id = $entry->data['membership_id'] ?? null;
 
-            if ($entry->kind === PushEntry::PIN_EVENT && is_string($id) && Str::isUuid($id)) {
+            if (in_array($entry->kind, PushEntry::NAME_MEMBERSHIPS, true) && is_string($id) && Str::isUuid($id)) {
                 $ids[] = strtolower($id);
             }
         }
