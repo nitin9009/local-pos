@@ -284,6 +284,25 @@ pub const MIGRATIONS: &[&str] = &[
      BEGIN SELECT RAISE(ABORT, 'bill_prints is insert-only'); END;
      CREATE TRIGGER bill_prints_insert_only_delete BEFORE DELETE ON bill_prints
      BEGIN SELECT RAISE(ABORT, 'bill_prints is insert-only'); END;",
+    // 8 (A6-1): the outbox numbered per device (ADR 0047 amendment
+    // "pushing the outbox"). An entry belongs to the device signed up when
+    // it was written; the server counts each device's entries from 1, so
+    // `device_seq` is that device's own number, given when the entry is
+    // first claimed for a push and never changed. `source` and `source_id`
+    // name the row a PIN event, a discard or a reprint was made from, so it
+    // is put in the outbox once. Entries written before this belong to the
+    // device signed up now.
+    "ALTER TABLE outbox ADD COLUMN device_id TEXT;
+     ALTER TABLE outbox ADD COLUMN device_seq INTEGER;
+     ALTER TABLE outbox ADD COLUMN source TEXT;
+     ALTER TABLE outbox ADD COLUMN source_id TEXT;
+     CREATE UNIQUE INDEX outbox_device_seq ON outbox (device_id, device_seq)
+         WHERE device_seq IS NOT NULL;
+     CREATE UNIQUE INDEX outbox_source ON outbox (source, source_id)
+         WHERE source IS NOT NULL;
+     UPDATE outbox SET device_id = (
+         SELECT json_extract(value, '$.device_id') FROM meta WHERE key = 'device.identity'
+     ) WHERE device_id IS NULL;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]

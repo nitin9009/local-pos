@@ -443,6 +443,8 @@ pub async fn bill_save(
             saved.entry["running_number"].clone(),
         );
         crate::log::write(crate::log::Level::Info, "billing", "Bill saved", &fields);
+        // The bill goes to the server at once if it can (A6-1).
+        device.wake();
     }
     Ok(answer)
 }

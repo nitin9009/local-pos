@@ -4,6 +4,15 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (the counter app sends its bills to the server, A6-1)
+
+- **Bills saved at the counter app now reach the server by themselves** (ADR 0047 §15): at once after each save when the network is up, and every few minutes otherwise. The back office gets them as it gets any counter's bills, and posts them as printed.
+- **Offline PIN events, discarded held bills and reprints go too**, each once, never a bill's lines or a customer.
+- **Nothing is lost on the way.** An app closed mid-send sends the same again, and the server stores it once. If the server says it lacks something it had (after a restore), the app sends it again by itself.
+- **A PC revoked before its bills went still sends them**, by its own key, for an Admin to accept or reject in the back office.
+- The Devices page shows how many bills wait on the PC and since when, from every send and pull.
+- Nothing new on the counter's screen yet: the waiting bills and the warning come in A6-2.
+
 ### Added (the server, for the counter app's outbox, A6-0)
 
 - **The server now receives a counter app's reprints and discarded held bills** (ADR 0039 §13). Each is audited with the PC as actor and the cashier named: a reprint with its bill, format, print number, printer and whether nothing came out of the last print; a discard with its line count and total, never its lines or customer. One the server can't read is held for review, never refused. The counter app sends them from A6-1.

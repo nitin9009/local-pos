@@ -25,6 +25,10 @@ pub(crate) struct Seen {
     pub path: String,
     pub query: String,
     pub auth: Option<String>,
+    /// `X-Batch-Signature`, on a push.
+    pub signature: Option<String>,
+    /// The body as sent, for a signature to be checked.
+    pub raw: String,
     /// `X-Counter-Session`.
     pub session: Option<String>,
     pub body: Value,
@@ -57,7 +61,7 @@ impl Stub {
                 let method = parts.next().unwrap_or_default().to_string();
                 let target = parts.next().unwrap_or_default().to_string();
                 let (path, query) = target.split_once('?').unwrap_or((&target, ""));
-                let (mut length, mut auth, mut session) = (0usize, None, None);
+                let (mut length, mut auth, mut session, mut signature) = (0usize, None, None, None);
                 loop {
                     let mut header = String::new();
                     reader.read_line(&mut header).unwrap();
@@ -70,6 +74,7 @@ impl Stub {
                         "content-length" => length = value.trim().parse().unwrap(),
                         "authorization" => auth = Some(value.trim().to_string()),
                         "x-counter-session" => session = Some(value.trim().to_string()),
+                        "x-batch-signature" => signature = Some(value.trim().to_string()),
                         _ => {}
                     }
                 }
@@ -81,6 +86,8 @@ impl Stub {
                     query: query.to_string(),
                     auth,
                     session,
+                    signature,
+                    raw: String::from_utf8_lossy(&body).into_owned(),
                     body: serde_json::from_slice(&body).unwrap_or(Value::Null),
                 };
                 let (code, mut reply) = answer(&seen);
@@ -510,7 +517,8 @@ fn once_approved_it_signs_the_challenge_and_pulls_into_the_tables() {
 
     let pull = seen.iter().find(|s| s.path == "/api/v1/sync/pull").unwrap();
     assert_eq!(pull.auth.as_deref(), Some("Bearer 1|secret"));
-    assert_eq!(pull.query, "", "a full pull sends no cursor");
+    // A full pull sends no cursor; every pull reports the outbox (A6-1).
+    assert_eq!(pull.query, "outbox_count=0");
 
     let shown = rig.device.status();
     assert_eq!(shown.state, "active");
@@ -540,7 +548,7 @@ fn once_approved_it_signs_the_challenge_and_pulls_into_the_tables() {
         .rev()
         .find(|s| s.path == "/api/v1/sync/pull")
         .unwrap();
-    assert_eq!(last.query, "cursor=recorded-cursor-1");
+    assert_eq!(last.query, "cursor=recorded-cursor-1&outbox_count=0");
 
     // Nothing in the log carries the token, the nonce or the signature.
     let lines = rig.lines.lock().unwrap().join("\n");

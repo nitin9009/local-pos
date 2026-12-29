@@ -32,6 +32,7 @@
 
 pub mod keys;
 pub mod lease;
+pub mod push;
 pub mod server;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -39,13 +40,13 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::log::Level;
 use crate::store::{pins, pull, Local};
 use keys::{DeviceKeys, KeyHome};
 use lease::Lease;
-use server::{Failure, Named, Server, Token};
+use server::{Failure, Named, Pushed, Server, Token};
 
 /// Our server. The updater asks the same host (`tauri.conf.json`).
 pub const SERVER: &str = "https://pos.adaptiveenterprisesolutions.com";
@@ -332,6 +333,8 @@ impl Device {
     /// Moves a revoked or rejected record into the retired list, with its
     /// key kept: A6 sends a revoked device's last batches with it.
     fn retire(&self, identity: &Identity) -> bool {
+        // What it recorded stays its own, to go by its signature.
+        self.adopt_outbox();
         let at = stamp(self.now());
         let done = self.local.with_store(|store| {
             let conn = store.connection();
@@ -618,7 +621,13 @@ impl Device {
         let Some(identity) = self.identity() else {
             return PULL_EVERY;
         };
-        if identity.finished() || self.signing_up.load(Ordering::SeqCst) {
+        if self.signing_up.load(Ordering::SeqCst) {
+            return PULL_EVERY;
+        }
+        if identity.finished() {
+            // Its last entries go by its signature alone (ADR 0039 §4).
+            self.adopt_outbox();
+            self.push_leftovers(None).await;
             return PULL_EVERY;
         }
         let Some(home) = identity.home() else {
@@ -649,9 +658,16 @@ impl Device {
             Err(failure) => return self.after_failure(&identity, failure),
         }
 
+        // The outbox first, then the pull, whose `accepted_through` says
+        // what the server has (ADR 0039 §11).
+        if let Err(failure) = self.push_current(&identity, &token).await {
+            return self.after_failure(&identity, failure);
+        }
         if let Err(wait) = self.pull_all(&identity, &token).await {
             return wait;
         }
+        self.settle_from_pull(&identity);
+        self.push_leftovers(Some(&identity.device_id)).await;
         self.send_escrow(&identity, &token).await;
         // The PIN key, once, on the loop's own thread (A2-2).
         if let Err(detail) = crate::cashiers::pin_key_for(self, &identity) {
@@ -870,7 +886,16 @@ impl Device {
                 .with_store(|store| pull::next_cursor(store.connection()))
                 .and_then(Result::ok)
                 .flatten();
-            let page = match self.server.pull(token, cursor.as_deref()).await {
+            let report = self
+                .local
+                .with_store(|store| {
+                    crate::store::outbox::report(store.connection(), &identity.device_id)
+                })
+                .and_then(Result::ok);
+            let outbox = report
+                .as_ref()
+                .map(|(count, oldest)| (*count, oldest.as_deref()));
+            let page = match self.server.pull(token, cursor.as_deref(), outbox).await {
                 Ok(page) => page,
                 Err(failure) => return Err(self.after_failure(identity, failure)),
             };

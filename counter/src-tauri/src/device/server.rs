@@ -23,6 +23,42 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const READ_TIMEOUT: Duration = Duration::from_secs(30);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// A push's answer, whatever its code. Never logged whole.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pushed {
+    pub code: u16,
+    pub body: Value,
+}
+
+impl Pushed {
+    /// The server's `status` word, on a refusal.
+    pub fn status(&self) -> Option<&str> {
+        self.body.get("status").and_then(Value::as_str)
+    }
+
+    /// Where the server has every entry of the device (ADR 0039 §11).
+    pub fn accepted_through(&self) -> Option<i64> {
+        self.body.get("accepted_through").and_then(Value::as_i64)
+    }
+
+    /// The same answer as a failure, for the loop's own handling.
+    pub fn failure(&self) -> Failure {
+        Failure::Refused {
+            code: self.code,
+            status: self
+                .status()
+                .map(|status| status.chars().take(40).collect()),
+            fields: Vec::new(),
+            retry_after: None,
+            message: self
+                .body
+                .get("message")
+                .and_then(Value::as_str)
+                .map(|text| text.chars().take(300).collect()),
+        }
+    }
+}
+
 /// A device token: an hour's access, kept in memory only and never logged.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Token(String);
@@ -385,15 +421,59 @@ impl Server {
         Self::read(value)
     }
 
-    /// `GET /api/v1/sync/pull`: one page, from `cursor` (none: a full pull).
-    pub async fn pull(&self, token: &Token, cursor: Option<&str>) -> Result<Value, Failure> {
+    /// `GET /api/v1/sync/pull`: one page, from `cursor` (none: a full pull),
+    /// with the outbox report (ADR 0039 §8): how many bills wait, and when
+    /// the oldest was saved.
+    pub async fn pull(
+        &self,
+        token: &Token,
+        cursor: Option<&str>,
+        outbox: Option<(i64, Option<&str>)>,
+    ) -> Result<Value, Failure> {
         let mut url = self.url("api/v1/sync/pull");
         if let Some(cursor) = cursor {
             url.query_pairs_mut().append_pair("cursor", cursor);
         }
+        if let Some((count, oldest)) = outbox {
+            url.query_pairs_mut()
+                .append_pair("outbox_count", &count.to_string());
+            if let Some(oldest) = oldest {
+                url.query_pairs_mut()
+                    .append_pair("outbox_oldest_at", oldest);
+            }
+        }
         let request = self.client.get(url).bearer_auth(&token.0);
         let (_, value) = self.send(request).await?;
         Ok(value)
+    }
+
+    /// `POST /api/v1/sync/push`: a signed batch (ADR 0039 §2), with the
+    /// device's token, or without one for a revoked device's last batches
+    /// (§4). Answers whatever the server said, refusals included: they
+    /// carry `accepted_through` (§11). Only a call with no answer fails.
+    pub async fn push(
+        &self,
+        token: Option<&Token>,
+        body: String,
+        signature: &str,
+    ) -> Result<Pushed, Failure> {
+        let mut request = self
+            .client
+            .post(self.url("api/v1/sync/push"))
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .header("X-Batch-Signature", signature)
+            .body(body);
+        if let Some(token) = token {
+            request = request.bearer_auth(&token.0);
+        }
+        let response = request.send().await.map_err(no_answer)?;
+        let code = response.status().as_u16();
+        let bytes = response.bytes().await.map_err(no_answer)?;
+        Ok(Pushed {
+            code,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        })
     }
 
     /// `GET /api/v1/counter/cashiers`: who may sign in at this counter.
