@@ -382,6 +382,8 @@ describe('the sale screen', () => {
         expect(text).toContain('Madhya Pradesh (23)');
         expect(text).toContain('Gwalior (GWLPOS)');
         expect(text).toContain('CounterDEV1');
+        // Printing shows only the bill's copy (A5-2).
+        expect(header.className).toContain('print:hidden');
         expect(
             screen.getByLabelText('Scan a barcode, or type a name or SKU'),
         ).toBeTruthy();

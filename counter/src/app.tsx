@@ -54,18 +54,26 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
 
     return (
         <UiTextProvider text={text}>
-            <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8">
-                <h1 className="text-2xl font-semibold">Local POS Counter</h1>
-                <DatabaseNotice />
-                <ItemLookup />
-                <DeviceSetup locale={locale} />
+            {/* Printing shows only the bill's copy: the rest of the window is
+                hidden on paper (A5-2), as the web counter hides its header. */}
+            <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-8 print:block print:min-h-0 print:p-0">
+                <h1 className="text-2xl font-semibold print:hidden">
+                    Local POS Counter
+                </h1>
+                <div className="contents print:hidden">
+                    <DatabaseNotice />
+                    <ItemLookup />
+                    <DeviceSetup locale={locale} />
+                </div>
                 <CashierDesk locale={locale} />
-                <PrinterSettings />
-                <AppUpdates />
+                <div className="contents print:hidden">
+                    <PrinterSettings />
+                    <AppUpdates />
+                </div>
                 <div
                     role="group"
                     aria-label={t('Language')}
-                    className="inline-flex items-center gap-1 rounded-lg bg-muted p-1"
+                    className="inline-flex items-center gap-1 rounded-lg bg-muted p-1 print:hidden"
                 >
                     {(Object.keys(LOCALES) as Locale[]).map((code) => (
                         <button
@@ -85,7 +93,7 @@ export function App({ storage = localStorage }: { storage?: Storage }) {
                     ))}
                 </div>
                 {info !== null && (
-                    <p className="text-sm text-muted-foreground">
+                    <p className="text-sm text-muted-foreground print:hidden">
                         {t('Version :version', { version: info.version })}
                     </p>
                 )}

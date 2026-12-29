@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (the counter app, after A5-2's staging on DEV1)
+
+- **An A4 or A5 copy from the counter app prints only the copy.** It printed the whole app window around it (three sheets for one A4 copy), with the date, the address and the page count in the corners. Now the rest of the window stays off the paper, and the copy has no page margin, so no browser header or footer prints; its margin is kept inside the copy, on every page. Receipts and the web counter's copies are unchanged.
+
 ### Added (printing bills in the counter app, A5-2)
 
 - **The counter app prints a saved bill's receipt on the PC's receipt printer** (ADR 0047 §14). The bill is saved first, then printed while the screen says "Printing…"; a printer that is off or out of paper never freezes the app or stops a save.

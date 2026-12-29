@@ -521,7 +521,7 @@ function SignedIn({
         <>
             <section
                 aria-labelledby={`${id}-title`}
-                className="w-full max-w-md space-y-3 rounded-md border border-border p-4"
+                className="w-full max-w-md space-y-3 rounded-md border border-border p-4 print:hidden"
             >
                 <h2 id={`${id}-title`} className="text-base font-medium">
                     {t('Signed in: :name', { name: session.name })}
