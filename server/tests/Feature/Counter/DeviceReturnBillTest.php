@@ -89,7 +89,7 @@ beforeEach(function () {
     }
 
     [, $this->token] = approvedCounterDevice($this->tenant, $this->device, ['device', 'pin-login', 'sync']);
-    $this->session = drbSignIn($this, $this->cashier, Role::query()->where('system_key', 'cashier')->sole());
+    $this->session = drbSignIn($this, $this->cashier, 'cashier');
 });
 
 afterEach(function () {
@@ -127,14 +127,16 @@ function drbVariant(Item $item): string
 }
 
 /**
- * Gives $user $role at the device's counter and signs them in there with a
- * PIN of their own: the session's header value.
+ * Gives $user $role (a Role, or a system role's key) at the device's
+ * counter and signs them in there with a PIN of their own: the session's
+ * header value. Roles are the business's rows, so they are read inside it.
  */
-function drbSignIn(object $test, User $user, Role $role, bool $changePin = true): string
+function drbSignIn(object $test, User $user, Role|string $role, bool $changePin = true): string
 {
     $pin = $test->context->run($test->tenant, function () use ($test, $user, $role): array {
+        $found = is_string($role) ? Role::query()->where('system_key', $role)->sole() : $role;
         $membership = Membership::query()->firstOrCreate(['user_id' => $user->id]);
-        app(MembershipService::class)->assignRole($test->owner, $membership, $role->load('permissions'), $test->device);
+        app(MembershipService::class)->assignRole($test->owner, $membership, $found->load('permissions'), $test->device);
 
         return [$membership->id, app(CashierPins::class)->issueTemporary($test->owner, $membership)];
     });
@@ -248,7 +250,7 @@ it('finds another counter’s bill by its whole number, each line as taxed, with
     expect($answer['lines'][0])->toBe([
         'line_no' => 1,
         'item_id' => $this->shirt->id,
-        'variant_id' => drbVariant($this->shirt),
+        'variant_id' => $shirt->variant_id,
         'name' => 'Shirt L',
         'hsn_code' => '6109',
         'unit_id' => $shirt->unit_id,
@@ -331,7 +333,7 @@ it('needs a signed-in cashier with sales.return here, who has changed a temporar
         ->assertExactJson(['message' => 'You need the permission “Accept returns within the role\'s return limit” at this counter.', 'status' => 'not_allowed']);
 
     $newcomer = User::factory()->create(['name' => 'Naya Cashier']);
-    drbFind($this, $bill->number, drbSignIn($this, $newcomer, Role::query()->where('system_key', 'cashier')->sole(), changePin: false))
+    drbFind($this, $bill->number, drbSignIn($this, $newcomer, 'cashier', changePin: false))
         ->assertForbidden()->assertJsonPath('status', 'pin_change_required');
 
     drbFind($this, $bill->number, 'not-a-session')->assertUnauthorized();
