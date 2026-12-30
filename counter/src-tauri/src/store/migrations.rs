@@ -312,6 +312,40 @@ pub const MIGRATIONS: &[&str] = &[
        AND julianday(at) >= julianday((
          SELECT json_extract(value, '$.signed_up_at') FROM meta WHERE key = 'device.identity'
        ));",
+    // 9 (A7-1a): returns at the counter app (ADR 0047 §18). Each pulled
+    // cashier keeps the counter permissions and limits a sign-in here
+    // would give, and when the pull brought them (`rights_at`), so an
+    // offline sign-in takes the fresher of those and its own check's. A
+    // credit note keeps its entry exactly as printed (ADR 0044 format v1)
+    // and the bill as it was found (`bill`), for its receipt; it is kept
+    // through a revoke (ADR 0039 §4), never removed (its trigger refuses),
+    // and never logged.
+    "ALTER TABLE cashiers ADD COLUMN permissions TEXT;
+     ALTER TABLE cashiers ADD COLUMN limits TEXT;
+     ALTER TABLE cashiers ADD COLUMN rights_at TEXT;
+     CREATE TABLE credit_notes (
+         id TEXT PRIMARY KEY NOT NULL,
+         bill_id TEXT NOT NULL,
+         bill_number TEXT NOT NULL,
+         financial_year INTEGER NOT NULL,
+         number TEXT NOT NULL,
+         prefix TEXT NOT NULL,
+         running_number INTEGER NOT NULL,
+         document_date TEXT NOT NULL,
+         issued_at TEXT NOT NULL,
+         cashier_membership_id TEXT NOT NULL,
+         line_count INTEGER NOT NULL,
+         total_paise INTEGER NOT NULL,
+         entry TEXT NOT NULL,
+         bill TEXT NOT NULL,
+         print_count INTEGER NOT NULL DEFAULT 0,
+         outbox_seq INTEGER NOT NULL,
+         UNIQUE (financial_year, number)
+     ) WITHOUT ROWID;
+     CREATE INDEX credit_notes_bill ON credit_notes (bill_id);
+     CREATE INDEX credit_notes_date ON credit_notes (document_date);
+     CREATE TRIGGER credit_notes_kept BEFORE DELETE ON credit_notes
+     BEGIN SELECT RAISE(ABORT, 'credit_notes are kept'); END;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -392,6 +426,7 @@ mod tests {
             "bill_prints",
             "bills",
             "cashiers",
+            "credit_notes",
             "discarded_bills",
             "escrow_blobs",
             "held_bills",

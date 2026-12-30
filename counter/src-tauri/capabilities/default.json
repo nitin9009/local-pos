@@ -40,6 +40,8 @@
         "allow-bill-hold-open",
         "allow-bill-clear-open",
         "allow-bill-save",
-        "allow-bill-saved"
+        "allow-bill-saved",
+        "allow-return-find",
+        "allow-return-save"
     ]
 }

@@ -256,6 +256,28 @@ pub fn pulled_pin_version(conn: &Connection, membership_id: &str) -> rusqlite::R
 }
 
 /// A cashier's name as last pulled.
+/// A pulled cashier's counter permissions and limits as JSON, and when the
+/// pull brought them (A7-1a), if the pull carried them.
+pub fn pulled_rights(
+    conn: &Connection,
+    membership_id: &str,
+) -> rusqlite::Result<Option<(String, String, String)>> {
+    Ok(conn
+        .query_row(
+            "SELECT permissions, limits, rights_at FROM cashiers WHERE membership_id = ?1",
+            [membership_id],
+            |row| {
+                Ok((
+                    row.get::<_, Option<String>>(0)?,
+                    row.get::<_, Option<String>>(1)?,
+                    row.get::<_, Option<String>>(2)?,
+                ))
+            },
+        )
+        .optional()?
+        .and_then(|(permissions, limits, at)| Some((permissions?, limits?, at?))))
+}
+
 pub fn pulled_name(conn: &Connection, membership_id: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT name FROM cashiers WHERE membership_id = ?1",
