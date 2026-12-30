@@ -46,6 +46,11 @@ use LogicException;
  *    what the bill took in it less earlier refunds, unless the person may
  *    approve beyond (refunds()).
  *
+ * The checks a counter app runs offline too (gstFor, quantityProblem,
+ * overLimit, refundProblem) are pure, by key: buildReturn in
+ * packages/ui/src/calc ports them, and both run the cases in
+ * tests/Fixtures/return-builder.json (A7-1a, ADR 0047 §18).
+ *
  * preview() works the same note out for the counter's screen without the
  * lock and without writing anything: no transaction, no advisory lock, no
  * insert, update or sequence. Its answer may be overtaken by another
@@ -161,9 +166,97 @@ final readonly class SalesReturns
         }
 
         $year = FinancialYear::query()->findOrFail($invoice->financial_year_id);
-        $reduces = CreditNoteCutoff::reducesGst($date, $year->ends_on->toDateString(), $year->annual_return_filed_on?->toDateString());
+
+        return self::gstFor($kind, $date, $year->ends_on->toDateString(), $year->annual_return_filed_on?->toDateString());
+    }
+
+    /**
+     * Whether a note dated $date reduces GST on a bill of $kind, and whether
+     * it is after the s.34(2) cutoff, given the bill's financial year. Pure.
+     *
+     * @return array{0: bool, 1: bool} reduces GST, after the cutoff
+     */
+    public static function gstFor(string $kind, string $date, string $yearEndsOn, ?string $annualReturnFiledOn): array
+    {
+        if ($kind === DocumentKind::BILL_OF_SUPPLY) {
+            return [false, false];
+        }
+
+        $reduces = CreditNoteCutoff::reducesGst($date, $yearEndsOn, $annualReturnFiledOn);
 
         return [$reduces, ! $reduces];
+    }
+
+    /**
+     * What is wrong with asking for $milli of a line with $leftMilli left,
+     * in thousandths of its unit, if anything: `enter_quantity`,
+     * `all_back` or `more_than_left`. Pure.
+     */
+    public static function quantityProblem(int $milli, int $leftMilli): ?string
+    {
+        return match (true) {
+            $milli <= 0 => 'enter_quantity',
+            $leftMilli <= 0 => 'all_back',
+            $milli > $leftMilli => 'more_than_left',
+            default => null,
+        };
+    }
+
+    /** Whether a note of $totalPaise is above the return limit. Pure. */
+    public static function overLimit(int $totalPaise, ReturnLimits $limits): bool
+    {
+        return $totalPaise > $limits->maxReturnPaise;
+    }
+
+    /**
+     * What is wrong with $refunds for a note of $totalPaise, if anything,
+     * and the mode it names: `too_many_parts`, `bad_refund`,
+     * `credit_without_customer`, `refunds_dont_match` or `over_mode_cap`.
+     * Pure.
+     *
+     * @param  list<Refund>  $refunds
+     * @param  array<string, int>  $refundable  what each mode may still refund
+     * @return array{0: string, 1: string|null}|null
+     */
+    public static function refundProblem(array $refunds, int $totalPaise, array $refundable, bool $hasCustomer, ReturnLimits $limits, bool $exchange = false): ?array
+    {
+        if (count($refunds) > self::MAX_REFUNDS) {
+            return ['too_many_parts', null];
+        }
+
+        $by = [];
+        $paid = 0;
+
+        foreach ($refunds as $refund) {
+            $allowed = in_array($refund->mode, SalesInvoicePayment::MODES, true) || ($exchange && $refund->mode === SalesInvoicePayment::EXCHANGE);
+
+            if (! $allowed || $refund->amountPaise <= 0) {
+                return ['bad_refund', null];
+            }
+
+            if ($refund->mode === 'credit' && ! $hasCustomer) {
+                return ['credit_without_customer', null];
+            }
+
+            $by[$refund->mode] = ($by[$refund->mode] ?? 0) + $refund->amountPaise;
+            $paid += $refund->amountPaise;
+        }
+
+        if ($paid !== $totalPaise) {
+            return ['refunds_dont_match', null];
+        }
+
+        if ($limits->mayExceedModeCaps) {
+            return null;
+        }
+
+        foreach ($by as $mode => $amount) {
+            if ($mode !== SalesInvoicePayment::EXCHANGE && $amount > ($refundable[$mode] ?? 0)) {
+                return ['over_mode_cap', $mode];
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -269,7 +362,7 @@ final readonly class SalesReturns
             throw FieldErrors::of('lines', (string) __('This bill’s earlier credit notes refunded more than their share, so the rest can’t be worked out here. Ask an Admin to look at its credit notes.'));
         }
 
-        if ($tax->totalPaise > $limits->maxReturnPaise) {
+        if (self::overLimit($tax->totalPaise, $limits)) {
             throw FieldErrors::of('lines', (string) __('This return is above your limit of ₹:limit. Ask someone with a higher return limit.', [
                 'limit' => Rupees::shown($limits->maxReturnPaise),
             ]));
@@ -310,54 +403,28 @@ final readonly class SalesReturns
      */
     public function checkRefunds(CreditNoteDraft $draft, array $refunds, ReturnLimits $limits, bool $exchange = false): void
     {
-        if (count($refunds) > self::MAX_REFUNDS) {
-            throw FieldErrors::of('refunds', (string) __('A return can be refunded in at most 20 parts.'));
-        }
+        $problem = self::refundProblem($refunds, $draft->tax->totalPaise, $draft->refundable, $draft->invoice->party_id !== null, $limits, $exchange);
 
-        $modes = SalesInvoicePayment::MODES;
-        $by = [];
-        $paid = 0;
-
-        foreach ($refunds as $refund) {
-            $allowed = in_array($refund->mode, $modes, true) || ($exchange && $refund->mode === SalesInvoicePayment::EXCHANGE);
-
-            if (! $allowed || $refund->amountPaise <= 0) {
-                throw FieldErrors::of('refunds', (string) __('Each refund needs a mode (cash, UPI, card or the customer’s account) and an amount above zero.'));
-            }
-
-            if ($refund->mode === 'credit' && $draft->invoice->party_id === null) {
-                throw FieldErrors::of('refunds', (string) __('Only a bill with a customer can be refunded to the customer’s account.'));
-            }
-
-            $by[$refund->mode] = ($by[$refund->mode] ?? 0) + $refund->amountPaise;
-            $paid += $refund->amountPaise;
-        }
-
-        if ($paid !== $draft->tax->totalPaise) {
-            throw FieldErrors::of('refunds', (string) __('The refunds come to ₹:paid, but the credit note is ₹:total. They must match exactly.', [
-                'paid' => Rupees::fromPaise($paid),
-                'total' => Rupees::fromPaise($draft->tax->totalPaise),
-            ]));
-        }
-
-        if ($limits->mayExceedModeCaps) {
+        if ($problem === null) {
             return;
         }
 
-        foreach ($by as $mode => $amount) {
-            if ($mode === SalesInvoicePayment::EXCHANGE) {
-                continue;
-            }
+        [$key, $mode] = $problem;
+        $paid = array_sum(array_map(fn (Refund $refund): int => $refund->amountPaise, $refunds));
 
-            $left = $draft->refundable[$mode] ?? 0;
-
-            if ($amount > $left) {
-                throw FieldErrors::of('refunds', (string) __('This bill can be refunded ₹:left at most by :mode. Refund the rest another way, or ask someone who approves returns.', [
-                    'left' => Rupees::shown($left),
-                    'mode' => self::modeName($mode),
-                ]));
-            }
-        }
+        throw FieldErrors::of('refunds', match ($key) {
+            'too_many_parts' => (string) __('A return can be refunded in at most 20 parts.'),
+            'bad_refund' => (string) __('Each refund needs a mode (cash, UPI, card or the customer’s account) and an amount above zero.'),
+            'credit_without_customer' => (string) __('Only a bill with a customer can be refunded to the customer’s account.'),
+            'refunds_dont_match' => (string) __('The refunds come to ₹:paid, but the credit note is ₹:total. They must match exactly.', [
+                'paid' => Rupees::fromPaise($paid),
+                'total' => Rupees::fromPaise($draft->tax->totalPaise),
+            ]),
+            default => (string) __('This bill can be refunded ₹:left at most by :mode. Refund the rest another way, or ask someone who approves returns.', [
+                'left' => Rupees::shown($draft->refundable[(string) $mode] ?? 0),
+                'mode' => self::modeName((string) $mode),
+            ]),
+        });
     }
 
     /** A payment or refund mode, in the reader's language. */
@@ -446,12 +513,13 @@ final readonly class SalesReturns
             $quantity = Decimal::parse(trim($wanted->quantity), 12, 3);
             $milli = $quantity === null ? 0 : Quantity::toMilli($quantity);
             $left = Quantity::toMilli($line->quantity) - ($returned[$line->id] ?? 0);
+            $problem = self::quantityProblem($milli, $left);
 
-            if ($milli <= 0) {
+            if ($problem === 'enter_quantity') {
                 $refusals->add("lines.{$i}.quantity", (string) __('Enter how many come back.'));
-            } elseif ($left <= 0) {
+            } elseif ($problem === 'all_back') {
                 $refusals->add("lines.{$i}.quantity", (string) __('All of this line has come back already.'));
-            } elseif ($milli > $left) {
+            } elseif ($problem === 'more_than_left') {
                 $unit = Unit::query()->find($line->unit_id);
                 $refusals->add("lines.{$i}.quantity", (string) __('Only :left of this line is left to return.', [
                     'left' => $unit === null ? Quantity::fromMilli($left) : Quantity::shown($left, $unit->system_key, $unit->symbol),

@@ -1,0 +1,1792 @@
+{
+    "about": "A credit note against a bill as the counter app works it out (A7-1a, ADR 0047 §18): App\\Sales\\SalesReturns' pure checks with ReturnMath in Pest (ReturnBuilderFixtureTest), and buildReturn with refundProblem in packages/ui/src/calc (Vitest). Bills are shaped as GET /api/v1/counter/return-bill gives them (App\\Counter\\DeviceReturnBills). WEB1/2627/00005 is the bill of credit-note-tax.json's first three cases. Quantities are strings; amounts are paise. expect.refused lists the refusals in order, by field and key; otherwise the note's figures, and refund_problem is the refunds check's answer ({key, mode} or null; null when the case gives no refunds).",
+    "bills": {
+        "fresh": {
+            "number": "WEB1/2627/00005",
+            "date": "2026-12-05",
+            "document_kind": "invoice_cum_bill_of_supply",
+            "rounding": "1.00",
+            "total_paise": 169800,
+            "year": {
+                "ends_on": "2027-03-31",
+                "annual_return_filed_on": null
+            },
+            "lines": [
+                {
+                    "line_no": 1,
+                    "name": "Shirt (5% off)",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 3995,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 72291,
+                    "cgst_paise": 1807,
+                    "sgst_paise": 1807,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 75905
+                },
+                {
+                    "line_no": 2,
+                    "name": "Shirt",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 76096,
+                    "cgst_paise": 1902,
+                    "sgst_paise": 1902,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 79900
+                },
+                {
+                    "line_no": 3,
+                    "name": "Toor dal 1 kg",
+                    "tax_kind": "exempt",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 14000,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 14000,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 14000
+                }
+            ],
+            "earlier": {
+                "credited_paise": 0,
+                "refunded_paise": 0
+            },
+            "refundable": {
+                "cash": 169800
+            }
+        },
+        "first_shirt_back": {
+            "number": "WEB1/2627/00005",
+            "date": "2026-12-05",
+            "document_kind": "invoice_cum_bill_of_supply",
+            "rounding": "1.00",
+            "total_paise": 169800,
+            "year": {
+                "ends_on": "2027-03-31",
+                "annual_return_filed_on": null
+            },
+            "lines": [
+                {
+                    "line_no": 1,
+                    "name": "Shirt (5% off)",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "1",
+                    "left": "0",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 3995,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 72291,
+                    "cgst_paise": 1807,
+                    "sgst_paise": 1807,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 75905
+                },
+                {
+                    "line_no": 2,
+                    "name": "Shirt",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 76096,
+                    "cgst_paise": 1902,
+                    "sgst_paise": 1902,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 79900
+                },
+                {
+                    "line_no": 3,
+                    "name": "Toor dal 1 kg",
+                    "tax_kind": "exempt",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 14000,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 14000,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 14000
+                }
+            ],
+            "earlier": {
+                "credited_paise": 75905,
+                "refunded_paise": 75900
+            },
+            "refundable": {
+                "cash": 50000,
+                "upi": 43900
+            }
+        },
+        "both_shirts_back": {
+            "number": "WEB1/2627/00005",
+            "date": "2026-12-05",
+            "document_kind": "invoice_cum_bill_of_supply",
+            "rounding": "1.00",
+            "total_paise": 169800,
+            "year": {
+                "ends_on": "2027-03-31",
+                "annual_return_filed_on": null
+            },
+            "lines": [
+                {
+                    "line_no": 1,
+                    "name": "Shirt (5% off)",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "1",
+                    "left": "0",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 3995,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 72291,
+                    "cgst_paise": 1807,
+                    "sgst_paise": 1807,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 75905
+                },
+                {
+                    "line_no": 2,
+                    "name": "Shirt",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "1",
+                    "left": "0",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 76096,
+                    "cgst_paise": 1902,
+                    "sgst_paise": 1902,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 79900
+                },
+                {
+                    "line_no": 3,
+                    "name": "Toor dal 1 kg",
+                    "tax_kind": "exempt",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 14000,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 14000,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 14000
+                }
+            ],
+            "earlier": {
+                "credited_paise": 155805,
+                "refunded_paise": 155800
+            },
+            "refundable": {
+                "cash": 14000
+            }
+        },
+        "filed_early": {
+            "number": "WEB1/2627/00005",
+            "date": "2026-12-05",
+            "document_kind": "invoice_cum_bill_of_supply",
+            "rounding": "1.00",
+            "total_paise": 169800,
+            "year": {
+                "ends_on": "2027-03-31",
+                "annual_return_filed_on": "2027-09-30"
+            },
+            "lines": [
+                {
+                    "line_no": 1,
+                    "name": "Shirt (5% off)",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 3995,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 72291,
+                    "cgst_paise": 1807,
+                    "sgst_paise": 1807,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 75905
+                },
+                {
+                    "line_no": 2,
+                    "name": "Shirt",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 76096,
+                    "cgst_paise": 1902,
+                    "sgst_paise": 1902,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 79900
+                },
+                {
+                    "line_no": 3,
+                    "name": "Toor dal 1 kg",
+                    "tax_kind": "exempt",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 14000,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 14000,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 14000
+                }
+            ],
+            "earlier": {
+                "credited_paise": 0,
+                "refunded_paise": 0
+            },
+            "refundable": {
+                "cash": 100000,
+                "upi": 69800
+            }
+        },
+        "over_refunded": {
+            "number": "WEB1/2627/00005",
+            "date": "2026-12-05",
+            "document_kind": "invoice_cum_bill_of_supply",
+            "rounding": "1.00",
+            "total_paise": 169800,
+            "year": {
+                "ends_on": "2027-03-31",
+                "annual_return_filed_on": null
+            },
+            "lines": [
+                {
+                    "line_no": 1,
+                    "name": "Shirt (5% off)",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 3995,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 72291,
+                    "cgst_paise": 1807,
+                    "sgst_paise": 1807,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 75905
+                },
+                {
+                    "line_no": 2,
+                    "name": "Shirt",
+                    "tax_kind": "taxable",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 79900,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 76096,
+                    "cgst_paise": 1902,
+                    "sgst_paise": 1902,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 79900
+                },
+                {
+                    "line_no": 3,
+                    "name": "Toor dal 1 kg",
+                    "tax_kind": "exempt",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 14000,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 14000,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 14000
+                }
+            ],
+            "earlier": {
+                "credited_paise": 0,
+                "refunded_paise": 50000
+            },
+            "refundable": {
+                "cash": 119800
+            }
+        },
+        "bill_of_supply": {
+            "number": "WEB1/2627/00009",
+            "date": "2026-12-05",
+            "document_kind": "bill_of_supply",
+            "rounding": "1.00",
+            "total_paise": 14000,
+            "year": {
+                "ends_on": "2027-03-31",
+                "annual_return_filed_on": null
+            },
+            "lines": [
+                {
+                    "line_no": 1,
+                    "name": "Toor dal 1 kg",
+                    "tax_kind": "exempt",
+                    "prices_include_tax": true,
+                    "sold": "1",
+                    "returned": "0",
+                    "left": "1",
+                    "gross_paise": 14000,
+                    "line_discount_paise": 0,
+                    "bill_discount_paise": 0,
+                    "taxable_paise": 14000,
+                    "cgst_paise": 0,
+                    "sgst_paise": 0,
+                    "igst_paise": 0,
+                    "cess_paise": 0,
+                    "total_paise": 14000
+                }
+            ],
+            "earlier": {
+                "credited_paise": 0,
+                "refunded_paise": 0
+            },
+            "refundable": {
+                "cash": 14000
+            }
+        }
+    },
+    "cases": [
+        {
+            "name": "the discounted shirt back in cash, before the cutoff: GST reduced, rounded down by 5 paise",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 75900
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "the second shirt after the first: ₹1,558.05 credited so far rounds to ₹1,558, so it refunds ₹799",
+            "bill": "first_shirt_back",
+            "asked": [
+                {
+                    "line_no": 2,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-11",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 50000
+                },
+                {
+                    "mode": "upi",
+                    "amount_paise": 29900
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 2,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 76096,
+                        "cgst": 1902,
+                        "sgst": 1902,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 79900
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 0,
+                    "taxable": 76096,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1902,
+                    "sgst": 1902,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 0,
+                    "total": 79900
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "the dal completes the bill, so the refunds come to its ₹1,698 exactly",
+            "bill": "both_shirts_back",
+            "asked": [
+                {
+                    "line_no": 3,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-12",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 14000
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 3,
+                        "quantity": "1",
+                        "tax_kind": "exempt",
+                        "gross": 14000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 14000,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 14000
+                    }
+                ],
+                "totals": {
+                    "gross": 14000,
+                    "discount": 0,
+                    "taxable": 0,
+                    "exempt": 14000,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 0,
+                    "total": 14000
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "the whole bill back at once refunds its total",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 3,
+                    "quantity": "1"
+                },
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                },
+                {
+                    "line_no": 2,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 100000
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 69800
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 3,
+                        "quantity": "1",
+                        "tax_kind": "exempt",
+                        "gross": 14000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 14000,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 14000
+                    },
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    },
+                    {
+                        "line_no": 2,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 76096,
+                        "cgst": 1902,
+                        "sgst": 1902,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 79900
+                    }
+                ],
+                "totals": {
+                    "gross": 173800,
+                    "discount": 3995,
+                    "taxable": 148387,
+                    "exempt": 14000,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 3709,
+                    "sgst": 3709,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 169800
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "on the cutoff day (30 November after the year) GST is still reduced",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2027-11-30",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "after the cutoff: the tax is credited as value and no GST is reduced",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2027-12-01",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "expect": {
+                "gst_reduced": false,
+                "after_cutoff": true,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 75905,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 75905,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "an annual return filed before 30 November brings the cutoff forward to its date",
+            "bill": "filed_early",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2027-10-01",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "upi",
+                    "amount_paise": 60000
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 15900
+                }
+            ],
+            "expect": {
+                "gst_reduced": false,
+                "after_cutoff": true,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 75905,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 75905,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "a bill of supply's return never reduces GST, and is never after the cutoff",
+            "bill": "bill_of_supply",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2028-01-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "expect": {
+                "gst_reduced": false,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "exempt",
+                        "gross": 14000,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 14000,
+                        "cgst": 0,
+                        "sgst": 0,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 14000
+                    }
+                ],
+                "totals": {
+                    "gross": 14000,
+                    "discount": 0,
+                    "taxable": 0,
+                    "exempt": 14000,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 0,
+                    "sgst": 0,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 0,
+                    "total": 14000
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "a return exactly at the cashier's limit is taken",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 75900,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "a return above the cashier's limit is refused",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 75899,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "refused": [
+                    {
+                        "field": "lines",
+                        "key": "over_limit"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "a note dated before its bill is refused",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-04",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "refused": [
+                    {
+                        "field": "document_date",
+                        "key": "date_before_bill"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "a date that isn't a day is refused",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2027-02-30",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "refused": [
+                    {
+                        "field": "document_date",
+                        "key": "choose_date"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "nothing chosen is refused",
+            "bill": "fresh",
+            "asked": [],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "refused": [
+                    {
+                        "field": "lines",
+                        "key": "choose_lines"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "each line's problem is named under it, all at once",
+            "bill": "first_shirt_back",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                },
+                {
+                    "line_no": 2,
+                    "quantity": "2"
+                },
+                {
+                    "line_no": 2,
+                    "quantity": "1"
+                },
+                {
+                    "line_no": 7,
+                    "quantity": "1"
+                },
+                {
+                    "line_no": 3,
+                    "quantity": "0"
+                }
+            ],
+            "date": "2026-12-11",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "refused": [
+                    {
+                        "field": "lines.0.quantity",
+                        "key": "all_back"
+                    },
+                    {
+                        "field": "lines.1.quantity",
+                        "key": "more_than_left"
+                    },
+                    {
+                        "field": "lines.2.invoice_line_id",
+                        "key": "choose_line_once"
+                    },
+                    {
+                        "field": "lines.3.invoice_line_id",
+                        "key": "choose_line_once"
+                    },
+                    {
+                        "field": "lines.4.quantity",
+                        "key": "enter_quantity"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "a quantity that isn't a number, or has more than 3 decimals, asks for one",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "one"
+                },
+                {
+                    "line_no": 2,
+                    "quantity": "0.0001"
+                },
+                {
+                    "line_no": 3,
+                    "quantity": "-1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "refused": [
+                    {
+                        "field": "lines.0.quantity",
+                        "key": "enter_quantity"
+                    },
+                    {
+                        "field": "lines.1.quantity",
+                        "key": "enter_quantity"
+                    },
+                    {
+                        "field": "lines.2.quantity",
+                        "key": "enter_quantity"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "earlier notes that refunded more than their share leave nothing the rule can work out",
+            "bill": "over_refunded",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "refused": [
+                    {
+                        "field": "lines",
+                        "key": "earlier_over_share"
+                    }
+                ]
+            }
+        },
+        {
+            "name": "a refund in a mode beyond what the bill took in it is refused",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "upi",
+                    "amount_paise": 75900
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": {
+                    "key": "over_mode_cap",
+                    "mode": "upi"
+                }
+            }
+        },
+        {
+            "name": "someone who approves returns may refund beyond a mode's cap",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 5000000,
+                "may_exceed_mode_caps": true
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "upi",
+                    "amount_paise": 75900
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": null
+            }
+        },
+        {
+            "name": "a mode's cap is what is left of it after earlier refunds",
+            "bill": "first_shirt_back",
+            "asked": [
+                {
+                    "line_no": 2,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-11",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 79900
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 2,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 0,
+                        "bill_discount": 0,
+                        "taxable": 76096,
+                        "cgst": 1902,
+                        "sgst": 1902,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 79900
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 0,
+                    "taxable": 76096,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1902,
+                    "sgst": 1902,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": 0,
+                    "total": 79900
+                },
+                "refund_problem": {
+                    "key": "over_mode_cap",
+                    "mode": "cash"
+                }
+            }
+        },
+        {
+            "name": "refunds that don't add up to the note are refused",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 70000
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 5000
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": {
+                    "key": "refunds_dont_match",
+                    "mode": null
+                }
+            }
+        },
+        {
+            "name": "no refund at all doesn't add up either",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": {
+                    "key": "refunds_dont_match",
+                    "mode": null
+                }
+            }
+        },
+        {
+            "name": "a refund to the customer's account needs a customer on the bill",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "credit",
+                    "amount_paise": 75900
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": {
+                    "key": "credit_without_customer",
+                    "mode": null
+                }
+            }
+        },
+        {
+            "name": "a refund of nothing, or in an unknown mode, is refused",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 75900
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 0
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": {
+                    "key": "bad_refund",
+                    "mode": null
+                }
+            }
+        },
+        {
+            "name": "\"exchange\" is no refund outside an exchange",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "exchange",
+                    "amount_paise": 75900
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": {
+                    "key": "bad_refund",
+                    "mode": null
+                }
+            }
+        },
+        {
+            "name": "more than 20 parts are refused",
+            "bill": "fresh",
+            "asked": [
+                {
+                    "line_no": 1,
+                    "quantity": "1"
+                }
+            ],
+            "date": "2026-12-10",
+            "limits": {
+                "max_return_paise": 200000,
+                "may_exceed_mode_caps": false
+            },
+            "has_customer": false,
+            "refunds": [
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 3795
+                },
+                {
+                    "mode": "cash",
+                    "amount_paise": 0
+                }
+            ],
+            "expect": {
+                "gst_reduced": true,
+                "after_cutoff": false,
+                "lines": [
+                    {
+                        "line_no": 1,
+                        "quantity": "1",
+                        "tax_kind": "taxable",
+                        "gross": 79900,
+                        "line_discount": 3995,
+                        "bill_discount": 0,
+                        "taxable": 72291,
+                        "cgst": 1807,
+                        "sgst": 1807,
+                        "igst": 0,
+                        "cess": 0,
+                        "total": 75905
+                    }
+                ],
+                "totals": {
+                    "gross": 79900,
+                    "discount": 3995,
+                    "taxable": 72291,
+                    "exempt": 0,
+                    "nil_rated": 0,
+                    "non_gst": 0,
+                    "cgst": 1807,
+                    "sgst": 1807,
+                    "igst": 0,
+                    "cess": 0,
+                    "round_off": -5,
+                    "total": 75900
+                },
+                "refund_problem": {
+                    "key": "too_many_parts",
+                    "mode": null
+                }
+            }
+        }
+    ]
+}
