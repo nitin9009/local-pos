@@ -1241,7 +1241,7 @@ export function BillingScreen({
     const stale = updating || refused || unreachable;
 
     return (
-        <div className="grid gap-4 max-md:pb-24 md:min-h-0 md:flex-1 md:grid-rows-[minmax(12rem,1fr)_minmax(0,auto)_auto] lg:grid-cols-[minmax(0,1fr)_24rem] lg:grid-rows-[minmax(0,1fr)_auto] print:block print:pb-0">
+        <div className="grid gap-4 max-md:pb-24 md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_24rem] print:block print:pb-0">
             <div className="flex flex-col gap-3 md:min-h-0 print:block">
                 <form
                     onSubmit={find}
@@ -1375,7 +1375,7 @@ export function BillingScreen({
                             setSelected(lines.length - 1);
                         }
                     }}
-                    className="min-h-40 flex-1 overflow-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
+                    className="min-h-40 flex-[0_1_auto] overflow-auto rounded-md border border-border outline-none focus-visible:ring-2 focus-visible:ring-ring print:hidden"
                 >
                     {lines.map((line, index) => {
                         const unit = lineUnit(line);
@@ -1981,7 +1981,7 @@ export function BillingScreen({
             </aside>
 
             <KeyHelp
-                className="hidden md:block lg:col-span-2 print:hidden"
+                className="hidden md:col-span-2 md:block print:hidden"
                 only={['scan', 'close']}
                 shown={holds === undefined ? [] : ['hold', 'recall']}
                 hidden={[
@@ -3465,13 +3465,18 @@ export function KeyHelp({
                         !hidden.includes(key.action) &&
                         (only === undefined || only.includes(key.action)),
                 ).map((key) => (
-                    <li key={key.action}>
-                        <Kbd>{key.shown}</Kbd> {t(key.label)}
-                        {key.where !== undefined && ` (${t(key.where)})`}
+                    // A flex item, so the key's box counts in the line's height:
+                    // inline, its border ran 2 px out and the page scrolled.
+                    <li key={key.action} className="flex items-center gap-1.5">
+                        <Kbd>{key.shown}</Kbd>{' '}
+                        <span>
+                            {t(key.label)}
+                            {key.where !== undefined && ` (${t(key.where)})`}
+                        </span>
                     </li>
                 ))}
-                <li>
-                    <Kbd>Tab</Kbd> {t('To the lines')}
+                <li className="flex items-center gap-1.5">
+                    <Kbd>Tab</Kbd> <span>{t('To the lines')}</span>
                 </li>
             </ul>
         </section>

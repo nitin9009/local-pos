@@ -62,9 +62,21 @@ const till: Till = {
     shift: {
         required: false,
         blind_count: true,
-        may_own: false,
+        may_own: true,
         may_approve: false,
-        open: null,
+        // Open and held, as on staging: its bar sits above the bill (#207).
+        open: {
+            id: 's-1',
+            business_date: '2026-12-29',
+            opened_at: '2026-12-29T03:30:00Z',
+            opened_by: 'Chhaya Cashier',
+            holder: 'Chhaya Cashier',
+            held_by_me: true,
+            float_paise: 200_000,
+            moves: [],
+            expected: null,
+            may_report: true,
+        },
         awaiting: [],
         today: '2026-12-29',
         pay: { reasons: [], accounts: [], warn_above_paise: 1_000_000 },
