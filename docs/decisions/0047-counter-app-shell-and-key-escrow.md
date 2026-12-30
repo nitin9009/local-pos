@@ -397,6 +397,7 @@ The counter app stacked every panel in one centred column, and the web counter l
 
 - **Sizes.** The web counter is fully supported from 768 px wide, and usable on a phone with nothing overlapping. The counter app from its smallest window (1024 × 600).
   - From 768 px the page holds still, in two columns: the bill, and beside it a 20rem column (24rem from 1024 px) with the customer and total. One column up to 1024 px let the bill run over the customer under a shift's bar (#207 on staging), so the checks now cover 800 and 1000 px wide, with a shift open on the web counter.
+  - The side column's parts keep their height, and the column scrolls as a whole on a short screen (#208 at 1000 × 700 squashed "Take a return" and cut off "Clear the bill").
   - The lines list is as tall as its lines, so the line's buttons sit right under them, and it scrolls once the column is full.
   - Below 768 px the page scrolls as one column (search, lines, the line's buttons, customer, total and bill discount), with "Take payment" pinned to the foot of the screen, and the key strip hidden: every key's button shows its key anyway.
   - The key strip lists only the keys with no button on the screen (scan, close, Tab).
@@ -405,8 +406,8 @@ The counter app stacked every panel in one centred column, and the web counter l
   - The web counter's header links show only their icons below 640 px, with their names for screen readers and as a tooltip.
 - **Checks in a browser.** `playwright-core` (1.66.1, pinned, dev-only, in `counter/`) drives a browser already on the machine and downloads none: Microsoft Edge on Windows, the runner's Google Chrome in CI.
   - `counter/layout/layout.test.ts` (`npm run test:layout` in `counter/`) opens the real counter app against a stand-in for Rust (`fake-tauri.ts`) and the real web counter page against stand-in answers (`server/resources/js/test/layout/web.tsx`).
-  - It checks an empty bill, eight lines and the payment open, in English and Hindi. The web counter at 360 × 740, 390 × 844, 440 × 956, 768 × 1024, 800 × 800, 1000 × 700, 1024 × 768, 1150 × 762, 1366 × 768 and 1920 × 1080; the app at 1024 × 600, 1280 × 800, 1366 × 768 and 1920 × 1080.
-  - At each: no two visible controls overlap and no text spills out of its button; no part of the screen runs out of its area; nothing is wider than the window or its scrolling box; Take payment or Save and print is in view and not covered; from 768 px the page doesn't scroll; below it, nothing is left under the pinned bar.
+  - It checks an empty bill, eight lines and the payment open, in English and Hindi. The web counter at 360 × 740, 390 × 844, 440 × 956, 768 × 1024, 800 × 800, 1000 × 700, 1024 × 768, 1150 × 762, 1280 × 650, 1366 × 768 and 1920 × 1080; the app at 1024 × 600, 1280 × 800, 1366 × 768 and 1920 × 1080.
+  - At each: no two visible controls overlap and no text spills out of its button; no part of the screen runs out of its area; no button is squashed below 36 px; nothing is cut off where nothing scrolls; nothing is wider than the window or its scrolling box; Take payment or Save and print is in view and not covered; from 768 px the page doesn't scroll; below it, nothing is left under the pinned bar.
   - It also checks that closing Setup with Esc gives the focus back to its button, which jsdom can't (it has no `inert`), and that "Printed again." shows after a reprint raises the last bill's count.
 
 ## Consequences

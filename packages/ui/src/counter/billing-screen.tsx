@@ -1518,7 +1518,9 @@ export function BillingScreen({
                 )}
             </div>
 
-            <aside className="flex flex-col gap-3 md:min-h-0 md:overflow-y-auto md:p-0.5 print:hidden">
+            {/* Its parts keep their height and the column scrolls as a whole:
+                shrunk, a button was squashed on a short screen (#208). */}
+            <aside className="flex flex-col gap-3 md:min-h-0 md:overflow-y-auto md:p-0.5 print:hidden [&>*]:shrink-0">
                 {exchange !== undefined && (
                     <section
                         aria-labelledby={`${ids}-exchange`}

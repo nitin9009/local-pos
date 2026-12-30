@@ -45,6 +45,7 @@ const WEB_SIZES: Size[] = [
     [1000, 700],
     [1024, 768],
     [1150, 762],
+    [1280, 650],
     [1366, 768],
     [1920, 1080],
 ];
@@ -241,6 +242,49 @@ function problemsOnScreen({
                 ? []
                 : [{ element, box, pinned: pinnedBy(element) }];
         });
+
+    // The smallest button the screens are drawn with (h-9): anything less
+    // was squashed by its column (#208 at 1000 × 700).
+    const SMALLEST_BUTTON = 36;
+
+    for (const { element } of controls) {
+        if (
+            element instanceof HTMLButtonElement &&
+            element.getBoundingClientRect().height < SMALLEST_BUTTON - 0.5
+        ) {
+            problems.push(
+                `"${named(element)}" is squashed to ${Math.round(element.getBoundingClientRect().height)} px`,
+            );
+        }
+
+        // Cut off by a box that doesn't scroll, with nothing between that
+        // does: no scrolling brings it into view.
+        const rect = element.getBoundingClientRect();
+        for (
+            let parent = element.parentElement;
+            parent !== null && parent !== document.body;
+            parent = parent.parentElement
+        ) {
+            const style = getComputedStyle(parent);
+            if (/auto|scroll/.test(style.overflowY + style.overflowX)) {
+                break;
+            }
+            if (/hidden|clip/.test(style.overflowY + style.overflowX)) {
+                const clip = parent.getBoundingClientRect();
+                if (
+                    rect.bottom > clip.bottom + 1 ||
+                    rect.top < clip.top - 1 ||
+                    rect.right > clip.right + 1 ||
+                    rect.left < clip.left - 1
+                ) {
+                    problems.push(
+                        `"${named(element)}" is cut off where nothing scrolls`,
+                    );
+                }
+                break;
+            }
+        }
+    }
 
     controls.forEach((one, index) => {
         if (
