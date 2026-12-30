@@ -4,24 +4,29 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Authorization\PermissionCatalogue;
 use App\Counter\CounterAccess;
 use App\Counter\CounterRefused;
 use App\Counter\CounterSessions;
+use App\Counter\DeviceReturnBills;
 use App\Http\Controllers\Controller;
 use App\Http\Middleware\AuthenticateCounterSession;
 use App\Http\Middleware\AuthenticateDevice;
 use App\Models\Branch;
 use App\Models\CounterSession;
 use App\Pins\CashierPins;
+use App\Support\FieldErrors;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * The counter API, version 1 (ADR 0023 §7): who may sign in here, PIN
  * sign-in, the session, changing the PIN and signing out. PINs are never
- * logged or echoed.
+ * logged or echoed. And the bill a return is against (A7-0), for a cashier
+ * with sales.return here.
  */
 final class CounterController extends Controller
 {
@@ -29,6 +34,8 @@ final class CounterController extends Controller
         private readonly CounterSessions $sessions,
         private readonly CashierPins $pins,
         private readonly CounterAccess $counterAccess,
+        private readonly DeviceReturnBills $returnBills,
+        private readonly PermissionCatalogue $catalogue,
     ) {}
 
     public function cashiers(Request $request): JsonResponse
@@ -86,6 +93,32 @@ final class CounterController extends Controller
         }
 
         return response()->json(['must_change' => false]);
+    }
+
+    /**
+     * The bill with that number, within the counter's company, for a return
+     * at the counter app (A7-0): another counter's bill, or this one's from
+     * before the PC kept it, found online.
+     */
+    public function returnBill(Request $request): JsonResponse
+    {
+        $session = AuthenticateCounterSession::session($request);
+        $device = AuthenticateDevice::device($request);
+
+        if (! in_array('sales.return', $this->sessions->permissions($session, $device), true)) {
+            return AuthenticateCounterSession::refusal(CounterRefused::notAllowed((string) __($this->catalogue->tenantPermissions()['sales.return'] ?? 'sales.return')));
+        }
+
+        $input = $request->validate(['number' => ['required', 'string', 'max:64']]);
+
+        $device->loadMissing('counter.branch.company');
+        $counter = $device->counter ?? throw new LogicException('Only a counter device takes returns.');
+
+        try {
+            return response()->json(['bill' => $this->returnBills->find($counter, (string) $input['number'])]);
+        } catch (FieldErrors $refused) {
+            return response()->json(['message' => $refused->getMessage(), 'errors' => array_map(fn (string $reason): array => [$reason], $refused->errors)], 422);
+        }
     }
 
     public function signOut(Request $request): JsonResponse

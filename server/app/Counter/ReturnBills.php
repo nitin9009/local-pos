@@ -34,6 +34,9 @@ use InvalidArgumentException;
  * Another company's bill is "not found", as a bill that doesn't exist. A
  * bill not yet in the books (a device's bill waiting for S7b) is refused
  * with S4's reason. The answer names the bill's customer by name only.
+ *
+ * The counter app finds a bill the same way (invoice()), and gets it in
+ * its own shape (DeviceReturnBills, A7-0).
  */
 final readonly class ReturnBills
 {
@@ -53,6 +56,16 @@ final readonly class ReturnBills
      * @throws FieldErrors under "number"
      */
     public function find(Counter $counter, string $typed): array
+    {
+        return $this->shown($this->invoice($counter, $typed));
+    }
+
+    /**
+     * The posted bill with that number, with its lines and payments.
+     *
+     * @throws FieldErrors under "number"
+     */
+    public function invoice(Counter $counter, string $typed): SalesInvoice
     {
         $counter->loadMissing('branch.company');
         $text = (string) preg_replace('/\s+/', '', $typed);
@@ -77,7 +90,7 @@ final readonly class ReturnBills
             throw FieldErrors::of('number', (string) __('This bill isn’t in the books yet, so it can’t be returned. Try again once it is posted.'));
         }
 
-        return $this->shown($invoice);
+        return $invoice;
     }
 
     /**

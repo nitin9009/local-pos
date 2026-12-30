@@ -542,7 +542,7 @@ final readonly class SalesReturns
      * @param  list<string>  $earlierIds
      * @return array<string, int>
      */
-    private function refundable(SalesInvoice $invoice, array $earlierIds): array
+    public function refundable(SalesInvoice $invoice, array $earlierIds): array
     {
         $left = [];
 

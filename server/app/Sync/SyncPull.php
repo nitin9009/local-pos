@@ -21,10 +21,12 @@ use stdClass;
  * One page of a counter's pull (ADR 0038).
  *
  * A pull begins with the cashiers who may sign in at the counter, in full
- * (anyone missing, or with a changed pin_version, is revoked there), and
+ * (anyone missing, or with a changed pin_version, is revoked there), each
+ * with the counter permissions and limits they hold there (A7-0), and
  * the counter's settings, in full, and the shop it bills as (CounterShop:
  * its company's printed details, GSTIN and state, the branch and counter
- * codes, and the HSN and e-invoicing terms), and where its own numbering
+ * codes, the HSN and e-invoicing terms, and its annual returns' dates for
+ * the credit note cutoff), and where its own numbering
  * stands (CounterSeries). Then the rows of SyncTables, table by table, in
  * sync_seq order, up to sync.page_size rows a page.
  *
@@ -33,8 +35,9 @@ use stdClass;
  * began with: the overlap window, sized by the database, so a late commit
  * is never missed and a long transaction elsewhere costs nothing.
  *
- * Queries per page are fixed: the snapshot, the cashiers, settings, shop,
- * series and escrow on a pull's first page, and at most one per table.
+ * Queries per page are fixed: the snapshot, the cashiers, settings, shop
+ * (its annual returns included), series and escrow on a pull's first
+ * page, and at most one per table.
  */
 final class SyncPull
 {
@@ -72,7 +75,7 @@ final class SyncPull
 
         if ($position->isBetweenPulls()) {
             $position = $position->begin($this->clock->snapshot());
-            $page['cashiers'] = $this->sessions->cashiersFor($device);
+            $page['cashiers'] = $this->sessions->cashiersFor($device, withRights: true);
             $counter = $this->counterOf($device);
             $page['settings'] = $this->settingsFor($counter);
             $page['shop'] = $this->shop->of($counter);

@@ -3427,6 +3427,7 @@
     "You need the permission “:permission” at a branch, and a role that may see cost and margin.": "आपको किसी ब्रांच पर “:permission” की अनुमति चाहिए, और ऐसा रोल जो लागत और मार्जिन देख सके।",
     "You need the permission “:permission” at a branch.": "किसी शाखा में आपके पास “:permission” की अनुमति होनी चाहिए।",
     "You need the permission “:permission” at this branch.": "इस शाखा में आपके पास “:permission” की अनुमति होनी चाहिए।",
+    "You need the permission “:permission” at this counter.": "इस काउंटर पर आपके पास “:permission” की अनुमति होनी चाहिए।",
     "You need the permission “:permission” for the whole business to change roles.": "भूमिकाएँ बदलने के लिए आपको पूरे व्यवसाय के लिए “:permission” अनुमति चाहिए।",
     "You need the permission “:permission” for the whole business to do this.": "यह करने के लिए आपको पूरे व्यवसाय के लिए “:permission” अनुमति चाहिए।",
     "You need the permission “:permission” for the whole business to manage someone with no roles yet.": "जिसकी अभी कोई भूमिका नहीं है, उसे मैनेज करने के लिए आपको पूरे व्यवसाय के लिए “:permission” अनुमति चाहिए।",

@@ -411,6 +411,23 @@ The counter app stacked every panel in one centred column, and the web counter l
   - At each: no two visible controls overlap and no text spills out of its button; no part of the screen runs out of its area; no button is squashed below 36 px; nothing is cut off where nothing scrolls; nothing is wider than the window or its scrolling box; Take payment or Save and print is in view and not covered; from 768 px the page doesn't scroll; below it, nothing is left under the pinned bar.
   - It also checks that closing Setup with Esc gives the focus back to its button, which jsdom can't (it has no `inert`), and that "Printed again." shows after a reprint raises the last bill's count.
 
+### 18. Returns at the counter app (A7; amendment of 30 Dec 2026)
+
+Nitin approved the A7 plan on 30 Dec 2026: three PRs, A7-0 (the server, this amendment's first part), A7-1 (returns in the app) and A7-2 (exchanges, with #200). Its acceptance: a credit note printed, synced once and posted, with limits held offline. The five decisions, all as recommended:
+
+1. **Which bills.** Offline, a return only against a bill this PC saved itself, which it holds. Another counter's bill, or one from before this PC kept it, only online, found on the server.
+2. **Limits offline.** The pull sends each cashier's counter rights and return limit, and the app applies the fresher of those and its last online sign-in (ADR 0038 amendment of 30 Dec 2026).
+3. **Refunds** in cash, UPI or card, with the cashier's tick for UPI and card, as at the web counter. Refund to the customer's account waits for A8.
+4. **More back than is left.** The PC goes by what it last knew of earlier returns. The server never refuses a note that printed: it holds one that returns more than is left (`return_exceeds_sale`, ADR 0044 amendment S7b-2) for an Admin.
+5. **Shifts.** Returns carry no shift until A8, like the app's bills.
+
+**A7-0, the server.**
+
+- **Finding a bill online:** `GET /api/v1/counter/return-bill?number=` (`device:pin-login`, `counter.session`, 60 a minute), for a signed-in cashier whose session holds `sales.return` at this counter; otherwise 403 `not_allowed`, naming the permission by its description. A temporary PIN can't use it.
+- It finds the bill as the web counter does (`ReturnBills::invoice`: `=` on the number as typed and with this counter's prefix, within the counter's company, posted), and refuses with the same reasons, as 422 `errors.number`.
+- `App\Counter\DeviceReturnBills` gives it in the shape the app works the note out from with `calculateReturn` and pushes as format v1 (`DeviceNoteData`): each line by its `line_no`, as it was taxed (gross, discounts, taxable value, each tax and its total), with what was sold, what came back and what is left; what earlier notes credited and refunded; what each payment mode may still refund; the bill's rounding, place of supply and kind; and its financial year's end and annual return, for the cutoff.
+- The buyer by name; their GSTIN, address and state only when the bill names a GSTIN (Rule 53 prints them on the note). Never a phone, never a cost. Fixed queries whatever the bill's lines. A bill's number is no personal data; the app's own log names a found bill only by its ID.
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).

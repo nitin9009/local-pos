@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Accounting\FinancialYears;
 use App\Authorization\MembershipService;
 use App\Devices\CounterHandovers;
 use App\Devices\CounterService;
@@ -12,6 +13,7 @@ use App\Items\ItemService;
 use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Company;
+use App\Models\FinancialYear;
 use App\Models\Item;
 use App\Models\ItemVariant;
 use App\Models\Membership;
@@ -33,6 +35,7 @@ use App\Sync\SyncPosition;
 use App\Sync\SyncTables;
 use App\Tax\TaxRates;
 use App\Tenancy\TenantContext;
+use Carbon\CarbonImmutable;
 use Illuminate\Database\DatabaseManager;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\JsonResponse;
@@ -51,6 +54,8 @@ use Illuminate\Testing\TestResponse;
  * The first page also carries the shop the counter bills as (CounterShop,
  * ADR 0038 amendment of 28 Dec 2026): its own branch's company only; and
  * where its own numbering stands (CounterSeries, amendment of 28 Dec 2026, A5-0).
+ * Each cashier comes with their counter rights and limits, and the shop
+ * with its annual returns (A7-0), for returns at the counter offline.
  *
  * Every test runs inside one transaction, so all its rows share one
  * transaction ID. Where that matters, SyncClock is replaced by one that
@@ -192,6 +197,8 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
             'name' => 'Chhaya Cashier',
             'has_pin' => true,
             'pin_version' => 1,
+            'permissions' => ['sales.bill', 'sales.return', 'shifts.own'],
+            'limits' => ['max_discount_basis_points' => 500, 'bill_edit_window_minutes' => 15, 'max_return_paise' => 200_000, 'see_cost_and_margin' => false],
         ]])
         ->and(array_keys($page['settings']))->toBe(['billing.series_format', 'billing.credit_note_series_format', 'billing.bill_of_supply_series_format', 'billing.rounding', 'billing.payment_modes', 'billing.upi_id', 'shifts.required', 'shifts.blind_count', 'shifts.close_tolerance_paise', 'printing.paper', 'counter.scan_max_gap_ms', 'sync.unpushed_warning_hours'])
         ->and($page['settings']['billing.series_format'])->toBe('{CTR}/{FY}/{SEQ:5}')
@@ -240,7 +247,7 @@ it('sends the shop of the counter’s own branch’s company, and nothing of ano
 
     $page = spPull($token)->assertOk()->json();
 
-    expect($page['shop'])->toBe([
+    expect(collect($page['shop'])->except('annual_returns')->all())->toBe([
         'company_id' => $company->id,
         'name' => 'Asha Fashions',
         'legal_name' => 'Asha Traders Private Limited',
@@ -262,6 +269,44 @@ it('sends the shop of the counter’s own branch’s company, and nothing of ano
     expect(spPull($this->token)->assertOk()->json('shop'))->toMatchArray([
         'gstin' => null, 'state_code' => '27', 'branch_code' => 'GWL', 'counter_code' => 'F1',
     ]);
+});
+
+it('sends the company’s annual returns from last year on, for the credit note cutoff', function () {
+    $this->travelTo(CarbonImmutable::parse('2026-12-10 12:00', 'Asia/Kolkata'));
+    spClockAfterCommit();
+    ['company' => $company, 'token' => $token] = spRegisteredShop($this);
+
+    $this->context->run($this->tenant, function () use ($company) {
+        $years = app(FinancialYears::class);
+        $years->ensureOpen($company, null, '2024-04-01');
+        $last = FinancialYear::query()->where('company_id', $company->id)->where('ends_on', '2026-03-31')->sole();
+        $years->recordAnnualReturn($this->admin, $company, $last->id, '2026-10-15');
+    });
+
+    // 2024-25's cutoff (30 Nov 2025) has passed, so it isn't sent.
+    expect(spPull($token)->assertOk()->json('shop.annual_returns'))->toBe([
+        ['ends_on' => '2026-03-31', 'annual_return_filed_on' => '2026-10-15'],
+        ['ends_on' => '2027-03-31', 'annual_return_filed_on' => null],
+    ]);
+});
+
+it('gives each cashier the counter rights and limits of every role that applies there, and none on the sign-in list', function () {
+    spClockAfterCommit();
+    $manager = User::factory()->create(['name' => 'Asha Manager']);
+
+    $membership = $this->context->run($this->tenant, function () use ($manager) {
+        $membership = giveRole($manager, 'manager', $this->branch);
+        app(MembershipService::class)->assignRole($this->admin, $membership, Role::query()->with('permissions')->where('system_key', 'cashier')->firstOrFail(), $this->counter);
+
+        return $membership;
+    });
+
+    $asha = collect(spPull($this->token)->assertOk()->json('cashiers'))->firstWhere('membership_id', $membership->id);
+    expect($asha['permissions'])->toBe(['sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve'])
+        ->and($asha['limits'])->toBe(['max_discount_basis_points' => 2000, 'bill_edit_window_minutes' => 1440, 'max_return_paise' => 5_000_000, 'see_cost_and_margin' => true]);
+
+    $listed = $this->getJson(route('api.v1.counter.cashiers'), ['Authorization' => "Bearer {$this->token}"])->assertOk()->json('cashiers');
+    expect(array_keys($listed[0]))->toBe(['membership_id', 'name', 'has_pin', 'pin_version']);
 });
 
 it('sends whether HSN codes need 6 digits this year and next, and when e-invoicing starts, as billing reads them', function () {
