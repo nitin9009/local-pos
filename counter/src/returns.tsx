@@ -50,14 +50,20 @@ import { log } from './log';
  * found is logged.
  */
 
-type StateRow = { code: string; name: string };
+type StateRow = { code: string; name: string; intra_state_levy?: string };
+
+const STATE_ROWS = (gstStatesFile as { states: StateRow[] }).states;
 
 const STATE_NAMES: Map<string, string> = new Map(
-    (gstStatesFile as { states: StateRow[] }).states.map((row) => [
-        row.code,
-        row.name,
-    ]),
+    STATE_ROWS.map((row) => [row.code, row.name]),
 );
+
+/** SGST, or UTGST in a union territory: the shop's state's intra-state levy. */
+function levyOf(code: string | null): string {
+    return (
+        STATE_ROWS.find((row) => row.code === code)?.intra_state_levy ?? 'SGST'
+    );
+}
 
 /** A line of the bill as `return_find` gives it (DeviceReturnBills). */
 export type BillRowLine = ReturnBillData['lines'][number] & {
@@ -542,8 +548,10 @@ export function previewReturn(
 export function noteBody(
     request: ReturnSaveRequest,
     built: Extract<BuiltReturn, { ok: true }>,
+    receipt?: unknown,
 ): Record<string, unknown> {
     return {
+        ...(receipt === undefined ? {} : { receipt }),
         id: request.id,
         bill_id: request.invoice_id,
         gst_reduced: built.gstReduced,
@@ -749,10 +757,19 @@ export async function saveReturn(
         return { note: null, errors: worked.errors };
     }
 
+    // What its receipt prints (A7-1c), saved with the note: the note as it
+    // shows, with the shop's state's levy. Rust writes in the shop's details
+    // and the counter's code, and the number, date and refunds from the
+    // entry.
+    const receipt = {
+        note: creditNoteOf(row, worked.built, shop, today, t),
+        levy: levyOf(shop.state_code),
+        counter: null,
+    };
     let answer: NoteAnswer;
     try {
         answer = await invoke<NoteAnswer>('return_save', {
-            note: noteBody(request, worked.built),
+            note: noteBody(request, worked.built, receipt),
         });
     } catch (error) {
         void log('warn', 'A credit note could not be saved on this PC');

@@ -346,6 +346,34 @@ pub const MIGRATIONS: &[&str] = &[
      CREATE INDEX credit_notes_date ON credit_notes (document_date);
      CREATE TRIGGER credit_notes_kept BEFORE DELETE ON credit_notes
      BEGIN SELECT RAISE(ABORT, 'credit_notes are kept'); END;",
+    // 10 (A7-1c): printing credit notes on the receipt printer (ADR 0047
+    // §18). `receipt` is the note as the screen showed it, with the shop's
+    // details written in from the store, saved with the note so a reprint
+    // prints what was saved, never today's names; notes saved before it
+    // have none. `credit_note_prints` is insert-only (its triggers refuse a
+    // change or a removal), as `bill_prints` is: every print of a note, with
+    // who, when, on which printer, whether the cashier said nothing came
+    // out of the last one, and the device signed up then. Kept through a
+    // revoke for the push (ADR 0039 §4), and never logged.
+    "ALTER TABLE credit_notes ADD COLUMN receipt TEXT;
+     CREATE TABLE credit_note_prints (
+         id INTEGER PRIMARY KEY AUTOINCREMENT,
+         note_id TEXT NOT NULL,
+         format TEXT NOT NULL CHECK (format IN ('receipt', 'A4', 'A5')),
+         reprint INTEGER NOT NULL CHECK (reprint IN (0, 1)),
+         print_number INTEGER NOT NULL CHECK (print_number >= 1),
+         nothing_came_out INTEGER NOT NULL DEFAULT 0 CHECK (nothing_came_out IN (0, 1)),
+         printer TEXT,
+         membership_id TEXT NOT NULL,
+         cashier_name TEXT NOT NULL,
+         printed_at TEXT NOT NULL,
+         device_id TEXT
+     );
+     CREATE INDEX credit_note_prints_note ON credit_note_prints (note_id);
+     CREATE TRIGGER credit_note_prints_insert_only_update BEFORE UPDATE ON credit_note_prints
+     BEGIN SELECT RAISE(ABORT, 'credit_note_prints is insert-only'); END;
+     CREATE TRIGGER credit_note_prints_insert_only_delete BEFORE DELETE ON credit_note_prints
+     BEGIN SELECT RAISE(ABORT, 'credit_note_prints is insert-only'); END;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -426,6 +454,7 @@ mod tests {
             "bill_prints",
             "bills",
             "cashiers",
+            "credit_note_prints",
             "credit_notes",
             "discarded_bills",
             "escrow_blobs",

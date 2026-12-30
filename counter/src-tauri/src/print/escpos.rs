@@ -617,55 +617,7 @@ pub fn receipt(receipt: &Receipt, paper: Paper, copy: &Copy, drawer: bool) -> Ve
         .filter(|row| row.tax_kind == "taxable")
         .collect();
     if !rows.is_empty() {
-        let row = |rate: &str, taxable: &str, c: &str, s: &str| {
-            if wide {
-                format!("{rate:<6}{taxable:>14}{c:>14}{s:>14}")
-            } else {
-                format!("{rate:<5}{taxable:>11}{c:>8}{s:>8}")
-            }
-        };
-        let inter = rows.iter().any(|tax| tax.igst_paise != 0);
-        let levy: String = h
-            .intra_state_levy
-            .chars()
-            .take(if wide { 14 } else { 8 })
-            .collect();
-        if inter {
-            p.line(&row("Rate", "Taxable", "IGST", ""));
-        } else {
-            p.line(&row("Rate", "Taxable", "CGST", &levy));
-        }
-        for tax in rows {
-            let rate = format!("{}%", trim_rate(&tax.rate));
-            let line = if inter {
-                row(
-                    &rate,
-                    &rupees(tax.taxable_paise),
-                    &rupees(tax.igst_paise),
-                    "",
-                )
-            } else {
-                row(
-                    &rate,
-                    &rupees(tax.taxable_paise),
-                    &rupees(tax.cgst_paise),
-                    &rupees(tax.sgst_paise),
-                )
-            };
-            // A figure too long for its column still prints whole, wrapped.
-            if line.trim_end().len() <= paper.columns {
-                p.line(line.trim_end());
-            } else {
-                p.wrapped(&line);
-            }
-            if tax.cess_paise != 0 {
-                p.pair(
-                    &format!("  Cess {}%", trim_rate(&tax.cess_rate)),
-                    &rupees(tax.cess_paise),
-                );
-            }
-        }
-        p.rule('-');
+        tax_table(&mut p, &rows, &h.intra_state_levy, paper);
     }
 
     for pay in &receipt.payments {
@@ -686,6 +638,395 @@ pub fn receipt(receipt: &Receipt, paper: Paper, copy: &Copy, drawer: bool) -> Ve
     p.align(Align::Centre)
         .feed(1)
         .line("Thank you. Visit again.");
+    p.feed(3).cut();
+    if drawer {
+        p.drawer();
+    }
+    p.finish()
+}
+
+/// Tax by rate, as Rule 46 (a bill) and Rule 53 (a note) ask for each
+/// rate: the taxable rows only, ending with a rule.
+fn tax_table(p: &mut Escpos, rows: &[&TaxRow], levy: &str, paper: Paper) {
+    let wide = paper.columns >= 48;
+    let row = |rate: &str, taxable: &str, c: &str, s: &str| {
+        if wide {
+            format!("{rate:<6}{taxable:>14}{c:>14}{s:>14}")
+        } else {
+            format!("{rate:<5}{taxable:>11}{c:>8}{s:>8}")
+        }
+    };
+    let inter = rows.iter().any(|tax| tax.igst_paise != 0);
+    let levy: String = levy.chars().take(if wide { 14 } else { 8 }).collect();
+    if inter {
+        p.line(&row("Rate", "Taxable", "IGST", ""));
+    } else {
+        p.line(&row("Rate", "Taxable", "CGST", &levy));
+    }
+    for tax in rows {
+        let rate = format!("{}%", trim_rate(&tax.rate));
+        let line = if inter {
+            row(
+                &rate,
+                &rupees(tax.taxable_paise),
+                &rupees(tax.igst_paise),
+                "",
+            )
+        } else {
+            row(
+                &rate,
+                &rupees(tax.taxable_paise),
+                &rupees(tax.cgst_paise),
+                &rupees(tax.sgst_paise),
+            )
+        };
+        // A figure too long for its column still prints whole, wrapped.
+        if line.trim_end().len() <= paper.columns {
+            p.line(line.trim_end());
+        } else {
+            p.wrapped(&line);
+        }
+        if tax.cess_paise != 0 {
+            p.pair(
+                &format!("  Cess {}%", trim_rate(&tax.cess_rate)),
+                &rupees(tax.cess_paise),
+            );
+        }
+    }
+    p.rule('-');
+}
+
+// ---------------------------------------------------------------------------
+// The credit note (A7-1c, ADR 0047 §18): what the note saved
+// (`credit_notes.receipt`: the note as the return screen showed it, as
+// packages/ui's `CreditNoteReceipt` prints it, with the shop's details
+// written in from the store), with the number, the date and the refunds
+// from the note's entry. Every CGST Rule 53(1A) particular, in English;
+// what the screen wrote in the reader's language (the notes on GST, the
+// refund lines) is printed here from the note's own flags and modes.
+
+/// The supplier as a note prints them: the shop, as saved.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Supplier {
+    pub name: String,
+    pub legal_name: String,
+    pub address: String,
+    pub gstin: Option<String>,
+    pub state: State,
+}
+
+/// The recipient (Rule 53(1A)(d)): the GSTIN, address and state only for a
+/// registered buyer.
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Recipient {
+    pub name: Option<String>,
+    pub address: Option<String>,
+    pub gstin: Option<String>,
+    pub state: Option<State>,
+}
+
+/// The bill the note is against.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Original {
+    pub number: String,
+    pub date: String,
+    pub bill_of_supply: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct NoteLine {
+    pub name: String,
+    pub hsn: Option<String>,
+    pub quantity: String,
+    #[serde(default)]
+    pub uqc: String,
+    pub price_paise: i64,
+    #[serde(default)]
+    pub discount_paise: i64,
+    #[serde(default = "taxable_kind")]
+    pub tax_kind: String,
+    pub rate: String,
+    pub taxable_paise: i64,
+    #[serde(default)]
+    pub tax_paise: i64,
+    pub total_paise: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct NoteTotals {
+    pub taxable_paise: i64,
+    #[serde(default)]
+    pub exempt_paise: i64,
+    #[serde(default)]
+    pub nil_rated_paise: i64,
+    #[serde(default)]
+    pub non_gst_paise: i64,
+    pub cgst_paise: i64,
+    pub sgst_paise: i64,
+    pub igst_paise: i64,
+    #[serde(default)]
+    pub cess_paise: i64,
+    pub round_off_paise: i64,
+    pub total_paise: i64,
+}
+
+/// The note as the screen showed it (`CreditNote`); what else it carries
+/// is left out.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct NoteDocument {
+    pub supplier: Supplier,
+    #[serde(default)]
+    pub recipient: Option<Recipient>,
+    pub original: Original,
+    pub place_of_supply: State,
+    pub inter_state: bool,
+    pub gst_reduced: bool,
+    pub lines: Vec<NoteLine>,
+    pub tax_summary: Vec<TaxRow>,
+    pub totals: NoteTotals,
+    #[serde(default)]
+    pub signatory: String,
+}
+
+/// What a note's receipt prints, saved with the note
+/// (`credit_notes.receipt`).
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct SavedNoteReceipt {
+    pub note: NoteDocument,
+    /// SGST, or UTGST in a union territory.
+    pub levy: String,
+    pub counter: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Refund {
+    pub mode: String,
+    pub amount_paise: i64,
+}
+
+/// One credit note to print.
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct NoteReceipt {
+    pub saved: SavedNoteReceipt,
+    pub number: String,
+    /// "30 Dec 2026"
+    pub date: String,
+    pub refunds: Vec<Refund>,
+}
+
+/// A refund as a note prints it, in English.
+fn refund_line(mode: &str) -> String {
+    match mode {
+        "cash" => "Refunded by Cash".into(),
+        "upi" => "Refunded by UPI".into(),
+        "card" => "Refunded by Card".into(),
+        "credit" => "Credited to the customer's account".into(),
+        "exchange" => "Set against the new bill".into(),
+        other => format!("Refunded by {other}"),
+    }
+}
+
+/// A note's line tax as printed: "@5%", or its kind.
+fn note_line_tax(line: &NoteLine) -> String {
+    match line.tax_kind.as_str() {
+        "exempt" => "Exempt".into(),
+        "nil_rated" => "Nil-rated".into(),
+        "non_gst" => "Non-GST".into(),
+        _ => format!("@{}%", trim_rate(&line.rate)),
+    }
+}
+
+/// A credit note for the paper, marked as `copy` (a note carries no Rule 48
+/// marking). `drawer` adds the drawer kick (the caller decides: only on
+/// the original of a note that refunded cash).
+pub fn credit_note(receipt: &NoteReceipt, paper: Paper, copy: &Copy, drawer: bool) -> Vec<u8> {
+    let mut p = Escpos::new(paper);
+    let saved = &receipt.saved;
+    let note = &saved.note;
+    let s = &note.supplier;
+    let wide = paper.columns >= 48;
+    let taxed = note.gst_reduced;
+
+    // The supplier (Rule 53(1A)(a)).
+    p.align(Align::Centre)
+        .bold(true)
+        .size(2, 2)
+        .wrapped_to(&s.name, paper.columns / 2)
+        .size(1, 1)
+        .bold(false);
+    if s.legal_name != s.name {
+        p.wrapped(&s.legal_name);
+    }
+    if !s.address.trim().is_empty() {
+        p.wrapped(&s.address);
+    }
+    if let Some(gstin) = &s.gstin {
+        p.line(&format!("GSTIN {gstin}"));
+    }
+    p.wrapped(&format!("State {} ({})", s.state.name, s.state.code));
+    p.feed(1).bold(true).line("CREDIT NOTE").bold(false);
+    p.marking(copy, false);
+    p.align(Align::Left).rule('-');
+
+    // Its number and date (Rule 53(1A)(b), (c)), the counter, the bill it
+    // is against (Rule 53(1A)(f)) and, where it reduces GST, the place of
+    // supply.
+    p.pair(
+        &format!("Credit note no. {}", receipt.number),
+        &receipt.date,
+    );
+    if let Some(counter) = saved.counter.as_deref().filter(|c| !c.is_empty()) {
+        p.wrapped(&format!("Counter {counter}"));
+    }
+    let against = if note.original.bill_of_supply {
+        "Against bill of supply"
+    } else {
+        "Against invoice"
+    };
+    p.wrapped(&format!("{against} {}", note.original.number));
+    p.wrapped(&format!("Bill date {}", shown_date(&note.original.date)));
+    if taxed {
+        p.wrapped(&format!(
+            "Place of supply {} ({})",
+            note.place_of_supply.name, note.place_of_supply.code
+        ));
+    }
+
+    // The recipient (Rule 53(1A)(d)).
+    p.rule('-');
+    let recipient = note.recipient.clone().unwrap_or_default();
+    p.wrapped(&format!(
+        "Recipient: {}",
+        recipient
+            .name
+            .as_deref()
+            .filter(|n| !n.trim().is_empty())
+            .unwrap_or("Walk-in customer")
+    ));
+    if let Some(gstin) = &recipient.gstin {
+        p.line(&format!("GSTIN {gstin}"));
+    }
+    if let Some(address) = recipient.address.as_deref().filter(|a| !a.is_empty()) {
+        p.wrapped(address);
+    }
+    if let Some(state) = &recipient.state {
+        p.wrapped(&format!("State {} ({})", state.name, state.code));
+    }
+
+    // Why it reduces no GST, as CreditNoteDocument says.
+    if !taxed {
+        p.rule('-').bold(true);
+        if note.original.bill_of_supply {
+            p.wrapped(&format!(
+                "No GST: against bill of supply {}.",
+                note.original.number
+            ));
+        } else {
+            p.wrapped(
+                "GST can't be reduced: this credit note is after the time allowed by section 34(2) of the CGST Act.",
+            );
+        }
+        p.bold(false);
+    }
+    p.rule('-');
+
+    // Each line: HSN, quantity with its unit, price, its share of the
+    // discounts, its value and its tax.
+    for line in &note.lines {
+        p.wrapped(&line.name);
+        let quantity = if line.uqc.is_empty() {
+            line.quantity.clone()
+        } else {
+            format!("{} {}", line.quantity, line.uqc)
+        };
+        let hsn = line.hsn.as_deref().filter(|h| !h.is_empty()).unwrap_or("-");
+        let terms = format!("{quantity} x {}", rupees(line.price_paise));
+        if wide {
+            p.wrapped(&format!("  HSN {hsn}  {terms}"));
+        } else {
+            p.line(&format!("  HSN {hsn}"));
+            p.wrapped(&format!("  {terms}"));
+        }
+        if line.discount_paise > 0 {
+            p.pair("  Discount", &rupees(-line.discount_paise));
+        }
+        let value = if line.tax_kind == "taxable" && taxed {
+            format!("  Taxable value, {}", note_line_tax(line))
+        } else if taxed {
+            format!("  Value, {}", note_line_tax(line))
+        } else {
+            "  Value, no GST".to_string()
+        };
+        p.pair(&value, &rupees(line.taxable_paise));
+        if line.tax_paise > 0 {
+            p.pair("  GST", &rupees(line.tax_paise));
+        }
+    }
+    p.rule('-');
+
+    // The totals: the values by how they are taxed, the tax, round-off and
+    // the refund.
+    let t = &note.totals;
+    let untaxed: Vec<(&str, i64)> = [
+        ("Exempt", t.exempt_paise),
+        ("Nil-rated", t.nil_rated_paise),
+        ("Non-GST", t.non_gst_paise),
+    ]
+    .into_iter()
+    .filter(|(_, paise)| *paise > 0)
+    .collect();
+    if t.taxable_paise > 0 || untaxed.is_empty() {
+        p.pair(
+            if taxed { "Taxable value" } else { "Value" },
+            &rupees(t.taxable_paise),
+        );
+    }
+    for (label, paise) in untaxed {
+        p.pair(label, &rupees(paise));
+    }
+    if taxed && t.taxable_paise > 0 {
+        if note.inter_state {
+            p.pair("IGST", &rupees(t.igst_paise));
+        } else {
+            p.pair("CGST", &rupees(t.cgst_paise));
+            p.pair(&saved.levy, &rupees(t.sgst_paise));
+        }
+    }
+    if t.cess_paise > 0 {
+        p.pair("Cess", &rupees(t.cess_paise));
+    }
+    if t.round_off_paise != 0 {
+        p.pair("Round off", &rupees(t.round_off_paise));
+    }
+    p.bold(true)
+        .size(1, 2)
+        .pair("REFUND", &format!("Rs. {}", rupees(t.total_paise)))
+        .size(1, 1)
+        .bold(false);
+    p.rule('-');
+
+    // Tax by rate.
+    if taxed && t.taxable_paise > 0 {
+        let rows: Vec<&TaxRow> = note
+            .tax_summary
+            .iter()
+            .filter(|row| row.tax_kind == "taxable")
+            .collect();
+        if !rows.is_empty() {
+            tax_table(&mut p, &rows, &saved.levy, paper);
+        }
+    }
+
+    for refund in &receipt.refunds {
+        p.pair(&refund_line(&refund.mode), &rupees(refund.amount_paise));
+    }
+
+    // The signature (Rule 53(1A)(h)).
+    p.feed(1).wrapped(&format!("For {}", s.legal_name));
+    if !note.signatory.trim().is_empty() {
+        p.wrapped(&note.signatory);
+    }
+    p.line("Authorised signatory");
     p.feed(3).cut();
     if drawer {
         p.drawer();
@@ -997,6 +1338,167 @@ mod tests {
         let kick = [0x1B, 0x70, 0x00, 25, 250];
         let with = receipt(&sample(), MM80, &Copy::Original, true);
         let without = receipt(&sample(), MM80, &Copy::Original, false);
+        assert!(with.windows(kick.len()).any(|w| w == kick));
+        assert!(!without.windows(kick.len()).any(|w| w == kick));
+    }
+
+    // -----------------------------------------------------------------------
+    // Credit notes (A7-1c).
+
+    const NOTE: &str = include_str!("../../fixtures/credit-note.json");
+
+    fn note() -> NoteReceipt {
+        serde_json::from_str(NOTE).expect("the sample note parses")
+    }
+
+    fn joined(text: &str) -> String {
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    /// Every Rule 53(1A) particular `CreditNoteReceipt` shows, on both
+    /// papers, every line within the paper.
+    #[test]
+    fn a_credit_note_prints_every_rule_53_particular_and_fits_the_paper() {
+        for paper in [MM58, MM80] {
+            let text = text_of(&credit_note(&note(), paper, &Copy::Original, false));
+            for line in text.lines() {
+                assert!(line.len() <= paper.columns, "{}: {line:?}", paper.name);
+            }
+            let all = joined(&text);
+            for expected in [
+                "Gwalior POS",
+                "Gwalior POS Private Limited",
+                "QA test address, Gwalior, Madhya Pradesh 474001",
+                "GSTIN 23ZZZCQ9999Z1Z0",
+                "State Madhya Pradesh (23)",
+                "CREDIT NOTE",
+                "Credit note no. DEV1/R2627/0015",
+                "30 Dec 2026",
+                "Counter DEV1",
+                "Against invoice DEV1/2627/00023",
+                "Bill date 29 Dec 2026",
+                "Place of supply Madhya Pradesh (23)",
+                "Recipient: Asha Stores Private Limited",
+                "GSTIN 23AAACA1234A1Z5",
+                "12 MG Road, Gwalior 474001",
+                "QA NRV Shampoo",
+                "HSN 3305",
+                "1 PCS x 80.00",
+                "Taxable value, @5%",
+                "76.20",
+                "2 PCS x 118.00",
+                "Discount -23.60",
+                "Taxable value, @18%",
+                "GST 32.40",
+                "Taxable value 256.20",
+                "CGST 18.10",
+                "SGST 18.10",
+                "Round off -0.40",
+                "REFUND Rs. 292.00",
+                "Refunded by Cash 200.00",
+                "Refunded by UPI 92.00",
+                "For Gwalior POS Private Limited",
+                "QA Test Signatory",
+                "Authorised signatory",
+            ] {
+                assert!(
+                    all.contains(expected),
+                    "{}: {expected:?} in {all}",
+                    paper.name
+                );
+            }
+            // The tax by rate, both rates.
+            assert!(text
+                .lines()
+                .any(|l| l.starts_with("5%") && l.contains("76.20")));
+            assert!(text
+                .lines()
+                .any(|l| l.starts_with("18%") && l.contains("180.00")));
+            // A note carries no Rule 48 marking, and no bill's words.
+            assert!(!all.contains("ORIGINAL FOR RECIPIENT"));
+            assert!(!all.contains("TAX INVOICE"));
+            assert!(!all.contains("Thank you"));
+        }
+    }
+
+    #[test]
+    fn a_walk_in_note_names_the_recipient_as_a_walk_in_customer() {
+        let mut walk_in = note();
+        walk_in.saved.note.recipient = None;
+        let all = joined(&text_of(&credit_note(
+            &walk_in,
+            MM80,
+            &Copy::Original,
+            false,
+        )));
+        assert!(all.contains("Recipient: Walk-in customer"));
+        assert!(!all.contains("23AAACA1234A1Z5"));
+    }
+
+    #[test]
+    fn an_inter_state_note_prints_igst() {
+        let mut igst = note();
+        igst.saved.note.inter_state = true;
+        igst.saved.note.totals.igst_paise = 3620;
+        igst.saved.note.totals.cgst_paise = 0;
+        igst.saved.note.totals.sgst_paise = 0;
+        for row in &mut igst.saved.note.tax_summary {
+            row.igst_paise = row.cgst_paise * 2;
+            row.cgst_paise = 0;
+            row.sgst_paise = 0;
+        }
+        let text = text_of(&credit_note(&igst, MM80, &Copy::Original, false));
+        let all = joined(&text);
+        assert!(all.contains("IGST 36.20"));
+        assert!(!all.contains("CGST"));
+        assert!(text
+            .lines()
+            .any(|l| l.starts_with("Rate") && l.contains("IGST")));
+    }
+
+    #[test]
+    fn a_note_that_reduces_no_gst_says_why_and_prints_no_tax() {
+        let mut late = note();
+        late.saved.note.gst_reduced = false;
+        let all = joined(&text_of(&credit_note(&late, MM80, &Copy::Original, false)));
+        assert!(all.contains(
+            "GST can't be reduced: this credit note is after the time allowed by section 34(2) of the CGST Act."
+        ));
+        assert!(all.contains("Value, no GST"));
+        assert!(all.contains("Value 256.20"));
+        assert!(!all.contains("CGST 18.10"));
+        assert!(!all.contains("Place of supply"));
+
+        let mut supply = note();
+        supply.saved.note.gst_reduced = false;
+        supply.saved.note.original.bill_of_supply = true;
+        let all = joined(&text_of(&credit_note(
+            &supply,
+            MM58,
+            &Copy::Original,
+            false,
+        )));
+        assert!(all.contains("Against bill of supply DEV1/2627/00023"));
+        assert!(all.contains("No GST: against bill of supply DEV1/2627/00023."));
+        assert!(!all.contains("section 34(2)"));
+    }
+
+    #[test]
+    fn a_reprinted_note_is_marked_a_duplicate_and_the_drawer_only_when_asked() {
+        let copy = Copy::Reprint {
+            printed: "30 Dec 2026, 6:05 pm".into(),
+            print: 2,
+        };
+        for paper in [MM58, MM80] {
+            let all = joined(&text_of(&credit_note(&note(), paper, &copy, false)));
+            assert!(all.contains("COPY"));
+            assert!(all.contains("DUPLICATE / REPRINT"));
+            assert!(all.contains("Printed 30 Dec 2026, 6:05 pm"));
+            assert!(all.contains("Print number 2"));
+        }
+        let kick = [0x1B, 0x70, 0x00, 25, 250];
+        let with = credit_note(&note(), MM80, &Copy::Original, true);
+        let without = credit_note(&note(), MM80, &Copy::Original, false);
         assert!(with.windows(kick.len()).any(|w| w == kick));
         assert!(!without.windows(kick.len()).any(|w| w == kick));
     }

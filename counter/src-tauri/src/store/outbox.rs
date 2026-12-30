@@ -4,7 +4,8 @@
 //!
 //! - **Whose entry.** An entry belongs to the device signed up when it was
 //!   written (`device_id`). A bill's entry is written with the bill
-//!   (`store::bills`). PIN events, discarded held bills and reprints are
+//!   (`store::bills`). PIN events, discarded held bills and reprints (of
+//!   bills, and of credit notes from A7-1c) are
 //!   kept in their own tables, each row with the device that wrote it, and
 //!   **adopted** into the outbox once, by the row they were made from
 //!   (`source`, `source_id`), before each push and before a device is
@@ -167,6 +168,39 @@ pub fn adopt(conn: &mut Connection, new_id: &mut dyn FnMut() -> String) -> rusql
         added += tx.execute(
             "INSERT INTO outbox (id, kind, at, data, device_id, source, source_id)
              VALUES (?1, 'bill_reprinted', ?2, ?3, ?4, 'bill_prints', ?5)",
+            params![new_id(), at, data.to_string(), device, print_id.to_string()],
+        )?;
+    }
+
+    // A credit note's reprints (A7-1c), the same way: its first print is
+    // the note's own entry.
+    let note_reprints: Vec<(i64, String, Value)> = {
+        let mut statement = tx.prepare(&format!(
+            "SELECT id, note_id, format, print_number, nothing_came_out, printer, membership_id, printed_at
+             FROM credit_note_prints
+             WHERE reprint = 1
+               AND {}
+               AND NOT EXISTS (SELECT 1 FROM outbox WHERE source = 'credit_note_prints' AND source_id = CAST(credit_note_prints.id AS TEXT))
+             ORDER BY id",
+            belongs("credit_note_prints", "printed_at")
+        ))?;
+        let rows = statement.query_map([&device], |row| {
+            let data = serde_json::json!({
+                "credit_note_id": row.get::<_, String>(1)?,
+                "format": row.get::<_, String>(2)?,
+                "print_number": row.get::<_, i64>(3)?,
+                "printer": row.get::<_, Option<String>>(5)?,
+                "nothing_came_out": row.get::<_, i64>(4)? == 1,
+                "membership_id": row.get::<_, String>(6)?,
+            });
+            Ok((row.get(0)?, row.get(7)?, data))
+        })?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    for (print_id, at, data) in note_reprints {
+        added += tx.execute(
+            "INSERT INTO outbox (id, kind, at, data, device_id, source, source_id)
+             VALUES (?1, 'credit_note_reprinted', ?2, ?3, ?4, 'credit_note_prints', ?5)",
             params![new_id(), at, data.to_string(), device, print_id.to_string()],
         )?;
     }

@@ -19,19 +19,22 @@ import type { CopyMark } from './copy-mark';
 import { CreditNotePage, CreditNoteReceipt } from './credit-note';
 import { SavedExchangeView } from './exchange';
 import type { ExchangePrint, ExchangePrints, ExchangeTools } from './exchange';
-import { PAGE_STYLES } from './invoice-page';
+import { EDGE_PADDING, EDGE_PAGE_STYLES, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { counterAction } from './keys';
 import { taxText } from './receipt-preview';
 import { ReturnLimit, useRefundModes } from './refund-modes';
 import type { RefundSource } from './refund-modes';
 import {
+    keptToken,
     mayPrintNow,
+    quietly,
     ReprintConfirm,
     reprintMark,
+    ReprintRefusal,
     useReprintAsk,
 } from './reprint';
-import type { RecordReprint } from './reprint';
+import type { BillPrinted, ReceiptPrinter, RecordReprint } from './reprint';
 import { quantityRefusal, returnErrors, returnLines } from './returns';
 import type { ReturnKeeper } from './returns';
 import type {
@@ -62,6 +65,18 @@ const primary =
 
 /** The browser's print dialog, or a silent print with Chrome's --kiosk-printing. */
 const browserPrint = () => window.print();
+
+/** The counter app's note as it prints on the receipt printer (A7-1c). */
+type PrintState =
+    | { kind: 'printing' }
+    | {
+          kind: 'failed';
+          /** Why, already translated. */
+          reason: string;
+          /** A cash refund: the drawer didn't open either. */
+          drawer: boolean;
+      }
+    | null;
 
 /** An exchange's new bill is saved with its note, never on its own. */
 const noSaleAlone = (): Promise<SaveAnswer> =>
@@ -95,6 +110,14 @@ const noCustomers = (): Promise<CustomerLookup> =>
  * document has printed, and records each through `recordReprint` before
  * it prints marked "DUPLICATE / REPRINT" (A1b-1, ADR 0047 §5); without
  * `recordReprint` it isn't offered.
+ *
+ * With `receiptPrinter` (the counter app, A7-1c) the note prints on the
+ * receipt printer, started with the Save click and counted once the
+ * printer has it, as the billing screen's bill does: "Printing…" while it
+ * prints, or why it didn't (and that the drawer didn't open, for a cash
+ * refund), with "Print the credit note" to try again. After the first
+ * print, "Print again" and the A4 and A5 copies ask first and offer
+ * "Nothing came out".
  */
 export function ReturnScreen({
     till,
@@ -105,6 +128,7 @@ export function ReturnScreen({
     keeper,
     print = browserPrint,
     recordReprint,
+    receiptPrinter,
     formatDate,
     onClose,
     exchange,
@@ -118,6 +142,8 @@ export function ReturnScreen({
     print?: () => void;
     /** Records a reprint before it prints; without it, "Print again" isn't offered. */
     recordReprint?: RecordReprint;
+    /** The counter app's printing (A7-1c): the note on its receipt printer. */
+    receiptPrinter?: ReceiptPrinter;
     formatDate: (date: string) => string;
     /** Back to billing. */
     onClose: () => void;
@@ -154,6 +180,11 @@ export function ReturnScreen({
     } | null>(null);
     // How many times the saved note has printed: the original, then reprints.
     const [notePrints, setNotePrints] = useState(0);
+    const [printState, setPrintState] = useState<PrintState>(null);
+    // The counter app's reprint, started as its question opens.
+    const reprintToken = useRef<Promise<string> | null>(null);
+    // The note on screen, so a print that fails after "New return" says so.
+    const shownNote = useRef<string | null>(null);
     const [message, setMessage] = useState<string | null>(null);
     // The exchange's new bill, as the billing screen keeps it.
     const [newBill, setNewBill] = useState<KeptBill | null>(kept?.bill ?? null);
@@ -344,8 +375,127 @@ export function ReturnScreen({
             copy,
         }));
 
+    // The counter app's print of `savedNote` with `token`: counted only once
+    // the printer has it. A page copy opens its dialog once recorded.
+    const printOnPc = async (
+        token: Promise<string>,
+        savedNote: SavedCreditNote,
+        format: 'receipt' | PageSize,
+    ) => {
+        if (receiptPrinter === undefined) {
+            return;
+        }
+
+        if (format === 'receipt') {
+            setPrintState({ kind: 'printing' });
+        }
+
+        try {
+            const printed = await receiptPrinter.print({
+                token: await token,
+                purpose: 'print',
+                billId: savedNote.id,
+                format,
+                nothingCameOut: false,
+            });
+            setNotePrints(printed.prints);
+            setPrintState(null);
+
+            if (format !== 'receipt') {
+                printAs(format);
+            }
+        } catch (error) {
+            const reason =
+                error instanceof ReprintRefusal
+                    ? error.message
+                    : t(
+                          'The app couldn’t reach its printing. Close it and open it again.',
+                      );
+            const drawer =
+                format === 'receipt' &&
+                savedNote.refunds.some(
+                    (refund) =>
+                        refund.mode === 'cash' && refund.amount_paise > 0,
+                );
+
+            if (shownNote.current === savedNote.id) {
+                setPrintState({ kind: 'failed', reason, drawer });
+            } else {
+                setMessage(
+                    t(
+                        'Credit note :number didn’t print. Reprint it from the back office once it reaches the server.',
+                        { number: savedNote.number },
+                    ),
+                );
+            }
+        }
+    };
+
+    // The counter app's reprint: started as the question opened, recorded
+    // with whether nothing came out of the last one. A page reprint opens
+    // its dialog marked as a copy.
+    const reprintOnPc = async (
+        what: 'receipt' | PageSize,
+        nothingCameOut: boolean,
+    ) => {
+        if (saved === null || receiptPrinter === undefined) {
+            return;
+        }
+
+        const token =
+            reprintToken.current ?? receiptPrinter.begin('reprint', saved.id);
+        reprintToken.current = token;
+        let started: string;
+
+        try {
+            started = await token;
+        } catch (error) {
+            // Refused as it started: the next press starts again.
+            reprintToken.current = null;
+            throw error;
+        }
+
+        try {
+            const printed: BillPrinted = await receiptPrinter.print({
+                token: started,
+                purpose: 'reprint',
+                billId: saved.id,
+                format: what,
+                nothingCameOut,
+            });
+            reprintToken.current = null;
+            setNotePrints(printed.prints);
+            setPrintState(null);
+
+            if (what !== 'receipt') {
+                printAs(what, reprintMark(printed));
+            }
+        } catch (error) {
+            // A token taken by a print that failed is spent: start another.
+            if (!(error instanceof ReprintRefusal && keptToken(error.key))) {
+                reprintToken.current = quietly(
+                    receiptPrinter.begin('reprint', saved.id),
+                );
+            }
+
+            throw error;
+        }
+    };
+
     // The first print of the saved note: the original.
     const printNote = (format: 'receipt' | PageSize) => {
+        if (receiptPrinter !== undefined) {
+            if (saved !== null) {
+                void printOnPc(
+                    quietly(receiptPrinter.begin('print', saved.id)),
+                    saved,
+                    format,
+                );
+            }
+
+            return;
+        }
+
         if (format === 'receipt') {
             setNotePrints((now) => Math.max(now, 1));
         }
@@ -551,6 +701,9 @@ export function ReturnScreen({
         setSaved(null);
         setPrintJob(null);
         setNotePrints(0);
+        setPrintState(null);
+        shownNote.current = null;
+        reprintToken.current = null;
         setExchangeFor(null);
         setSavedExchange(null);
         setExchangePrint(null);
@@ -569,6 +722,13 @@ export function ReturnScreen({
         setSaving(true);
         setRefusal(null);
 
+        // The counter app's print starts with the Save click, while the
+        // window is in front with the keyboard; it prints once saved.
+        const token =
+            receiptPrinter === undefined
+                ? null
+                : quietly(receiptPrinter.begin('print', noteId));
+
         try {
             const answer = await save({
                 id: noteId,
@@ -581,8 +741,13 @@ export function ReturnScreen({
                 keeper?.clear();
                 setSaved(answer.note);
                 setRefunding(false);
-                // Only into a window in front; else it waits for "Print the credit note".
-                if (mayPrintNow()) {
+                shownNote.current = answer.note.id;
+                reprintToken.current = null;
+                if (token !== null) {
+                    setNotePrints(0);
+                    void printOnPc(token, answer.note, 'receipt');
+                } else if (mayPrintNow()) {
+                    // Only into a window in front; else it waits for "Print the credit note".
                     setNotePrints(1);
                     printAs('receipt');
                 }
@@ -745,9 +910,24 @@ export function ReturnScreen({
                 format={printJob?.format ?? 'receipt'}
                 copy={printJob?.copy}
                 prints={notePrints}
+                printState={printState}
+                onPc={receiptPrinter !== undefined}
                 onPrint={printNote}
                 onReprint={
-                    recordReprint === undefined ? undefined : reprintNote
+                    receiptPrinter !== undefined
+                        ? reprintOnPc
+                        : recordReprint === undefined
+                          ? undefined
+                          : reprintNote
+                }
+                onAsk={
+                    receiptPrinter === undefined
+                        ? undefined
+                        : () => {
+                              reprintToken.current = quietly(
+                                  receiptPrinter.begin('reprint', saved.id),
+                              );
+                          }
                 }
                 onNewReturn={startOver}
                 onClose={() => {
@@ -1353,6 +1533,10 @@ export function refundSource(
  * A5 copy when asked for. Only what prints is shown to the printer. Focus
  * starts on "New return" (A1b-1). Not yet printed, "Print the credit
  * note" prints the original; after that, "Print again" asks first.
+ *
+ * On the PC (`onPc`, A7-1c) it says "Printing…" while the note prints, or
+ * why it didn't; once printed, the A4 and A5 copies ask first like "Print
+ * again", and the question offers "Nothing came out".
  */
 function SavedNote({
     note,
@@ -1360,8 +1544,11 @@ function SavedNote({
     format,
     copy,
     prints,
+    printState = null,
+    onPc = false,
     onPrint,
     onReprint,
+    onAsk,
     onNewReturn,
     onClose,
     formatDate,
@@ -1372,15 +1559,28 @@ function SavedNote({
     /** The receipt's marking when it was last printed as a reprint. */
     copy: CopyMark | undefined;
     prints: number;
+    /** The counter app's receipt: printing, or why it didn't print. */
+    printState?: PrintState;
+    /** Printed on the PC (the counter app, A7-1c). */
+    onPc?: boolean;
     onPrint: (format: 'receipt' | PageSize) => void;
-    onReprint: ((what: 'receipt') => Promise<void>) | undefined;
+    onReprint:
+        | ((
+              what: 'receipt' | PageSize,
+              nothingCameOut: boolean,
+          ) => Promise<void>)
+        | undefined;
+    /** As the reprint question opens: the counter app starts its print. */
+    onAsk?: () => void;
     onNewReturn: () => void;
     onClose: () => void;
     formatDate: (date: string) => string;
 }) {
     const { t, tc } = useUiText();
     const id = useId();
-    const again = useReprintAsk<'receipt'>(onReprint);
+    const again = useReprintAsk<'receipt' | PageSize>(onReprint, onAsk);
+    // On the PC, a copy after the first print is a reprint: asked first.
+    const copyAsked = onPc && prints > 0 && onReprint !== undefined;
     const registered =
         note.recipient?.gstin !== null && note.recipient?.gstin !== undefined;
 
@@ -1392,7 +1592,9 @@ function SavedNote({
             <style>
                 {format === 'receipt'
                     ? '@page { margin: 0; }'
-                    : PAGE_STYLES[format]}
+                    : onPc
+                      ? EDGE_PAGE_STYLES[format]
+                      : PAGE_STYLES[format]}
             </style>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div role="status">
@@ -1408,12 +1610,27 @@ function SavedNote({
                             )}
                         </p>
                     )}
-                    {prints === 0 && (
+                    {prints === 0 && !onPc && (
                         <p className="text-sm">
                             {t(
                                 'Not printed: the counter wasn’t the window in front when the credit note was saved.',
                             )}
                         </p>
+                    )}
+                    {printState?.kind === 'printing' && (
+                        <p className="text-sm">{t('Printing…')}</p>
+                    )}
+                    {printState?.kind === 'failed' && (
+                        <>
+                            <p className="text-sm text-destructive">
+                                {printState.reason}
+                            </p>
+                            {printState.drawer && (
+                                <p className="text-sm text-destructive">
+                                    {t('The drawer didn’t open either.')}
+                                </p>
+                            )}
+                        </>
                     )}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1421,6 +1638,7 @@ function SavedNote({
                         <button
                             type="button"
                             className={button}
+                            disabled={printState?.kind === 'printing'}
                             onClick={() => onPrint('receipt')}
                         >
                             {t('Print the credit note')}
@@ -1442,14 +1660,28 @@ function SavedNote({
                     <button
                         type="button"
                         className={registered ? primary : button}
-                        onClick={() => onPrint('A4')}
+                        aria-expanded={
+                            copyAsked ? again.asking === 'A4' : undefined
+                        }
+                        onClick={(event) =>
+                            copyAsked
+                                ? again.ask('A4', event.currentTarget)
+                                : onPrint('A4')
+                        }
                     >
                         {t('Print an A4 copy')}
                     </button>
                     <button
                         type="button"
                         className={button}
-                        onClick={() => onPrint('A5')}
+                        aria-expanded={
+                            copyAsked ? again.asking === 'A5' : undefined
+                        }
+                        onClick={(event) =>
+                            copyAsked
+                                ? again.ask('A5', event.currentTarget)
+                                : onPrint('A5')
+                        }
                     >
                         {t('Print an A5 copy')}
                     </button>
@@ -1476,6 +1708,9 @@ function SavedNote({
                         busy={again.recording}
                         refusal={again.refusal}
                         onConfirm={() => void again.confirm()}
+                        onNothingCameOut={
+                            onPc ? () => void again.confirm(true) : undefined
+                        }
                         onCancel={again.close}
                     />
                 )}
@@ -1497,7 +1732,11 @@ function SavedNote({
                     counterName={till.name}
                     size={format}
                     formatDate={formatDate}
-                    className="hidden print:block"
+                    className={cn(
+                        'hidden print:block',
+                        onPc && EDGE_PADDING[format],
+                    )}
+                    copy={copy}
                 />
             )}
         </section>

@@ -310,6 +310,49 @@ fn adopts_pin_events_discards_and_reprints_once_without_a_bill_s_contents() {
 }
 
 #[test]
+fn adopts_a_credit_note_s_reprints_once_and_only_the_device_s_own() {
+    let mut conn = pulled();
+    signed_up(&conn, A);
+    let note = "01a2c0cc-0000-7000-8000-000000000001";
+    for (number, reprint, nothing, device) in
+        [(1, 0, 0, Some(A)), (2, 1, 1, Some(A)), (3, 1, 0, Some(B))]
+    {
+        conn.execute(
+            "INSERT INTO credit_note_prints (note_id, format, reprint, print_number, nothing_came_out,
+                                             printer, membership_id, cashier_name, printed_at, device_id)
+             VALUES (?1, 'receipt', ?2, ?3, ?4, 'Receipt printer', ?5, 'Priya', '2026-12-30T04:03:00.000Z', ?6)",
+            rusqlite::params![note, reprint, number, nothing, CASHIER, device],
+        )
+        .unwrap();
+    }
+
+    let mut new_id = ids();
+    assert_eq!(
+        adopt(&mut conn, &mut new_id).unwrap(),
+        1,
+        "A's reprint: the first print is the note's own entry, and B's isn't A's"
+    );
+    assert_eq!(adopt(&mut conn, &mut new_id).unwrap(), 0, "once");
+
+    claim(&mut conn, A).unwrap();
+    let batch = next_batch(&conn, A, 10).unwrap();
+    assert_eq!(batch.len(), 1);
+    assert_eq!(batch[0].kind, "credit_note_reprinted");
+    assert_eq!(batch[0].at, "2026-12-30T04:03:00.000Z");
+    assert_eq!(
+        batch[0].data,
+        json!({
+            "credit_note_id": note,
+            "format": "receipt",
+            "print_number": 2,
+            "printer": "Receipt printer",
+            "nothing_came_out": true,
+            "membership_id": CASHIER,
+        })
+    );
+}
+
+#[test]
 fn a_batch_runs_from_the_lowest_entry_not_accepted_without_a_gap() {
     let mut conn = pulled();
     signed_up(&conn, A);

@@ -35,7 +35,10 @@
 //!   a bill of supply, and a note that doesn't carries no tax;
 //! - the number comes from the counter's credit note series, as a bill's
 //!   does (`store::bills`); the entry is ADR 0044's format v1
-//!   (`DeviceNoteData`), and the outbox carries it as a `credit_note`.
+//!   (`DeviceNoteData`), and the outbox carries it as a `credit_note`;
+//! - what its receipt prints (A7-1c) is the note as the screen showed it,
+//!   which must be this note's, with the shop's details written in from the
+//!   store (`credit_notes.receipt`, printed by `store::prints`).
 //!
 //! The same UUID saved again gives back the first note. The note's date is
 //! the PC's day in India; a day before the last saved bill's or note's, a
@@ -49,8 +52,9 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, Transact
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
-use super::bills::{financial_year, india_date, Clock};
+use super::bills::{financial_year, india_date, Clock, MAX_RECEIPT_BYTES};
 use super::{series, shop};
+use crate::print::escpos::SavedNoteReceipt;
 
 /// The document type a credit note is numbered in.
 pub const DOC_TYPE: &str = "credit_note";
@@ -754,6 +758,7 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
         return Err(Refusal::OverLimit.into());
     }
     let refunds = check_refunds(note, checked.total_paise, &bill, &input.rights)?;
+    let receipt = receipt_of(note, &checked, &bill, &shop)?;
 
     let year = financial_year(&today);
     let pulled = series::load(&tx)?;
@@ -814,8 +819,8 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
         "INSERT INTO credit_notes (id, bill_id, bill_number, financial_year, number, prefix,
                                    running_number, document_date, issued_at,
                                    cashier_membership_id, line_count, total_paise, entry, bill,
-                                   outbox_seq)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                                   outbox_seq, receipt)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         params![
             input.id,
             bill_id,
@@ -832,6 +837,7 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
             text,
             bill.to_string(),
             outbox_seq,
+            receipt,
         ],
     )?;
     tx.execute(
@@ -847,6 +853,48 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
         number,
         entry,
     })
+}
+
+/// What the note's receipt prints (A7-1c): the note as the screen showed
+/// it, which must be this note (against this bill, with its line count,
+/// total and whether it reduces GST), with the shop's name, legal name,
+/// GSTIN, address, state, signatory and counter code written in from the
+/// store, so the printed shop is the entry's.
+fn receipt_of(
+    note: &Map<String, Value>,
+    checked: &Checked,
+    bill: &Value,
+    shop: &shop::Shop,
+) -> Result<String, Refusal> {
+    let sent = note.get("receipt").ok_or(malformed("receipt"))?;
+    let mut saved: SavedNoteReceipt =
+        serde_json::from_value(sent.clone()).map_err(|_| malformed("receipt"))?;
+    if saved.note.lines.len() != checked.lines.len()
+        || saved.note.totals.total_paise != checked.total_paise
+        || saved.note.gst_reduced != checked.gst_reduced
+        || Some(saved.note.original.number.as_str()) != bill["number"].as_str()
+    {
+        return Err(malformed("receipt"));
+    }
+    let supplier = &mut saved.note.supplier;
+    supplier.name = shop.name.clone();
+    supplier.legal_name = if shop.legal_name.trim().is_empty() {
+        shop.name.clone()
+    } else {
+        shop.legal_name.clone()
+    };
+    supplier.gstin = shop.gstin.clone();
+    supplier.address = shop.address.clone();
+    if let Some(code) = &shop.state_code {
+        supplier.state.code = code.clone();
+    }
+    saved.note.signatory = shop.signatory.clone();
+    saved.counter = shop.counter_code.clone();
+    let text = serde_json::to_string(&saved).map_err(|_| malformed("receipt"))?;
+    if text.len() > MAX_RECEIPT_BYTES {
+        return Err(malformed("receipt"));
+    }
+    Ok(text)
 }
 
 /// The note's lines and figures, checked against the bill.
@@ -997,4 +1045,4 @@ fn check_refunds(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

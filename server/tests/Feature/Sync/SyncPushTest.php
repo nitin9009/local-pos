@@ -486,6 +486,46 @@ it('audits a counter’s reprints and discarded held bills with the device as ac
     });
 });
 
+it('audits a counter’s credit note reprints with the device as actor, naming the note by UUID, and holds one it can’t read (A7-1c)', function () {
+    $cashier = puIn(fn () => Membership::query()->firstOrCreate(['user_id' => User::factory()->create()->id]));
+    $noteId = (string) Str::uuid7();
+
+    puPush(puBody([
+        puEntry(1, 'credit_note_reprinted', ['credit_note_id' => strtoupper($noteId), 'format' => 'receipt', 'print_number' => 2, 'printer' => 'TVS RP 3160', 'nothing_came_out' => true, 'membership_id' => $cashier->id]),
+        // Can't be read: held, never refused.
+        puEntry(2, 'credit_note_reprinted', ['bill_id' => $noteId, 'format' => 'receipt', 'print_number' => 2, 'membership_id' => $cashier->id]),
+        puEntry(3, 'credit_note_reprinted', ['credit_note_id' => $noteId, 'format' => 'receipt', 'print_number' => 1, 'membership_id' => $cashier->id]),
+    ]))->assertOk()
+        ->assertJsonPath('accepted_through', 3)
+        ->assertJsonPath('results.0.result', 'stored')
+        ->assertJsonPath('results.1.reason', 'invalid_entry')
+        ->assertJsonPath('results.2.reason', 'invalid_entry');
+
+    puIn(function () use ($cashier, $noteId) {
+        $reprint = DB::table('audit_log')->where('action', 'counter_credit_note.reprinted')->sole();
+
+        expect($reprint->actor_type)->toBe('device')
+            ->and($reprint->device_id)->toBe($this->device->id)
+            ->and($reprint->subject_type)->toBe('membership')
+            ->and($reprint->subject_id)->toBe($cashier->id)
+            ->and(json_decode((string) $reprint->context, true))->toMatchArray([
+                'seq' => 1,
+                'membership_id' => $cashier->id,
+                'counter_id' => $this->device->counter_id,
+                'credit_note_id' => $noteId,
+                'format' => 'receipt',
+                'print_number' => 2,
+                'printer' => 'TVS RP 3160',
+                'nothing_came_out' => true,
+            ])
+            ->and(DB::table('audit_log')->where('action', 'counter_bill.reprinted')->count())->toBe(0)
+            ->and(SyncHeldEntry::query()->where('reason', SyncHeldEntry::INVALID_ENTRY)->orderBy('seq')->pluck('detail')->all())->toBe([
+                'A credit note’s reprint names the note by UUID.',
+                'A reprint’s print number is 2 or more.',
+            ]);
+    });
+});
+
 it('creates counter customers by their own ID, links a GSTIN on file, flags a shared phone, and holds one PartyService refuses', function () {
     [$gupta, $mehta] = puIn(fn () => [
         app(PartyService::class)->create($this->admin, ['name' => 'Gupta Traders', 'is_customer' => true, 'is_supplier' => false, 'registration_type' => 'regular', 'gstin' => '27AAPFU0939F1ZV']),

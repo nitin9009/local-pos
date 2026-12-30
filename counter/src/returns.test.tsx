@@ -474,6 +474,22 @@ describe('the save', () => {
                 note: expect.objectContaining({ id: NOTE, bill_id: BILL }),
             }),
         );
+        // Its receipt goes with it (A7-1c): the note as it shows, unnumbered,
+        // with the shop's levy; Rust writes in the shop and the counter.
+        const sent = invoke.mock.calls.find(
+            ([command]) => command === 'return_save',
+        )?.[1] as { note: { receipt: Record<string, unknown> } };
+        expect(sent.note.receipt).toMatchObject({
+            note: {
+                number: null,
+                supplier: { name: 'Gwalior POS', gstin: '23ZZZCQ9999Z1Z0' },
+                original: { number: fresh.number, bill_of_supply: false },
+                gst_reduced: true,
+                totals: { total_paise: 75_900 },
+            },
+            levy: 'SGST',
+            counter: null,
+        });
         expect(answer.errors).toBeNull();
         expect(answer.note).toMatchObject({
             id: NOTE,
@@ -596,6 +612,12 @@ describe('a return at the sale screen', () => {
                 },
                 refused: null,
             }),
+            begin_print: () => 'token-1',
+            note_print: () => ({
+                prints: 1,
+                printed: '30 Dec 2026, 6:05 pm',
+                drawer: true,
+            }),
         });
         const print = vi.spyOn(window, 'print').mockImplementation(() => {});
 
@@ -644,6 +666,28 @@ describe('a return at the sale screen', () => {
         });
         expect(
             screen.getByText('Saved: credit note DEV1/R2627/0001'),
+        ).toBeTruthy();
+        // It prints on the receipt printer (A7-1c), started with the Save
+        // click, never through the print dialog.
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(
+            calls.find(([command]) => command === 'begin_print')?.[1],
+        ).toMatchObject({ purpose: 'print' });
+        expect(
+            calls.find(([command]) => command === 'note_print')?.[1],
+        ).toEqual({
+            token: 'token-1',
+            purpose: 'print',
+            id: NOTE,
+            format: 'receipt',
+            nothingCameOut: false,
+        });
+        expect(calls.some(([command]) => command === 'bill_print')).toBe(false);
+        expect(print).not.toHaveBeenCalled();
+        expect(
+            screen.getByRole('button', { name: 'Print again' }),
         ).toBeTruthy();
         print.mockRestore();
 

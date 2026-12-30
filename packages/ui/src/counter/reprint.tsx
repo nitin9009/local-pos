@@ -84,6 +84,13 @@ export type ReceiptPrinter = {
     }) => Promise<BillPrinted>;
 };
 
+/** The promise, with its refusal caught where it is awaited later. */
+export function quietly<T>(promise: Promise<T>): Promise<T> {
+    promise.catch(() => undefined);
+
+    return promise;
+}
+
 /** A reprint's marking: a plain copy, with the band's time. */
 export function reprintMark(recorded: ReprintRecorded): CopyMark {
     return { kind: 'copy', printed: recorded.printed };

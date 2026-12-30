@@ -10,17 +10,55 @@
 //! the print before it, since on many USB drivers a job leaving the queue
 //! doesn't prove paper came out.
 //!
+//! A credit note prints the same way (A7-1c, ADR 0047 §18): from what it
+//! saved (`credit_notes.receipt`) with its number, date and refunds, each
+//! print a row of `credit_note_prints` with the note's `print_count`.
+//!
 //! Kept through a revoke for A6 to send (ADR 0039 §4), and never logged.
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::print::escpos::{shown_date, Buyer, Payment, Receipt, SavedReceipt, State};
+use crate::print::escpos::{
+    shown_date, Buyer, NoteReceipt, Payment, Receipt, Refund, SavedNoteReceipt, SavedReceipt, State,
+};
 
-/// A saved bill as printing needs it.
+/// What prints: a saved bill, or a saved credit note.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Document {
+    Bill,
+    CreditNote,
+}
+
+impl Document {
+    fn table(self) -> &'static str {
+        match self {
+            Document::Bill => "bills",
+            Document::CreditNote => "credit_notes",
+        }
+    }
+
+    fn prints(self) -> &'static str {
+        match self {
+            Document::Bill => "bill_prints",
+            Document::CreditNote => "credit_note_prints",
+        }
+    }
+
+    /// The column that names the document, in its prints and in the log.
+    pub fn id_name(self) -> &'static str {
+        match self {
+            Document::Bill => "bill_id",
+            Document::CreditNote => "note_id",
+        }
+    }
+}
+
+/// A saved bill or credit note as printing needs it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Printable {
+    pub document: Document,
     pub id: String,
     pub doc_type: String,
     pub financial_year: i64,
@@ -28,7 +66,8 @@ pub struct Printable {
     pub number: String,
     pub document_date: String,
     pub issued_at: String,
-    /// None for a bill saved before A5-2: it can't be printed here.
+    /// None for a bill saved before A5-2, or a note before A7-1c: it can't
+    /// be printed here.
     pub receipt: Option<String>,
     pub entry: Value,
     pub print_count: i64,
@@ -73,7 +112,8 @@ impl Format {
 
 /// One print to record.
 pub struct Print<'a> {
-    pub bill_id: &'a str,
+    pub document: Document,
+    pub id: &'a str,
     pub format: Format,
     pub reprint: bool,
     /// Which print of the bill this is: 1 for the original.
@@ -86,14 +126,26 @@ pub struct Print<'a> {
     pub printed_at: &'a str,
 }
 
-pub fn printable(conn: &Connection, id: &str) -> rusqlite::Result<Option<Printable>> {
+pub fn printable(
+    conn: &Connection,
+    document: Document,
+    id: &str,
+) -> rusqlite::Result<Option<Printable>> {
+    let doc_type = match document {
+        Document::Bill => "doc_type",
+        Document::CreditNote => "'credit_note'",
+    };
     conn.query_row(
-        "SELECT id, doc_type, financial_year, running_number, number, document_date, issued_at,
-                receipt, entry, print_count
-         FROM bills WHERE id = ?1",
+        &format!(
+            "SELECT id, {doc_type}, financial_year, running_number, number, document_date, issued_at,
+                    receipt, entry, print_count
+             FROM {} WHERE id = ?1",
+            document.table()
+        ),
         [id],
         |row| {
             Ok(Printable {
+                document,
                 id: row.get(0)?,
                 doc_type: row.get(1)?,
                 financial_year: row.get(2)?,
@@ -128,7 +180,7 @@ pub fn last(conn: &Connection) -> rusqlite::Result<Option<LastBill>> {
     .optional()
 }
 
-/// Records one print. It moves the bill's count on to its print number,
+/// Records one print. It moves the document's count on to its print number,
 /// from the count it printed from: a count that moved meanwhile
 /// fails the transaction rather than count twice.
 pub fn record(conn: &mut Connection, print: &Print<'_>) -> rusqlite::Result<()> {
@@ -136,13 +188,15 @@ pub fn record(conn: &mut Connection, print: &Print<'_>) -> rusqlite::Result<()> 
     // Recorded with the device signed up now: only it ever sends a reprint.
     tx.execute(
         &format!(
-            "INSERT INTO bill_prints (bill_id, format, reprint, print_number, nothing_came_out,
-                                      printer, membership_id, cashier_name, printed_at, device_id)
+            "INSERT INTO {} ({}, format, reprint, print_number, nothing_came_out,
+                             printer, membership_id, cashier_name, printed_at, device_id)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, {})",
+            print.document.prints(),
+            print.document.id_name(),
             crate::store::outbox::CURRENT_DEVICE
         ),
         params![
-            print.bill_id,
+            print.id,
             print.format.name(),
             print.reprint,
             print.print_number,
@@ -155,8 +209,11 @@ pub fn record(conn: &mut Connection, print: &Print<'_>) -> rusqlite::Result<()> 
     )?;
     let number = print.print_number;
     let moved = tx.execute(
-        "UPDATE bills SET print_count = ?2 WHERE id = ?1 AND print_count = ?3",
-        params![print.bill_id, number, number - 1],
+        &format!(
+            "UPDATE {} SET print_count = ?2 WHERE id = ?1 AND print_count = ?3",
+            print.document.table()
+        ),
+        params![print.id, number, number - 1],
     )?;
     if moved != 1 {
         return Err(rusqlite::Error::QueryReturnedNoRows);
@@ -179,6 +236,29 @@ pub fn took_cash(entry: &Value) -> bool {
         payments.iter().any(|payment| {
             payment["mode"] == "cash" && payment["amount_paise"].as_i64().unwrap_or(0) > 0
         })
+    })
+}
+
+/// Whether the note refunded cash, alone or in a split: the drawer opens.
+pub fn refunded_cash(entry: &Value) -> bool {
+    entry["refunds"].as_array().is_some_and(|refunds| {
+        refunds.iter().any(|refund| {
+            refund["mode"] == "cash" && refund["amount_paise"].as_i64().unwrap_or(0) > 0
+        })
+    })
+}
+
+/// A note's receipt to print: what was saved, with the number, the date
+/// and the refunds from the entry. None when the note saved no receipt
+/// (before A7-1c), or it can't be read.
+pub fn note_receipt_of(note: &Printable) -> Option<NoteReceipt> {
+    let saved: SavedNoteReceipt = serde_json::from_str(note.receipt.as_deref()?).ok()?;
+    let refunds: Vec<Refund> = serde_json::from_value(note.entry["refunds"].clone()).ok()?;
+    Some(NoteReceipt {
+        saved,
+        number: note.number.clone(),
+        date: shown_date(&note.document_date),
+        refunds,
     })
 }
 

@@ -90,13 +90,51 @@ export const billPrint = (
         nothingCameOut,
     });
 
+/** A saved credit note (A7-1c), printed as a bill is. */
+export const notePrint = (
+    token: string,
+    purpose: Purpose,
+    id: string,
+    format: 'receipt' | 'A4' | 'A5',
+    nothingCameOut: boolean,
+) =>
+    call<Printed>('note_print', {
+        token,
+        purpose,
+        id,
+        format,
+        nothingCameOut,
+    });
+
 export const lastBill = () => call<LastBill | null>('last_bill');
 
 /** How many saved bills wait to reach the server. */
 export const billsWaiting = () => call<number>('bills_waiting');
 
 /** What each refusal says, in English (tk): callers translate it with t(). */
-export function refusalText(key: string): string {
+export function refusalText(
+    key: string,
+    document: 'invoice' | 'credit_note' = 'invoice',
+): string {
+    if (document === 'credit_note') {
+        switch (key) {
+            case 'no_receipt':
+                return tk(
+                    'This credit note was saved before it could print here. Reprint it from the back office once it reaches the server.',
+                );
+            case 'already_printed':
+                return tk(
+                    'This credit note has printed already. Use “Print again”.',
+                );
+            case 'not_printed_yet':
+                return tk(
+                    'This credit note hasn’t printed yet. Use “Print the credit note”.',
+                );
+            case 'unknown_bill':
+                return tk('This credit note isn’t on this PC.');
+        }
+    }
+
     switch (key) {
         case 'not_in_front':
             return tk(

@@ -834,6 +834,9 @@ export function withCode(name: string | null, code: string | null): string {
 /** The device's branch and counter names, for the header. */
 type Names = { branch: string | null; counter: string | null };
 
+/** Nothing to read again after a credit note prints: it isn't the last bill. */
+const noAfter = () => undefined;
+
 export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     const text = useUiText();
     const { t, tc } = text;
@@ -970,6 +973,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
             .catch(() => setLast(null));
     }, []);
     const receiptPrinter = useReceiptPrinter(readLast);
+    const notePrinter = useReceiptPrinter(noAfter, 'credit_note');
     useEffect(() => {
         readLast();
     }, [readLast, showing]);
@@ -1159,6 +1163,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     findBill={findBill}
                     preview={previewNote}
                     save={saveNote}
+                    receiptPrinter={notePrinter}
                     formatDate={formatDate}
                     onClose={closeReturn}
                 />
