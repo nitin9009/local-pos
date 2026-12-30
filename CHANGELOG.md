@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Changed (clearing the bill right after a scan)
+
+- **Shift+Delete asks to clear the bill from an empty scan box too**, where the keyboard is right after a scan (ADR 0047 §17). Before, it worked only in the list of lines. With text in the box, Shift+Delete still cuts it.
+
 ### Fixed (the counter on short screens)
 
 - **The counter's right column scrolls as a whole on a short screen**, instead of squashing "Take a return" to half its height and cutting off "Clear the bill" (#208 on staging, at 1000 × 700).
