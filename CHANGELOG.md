@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Security (a development tool's dependency)
+
+- **`minimatch` 11.0.10 → 11.0.31** in the lockfile (GHSA-p9q2-3w37-w9wr, moderate), with `brace-expansion` 5.1.6 and `@isaacs/nonrecursive-glob-match` 1.1.14, which it needs. Development only: ESLint's dependency, never in the server or the counter app. No new package.
+
 ### Added (returns at the counter app, A7-0: the server)
 
 - **The counter's pull now carries each cashier's counter rights and limits** (their return limit included), as a sign-in there would give them, so a counter offline holds a cashier to today's rights (ADR 0038 amendment of 30 Dec 2026). The sign-in list shown before a PIN doesn't carry them.
