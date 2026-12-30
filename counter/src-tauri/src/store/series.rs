@@ -11,7 +11,7 @@
 //! doesn't bill a document type and year that has no entry. A malformed
 //! one refuses the page, naming the field, never a value.
 
-use rusqlite::Connection;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -91,6 +91,79 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Vec<Series>> {
 pub fn find<'a>(all: &'a [Series], doc_type: &str, financial_year: i32) -> Option<&'a Series> {
     all.iter()
         .find(|series| series.doc_type == doc_type && series.financial_year == financial_year)
+}
+
+/// A document's number, taken from its series: one above the higher of
+/// the PC's last number (the `series` table) and the server's, never lower.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Numbered {
+    pub doc_type: &'static str,
+    pub financial_year: i32,
+    pub prefix: String,
+    pub width: u32,
+    pub running_number: i64,
+    pub number: String,
+}
+
+/// Why a document can't be numbered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotNumbered {
+    /// No series from the pull for its type and year.
+    NoSeries,
+    /// Its series has no number left at its width.
+    Full,
+}
+
+/// The next number for `doc_type` in `financial_year`, or why there is
+/// none. Nothing is taken until [`take`].
+pub fn next(
+    conn: &Connection,
+    doc_type: &'static str,
+    financial_year: i32,
+) -> rusqlite::Result<Result<Numbered, NotNumbered>> {
+    let pulled = load(conn)?;
+    let Some(from_server) = find(&pulled, doc_type, financial_year) else {
+        return Ok(Err(NotNumbered::NoSeries));
+    };
+    let ours: Option<i64> = conn
+        .query_row(
+            "SELECT last_number FROM series WHERE doc_type = ?1 AND financial_year = ?2 AND prefix = ?3",
+            params![doc_type, financial_year, from_server.prefix],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let server_last = i64::try_from(from_server.last_number).unwrap_or(i64::MAX);
+    let next = ours.unwrap_or(0).max(server_last) + 1;
+    if next > i64::try_from(from_server.highest()).unwrap_or(i64::MAX) {
+        return Ok(Err(NotNumbered::Full));
+    }
+    let width = from_server.width as usize;
+    Ok(Ok(Numbered {
+        doc_type,
+        financial_year,
+        prefix: from_server.prefix.clone(),
+        width: from_server.width,
+        running_number: next,
+        number: format!("{}{next:0width$}", from_server.prefix),
+    }))
+}
+
+/// Records `numbered` as its series' last number on the PC, in the
+/// transaction that saves its document.
+pub fn take(conn: &Connection, numbered: &Numbered) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO series (doc_type, financial_year, prefix, width, last_number)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (doc_type, financial_year, prefix) DO UPDATE SET last_number = excluded.last_number",
+        params![
+            numbered.doc_type,
+            numbered.financial_year,
+            numbered.prefix,
+            numbered.width,
+            numbered.running_number
+        ],
+    )?;
+    Ok(())
 }
 
 #[cfg(test)]

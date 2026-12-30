@@ -43,6 +43,7 @@
         "allow-bill-save",
         "allow-bill-saved",
         "allow-return-find",
-        "allow-return-save"
+        "allow-return-save",
+        "allow-exchange-save"
     ]
 }

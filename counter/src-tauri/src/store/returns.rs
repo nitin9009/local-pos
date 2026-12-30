@@ -40,6 +40,12 @@
 //!   which must be this note's, with the shop's details written in from the
 //!   store (`credit_notes.receipt`, printed by `store::prints`).
 //!
+//! An exchange's note (A7-2a, `store::exchanges`) goes through the same
+//! checks, with what it sets against its new bill as its first refund, of
+//! mode "exchange", uncapped; its entry carries the new bill, and its row
+//! names it (`credit_notes.exchange_bill_id`). A bill found here or online
+//! names its customer by ID only (`party_id`), for the new bill.
+//!
 //! The same UUID saved again gives back the first note. The note's date is
 //! the PC's day in India; a day before the last saved bill's or note's, a
 //! clock behind or a lease run out refuses it. Nothing here is logged: the
@@ -83,6 +89,12 @@ impl Rights<'_> {
 
     pub fn may_return(&self) -> bool {
         self.holds("sales.return")
+    }
+
+    /// Whether they may bill: an exchange needs it as well (A7-2a), as
+    /// `WebCounterReturns::exchange` does.
+    pub fn may_bill(&self) -> bool {
+        self.holds("sales.bill")
     }
 
     /// Whether they may refund a mode beyond its cap, as `sales.approve`
@@ -291,6 +303,8 @@ pub fn local_bill(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>
         "total_paise": entry["total_paise"],
         "year": { "ends_on": ends_on, "annual_return_filed_on": filed },
         "buyer": buyer(&entry),
+        // The customer billed, by ID only, for an exchange's new bill (A7-2a).
+        "party_id": entry["customer"]["party_id"].as_str().filter(|id| super::pull::is_id(id)),
         "lines": lines,
         "earlier": { "credited_paise": 0, "refunded_paise": 0 },
         "refundable": refundable,
@@ -694,6 +708,27 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
     if let Some(saved) = find(&tx, input.id)? {
         return Ok(saved);
     }
+    let (today, shop) = opening(&tx, input)?;
+    let prepared = prepare(&tx, input, &today, &shop, 0)?;
+    let numbered = number(&tx, financial_year(&today))?;
+    let entry = entry_of(input, &today, &prepared, &numbered, &shop, Value::Null);
+    store(&tx, input, &today, &prepared, &numbered, &entry, None)?;
+    tx.commit()?;
+
+    Ok(SavedNote {
+        id: input.id.to_string(),
+        number: numbered.number,
+        entry,
+    })
+}
+
+/// What every save checks first: the UUID, the cashier's right to take a
+/// return, the clock, the day against the last saved bill's or note's, and
+/// the shop. Gives back the PC's day in India and the shop.
+pub(crate) fn opening(
+    tx: &Connection,
+    input: &NoteInput<'_>,
+) -> Result<(String, shop::Shop), SaveError> {
     if !super::pull::is_id(input.id) {
         return Err(malformed("id").into());
     }
@@ -706,16 +741,41 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
         Clock::Ok => {}
     }
     let today = india_date(input.now_ms);
-    if let Some(last) = last_day(&tx)? {
+    if let Some(last) = last_day(tx)? {
         if today < last {
             return Err(Refusal::DateBehind(last).into());
         }
     }
-    let shop = match shop::load(&tx)? {
+    let shop = match shop::load(tx)? {
         Some(shop) if shop::refusal(Some(&shop)).is_none() => shop,
         _ => return Err(Refusal::NoShop.into()),
     };
+    Ok((today, shop))
+}
 
+/// A note checked against its bill and the cashier's rights, not yet
+/// numbered.
+pub(crate) struct Prepared {
+    pub bill_id: String,
+    /// The bill as found: this PC's, or the server's with this PC's
+    /// unacknowledged notes taken off.
+    pub bill: Value,
+    pub checked: Checked,
+    pub refunds: Vec<Value>,
+    pub receipt: String,
+}
+
+/// Checks the note against its bill (found here, or online as `found`),
+/// the s.34(2) cutoff for `today` and the cashier's rights. `exchange_paise`
+/// is what an exchange's note sets against its new bill (A7-2a), recorded
+/// as its first refund, of mode "exchange"; nil for any other note.
+pub(crate) fn prepare(
+    tx: &Connection,
+    input: &NoteInput<'_>,
+    today: &str,
+    shop: &shop::Shop,
+    exchange_paise: i64,
+) -> Result<Prepared, SaveError> {
     let note = input.note.as_object().ok_or(malformed("note"))?;
     let bill_id = note
         .get("bill_id")
@@ -723,20 +783,20 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
         .filter(|id| super::pull::is_id(id))
         .ok_or(malformed("bill_id"))?
         .to_ascii_lowercase();
-    let bill = match local_bill(&tx, &bill_id)? {
+    let bill = match local_bill(tx, &bill_id)? {
         Some(bill) => bill,
         None => match input.found {
             Some(found)
                 if found["id"].as_str().map(str::to_ascii_lowercase).as_deref()
                     == Some(bill_id.as_str()) =>
             {
-                merge_unsent(&tx, found.clone())?
+                merge_unsent(tx, found.clone())?
             }
             _ => return Err(Refusal::FindAgain.into()),
         },
     };
     let bill_date = bill["date"].as_str().unwrap_or_default();
-    if today.as_str() < bill_date {
+    if today < bill_date {
         return Err(Refusal::BeforeBill.into());
     }
 
@@ -744,7 +804,7 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
     let kind = bill["document_kind"].as_str().unwrap_or("tax_invoice");
     let reduces = reduces_gst(
         kind,
-        &today,
+        today,
         bill["year"]["ends_on"].as_str().unwrap_or_default(),
         bill["year"]["annual_return_filed_on"].as_str(),
     );
@@ -757,54 +817,82 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
     if checked.total_paise > input.rights.max_return_paise() {
         return Err(Refusal::OverLimit.into());
     }
-    let refunds = check_refunds(note, checked.total_paise, &bill, &input.rights)?;
-    let receipt = receipt_of(note, &checked, &bill, &shop)?;
+    let refunds = check_refunds(
+        note,
+        checked.total_paise,
+        &bill,
+        &input.rights,
+        exchange_paise,
+    )?;
+    let receipt = receipt_of(note, &checked, &bill, shop)?;
+    Ok(Prepared {
+        bill_id,
+        bill,
+        checked,
+        refunds,
+        receipt,
+    })
+}
 
-    let year = financial_year(&today);
-    let pulled = series::load(&tx)?;
-    let from_server = series::find(&pulled, DOC_TYPE, year).ok_or(Refusal::NoSeries)?;
-    let ours: Option<i64> = tx
-        .query_row(
-            "SELECT last_number FROM series WHERE doc_type = ?1 AND financial_year = ?2 AND prefix = ?3",
-            params![DOC_TYPE, year, from_server.prefix],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let server_last = i64::try_from(from_server.last_number).unwrap_or(i64::MAX);
-    let next = ours.unwrap_or(0).max(server_last) + 1;
-    if next > i64::try_from(from_server.highest()).unwrap_or(i64::MAX) {
-        return Err(Refusal::SeriesFull.into());
+/// The note's number in the counter's credit note series, or why it has
+/// none.
+pub(crate) fn number(conn: &Connection, year: i32) -> Result<series::Numbered, SaveError> {
+    match series::next(conn, DOC_TYPE, year)? {
+        Ok(numbered) => Ok(numbered),
+        Err(series::NotNumbered::NoSeries) => Err(Refusal::NoSeries.into()),
+        Err(series::NotNumbered::Full) => Err(Refusal::SeriesFull.into()),
     }
-    let width = from_server.width as usize;
-    let number = format!("{}{next:0width$}", from_server.prefix);
+}
 
-    let entry = json!({
+/// The note's entry (ADR 0044 format v1, `DeviceNoteData`), carrying an
+/// exchange's new bill as `exchange` (null for any other note).
+pub(crate) fn entry_of(
+    input: &NoteInput<'_>,
+    today: &str,
+    prepared: &Prepared,
+    numbered: &series::Numbered,
+    shop: &shop::Shop,
+    exchange: Value,
+) -> Value {
+    json!({
         "v": super::bills::ENTRY_VERSION,
         "id": input.id,
-        "number": number,
-        "prefix": from_server.prefix,
-        "running_number": next,
+        "number": numbered.number,
+        "prefix": numbered.prefix,
+        "running_number": numbered.running_number,
         "date": today,
-        "invoice_id": bill_id,
+        "invoice_id": prepared.bill_id,
         "issued_at": input.issued_at,
         "cashier_membership_id": input.cashier_membership_id,
         // Shifts come with A8.
         "shift_id": null,
-        "gst_reduced": checked.gst_reduced,
-        "lines": checked.lines,
-        "round_off_paise": checked.round_off_paise,
-        "total_paise": checked.total_paise,
-        "refunds": refunds,
+        "gst_reduced": prepared.checked.gst_reduced,
+        "lines": prepared.checked.lines,
+        "round_off_paise": prepared.checked.round_off_paise,
+        "total_paise": prepared.checked.total_paise,
+        "refunds": prepared.refunds,
         "shop": {
             "name": shop.name,
             "legal_name": shop.legal_name,
             "address": shop.address,
             "signatory": shop.signatory,
         },
-        "exchange": null,
-    });
-    let text = entry.to_string();
+        "exchange": exchange,
+    })
+}
 
+/// Queues the note's entry, stores its row and takes its number, in the
+/// caller's transaction. Gives back the entry's place in the outbox.
+pub(crate) fn store(
+    tx: &Connection,
+    input: &NoteInput<'_>,
+    today: &str,
+    prepared: &Prepared,
+    numbered: &series::Numbered,
+    entry: &Value,
+    exchange_bill_id: Option<&str>,
+) -> rusqlite::Result<i64> {
+    let text = entry.to_string();
     // The entry belongs to the device signed up now (store::outbox).
     tx.execute(
         &format!(
@@ -819,40 +907,30 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
         "INSERT INTO credit_notes (id, bill_id, bill_number, financial_year, number, prefix,
                                    running_number, document_date, issued_at,
                                    cashier_membership_id, line_count, total_paise, entry, bill,
-                                   outbox_seq, receipt)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                                   outbox_seq, receipt, exchange_bill_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
         params![
             input.id,
-            bill_id,
-            bill["number"].as_str().unwrap_or_default(),
-            year,
-            number,
-            from_server.prefix,
-            next,
+            prepared.bill_id,
+            prepared.bill["number"].as_str().unwrap_or_default(),
+            numbered.financial_year,
+            numbered.number,
+            numbered.prefix,
+            numbered.running_number,
             today,
             input.issued_at,
             input.cashier_membership_id,
-            checked.lines.len() as i64,
-            checked.total_paise,
+            prepared.checked.lines.len() as i64,
+            prepared.checked.total_paise,
             text,
-            bill.to_string(),
+            prepared.bill.to_string(),
             outbox_seq,
-            receipt,
+            prepared.receipt,
+            exchange_bill_id,
         ],
     )?;
-    tx.execute(
-        "INSERT INTO series (doc_type, financial_year, prefix, width, last_number)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (doc_type, financial_year, prefix) DO UPDATE SET last_number = excluded.last_number",
-        params![DOC_TYPE, year, from_server.prefix, from_server.width, next],
-    )?;
-    tx.commit()?;
-
-    Ok(SavedNote {
-        id: input.id.to_string(),
-        number,
-        entry,
-    })
+    series::take(tx, numbered)?;
+    Ok(outbox_seq)
 }
 
 /// What the note's receipt prints (A7-1c): the note as the screen showed
@@ -898,12 +976,12 @@ fn receipt_of(
 }
 
 /// The note's lines and figures, checked against the bill.
-struct Checked {
-    lines: Vec<Value>,
-    gst_reduced: bool,
-    tax_paise: i64,
-    round_off_paise: i64,
-    total_paise: i64,
+pub(crate) struct Checked {
+    pub lines: Vec<Value>,
+    pub gst_reduced: bool,
+    pub tax_paise: i64,
+    pub round_off_paise: i64,
+    pub total_paise: i64,
 }
 
 const AMOUNTS: [&str; 9] = [
@@ -998,21 +1076,28 @@ fn check(note: &Map<String, Value>, bill: &Value) -> Result<Checked, Refusal> {
 }
 
 /// The refunds: cash, UPI and card, adding up to the note exactly, each
-/// mode within what is left of it unless the cashier may go beyond.
+/// mode within what is left of it unless the cashier may go beyond. An
+/// exchange's note sets `exchange_paise` against its new bill first (A7-2a),
+/// uncapped, as `SalesReturns::refundProblem` does; the refunds sent are
+/// the rest, if any.
 fn check_refunds(
     note: &Map<String, Value>,
     total: i64,
     bill: &Value,
     rights: &Rights<'_>,
+    exchange_paise: i64,
 ) -> Result<Vec<Value>, Refusal> {
     let refunds = note
         .get("refunds")
         .and_then(Value::as_array)
-        .filter(|r| r.len() <= MAX_REFUNDS)
+        .filter(|r| r.len() + usize::from(exchange_paise > 0) <= MAX_REFUNDS)
         .ok_or(malformed("refunds"))?;
     let mut by_mode: BTreeMap<&str, i64> = BTreeMap::new();
-    let mut paid = 0i64;
-    let mut kept = Vec::with_capacity(refunds.len());
+    let mut paid = exchange_paise;
+    let mut kept = Vec::with_capacity(refunds.len() + 1);
+    if exchange_paise > 0 {
+        kept.push(json!({ "mode": "exchange", "amount_paise": exchange_paise }));
+    }
     for refund in refunds {
         let mode = refund["mode"].as_str().ok_or(malformed("refunds.mode"))?;
         if mode == "credit" {

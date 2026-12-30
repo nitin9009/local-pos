@@ -29,6 +29,7 @@ pub mod bill;
 pub mod bills;
 pub mod encoding;
 pub mod escrow;
+pub mod exchanges;
 pub mod held;
 pub mod keyfile;
 pub mod migrations;

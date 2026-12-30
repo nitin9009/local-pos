@@ -244,6 +244,7 @@ it('finds another counter’s bill by its whole number, each line as taxed, with
         'total_paise' => $bill->total_paise,
         'year' => ['ends_on' => '2027-03-31', 'annual_return_filed_on' => null],
         'buyer' => null,
+        'party_id' => null,
         'earlier' => ['credited_paise' => 5_500, 'refunded_paise' => 5_500],
     ])
         ->and($answer['refundable'])->toBe(['upi' => $bill->total_paise - 5_500]);
@@ -279,7 +280,7 @@ it('finds another counter’s bill by its whole number, each line as taxed, with
         ->and(json_encode($answer))->not->toContain('cost');
 });
 
-it('names a registered buyer with their GSTIN, address and state, and anyone else by name only, never a phone', function () {
+it('names a registered buyer with their GSTIN, address and state, and anyone else by name only, never a phone; the customer by ID (A7-2a)', function () {
     $gstin = drbGstin('23AAAPQ1234C1Z');
     [$registered, $consumer] = $this->context->run($this->tenant, fn (): array => [
         app(PartyService::class)->create($this->owner, [
@@ -294,12 +295,15 @@ it('names a registered buyer with their GSTIN, address and state, and anyone els
     $theirs = drbSell($this, [[$this->shirt, '1']], 'cash', $registered);
     $hers = drbSell($this, [[$this->shirt, '1']], 'cash', $consumer);
 
-    $buyer = drbFind($this, $theirs->number)->assertOk()->json('bill.buyer');
-    expect($buyer)->toMatchArray(['name' => 'QA Traders', 'gstin' => $gstin, 'state_code' => '23'])
+    $found = drbFind($this, $theirs->number)->assertOk();
+    $buyer = $found->json('bill.buyer');
+    expect($found->json('bill.party_id'))->toBe($registered->id)
+        ->and($buyer)->toMatchArray(['name' => 'QA Traders', 'gstin' => $gstin, 'state_code' => '23'])
         ->and(array_keys($buyer))->toBe(['name', 'gstin', 'address', 'state_code']);
 
     $answer = drbFind($this, $hers->number)->assertOk();
     expect($answer->json('bill.buyer'))->toBe(['name' => 'Meena Joshi', 'gstin' => null, 'address' => null, 'state_code' => null])
+        ->and($answer->json('bill.party_id'))->toBe($consumer->id)
         ->and($answer->getContent())->not->toContain('9812345622')->not->toContain('98123');
 });
 

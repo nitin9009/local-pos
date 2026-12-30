@@ -26,6 +26,12 @@
 //! is "original" for a tax invoice or an invoice-cum-bill of supply, whose
 //! first print Rule 48 marks so (ADR 0044), and null for a bill of supply.
 //!
+//! An exchange's new bill (A7-2a, `store::exchanges`) is checked, numbered
+//! and stored by the same parts, with what its credit note pays recorded
+//! as its first payment, of mode "exchange"; it travels in its note's
+//! outbox entry, never one of its own, and names its note
+//! (`bills.exchange_note_id`).
+//!
 //! Nothing here is logged but the document type, year and running number
 //! of what was saved (by the caller): never an amount, a line or a customer.
 
@@ -254,48 +260,109 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
         _ => return Err(Refusal::NoShop.into()),
     };
 
-    let checked = check(&tx, input.bill)?;
+    let checked = check(&tx, input.bill, 0)?;
     let receipt = receipt_of(input.bill, &checked, &shop)?;
-    let year = financial_year(&today);
-    let pulled = series::load(&tx)?;
-    let from_server =
-        series::find(&pulled, checked.doc_type, year).ok_or(Refusal::NoSeries(checked.doc_type))?;
-    let ours: Option<i64> = tx
-        .query_row(
-            "SELECT last_number FROM series WHERE doc_type = ?1 AND financial_year = ?2 AND prefix = ?3",
-            params![checked.doc_type, year, from_server.prefix],
-            |row| row.get(0),
-        )
-        .optional()?;
-    let server_last = i64::try_from(from_server.last_number).unwrap_or(i64::MAX);
-    let next = ours.unwrap_or(0).max(server_last) + 1;
-    if next > i64::try_from(from_server.highest()).unwrap_or(i64::MAX) {
-        return Err(Refusal::SeriesFull(checked.doc_type).into());
+    let numbered = number(&tx, checked.doc_type, financial_year(&today))?;
+    let entry = entry_of(
+        checked.entry.clone(),
+        &Stamp {
+            id: input.id,
+            today: &today,
+            issued_at: input.issued_at,
+            cashier_membership_id: input.cashier_membership_id,
+        },
+        &numbered,
+        &shop,
+    );
+    let text = entry.to_string();
+
+    // The entry belongs to the device signed up now (store::outbox).
+    tx.execute(
+        &format!(
+            "INSERT INTO outbox (id, kind, at, data, device_id)
+             VALUES (?1, ?2, ?3, ?4, {})",
+            crate::store::outbox::CURRENT_DEVICE
+        ),
+        params![input.id, checked.doc_type, input.issued_at, text],
+    )?;
+    let outbox_seq = tx.last_insert_rowid();
+    insert(
+        &tx,
+        &Stamp {
+            id: input.id,
+            today: &today,
+            issued_at: input.issued_at,
+            cashier_membership_id: input.cashier_membership_id,
+        },
+        &checked,
+        &numbered,
+        &Stored {
+            entry: &text,
+            receipt: &receipt,
+            outbox_seq,
+            exchange_note_id: None,
+        },
+    )?;
+    tx.commit()?;
+
+    Ok(Saved {
+        id: input.id.to_string(),
+        doc_type: checked.doc_type.to_string(),
+        number: numbered.number,
+        entry,
+    })
+}
+
+/// Who saved a document, and when.
+pub(crate) struct Stamp<'a> {
+    pub id: &'a str,
+    /// The PC's day in India, YYYY-MM-DD.
+    pub today: &'a str,
+    pub issued_at: &'a str,
+    pub cashier_membership_id: &'a str,
+}
+
+/// What a bill's row keeps beside its figures.
+pub(crate) struct Stored<'a> {
+    pub entry: &'a str,
+    pub receipt: &'a str,
+    /// The outbox entry it travels in: its own, or its exchange's note's.
+    pub outbox_seq: i64,
+    /// The credit note of the exchange it is the new bill of (A7-2a).
+    pub exchange_note_id: Option<&'a str>,
+}
+
+/// The bill's number in its document's series, or why it has none.
+pub(crate) fn number(
+    conn: &Connection,
+    doc_type: &'static str,
+    year: i32,
+) -> Result<series::Numbered, SaveError> {
+    match series::next(conn, doc_type, year)? {
+        Ok(numbered) => Ok(numbered),
+        Err(series::NotNumbered::NoSeries) => Err(Refusal::NoSeries(doc_type).into()),
+        Err(series::NotNumbered::Full) => Err(Refusal::SeriesFull(doc_type).into()),
     }
-    let width = from_server.width as usize;
-    let number = format!("{}{next:0width$}", from_server.prefix);
+}
 
-    let held: Option<HeldRecalled> = tx
-        .query_row(
-            "SELECT held_by_name, held_at, recalled_by_name, recalled_at FROM open_bill
-             WHERE slot = 1 AND bill_id = ?1",
-            [input.id],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .optional()?;
-    let (held_by, held_at, recalled_by, recalled_at) = held.unwrap_or_default();
-
-    let mut entry = checked.entry;
+/// The bill's entry (ADR 0044 format v1): its checked fields, with its
+/// number, date, cashier and the shop's printed details.
+pub(crate) fn entry_of(
+    mut entry: Map<String, Value>,
+    stamp: &Stamp<'_>,
+    numbered: &series::Numbered,
+    shop: &shop::Shop,
+) -> Value {
     entry.insert("v".into(), json!(ENTRY_VERSION));
-    entry.insert("id".into(), json!(input.id));
-    entry.insert("number".into(), json!(number));
-    entry.insert("prefix".into(), json!(from_server.prefix));
-    entry.insert("running_number".into(), json!(next));
-    entry.insert("date".into(), json!(today));
-    entry.insert("issued_at".into(), json!(input.issued_at));
+    entry.insert("id".into(), json!(stamp.id));
+    entry.insert("number".into(), json!(numbered.number));
+    entry.insert("prefix".into(), json!(numbered.prefix));
+    entry.insert("running_number".into(), json!(numbered.running_number));
+    entry.insert("date".into(), json!(stamp.today));
+    entry.insert("issued_at".into(), json!(stamp.issued_at));
     entry.insert(
         "cashier_membership_id".into(),
-        json!(input.cashier_membership_id),
+        json!(stamp.cashier_membership_id),
     );
     // Shifts come with A8. Rule 48 marks the first print of a tax invoice
     // or invoice-cum-bill of supply "Original for recipient"; a bill of
@@ -303,7 +370,7 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
     entry.insert("shift_id".into(), Value::Null);
     entry.insert(
         "copy".into(),
-        if checked.doc_type == "sales_invoice" {
+        if numbered.doc_type == "sales_invoice" {
             json!("original")
         } else {
             Value::Null
@@ -318,67 +385,67 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
             "signatory": shop.signatory,
         }),
     );
-    let entry = Value::Object(entry);
-    let text = entry.to_string();
+    Value::Object(entry)
+}
 
-    // The entry belongs to the device signed up now (store::outbox).
-    tx.execute(
-        &format!(
-            "INSERT INTO outbox (id, kind, at, data, device_id)
-             VALUES (?1, ?2, ?3, ?4, {})",
-            crate::store::outbox::CURRENT_DEVICE
-        ),
-        params![input.id, checked.doc_type, input.issued_at, text],
-    )?;
-    let outbox_seq = tx.last_insert_rowid();
+/// Stores the bill's row, with who held and recalled it (A4-2), and takes
+/// its number, in the caller's transaction.
+pub(crate) fn insert(
+    tx: &Connection,
+    stamp: &Stamp<'_>,
+    checked: &Checked,
+    numbered: &series::Numbered,
+    stored: &Stored<'_>,
+) -> rusqlite::Result<()> {
+    let held: Option<HeldRecalled> = tx
+        .query_row(
+            "SELECT held_by_name, held_at, recalled_by_name, recalled_at FROM open_bill
+             WHERE slot = 1 AND bill_id = ?1",
+            [stamp.id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let (held_by, held_at, recalled_by, recalled_at) = held.unwrap_or_default();
     tx.execute(
         "INSERT INTO bills (id, doc_type, financial_year, number, prefix, running_number,
                             document_date, issued_at, cashier_membership_id, line_count,
                             total_paise, entry, held_by_name, held_at, recalled_by_name,
-                            recalled_at, outbox_seq, receipt)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
+                            recalled_at, outbox_seq, receipt, exchange_note_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
         params![
-            input.id,
+            stamp.id,
             checked.doc_type,
-            year,
-            number,
-            from_server.prefix,
-            next,
-            today,
-            input.issued_at,
-            input.cashier_membership_id,
+            numbered.financial_year,
+            numbered.number,
+            numbered.prefix,
+            numbered.running_number,
+            stamp.today,
+            stamp.issued_at,
+            stamp.cashier_membership_id,
             checked.line_count,
             checked.total_paise,
-            text,
+            stored.entry,
             held_by,
             held_at,
             recalled_by,
             recalled_at,
-            outbox_seq,
-            receipt,
+            stored.outbox_seq,
+            stored.receipt,
+            stored.exchange_note_id,
         ],
     )?;
-    tx.execute(
-        "INSERT INTO series (doc_type, financial_year, prefix, width, last_number)
-         VALUES (?1, ?2, ?3, ?4, ?5)
-         ON CONFLICT (doc_type, financial_year, prefix) DO UPDATE SET last_number = excluded.last_number",
-        params![checked.doc_type, year, from_server.prefix, from_server.width, next],
-    )?;
-    tx.commit()?;
-
-    Ok(Saved {
-        id: input.id.to_string(),
-        doc_type: checked.doc_type.to_string(),
-        number,
-        entry,
-    })
+    series::take(tx, numbered)
 }
 
 /// What the receipt prints (A5-2): the bill as the screen showed it, which
 /// must be this bill (its kind, line count and total), with the shop's
 /// name, legal name, GSTIN, address, state, signatory and counter code
 /// written in from the store, so the printed shop is the entry's.
-fn receipt_of(bill: &Value, checked: &Checked, shop: &shop::Shop) -> Result<String, Refusal> {
+pub(crate) fn receipt_of(
+    bill: &Value,
+    checked: &Checked,
+    shop: &shop::Shop,
+) -> Result<String, Refusal> {
     let sent = bill.get("receipt").ok_or(malformed("receipt"))?;
     let mut saved: SavedReceipt =
         serde_json::from_value(sent.clone()).map_err(|_| malformed("receipt"))?;
@@ -420,11 +487,13 @@ type HeldRecalled = (
 );
 
 /// The bill's fields that go into the entry as sent, checked.
-struct Checked {
-    doc_type: &'static str,
-    line_count: i64,
-    total_paise: i64,
-    entry: Map<String, Value>,
+pub(crate) struct Checked {
+    pub doc_type: &'static str,
+    pub line_count: i64,
+    pub total_paise: i64,
+    /// The customer it bills: a pulled customer's ID, or none.
+    pub party_id: Option<String>,
+    pub entry: Map<String, Value>,
 }
 
 fn malformed(field: &'static str) -> Refusal {
@@ -483,7 +552,15 @@ fn optional_id(object: &Map<String, Value>, key: &str) -> Result<Value, ()> {
     }
 }
 
-fn check(conn: &Connection, bill: &Value) -> Result<Checked, Refusal> {
+/// Checks the bill as the screen sent it. `exchange_paise` is what an
+/// exchange's credit note pays of it (A7-2a), recorded as its first
+/// payment, of mode "exchange"; the payments sent then pay the rest, and
+/// may be none when the note pays it all. Nil for any other bill.
+pub(crate) fn check(
+    conn: &Connection,
+    bill: &Value,
+    exchange_paise: i64,
+) -> Result<Checked, Refusal> {
     let bill = bill.as_object().ok_or(malformed("bill"))?;
 
     // The lines, with every printed figure.
@@ -586,15 +663,26 @@ fn check(conn: &Connection, bill: &Value) -> Result<Checked, Refusal> {
         return Err(malformed("total_paise"));
     }
 
-    // The payments: cash, UPI and card, adding up to the total exactly.
+    // The payments: cash, UPI and card, adding up to the total exactly,
+    // after what an exchange's note pays.
     let payments = bill
         .get("payments")
         .and_then(Value::as_array)
-        .filter(|p| !p.is_empty() && p.len() <= MAX_PAYMENTS)
+        .filter(|p| {
+            (exchange_paise > 0 || !p.is_empty())
+                && p.len() + usize::from(exchange_paise > 0) <= MAX_PAYMENTS
+        })
         .ok_or(malformed("payments"))?;
-    let mut paid: i64 = 0;
+    let mut paid: i64 = exchange_paise;
     let mut cash: i64 = 0;
-    let mut kept_payments = Vec::with_capacity(payments.len());
+    let mut kept_payments = Vec::with_capacity(payments.len() + 1);
+    if exchange_paise > 0 {
+        kept_payments.push(json!({
+            "mode": "exchange",
+            "amount_paise": exchange_paise,
+            "tendered_paise": null,
+        }));
+    }
     for payment in payments {
         let payment = payment.as_object().ok_or(malformed("payments"))?;
         let mode = payment
@@ -718,6 +806,7 @@ fn check(conn: &Connection, bill: &Value) -> Result<Checked, Refusal> {
         doc_type: doc_type_of(&kinds),
         line_count: lines.len() as i64,
         total_paise: total,
+        party_id: party.as_str().map(str::to_string),
         entry,
     })
 }

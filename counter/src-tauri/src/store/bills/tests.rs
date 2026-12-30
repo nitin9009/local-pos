@@ -64,7 +64,7 @@ pub(crate) fn bill(tax_kind: &str, payments: Value) -> Value {
             "quantity": "1",
             "factor": "1",
             "unit_price_paise": 10_000,
-            "price_source": "sale_price",
+            "price_source": "item_price",
             "tax_kind": tax_kind,
             "tax_rate": if tax_kind == "taxable" { "18" } else { "0" },
             "cess_rate": "0",

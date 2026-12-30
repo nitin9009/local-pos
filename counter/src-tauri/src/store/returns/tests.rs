@@ -325,6 +325,7 @@ fn a_bill_found_here_is_shaped_as_the_server_shapes_one() {
         json!({ "ends_on": "2027-03-31", "annual_return_filed_on": null })
     );
     assert_eq!(found["buyer"], Value::Null);
+    assert_eq!(found["party_id"], Value::Null);
     assert_eq!(
         found["earlier"],
         json!({ "credited_paise": 0, "refunded_paise": 0 })
@@ -717,7 +718,7 @@ fn the_shape_and_the_day_are_checked() {
 }
 
 /// Another counter's bill as `GET /api/v1/counter/return-bill` gives it.
-fn from_server() -> Value {
+pub(crate) fn from_server() -> Value {
     json!({
         "id": id(900),
         "number": "P2/2627/00007",

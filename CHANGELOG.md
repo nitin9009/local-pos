@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (exchanges at the counter app, A7-2a: saving an exchange)
+
+- **The counter app saves an exchange** (ADR 0047 §18): a return and a new sale to the same customer, saved together, as at the web counter. The smaller of the two totals settles the other; the customer is refunded the rest or pays it, never both, and an even exchange has neither. Both documents are numbered in their own series, or neither is, and go to the server as one entry. It needs the rights to bill and to accept returns. The screen comes in A7-2b.
+- **The counter app's return lookup names the bill's customer by ID** (`party_id`, nothing personal), so an exchange of another counter's bill bills the same customer.
+- The server reads the counter app's own sample exchange, kept with the tests, with the same checks it runs on what a counter sends.
+
 ### Added (returns at the counter app, A7-1c: printing credit notes)
 
 - **The counter app prints credit notes on the receipt printer** (ADR 0047 §18), as it prints bills: once saved, with every Rule 53(1A) particular, and the cash drawer opens when the refund was in cash. If it doesn't print, the screen says why (out of paper, printer off) and that the drawer didn't open, with "Print the credit note" to try again.
