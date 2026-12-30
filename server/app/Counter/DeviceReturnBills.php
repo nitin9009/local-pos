@@ -26,8 +26,10 @@ use App\Support\FieldErrors;
  * refund, and the bill's financial year for the s.34(2) cutoff.
  *
  * The buyer goes by name; their GSTIN, address and state only when the
- * bill names a GSTIN (Rule 53 prints them on the note). Never a phone,
- * never a cost. Fixed queries, whatever the bill's lines.
+ * bill names a GSTIN (Rule 53 prints them on the note). The customer
+ * billed goes by ID only (`party_id`, A7-2a), so an exchange's new bill
+ * bills the same customer. Never a phone, never a cost. Fixed queries,
+ * whatever the bill's lines.
  */
 final readonly class DeviceReturnBills
 {
@@ -70,6 +72,7 @@ final readonly class DeviceReturnBills
                 'annual_return_filed_on' => $year->annual_return_filed_on?->toDateString(),
             ],
             'buyer' => $this->buyer($invoice),
+            'party_id' => $invoice->party_id,
             'lines' => array_values($lines->map(function (SalesInvoiceLine $line) use ($earlier): array {
                 $sold = Quantity::toMilli($line->quantity);
                 $returned = $earlier['returned'][$line->id] ?? 0;

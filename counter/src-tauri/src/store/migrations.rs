@@ -374,6 +374,17 @@ pub const MIGRATIONS: &[&str] = &[
      BEGIN SELECT RAISE(ABORT, 'credit_note_prints is insert-only'); END;
      CREATE TRIGGER credit_note_prints_insert_only_delete BEFORE DELETE ON credit_note_prints
      BEGIN SELECT RAISE(ABORT, 'credit_note_prints is insert-only'); END;",
+    // 11 (A7-2a): exchanges (ADR 0047 §18). An exchange's credit note and
+    // its new bill are saved together and travel in one outbox entry, the
+    // note's: each row names the other, the bill by `exchange_bill_id` on
+    // the note and the note by `exchange_note_id` on the bill, each once.
+    // Rows saved before it name none.
+    "ALTER TABLE credit_notes ADD COLUMN exchange_bill_id TEXT;
+     ALTER TABLE bills ADD COLUMN exchange_note_id TEXT;
+     CREATE UNIQUE INDEX credit_notes_exchange ON credit_notes (exchange_bill_id)
+         WHERE exchange_bill_id IS NOT NULL;
+     CREATE UNIQUE INDEX bills_exchange ON bills (exchange_note_id)
+         WHERE exchange_note_id IS NOT NULL;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]

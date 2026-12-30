@@ -1,0 +1,169 @@
+{
+    "about": "The counter app's own exchange entry (A7-2a, ADR 0047 §18), as store::exchanges saves it on the recorded pull answers (shop P1 of Saanvi Fashions): bill P1/2627/00001 (one ₹100 line at 18%, ₹118 in cash) returned whole on 27 Dec 2026 as credit note P1/R2627/0001, exchanged for two of the line on P1/2627/00002 (₹236): ₹118 set against it by the note, ₹118 paid in cash. Written by counter/src-tauri/src/store/exchanges/tests.rs (the_entry_is_the_sample_the_server_reads), which fails when the app saves anything else; read by ExchangeEntryFixtureTest with the server's own DeviceBillData, DeviceNoteData and figure checks.",
+    "note": {
+        "cashier_membership_id": "0194f3a0-0000-7000-8000-000000000101",
+        "date": "2026-12-27",
+        "exchange": {
+            "bill_discount_basis_points": null,
+            "buyer": null,
+            "buyer_gstin": null,
+            "cashier_membership_id": "0194f3a0-0000-7000-8000-000000000101",
+            "copy": "original",
+            "customer": null,
+            "date": "2026-12-27",
+            "doc_type": "sales_invoice",
+            "id": "0194f3a0-0000-7000-8000-000000000700",
+            "inter_state": false,
+            "issued_at": "2026-12-27T04:30:00.000Z",
+            "lines": [
+                {
+                    "bill_discount_paise": 0,
+                    "cess_paise": 0,
+                    "cess_rate": "0",
+                    "cgst_paise": 1800,
+                    "discount_basis_points": null,
+                    "factor": "1",
+                    "gross_paise": 20000,
+                    "igst_paise": 0,
+                    "line_discount_paise": 0,
+                    "pack_id": null,
+                    "price_source": "item_price",
+                    "quantity": "2",
+                    "sgst_paise": 1800,
+                    "tax_kind": "taxable",
+                    "tax_rate": "18",
+                    "taxable_paise": 20000,
+                    "total_paise": 23600,
+                    "unit_price_paise": 10000,
+                    "variant_id": "0194f3a0-0000-7000-8000-000000000011"
+                }
+            ],
+            "number": "P1/2627/00002",
+            "payments": [
+                {
+                    "amount_paise": 11800,
+                    "mode": "exchange",
+                    "tendered_paise": null
+                },
+                {
+                    "amount_paise": 11800,
+                    "mode": "cash",
+                    "tendered_paise": null
+                }
+            ],
+            "place_of_supply": "27",
+            "prefix": "P1/2627/",
+            "price_list_id": null,
+            "prices_include_tax": false,
+            "round_off_paise": 0,
+            "rounding": "none",
+            "running_number": 2,
+            "shift_id": null,
+            "shop": {
+                "address": "12 FC Road, Pune 411004",
+                "legal_name": "Saanvi Garments Private Limited",
+                "name": "Saanvi Fashions",
+                "signatory": "Ramesh Gupta"
+            },
+            "total_paise": 23600,
+            "v": 1
+        },
+        "gst_reduced": true,
+        "id": "0194f3a0-0000-7000-8000-000000000600",
+        "invoice_id": "0194f3a0-0000-7000-8000-000000000500",
+        "issued_at": "2026-12-27T04:30:00.000Z",
+        "lines": [
+            {
+                "bill_discount_paise": 0,
+                "cess_paise": 0,
+                "cgst_paise": 900,
+                "gross_paise": 10000,
+                "igst_paise": 0,
+                "invoice_line_no": 1,
+                "line_discount_paise": 0,
+                "quantity": "1",
+                "sgst_paise": 900,
+                "taxable_paise": 10000,
+                "total_paise": 11800
+            }
+        ],
+        "number": "P1/R2627/0001",
+        "prefix": "P1/R2627/",
+        "refunds": [
+            {
+                "amount_paise": 11800,
+                "mode": "exchange"
+            }
+        ],
+        "round_off_paise": 0,
+        "running_number": 1,
+        "shift_id": null,
+        "shop": {
+            "address": "12 FC Road, Pune 411004",
+            "legal_name": "Saanvi Garments Private Limited",
+            "name": "Saanvi Fashions",
+            "signatory": "Ramesh Gupta"
+        },
+        "total_paise": 11800,
+        "v": 1
+    },
+    "returned": {
+        "bill_discount_basis_points": null,
+        "buyer": null,
+        "buyer_gstin": null,
+        "cashier_membership_id": "0194f3a0-0000-7000-8000-000000000101",
+        "copy": "original",
+        "customer": null,
+        "date": "2026-12-26",
+        "id": "0194f3a0-0000-7000-8000-000000000500",
+        "inter_state": false,
+        "issued_at": "2026-12-26T04:30:00.000Z",
+        "lines": [
+            {
+                "bill_discount_paise": 0,
+                "cess_paise": 0,
+                "cess_rate": "0",
+                "cgst_paise": 900,
+                "discount_basis_points": null,
+                "factor": "1",
+                "gross_paise": 10000,
+                "igst_paise": 0,
+                "line_discount_paise": 0,
+                "pack_id": null,
+                "price_source": "item_price",
+                "quantity": "1",
+                "sgst_paise": 900,
+                "tax_kind": "taxable",
+                "tax_rate": "18",
+                "taxable_paise": 10000,
+                "total_paise": 11800,
+                "unit_price_paise": 10000,
+                "variant_id": "0194f3a0-0000-7000-8000-000000000011"
+            }
+        ],
+        "number": "P1/2627/00001",
+        "payments": [
+            {
+                "amount_paise": 11800,
+                "mode": "cash",
+                "tendered_paise": null
+            }
+        ],
+        "place_of_supply": "27",
+        "prefix": "P1/2627/",
+        "price_list_id": null,
+        "prices_include_tax": false,
+        "round_off_paise": 0,
+        "rounding": "none",
+        "running_number": 1,
+        "shift_id": null,
+        "shop": {
+            "address": "12 FC Road, Pune 411004",
+            "legal_name": "Saanvi Garments Private Limited",
+            "name": "Saanvi Fashions",
+            "signatory": "Ramesh Gupta"
+        },
+        "total_paise": 11800,
+        "v": 1
+    }
+}

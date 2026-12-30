@@ -12,10 +12,14 @@
 //! the cashier's rights, numbers it in the counter's credit note series and
 //! queues it for the push.
 //!
-//! Both need a cashier signed in here who doesn't have to change their PIN
-//! and holds `sales.return`, and the shop the counter bills as. Nothing
-//! typed, found or saved is logged but a saved note's year and running
-//! number. A refusal is a key the screen translates, with the server's own
+//! `exchange_save` (A7-2a) saves an exchange, the note and the new bill
+//! together, through `store::exchanges::save`, as one entry, the note's;
+//! it needs `sales.bill` too.
+//!
+//! All three need a cashier signed in here who doesn't have to change
+//! their PIN and holds `sales.return`, and the shop the counter bills as.
+//! Nothing typed, found or saved is logged but a saved document's type,
+//! year and running number. A refusal is a key the screen translates, with the server's own
 //! sentence when the server refused.
 
 use std::sync::{Arc, Mutex};
@@ -26,6 +30,7 @@ use serde_json::{Map, Value};
 use crate::billing::{billing_session, clock_of, on_store};
 use crate::cashiers::Cashiers;
 use crate::device::Device;
+use crate::store::exchanges::{self, ExchangeInput, SavedExchange};
 use crate::store::returns::{self, NoteInput, RefusalView, Rights, SaveError, SavedNote};
 use crate::store::{shop, Local};
 
@@ -234,6 +239,102 @@ pub async fn return_save(
     Ok(answer)
 }
 
+/// What an exchange's save gives back: the pair, or why not.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ExchangeAnswer {
+    pub saved: Option<SavedExchange>,
+    pub refused: Option<exchanges::RefusalView>,
+}
+
+/// Saves an exchange (A7-2a): the note and the new bill the screen worked
+/// out, through `store::exchanges::save`, numbered in both series and
+/// queued as one entry, the note's. It needs `sales.bill` as well.
+#[tauri::command]
+pub async fn exchange_save(
+    note: Value,
+    bill: Value,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    device: tauri::State<'_, Arc<Device>>,
+    local: tauri::State<'_, Arc<Local>>,
+    found: tauri::State<'_, Arc<FoundBills>>,
+) -> Result<ExchangeAnswer, String> {
+    let session = billing_session(&cashiers).await?;
+    let identity = device.identity().ok_or("device_not_ready")?;
+    let (lease, _) = device.lease_now(&identity);
+    let now_ms = device.now();
+    let issued_at = crate::log::timestamp(now_ms).1;
+    let id = note["id"].as_str().unwrap_or_default().to_string();
+    let bill_id = note["bill_id"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let found_bill = found.get(&bill_id);
+    let answer = on_store(&local, |store| {
+        let input = ExchangeInput {
+            note: NoteInput {
+                id: &id,
+                now_ms,
+                issued_at: &issued_at,
+                clock: clock_of(lease),
+                cashier_membership_id: &session.membership_id,
+                rights: Rights {
+                    permissions: &session.permissions,
+                    limits: &session.limits,
+                },
+                note: &note,
+                found: found_bill.as_ref(),
+            },
+            bill: &bill,
+        };
+        match exchanges::save(store.connection_mut(), &input) {
+            Ok(saved) => Ok(ExchangeAnswer {
+                saved: Some(saved),
+                refused: None,
+            }),
+            Err(exchanges::SaveError::Refused(refusal)) => Ok(ExchangeAnswer {
+                saved: None,
+                refused: Some(refusal.view()),
+            }),
+            Err(exchanges::SaveError::Db(_)) => Err("save_failed".to_string()),
+        }
+    })?;
+    if let Some(saved) = &answer.saved {
+        crate::log::write(
+            crate::log::Level::Info,
+            "returns",
+            "Exchange saved",
+            &exchange_fields(saved),
+        );
+        // The pair goes to the server at once if it can (A6-1).
+        device.wake();
+    }
+    Ok(answer)
+}
+
+/// What the log says of a saved exchange: each document's type, year and
+/// running number, nothing else.
+fn exchange_fields(saved: &SavedExchange) -> Map<String, Value> {
+    let year = |entry: &Value| {
+        Value::from(crate::store::bills::financial_year(
+            entry["date"].as_str().unwrap_or_default(),
+        ))
+    };
+    let mut fields = Map::new();
+    fields.insert("doc_type".into(), returns::DOC_TYPE.into());
+    fields.insert("financial_year".into(), year(&saved.note.entry));
+    fields.insert(
+        "running_number".into(),
+        saved.note.entry["running_number"].clone(),
+    );
+    fields.insert("bill_doc_type".into(), saved.bill.doc_type.clone().into());
+    fields.insert("bill_financial_year".into(), year(&saved.bill.entry));
+    fields.insert(
+        "bill_running_number".into(),
+        saved.bill.entry["running_number"].clone(),
+    );
+    fields
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -267,5 +368,33 @@ mod tests {
         found.keep("bill-10", &json!({ "n": 100 }));
         assert_eq!(found.get("bill-10"), Some(json!({ "n": 100 })));
         assert_eq!(found.0.lock().unwrap().len(), 50);
+    }
+
+    #[test]
+    fn a_saved_exchange_is_logged_by_its_documents_types_years_and_running_numbers_only() {
+        let saved = SavedExchange {
+            note: SavedNote {
+                id: "note".into(),
+                number: "P1/R2627/0001".into(),
+                entry: json!({ "date": "2026-12-27", "running_number": 1, "total_paise": 11_800 }),
+            },
+            bill: crate::store::bills::Saved {
+                id: "bill".into(),
+                doc_type: "sales_invoice".into(),
+                number: "P1/2627/00002".into(),
+                entry: json!({ "date": "2026-12-27", "running_number": 2, "total_paise": 23_600 }),
+            },
+        };
+        assert_eq!(
+            Value::Object(exchange_fields(&saved)),
+            json!({
+                "doc_type": "credit_note",
+                "financial_year": 2026,
+                "running_number": 1,
+                "bill_doc_type": "sales_invoice",
+                "bill_financial_year": 2026,
+                "bill_running_number": 2,
+            })
+        );
     }
 }

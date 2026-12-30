@@ -457,6 +457,21 @@ Nitin approved the A7 plan on 30 Dec 2026: three PRs, A7-0 (the server, this ame
 - **The screen** (`ReturnScreen` with `receiptPrinter`) says "Printing…", or why it didn't print and that the drawer didn't open, with "Print the credit note" to try again; once printed, "Print again" and the A4 and A5 copies ask first and offer "Nothing came out". A note's reprint is from that screen while it shows; after "New return", from the back office once the note reaches the server.
 - **Reprints reach the server** as `credit_note_reprinted` entries (ADR 0039 §13), adopted from `credit_note_prints` by the device that wrote them, like a bill's.
 
+**A7-2, exchanges, in two PRs (Nitin, 30 Dec 2026).** A7-2a saves an exchange (the data, no screen); A7-2b adds the exchange screen and prints both documents on the receipt printer, with #200. The rules are the web counter's (ADR 0041 §7), within A7's five decisions: offline only against this PC's own bills, no credit and no shift until A8. Three decisions, all as recommended:
+
+1. **The customer.** The new bill bills the returned bill's customer, or nobody for a walk-in. The server's return-bill answer names the customer by ID only (`party_id`, nothing personal), so an exchange of another counter's bill bills the same customer.
+2. **The drawer** opens on the first print whenever cash moves either way: a cash refund of the difference, or cash taken for it (A7-2b).
+3. **Two PRs:** A7-2a, then A7-2b.
+
+**A7-2a, saving an exchange (as built).**
+
+- **One save, two documents, one entry.** Only through `store::exchanges::save` (`exchange_save`), keyed by the note's UUID, in one transaction: the credit note, numbered in the credit note series, and the new bill, numbered in its document's series (invoice, or bill of supply when no line is taxable), both or neither; one outbox entry, the note's (format v1, `DeviceNoteData`), carrying the new bill as `exchange` with its `doc_type`, its own UUID and the note's date (ADR 0044 amendment, S7b-2). Migration 11 links the two rows (`credit_notes.exchange_bill_id`, `bills.exchange_note_id`, each unique); the bill travels in the note's entry (`bills.outbox_seq`), never one of its own.
+- **Checked as each document is.** The note through `store::returns`' checks (the bill found here, or online only; the cashier's `sales.return` and return limit; what is left of each line; the s.34(2) cutoff; each mode's cap on what is refunded); the bill through `store::bills`' (its figures and payments, the cash limit on what is paid, a registered buyer's address). An exchange needs `sales.bill` as well, as at the web counter. Both carry their receipts, the shop written in from the store.
+- **The money.** The smaller total is set against the other, as the note's first refund and the bill's first payment, of mode `exchange` (uncapped, as `SalesReturns::refundProblem`). The rest is refunded (the note is the larger) or paid (the bill is), never both; an even exchange has neither. Cash of ₹2,00,000 or more on what is paid is refused.
+- **Refusals** say which document they are about (`return` or `bill`, as the web counter's `return.` prefix), and an exchange's own: no `sales.bill`, part of it saved already (a note saved alone under its UUID, or a bill under the new bill's), another customer, a payment where the return covers the bill, a refund where the bill is the larger.
+- **The same entry, both sides.** The PC's own sample exchange entry (`server/tests/Fixtures/sync/exchange-entry.json`) is written by its tests, which fail when the app saves anything else, and read by the server's `ExchangeEntryFixtureTest` with `DeviceBillData`, `DeviceNoteData` and their figure checks.
+- **Logged** only by each document's type, year and running number ("Exchange saved").
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).
