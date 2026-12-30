@@ -6,6 +6,7 @@ namespace App\Sync;
 
 use App\EInvoicing\EInvoicing;
 use App\Models\Counter;
+use App\Models\FinancialYear;
 use App\Sales\HsnRule;
 use App\Sales\ShopDetails;
 use LogicException;
@@ -23,6 +24,12 @@ use LogicException;
  * for its invoice numbers ({BR}, {CTR}). The turnover itself is never
  * sent, only whether it needs 6-digit HSN codes, for this financial year
  * and the next, so a counter offline over 31 March still knows.
+ *
+ * And the company's annual returns (A7-0): for each of its financial years
+ * from last year on, the day it ends and the day its annual return was
+ * filed, if it was. A return at the counter works out from them, by
+ * CreditNoteCutoff, whether its credit note may reduce GST (CGST s.34(2)).
+ * A year not listed has no return filed; an older year's cutoff has passed.
  */
 final readonly class CounterShop
 {
@@ -47,6 +54,7 @@ final readonly class CounterShop
      *     counter_code: string|null,
      *     six_digit_hsn: list<array{financial_year: int, required: bool}>,
      *     einvoicing_from: string|null,
+     *     annual_returns: list<array{ends_on: string, annual_return_filed_on: string|null}>,
      * }
      */
     public function of(Counter $counter): array
@@ -81,6 +89,25 @@ final readonly class CounterShop
             'counter_code' => $counter->code,
             'six_digit_hsn' => $hsn,
             'einvoicing_from' => $from,
+            'annual_returns' => $this->annualReturns($company->id, $first),
         ];
+    }
+
+    /**
+     * The company's financial years from the one before $first on: one query.
+     *
+     * @return list<array{ends_on: string, annual_return_filed_on: string|null}>
+     */
+    private function annualReturns(string $companyId, int $first): array
+    {
+        return array_values(FinancialYear::query()
+            ->where('company_id', $companyId)
+            ->where('ends_on', '>=', ($first - 1).'-04-01')
+            ->orderBy('ends_on')
+            ->get(['ends_on', 'annual_return_filed_on'])
+            ->map(fn (FinancialYear $year): array => [
+                'ends_on' => $year->ends_on->toDateString(),
+                'annual_return_filed_on' => $year->annual_return_filed_on?->toDateString(),
+            ])->all());
     }
 }

@@ -28,6 +28,8 @@ final class CounterRefused extends RuntimeException
 
     public const PIN_CHANGE_REQUIRED = 'pin_change_required';
 
+    public const NOT_ALLOWED = 'not_allowed';
+
     private function __construct(public readonly string $reason, string $message, public readonly int $httpStatus, public readonly ?int $retryAfter = null)
     {
         parent::__construct($message);
@@ -61,5 +63,11 @@ final class CounterRefused extends RuntimeException
     public static function pinChangeRequired(): self
     {
         return new self(self::PIN_CHANGE_REQUIRED, (string) __('Change your temporary PIN first.'), 403);
+    }
+
+    /** The signed-in cashier's roles at this counter don't give them a permission, named by its description. */
+    public static function notAllowed(string $description): self
+    {
+        return new self(self::NOT_ALLOWED, (string) __('You need the permission “:permission” at this counter.', ['permission' => $description]), 403);
     }
 }

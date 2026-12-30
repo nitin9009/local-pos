@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Authorization\MembershipService;
+use App\Counter\CounterAccess;
 use App\Devices\CounterService;
 use App\Models\Branch;
 use App\Models\Company;
@@ -22,7 +23,8 @@ use Illuminate\Support\Str;
  * answers, and with them the counter, follow it: the same keys on a first
  * page, a later page and a full resync; every SyncTables table, each row
  * with exactly its columns and their types; the settings marked for
- * counters; the cashier, shop, series and escrow fields.
+ * counters; the cashier (with their counter rights, A7-0), shop (with its
+ * annual returns), series and escrow fields.
  */
 
 const PULL_ANSWERS = 'tests/Fixtures/sync/pull-answers.json';
@@ -126,6 +128,7 @@ it('records the settings, cashier, shop, series and escrow fields of a first pag
     $seriesKeys = array_keys($first['series'][0]);
     $shopKeys = array_keys($first['shop']);
     $hsnKeys = array_keys($first['shop']['six_digit_hsn'][0]);
+    $limitKeys = array_keys($first['cashiers'][0]['limits']);
 
     foreach (pullAnswers() as $index => ['answer' => $answer]) {
         if (! isset($answer['cashiers'])) {
@@ -143,7 +146,15 @@ it('records the settings, cashier, shop, series and escrow fields of a first pag
             ->and(matchesPullType($shop['gstin'], 's'))->toBeTrue()
             ->and(matchesPullType($shop['counter_code'], 's'))->toBeTrue()
             ->and(matchesPullType($shop['einvoicing_from'], 'date'))->toBeTrue()
-            ->and($shop['six_digit_hsn'])->toHaveCount(count($first['shop']['six_digit_hsn']));
+            ->and($shop['six_digit_hsn'])->toHaveCount(count($first['shop']['six_digit_hsn']))
+            ->and($shop['annual_returns'])->toBeArray()->and(array_is_list($shop['annual_returns']))->toBeTrue();
+
+        foreach ($shop['annual_returns'] as $year) {
+            expect(array_keys($year))->toBe(['ends_on', 'annual_return_filed_on'], "page {$index}")
+                ->and(matchesPullType($year['ends_on'], 'date'))->toBeTrue()
+                ->and($year['ends_on'])->not->toBeNull()
+                ->and(matchesPullType($year['annual_return_filed_on'], 'date'))->toBeTrue();
+        }
 
         foreach ($shop['six_digit_hsn'] as $year) {
             expect(array_keys($year))->toBe($hsnKeys, "page {$index}")
@@ -167,7 +178,14 @@ it('records the settings, cashier, shop, series and escrow fields of a first pag
                 ->and($cashier['membership_id'])->toBeString()
                 ->and($cashier['name'])->toBeString()
                 ->and($cashier['has_pin'])->toBeBool()
-                ->and($cashier['pin_version'] === null || is_int($cashier['pin_version']))->toBeTrue();
+                ->and($cashier['pin_version'] === null || is_int($cashier['pin_version']))->toBeTrue()
+                ->and(array_is_list($cashier['permissions']))->toBeTrue()
+                ->and(array_diff($cashier['permissions'], CounterAccess::PERMISSIONS))->toBe([])
+                ->and(array_keys($cashier['limits']))->toBe($limitKeys, "page {$index}");
+
+            foreach ($cashier['limits'] as $limit) {
+                expect(is_int($limit) || is_bool($limit))->toBeTrue("page {$index}");
+            }
         }
     }
 });

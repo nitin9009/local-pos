@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (returns at the counter app, A7-0: the server)
+
+- **The counter's pull now carries each cashier's counter rights and limits** (their return limit included), as a sign-in there would give them, so a counter offline holds a cashier to today's rights (ADR 0038 amendment of 30 Dec 2026). The sign-in list shown before a PIN doesn't carry them.
+- **The pulled shop carries the company's annual returns** from last year on, so a return at the counter can tell whether its credit note may reduce GST (CGST s.34(2)).
+- **The counter app can find a bill by its number online** (`GET /api/v1/counter/return-bill`), within its company, for a signed-in cashier with the right to accept returns, with each line as it was taxed, what is left to return and what each payment mode may still refund (ADR 0047 §18). The buyer's GSTIN, address and state only when the bill names a GSTIN; never a phone or a cost.
+
 ### Changed (clearing the bill right after a scan)
 
 - **Shift+Delete asks to clear the bill from an empty scan box too**, where the keyboard is right after a scan (ADR 0047 §17). Before, it worked only in the list of lines. With text in the box, Shift+Delete still cuts it.

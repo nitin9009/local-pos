@@ -210,3 +210,19 @@ The S6 answers asked that customers be limited to the counter's company. **A par
 - A format changed at the back office reaches the counter with the settings, and its new prefix in `series`, on the same first page.
 - A number recorded or handed over after a counter last pulled isn't in its `last_number` until the next pull. The counter's own last number covers what it printed itself. A handover only follows a revoke, and the replacement's first pull brings the cutoff.
 - One more query on a first page (the company's series for the two years), still fixed per page.
+
+## Amendment (2026-12-30): cashiers' counter rights and the annual returns (A7-0)
+
+**Context.** From A7 the counter app takes returns, offline too (Nitin approved the plan, 30 Dec 2026; ADR 0047 §18). A return is held to the cashier's `sales.return` and their role's return limit (`max_return_paise`, ADR 0041). Offline, the app knew a cashier's rights only from their last online sign-in on that PC, up to 7 days old (ADR 0023 amendment "the offline check as built"). And whether a credit note may reduce GST depends on the annual return's filing date for the bill's year (CGST s.34(2), `CreditNoteCutoff`), which no pull sent.
+
+**Decision** (decision 2 of the A7 plan, approved by Nitin, 30 Dec 2026):
+
+- **Each cashier on a first page carries `permissions` and `limits`:** the counter permissions and limits their roles give them at this counter, exactly as a sign-in there would (`CounterAccess::permissionsAt`, `limitsAt`). A role changed at the back office reaches the counter with the next pull, not only at the cashier's next online sign-in. The sign-in list (`GET /api/v1/counter/cashiers`), before any PIN, carries neither.
+- **The shop carries `annual_returns`:** for each of the company's financial years ending on or after 1 April of last year, `ends_on` and `annual_return_filed_on` (null until filed). The counter works the cutoff out with `creditNoteReducesGst`, the port of `CreditNoteCutoff`. A year not listed has no return filed, or its cutoff (30 November after it) has passed.
+- The recorded answers carry both, and `PullFixtureTest` holds them to the pull. The counter app ignores them until A7-1 keeps them.
+
+**Consequences.**
+
+- A cashier's limits now leave the server on every pull, not only at sign-in. They are the counter limits of their own roles; nothing about other people or other counters.
+- One more query on a first page (the company's financial years), still fixed per page. The cashiers' rights come from the roles already loaded for the list.
+- An annual return recorded after the counter's last pull reaches it with the next one. Until then a return offline may print GST as reduced after the earlier cutoff; the server decides by `CreditNoteCutoff` only and flags the difference (`gst_not_reduced`, ADR 0044 amendment S7b-2).

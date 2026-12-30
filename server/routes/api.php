@@ -45,6 +45,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::put('pin', [CounterController::class, 'changePin'])->name('pin.update');
             Route::delete('sessions/current', [CounterController::class, 'signOut'])->name('sessions.destroy');
         });
+
+        // The bill a return is against, found online by its number (A7-0),
+        // for a cashier with sales.return here: not with a temporary PIN.
+        Route::get('return-bill', [CounterController::class, 'returnBill'])
+            ->middleware(['counter.session', 'throttle:60,1'])
+            ->name('return-bill');
     });
 
     // What a counter pulls (ADR 0038): cashiers and settings in full, then the changed masters.

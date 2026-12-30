@@ -9,13 +9,38 @@
                         "membership_id": "0194f3a0-0000-7000-8000-000000000001",
                         "name": "Chhaya Cashier",
                         "has_pin": true,
-                        "pin_version": 1
+                        "pin_version": 1,
+                        "permissions": [
+                            "sales.bill",
+                            "sales.return",
+                            "shifts.own"
+                        ],
+                        "limits": {
+                            "max_discount_basis_points": 500,
+                            "bill_edit_window_minutes": 15,
+                            "max_return_paise": 200000,
+                            "see_cost_and_margin": false
+                        }
                     },
                     {
                         "membership_id": "0194f3a0-0000-7000-8000-000000000002",
                         "name": "Raju Verma",
                         "has_pin": false,
-                        "pin_version": null
+                        "pin_version": null,
+                        "permissions": [
+                            "sales.bill",
+                            "sales.return",
+                            "sales.void",
+                            "sales.approve",
+                            "shifts.own",
+                            "shifts.approve"
+                        ],
+                        "limits": {
+                            "max_discount_basis_points": 2000,
+                            "bill_edit_window_minutes": 1440,
+                            "max_return_paise": 5000000,
+                            "see_cost_and_margin": true
+                        }
                     }
                 ],
                 "settings": {
@@ -52,7 +77,17 @@
                             "required": false
                         }
                     ],
-                    "einvoicing_from": null
+                    "einvoicing_from": null,
+                    "annual_returns": [
+                        {
+                            "ends_on": "2026-03-31",
+                            "annual_return_filed_on": null
+                        },
+                        {
+                            "ends_on": "2027-03-31",
+                            "annual_return_filed_on": null
+                        }
+                    ]
                 },
                 "series": [
                     {
@@ -405,14 +440,25 @@
             }
         },
         {
-            "about": "The next pull, from the cursor kept: Raju is no longer a cashier here; settings changed; the escrow key is v1; the dal is renamed; the old barcode and the café's variant are archived; Meena stops being a customer.",
+            "about": "The next pull, from the cursor kept: Raju is no longer a cashier here; settings changed; the escrow key is v1; the dal is renamed; the old barcode and the café's variant are archived; Meena stops being a customer; the annual return for 2025-26 was filed on 15 Oct 2026.",
             "answer": {
                 "cashiers": [
                     {
                         "membership_id": "0194f3a0-0000-7000-8000-000000000001",
                         "name": "Chhaya Cashier",
                         "has_pin": true,
-                        "pin_version": 2
+                        "pin_version": 2,
+                        "permissions": [
+                            "sales.bill",
+                            "sales.return",
+                            "shifts.own"
+                        ],
+                        "limits": {
+                            "max_discount_basis_points": 500,
+                            "bill_edit_window_minutes": 15,
+                            "max_return_paise": 200000,
+                            "see_cost_and_margin": false
+                        }
                     }
                 ],
                 "settings": {
@@ -449,7 +495,17 @@
                             "required": false
                         }
                     ],
-                    "einvoicing_from": null
+                    "einvoicing_from": null,
+                    "annual_returns": [
+                        {
+                            "ends_on": "2026-03-31",
+                            "annual_return_filed_on": "2026-10-15"
+                        },
+                        {
+                            "ends_on": "2027-03-31",
+                            "annual_return_filed_on": null
+                        }
+                    ]
                 },
                 "series": [
                     {
@@ -563,7 +619,18 @@
                         "membership_id": "0194f3a0-0000-7000-8000-000000000001",
                         "name": "Chhaya Cashier",
                         "has_pin": true,
-                        "pin_version": 2
+                        "pin_version": 2,
+                        "permissions": [
+                            "sales.bill",
+                            "sales.return",
+                            "shifts.own"
+                        ],
+                        "limits": {
+                            "max_discount_basis_points": 500,
+                            "bill_edit_window_minutes": 15,
+                            "max_return_paise": 200000,
+                            "see_cost_and_margin": false
+                        }
                     }
                 ],
                 "settings": {
@@ -600,7 +667,17 @@
                             "required": false
                         }
                     ],
-                    "einvoicing_from": null
+                    "einvoicing_from": null,
+                    "annual_returns": [
+                        {
+                            "ends_on": "2026-03-31",
+                            "annual_return_filed_on": null
+                        },
+                        {
+                            "ends_on": "2027-03-31",
+                            "annual_return_filed_on": null
+                        }
+                    ]
                 },
                 "series": [
                     {

@@ -52,9 +52,15 @@ final readonly class CounterSessions
     /**
      * Who may sign in at the device's counter, by name.
      *
-     * @return list<array{membership_id: string, name: string, has_pin: bool, pin_version: int|null}>
+     * With $withRights, as the pull sends them (A7-0): each also with the
+     * counter permissions and limits their roles give them there, as a
+     * sign-in would, so a counter offline holds a cashier to today's rights
+     * and return limit, not to those of their last online sign-in. The
+     * sign-in list, before any PIN, never carries them.
+     *
+     * @return list<array{membership_id: string, name: string, has_pin: bool, pin_version: int|null, permissions?: list<string>, limits?: array<string, int|bool>}>
      */
-    public function cashiersFor(Device $device): array
+    public function cashiersFor(Device $device, bool $withRights = false): array
     {
         $counter = $this->counterOf($device);
 
@@ -74,6 +80,10 @@ final readonly class CounterSessions
                 'name' => $membership->user->name ?? '',
                 'has_pin' => $pins->has($membership->id),
                 'pin_version' => $pins->get($membership->id)?->pin_version,
+                ...($withRights ? [
+                    'permissions' => $this->counterAccess->permissionsAt($membership, $counter),
+                    'limits' => $this->counterAccess->limitsAt($membership, $counter),
+                ] : []),
             ])->values()->all());
     }
 
