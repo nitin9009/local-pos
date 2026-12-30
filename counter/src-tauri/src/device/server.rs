@@ -532,6 +532,28 @@ impl Server {
         Self::read(value)
     }
 
+    /// `GET /api/v1/counter/return-bill`: a bill for a return, found as the
+    /// server finds one (A7-0, `DeviceReturnBills`). A 422 says why not, in
+    /// the server's words under `number`; a 403 `not_allowed`, that the
+    /// session lacks `sales.return`. What was typed goes in the URL: it is
+    /// never logged here.
+    pub async fn counter_return_bill(
+        &self,
+        token: &Token,
+        session: &SessionToken,
+        number: &str,
+    ) -> Result<Value, Failure> {
+        let mut url = self.url("api/v1/counter/return-bill");
+        url.query_pairs_mut().append_pair("number", number);
+        let request = self.with_session(self.client.get(url), token, session);
+        let (_, value) = self.send(request).await?;
+        value
+            .get("bill")
+            .filter(|bill| bill.is_object())
+            .cloned()
+            .ok_or(Failure::Unreadable)
+    }
+
     /// `PUT /api/v1/counter/pin`: the cashier's own PIN change.
     pub async fn counter_change_pin(
         &self,

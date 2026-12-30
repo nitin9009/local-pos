@@ -195,6 +195,25 @@ pub(crate) fn offline_reason(failure: &Failure) -> (&'static str, Option<u16>) {
     }
 }
 
+/// The counter permissions and limits an offline session carries (A7-1a):
+/// the pull's, when it brought them after this cashier's last online
+/// sign-in here, else that sign-in's. A right taken away since that
+/// sign-in is then gone offline from the next pull.
+pub(crate) fn offline_rights(
+    check: &pins::Check,
+    pulled: Option<(String, String, String)>,
+) -> (Vec<String>, Value) {
+    let signed_in = crate::log::timestamp(check.online_at_ms).1;
+    let (permissions, limits) = match &pulled {
+        Some((permissions, limits, at)) if *at > signed_in => (permissions, limits),
+        _ => (&check.permissions, &check.limits),
+    };
+    (
+        serde_json::from_str(permissions).unwrap_or_default(),
+        serde_json::from_str(limits).unwrap_or(Value::Null),
+    )
+}
+
 /// A PIN's bytes are overwritten once used: cleared, then filled with
 /// zeros in the same buffer (its capacity doesn't change). Best effort:
 /// the screens' copy is theirs.
@@ -324,6 +343,58 @@ impl Cashiers {
             }
         }
         lock(&self.session).as_ref().map(|s| s.view.clone())
+    }
+
+    /// A bill for a return, found online (A7-1a): the signed-in cashier's
+    /// session token with the device's. Refused as `needs_online` for an
+    /// offline session, `offline` without an answer, `not_found` (422,
+    /// with the server's sentence), `not_allowed` (403), `session_ended`
+    /// (401), or what else the server is known to say. What was typed is
+    /// never logged.
+    pub async fn return_bill(&self, number: &str) -> Result<Value, Refusal> {
+        let session_token = lock(&self.session)
+            .as_ref()
+            .and_then(|s| s.token.clone())
+            .ok_or(Refusal::plain("needs_online"))?;
+        let (_, token) = match self.device.call_token().await {
+            Ok(pair) => pair,
+            Err(NoToken::Refused(failure)) if unreachable(&failure) => {
+                return Err(Refusal::plain("offline"));
+            }
+            Err(_) => return Err(Refusal::plain("device_not_ready")),
+        };
+        match self
+            .device
+            .server()
+            .counter_return_bill(&token, &session_token, number)
+            .await
+        {
+            Ok(bill) => Ok(bill),
+            Err(failure) if unreachable(&failure) => Err(Refusal::plain("offline")),
+            Err(failure) => Err(match (failure.code(), &failure) {
+                (Some(422), Failure::Refused { message, .. }) => Refusal {
+                    message: message.clone(),
+                    ..Refusal::at("not_found", "number")
+                },
+                (Some(403), _) if failure.status() == Some("not_allowed") => {
+                    Refusal::plain("not_allowed")
+                }
+                (Some(401), _) => {
+                    self.after_session_failure(&failure).await;
+                    Refusal::plain("session_ended")
+                }
+                _ => known_refusal(&failure)
+                    .map(|(_, refusal)| refusal)
+                    .unwrap_or_else(|| {
+                        self.note(
+                            Level::Warn,
+                            "A bill for a return couldn't be found online",
+                            &[("failure", Value::String(failure.describe()))],
+                        );
+                        Refusal::plain("server_error")
+                    }),
+            }),
+        }
     }
 
     fn refresh(&self, described: &Described) {
@@ -660,9 +731,10 @@ impl Cashiers {
             }
             let key: Option<PinKey> =
                 pull::meta(conn, pins::KEY)?.and_then(|text| serde_json::from_str(&text).ok());
-            Ok(Ok((row, key)))
+            let pulled = pins::pulled_rights(conn, id)?;
+            Ok(Ok((row, key, pulled)))
         });
-        let (row, key) = match ready {
+        let (row, key, pulled) = match ready {
             Some(Ok(Ok(found))) => found,
             Some(Ok(Err(refusal))) => return before_check(refusal),
             Some(Err(error)) => {
@@ -767,13 +839,14 @@ impl Cashiers {
             _ => return Err(Refusal::plain("server_error")),
         }
 
+        let (permissions, limits) = offline_rights(&row, pulled);
         let view = SessionView {
             membership_id: id.to_string(),
             name: self.pulled_name(id),
             online: false,
             must_change: false,
-            permissions: serde_json::from_str(&row.permissions).unwrap_or_default(),
-            limits: serde_json::from_str(&row.limits).unwrap_or(Value::Null),
+            permissions,
+            limits,
             idle_seconds: OFFLINE_IDLE.as_secs(),
         };
         *lock(&self.session) = Some(Session {

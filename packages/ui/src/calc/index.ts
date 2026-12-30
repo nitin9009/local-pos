@@ -36,6 +36,27 @@ export type {
     ReturnLineTax,
     ReturnTax,
 } from './return-math';
+export {
+    buildReturn,
+    MAX_REFUNDS,
+    quantityProblem,
+    REFUND_MODES,
+    refundProblem,
+    returnGst,
+} from './return-builder';
+export type {
+    BuiltReturn,
+    BuiltReturnLine,
+    RefundPart,
+    RefundProblem,
+    RefundProblemKey,
+    ReturnAsk,
+    ReturnBillData,
+    ReturnBillDataLine,
+    ReturnLimitsData,
+    ReturnRefusal,
+    ReturnRefusalKey,
+} from './return-builder';
 export { isFromList, PRICE_PAISE_MAX, resolvePrice } from './price-resolver';
 export type {
     ListPrices,

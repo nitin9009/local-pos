@@ -206,7 +206,7 @@ pub fn with_customer(store: &Store, open: held::OpenBill) -> rusqlite::Result<Bi
     Ok(BillBack { open, customer })
 }
 
-fn on_store<T>(
+pub(crate) fn on_store<T>(
     local: &Local,
     work: impl FnOnce(&mut Store) -> Result<T, String>,
 ) -> Result<T, String> {

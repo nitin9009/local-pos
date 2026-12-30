@@ -36,6 +36,7 @@ pub mod outbox;
 pub mod pins;
 pub mod prints;
 pub mod pull;
+pub mod returns;
 pub mod search;
 pub mod series;
 pub mod settings;

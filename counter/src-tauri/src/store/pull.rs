@@ -140,7 +140,7 @@ pub fn apply(conn: &mut Connection, page: &Value, now: &str) -> Result<Applied, 
             set_meta(&tx, GENERATION, &generation.to_string())?;
             set_meta(&tx, FULL_PULL, &generation.to_string())?;
         }
-        replace_cashiers(&tx, cashiers)?;
+        replace_cashiers(&tx, cashiers, now)?;
         applied.checks_dropped = super::pins::drop_stale(&tx)?;
         replace_settings(
             &tx,
@@ -298,11 +298,15 @@ fn to_sql(value: &Value, kind: Kind) -> Option<Sql> {
     })
 }
 
-fn replace_cashiers(tx: &Transaction<'_>, cashiers: &Value) -> Result<(), PullError> {
+/// The cashiers, replaced whole. Each keeps the counter permissions and
+/// limits a sign-in here would give, when the page carries them (A7-0),
+/// stamped `now`, for an offline sign-in (A7-1a).
+fn replace_cashiers(tx: &Transaction<'_>, cashiers: &Value, now: &str) -> Result<(), PullError> {
     let cashiers = cashiers.as_array().ok_or_else(|| malformed("cashiers"))?;
     tx.execute("DELETE FROM cashiers", [])?;
     let mut insert = tx.prepare_cached(
-        "INSERT INTO cashiers (membership_id, name, has_pin, pin_version) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO cashiers (membership_id, name, has_pin, pin_version, permissions, limits, rights_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
     )?;
     for (index, cashier) in cashiers.iter().enumerate() {
         let at = |field: &str| format!("cashiers[{index}].{field}");
@@ -323,7 +327,28 @@ fn replace_cashiers(tx: &Transaction<'_>, cashiers: &Value) -> Result<(), PullEr
             Some(Value::Number(n)) => Some(n.as_i64().ok_or_else(|| malformed(at("pin_version")))?),
             _ => return Err(malformed(at("pin_version"))),
         };
-        insert.execute(params![id, name, has_pin, pin_version])?;
+        let permissions = match cashier.get("permissions") {
+            None => None,
+            Some(Value::Array(list)) if list.iter().all(Value::is_string) => {
+                Some(Value::Array(list.clone()).to_string())
+            }
+            _ => return Err(malformed(at("permissions"))),
+        };
+        let limits = match cashier.get("limits") {
+            None => None,
+            Some(Value::Object(limits)) => Some(Value::Object(limits.clone()).to_string()),
+            _ => return Err(malformed(at("limits"))),
+        };
+        let rights_at = (permissions.is_some() && limits.is_some()).then_some(now);
+        insert.execute(params![
+            id,
+            name,
+            has_pin,
+            pin_version,
+            permissions,
+            limits,
+            rights_at
+        ])?;
     }
     Ok(())
 }

@@ -2,7 +2,9 @@
 //! 2026): the pull's `shop`, sent in full on every pull's first page. It is
 //! the company of the counter's own branch, with what a bill prints, its
 //! GSTIN and state, the branch and counter codes, whether HSN codes need 6
-//! digits by financial year, and when e-invoicing starts.
+//! digits by financial year, and when e-invoicing starts; and since A7-0
+//! each financial year's annual return date, from last year on, for the
+//! s.34(2) cutoff on a credit note (`CreditNoteCutoff`).
 //!
 //! Kept whole in `meta` and replaced by each first page. A first page
 //! without one forgets it, so the counter refuses to bill rather than use
@@ -23,6 +25,14 @@ pub struct HsnYear {
     pub required: bool,
 }
 
+/// When a financial year's annual return was filed, if it was: the year
+/// ends on 31 March (`ends_on`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnnualReturn {
+    pub ends_on: String,
+    pub annual_return_filed_on: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Shop {
     pub company_id: String,
@@ -36,6 +46,9 @@ pub struct Shop {
     pub counter_code: Option<String>,
     pub six_digit_hsn: Vec<HsnYear>,
     pub einvoicing_from: Option<String>,
+    /// From A7-0's pull; none from an older server or a shop kept before.
+    #[serde(default)]
+    pub annual_returns: Vec<AnnualReturn>,
 }
 
 /// Why the counter can't bill as this shop, if it can't: no shop pulled
@@ -88,6 +101,15 @@ pub fn parse(value: &Value) -> Result<Shop, &'static str> {
     if shop.einvoicing_from.as_deref().is_some_and(|d| !is_date(d)) {
         return Err("shop.einvoicing_from");
     }
+    if shop.annual_returns.iter().any(|year| {
+        !is_date(&year.ends_on)
+            || year
+                .annual_return_filed_on
+                .as_deref()
+                .is_some_and(|d| !is_date(d))
+    }) {
+        return Err("shop.annual_returns");
+    }
     Ok(shop)
 }
 
@@ -127,6 +149,15 @@ pub fn load(conn: &Connection) -> rusqlite::Result<Option<Shop>> {
     Ok(super::pull::meta(conn, SHOP)?.and_then(|text| serde_json::from_str(&text).ok()))
 }
 
+/// When the annual return of the financial year ending on `ends_on` was
+/// filed, as the shop last said; none if not, or not said.
+pub fn annual_return_filed_on(shop: &Shop, ends_on: &str) -> Option<String> {
+    shop.annual_returns
+        .iter()
+        .find(|year| year.ends_on == ends_on)
+        .and_then(|year| year.annual_return_filed_on.clone())
+}
+
 /// Whether HSN codes need 6 digits in `financial_year`; None when the
 /// shop doesn't say (the bill is then refused until the next pull).
 pub fn six_digit_hsn(shop: &Shop, financial_year: i32) -> Option<bool> {
@@ -156,7 +187,11 @@ mod tests {
                 {"financial_year": 2026, "required": false},
                 {"financial_year": 2027, "required": true}
             ],
-            "einvoicing_from": null
+            "einvoicing_from": null,
+            "annual_returns": [
+                {"ends_on": "2026-03-31", "annual_return_filed_on": "2026-10-15"},
+                {"ends_on": "2027-03-31", "annual_return_filed_on": null}
+            ]
         })
     }
 
@@ -169,6 +204,19 @@ mod tests {
         assert_eq!(six_digit_hsn(&shop, 2027), Some(true));
         assert_eq!(six_digit_hsn(&shop, 2028), None);
         assert_eq!(refusal(Some(&shop)), None);
+        assert_eq!(
+            annual_return_filed_on(&shop, "2026-03-31").as_deref(),
+            Some("2026-10-15")
+        );
+        assert_eq!(annual_return_filed_on(&shop, "2027-03-31"), None);
+        assert_eq!(annual_return_filed_on(&shop, "2028-03-31"), None);
+    }
+
+    #[test]
+    fn a_shop_from_an_older_server_has_no_annual_returns() {
+        let mut old = page_shop();
+        old.as_object_mut().unwrap().remove("annual_returns");
+        assert!(parse(&old).unwrap().annual_returns.is_empty());
     }
 
     #[test]
@@ -227,6 +275,15 @@ mod tests {
                     s
                 },
                 "shop.einvoicing_from",
+            ),
+            (
+                "an annual return date that isn't a date",
+                {
+                    let mut s = page_shop();
+                    s["annual_returns"][0]["annual_return_filed_on"] = json!("15 Oct");
+                    s
+                },
+                "shop.annual_returns",
             ),
             (
                 "HSN years that aren't a list",

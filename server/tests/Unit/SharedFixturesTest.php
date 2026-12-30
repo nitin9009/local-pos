@@ -21,6 +21,7 @@ const SHARED_FIXTURES = [
     'bill-builder.json',
     'gst-states.json',
     'unit-symbols.json',
+    'return-builder.json',
 ];
 
 it('has each shared fixture read by a Pest test and by the counter’s calculators in Vitest', function (string $file) {

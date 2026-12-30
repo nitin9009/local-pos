@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import {
     allocate,
     amountDiscount,
+    buildReturn,
     calculateInvoice,
     calculateReturn,
     creditNoteLastDay,
@@ -14,6 +15,7 @@ import {
     isFromList,
     percentDiscount,
     pieceValue,
+    refundProblem,
     resolvePrice,
     roundTotal,
     taxTerms,
@@ -29,6 +31,8 @@ import type {
     InvoiceTax,
     LineTax,
     PriceSource,
+    RefundPart,
+    ReturnBillData,
     ReturnLineTax,
     ReturnTax,
     Rounding,
@@ -339,6 +343,100 @@ describe('Credit notes (credit-note-tax.json, as App\\Sales\\ReturnMath)', () =>
                 },
             ),
         ).toThrow();
+    });
+});
+
+type ReturnBuilderCase = {
+    name: string;
+    bill: string;
+    asked: { line_no: number; quantity: string }[];
+    date: string;
+    limits: { max_return_paise: number; may_exceed_mode_caps: boolean };
+    has_customer: boolean;
+    refunds?: { mode: string; amount_paise: number }[];
+    expect: Record<string, unknown>;
+};
+
+describe('Returns at the counter app (return-builder.json, as App\\Sales\\SalesReturns)', () => {
+    const fx = fixture<{
+        bills: Record<string, ReturnBillData>;
+        cases: ReturnBuilderCase[];
+    }>('return-builder.json');
+
+    it.each(fx.cases.map((c) => [c.name, c] as const))('%s', (_, c) => {
+        const bill = fx.bills[c.bill];
+
+        if (bill === undefined) {
+            throw new Error(`No bill ${c.bill} in the fixture.`);
+        }
+
+        const limits = {
+            maxReturnPaise: c.limits.max_return_paise,
+            mayExceedModeCaps: c.limits.may_exceed_mode_caps,
+        };
+        const built = buildReturn(
+            bill,
+            c.asked.map((a) => ({ lineNo: a.line_no, quantity: a.quantity })),
+            c.date,
+            limits,
+        );
+
+        if (!built.ok) {
+            expect({ refused: built.refusals }).toEqual(c.expect);
+
+            return;
+        }
+
+        const refunds: RefundPart[] | undefined = c.refunds?.map((r) => ({
+            mode: r.mode,
+            amountPaise: r.amount_paise,
+        }));
+        const totals = returnTotals(built.tax);
+
+        expect({
+            gst_reduced: built.gstReduced,
+            after_cutoff: built.afterCutoff,
+            lines: built.tax.lines.map((line, i) => ({
+                line_no: built.lines[i]?.lineNo,
+                ...returnLine(line),
+            })),
+            totals: totals.totals,
+            refund_problem:
+                refunds === undefined
+                    ? null
+                    : refundProblem(
+                          refunds,
+                          built.tax.totalPaise,
+                          bill.refundable,
+                          c.has_customer,
+                          limits,
+                      ),
+        }).toEqual(c.expect);
+    });
+
+    it('allows "exchange" only from an exchange, never capped', () => {
+        const limits = { maxReturnPaise: 5_000_000, mayExceedModeCaps: false };
+        const exchange = [{ mode: 'exchange', amountPaise: 75_900 }];
+
+        expect(
+            refundProblem(exchange, 75_900, { cash: 100 }, false, limits),
+        ).toEqual({ key: 'bad_refund', mode: null });
+        expect(
+            refundProblem(exchange, 75_900, { cash: 100 }, false, limits, true),
+        ).toBeNull();
+        expect(
+            refundProblem(
+                [
+                    { mode: 'exchange', amountPaise: 70_000 },
+                    { mode: 'cash', amountPaise: 5_900 },
+                ],
+                75_900,
+                { cash: 5_000 },
+                false,
+                limits,
+                true,
+            ),
+        ).toEqual({ key: 'over_mode_cap', mode: 'cash' });
     });
 });
 

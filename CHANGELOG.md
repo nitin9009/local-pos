@@ -4,6 +4,13 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (returns at the counter app, A7-1a: finding a bill and saving its note)
+
+- **The counter app finds a bill for a return by its number**: one it saved itself, online or not, and another counter's online (ADR 0047 §18). A cashier can type the number as printed, without the counter's code, or just its running number. What this PC's credit notes already took back is counted.
+- **The counter app saves a credit note** against it, numbered in the counter's credit note series and sent to the server, within the cashier's return limit, each refund mode within what the bill was paid in, and with GST reduced only up to the s.34(2) cutoff. Refund to the customer's account comes with A8. The screen comes in A7-1b.
+- **An offline sign-in at the counter app uses the newer of a cashier's rights**: those the last pull brought, or those of their last online sign-in there.
+- **The return checks are one set**, run by the server and the counter app on the same cases (`return-builder.json`).
+
 ### Security (a development tool's dependency)
 
 - **`minimatch` 11.0.10 → 11.0.31** in the lockfile (GHSA-p9q2-3w37-w9wr, moderate), with `brace-expansion` 5.1.6 and `@isaacs/nonrecursive-glob-match` 1.1.14, which it needs. Development only: ESLint's dependency, never in the server or the counter app. No new package.

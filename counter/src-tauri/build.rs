@@ -45,6 +45,8 @@ fn main() {
             "bill_clear_open",
             "bill_save",
             "bill_saved",
+            "return_find",
+            "return_save",
         ]),
     ))
     .expect("tauri-build failed");

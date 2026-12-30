@@ -974,3 +974,43 @@ mod cng {
         println!("TPM: {} (HMAC refused: {why:?})", alg.as_str());
     }
 }
+
+#[test]
+fn an_offline_session_takes_the_fresher_of_the_pull_s_rights_and_its_own_check_s() {
+    let check = pins::Check {
+        membership_id: CHHAYA.into(),
+        pin_version: 1,
+        verifier: String::new(),
+        salt: None,
+        argon: None,
+        // 26 December 2026, 10:00 UTC.
+        online_at_ms: crate::device::lease::parse_iso("2026-12-26T10:00:00Z").unwrap(),
+        permissions: r#"["sales.bill","sales.return"]"#.into(),
+        limits: r#"{"max_return_paise":200000}"#.into(),
+    };
+    let pulled = |at: &str| {
+        Some((
+            r#"["sales.bill"]"#.to_string(),
+            r#"{"max_return_paise":0}"#.to_string(),
+            at.to_string(),
+        ))
+    };
+    // Pulled after the sign-in: the pull's, so a right taken away is gone.
+    assert_eq!(
+        offline_rights(&check, pulled("2026-12-26T10:00:00.001Z")),
+        (
+            vec!["sales.bill".to_string()],
+            json!({"max_return_paise": 0})
+        )
+    );
+    // Pulled before it, or never: the sign-in's.
+    let own = (
+        vec!["sales.bill".to_string(), "sales.return".to_string()],
+        json!({"max_return_paise": 200_000}),
+    );
+    assert_eq!(
+        offline_rights(&check, pulled("2026-12-26T09:59:59.999Z")),
+        own
+    );
+    assert_eq!(offline_rights(&check, None), own);
+}

@@ -14,6 +14,7 @@ pub mod cashiers;
 pub mod device;
 pub mod log;
 pub mod print;
+pub mod returns;
 pub mod store;
 pub mod update;
 
@@ -85,6 +86,7 @@ pub fn run() {
         // update::check_update and update::install_update.
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(update::Pending::default())
+        .manage(std::sync::Arc::new(returns::FoundBills::default()))
         .setup(|app| {
             // %LOCALAPPDATA%\com.adaptiveenterprisesolutions.localpos.counter:
             // per Windows user, never shared between users (ADR 0047 §3).
@@ -178,7 +180,9 @@ pub fn run() {
             billing::bill_hold_open,
             billing::bill_clear_open,
             billing::bill_save,
-            billing::bill_saved
+            billing::bill_saved,
+            returns::return_find,
+            returns::return_save
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");
