@@ -91,13 +91,14 @@ export const COUNTER_KEYS: readonly CounterKey[] = [
         where: tk('in the list of lines'),
     },
     {
-        // In the list only: in a text box Windows keeps Shift+Delete for cut.
+        // In the list, or the scan box while it is empty: with text in it,
+        // Windows keeps Shift+Delete for cut (Nitin, 30 Dec 2026).
         action: 'clearBill',
         key: 'Delete',
         shift: true,
         shown: 'Shift+Delete',
         label: tk('Clear the bill'),
-        where: tk('in the list of lines'),
+        where: tk('in the list of lines, or an empty scan box'),
     },
     {
         action: 'close',

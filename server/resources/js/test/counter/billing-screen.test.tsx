@@ -478,7 +478,7 @@ describe('BillingScreen', () => {
         expect(document.activeElement).toBe(box);
     });
 
-    it('clears an open bill with its customer after asking, by its button or Shift+Delete in the list', async () => {
+    it('clears an open bill with its customer after asking, by its button or Shift+Delete in the list or an empty scan box', async () => {
         const context = setUp();
         await scan(context.scan, '8901234567890');
         await context.calls[0]?.answer({
@@ -500,11 +500,21 @@ describe('BillingScreen', () => {
             screen.getByRole('button', { name: 'Remove the customer' }),
         ).toBeTruthy();
 
-        // Shift+Delete in the scan box is the browser's (cut): only the list.
+        // With text in the scan box, Shift+Delete is the browser's (cut).
+        fireEvent.change(context.scan, { target: { value: 'sham' } });
         fireEvent.keyDown(context.scan, { key: 'Delete', shiftKey: true });
         expect(
             screen.queryByRole('heading', { name: 'Clear this bill?' }),
         ).toBeNull();
+        // Empty, as right after a scan, it asks to clear the bill.
+        fireEvent.change(context.scan, { target: { value: '' } });
+        fireEvent.keyDown(context.scan, { key: 'Delete', shiftKey: true });
+        expect(
+            screen.getByRole('heading', { name: 'Clear this bill?' }),
+        ).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Keep it' }));
+        expect(screen.getByText('Herbal shampoo')).toBeTruthy();
+
         const lines = screen.getByRole('listbox', {
             name: 'Lines of the bill',
         });

@@ -392,6 +392,7 @@ The counter app stacked every panel in one centred column, and the web counter l
 - **Setup** is a side panel: this PC's details, the shop's details on the bill, the receipt printer, app updates, the item search check (A3-2) and the version. Esc or Close shuts it and focus goes back to Setup; while it is open the screen behind is inert and the sale screen takes no keys. It is always in the page, so each part keeps its state.
 - **The web counter** keeps its header and its links (Change counter, Back to back office, Log out) in view, which is easier to find than a menu, and gets the same sale screen; shift pages and reports scroll inside the page.
 - **The last bill** on the PC sits at the foot of the bill's column, with Print the bill or Print again.
+- **Shift+Delete from the scan box (amendment of 30 Dec 2026).** Right after a scan the keyboard is in the scan box, where Shift+Delete did nothing: it cleared the bill only in the list of lines, because Windows keeps it for cut in a text box. #207's staging found a cashier would press it there and see nothing. Nitin approved (30 Dec 2026): in an empty scan box Shift+Delete asks "Clear this bill?" too; with text in the box it stays cut.
 
 **Sizes, and checks in a browser (amendment of 29 Dec 2026, after #206 on staging).** Staging found the web counter 4 px wider than its box, "Save and print" below the visible part of the column at 1150 × 762, and controls on top of each other on a phone. Nitin approved (29 Dec 2026):
 

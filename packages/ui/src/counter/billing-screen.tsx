@@ -1160,8 +1160,8 @@ export function BillingScreen({
                 action === 'removeLine' ||
                 action === 'clearBill'
             ) {
-                // Delete and Shift+Delete act only in the list of lines (its
-                // own handler).
+                // Delete and Shift+Delete act only in the list of lines and
+                // (Shift+Delete) an empty scan box: their own handlers.
                 return;
             }
 
@@ -1192,6 +1192,19 @@ export function BillingScreen({
     };
 
     const onScanKey = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        // Right after a scan the box is empty and has the keyboard: Shift+
+        // Delete asks to clear the bill there too. With text in the box it
+        // stays cut, as Windows has it.
+        if (
+            counterAction(event.nativeEvent) === 'clearBill' &&
+            event.currentTarget.value === ''
+        ) {
+            event.preventDefault();
+            perform('clearBill');
+
+            return;
+        }
+
         if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
             return;
         }
