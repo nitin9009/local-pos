@@ -13,6 +13,7 @@
         "allow-print-test",
         "allow-bill-print",
         "allow-note-print",
+        "allow-exchange-print",
         "allow-last-bill",
         "allow-bills-waiting",
         "allow-check-update",
@@ -44,6 +45,7 @@
         "allow-bill-saved",
         "allow-return-find",
         "allow-return-save",
-        "allow-exchange-save"
+        "allow-exchange-save",
+        "allow-exchange-customer"
     ]
 }

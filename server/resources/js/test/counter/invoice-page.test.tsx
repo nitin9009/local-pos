@@ -166,8 +166,13 @@ describe('the A5 copy', () => {
             widths.reduce((sum, width) => sum + width, 0),
         ).toBeLessThanOrEqual(90);
 
-        // Words wrap anywhere rather than widen a column.
-        for (const cell of within(table).getAllByRole('columnheader')) {
+        // Words wrap anywhere rather than widen a column; "No." stays on
+        // one line (#200).
+        const [no, ...others] = within(table).getAllByRole('columnheader');
+        expect(no?.textContent).toBe('No.');
+        expect(no?.className).toContain('whitespace-nowrap');
+        expect(no?.className).not.toContain('[overflow-wrap:anywhere]');
+        for (const cell of others) {
             expect(cell.className).toContain('[overflow-wrap:anywhere]');
         }
     });
@@ -224,10 +229,12 @@ describe('the A5 copy', () => {
             'rate',
             'taxable',
         ]);
-        // The widest A5 table leaves the description 13%.
+        // The widest A5 table leaves the description 12%, and "No." room
+        // for its header on one line (#200).
         expect(
             Object.values(A5_COLUMNS).reduce((sum, width) => sum + width, 0),
-        ).toBe(87);
+        ).toBe(88);
+        expect(A5_COLUMNS.no).toBe(6);
     });
 });
 

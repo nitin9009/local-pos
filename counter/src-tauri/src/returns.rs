@@ -14,7 +14,9 @@
 //!
 //! `exchange_save` (A7-2a) saves an exchange, the note and the new bill
 //! together, through `store::exchanges::save`, as one entry, the note's;
-//! it needs `sales.bill` too.
+//! it needs `sales.bill` too. `exchange_customer` (A7-2b) reads the
+//! returned bill's customer from this PC's pulled customers, by the ID the
+//! bill names, for the new bill: never the phone.
 //!
 //! All three need a cashier signed in here who doesn't have to change
 //! their PIN and holds `sales.return`, and the shop the counter bills as.
@@ -309,6 +311,31 @@ pub async fn exchange_save(
         device.wake();
     }
     Ok(answer)
+}
+
+/// The returned bill's customer for an exchange's new bill (A7-2b), from
+/// this PC's pulled customers by the ID the bill names: their GSTIN, state
+/// and whether an address is on file, never the phone. `customer_not_here`
+/// when the PC hasn't pulled them yet.
+#[tauri::command]
+pub async fn exchange_customer(
+    party_id: String,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<crate::store::bill::CustomerFound, String> {
+    let session = billing_session(&cashiers).await?;
+    if !crate::billing::may_exchange(&session) {
+        return Err("not_allowed".into());
+    }
+    on_store(&local, |store| {
+        crate::store::bill::customer_by_id(store.connection(), &party_id.to_ascii_lowercase())
+            .map_err(|_| "read_failed".to_string())?
+            .map(|customer| crate::store::bill::CustomerFound {
+                phone: None,
+                ..customer
+            })
+            .ok_or_else(|| "customer_not_here".to_string())
+    })
 }
 
 /// What the log says of a saved exchange: each document's type, year and

@@ -23,6 +23,13 @@
 //! later print a numbered reprint. The drawer opens only on the original
 //! of a note that refunded cash.
 //!
+//! An exchange (A7-2b) prints its two documents in one job: the note, cut,
+//! then the new bill, cut (`print_exchange`). Both are originals or both
+//! reprints, and both prints are recorded in one transaction. The drawer
+//! opens after the bill, on the originals, whenever cash moved either way:
+//! a cash refund on the note or cash taken on the bill. Each document also
+//! reprints on its own, as any bill or note does.
+//!
 //! The log names a bill or note by its ID, type, year and running number,
 //! never its number's text or anything on it.
 
@@ -149,6 +156,30 @@ pub struct Printed {
 pub trait BillBook {
     fn printable(&self, document: Document, id: &str) -> Result<Option<Printable>, PrintError>;
     fn record(&self, print: &Print<'_>) -> Result<(), PrintError>;
+    /// The prints of one job, in one transaction: all or none.
+    fn record_all(&self, prints: &[&Print<'_>]) -> Result<(), PrintError>;
+}
+
+/// An exchange's two documents (A7-2b), printed in one job.
+pub struct ExchangeJob<'a> {
+    pub token: &'a str,
+    pub purpose: Purpose,
+    /// The exchange's credit note: its new bill is found from it.
+    pub note_id: &'a str,
+    pub format: Format,
+    pub nothing_came_out: bool,
+    pub now: &'a str,
+    pub stamp: &'a str,
+    pub now_ms: i64,
+    pub membership_id: &'a str,
+    pub cashier_name: &'a str,
+}
+
+/// What an exchange's job printed: each document's count.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct ExchangePrinted {
+    pub note: Printed,
+    pub bill: Printed,
 }
 
 /// One bill or credit note to print, or to open in the print dialog.
@@ -197,6 +228,50 @@ fn note(level: log::Level, message: &str, fields: &[(&str, Value)]) {
         map.insert((*name).into(), value.clone());
     }
     log::write(level, "print", message, &map);
+}
+
+/// How the log names an exchange: the note as a note is named, and the
+/// bill with `bill_` before each field.
+fn exchange_fields(note: &Printable, bill: &Printable) -> Vec<(&'static str, Value)> {
+    let mut fields = bill_fields(note);
+    fields.extend([
+        ("bill_id", Value::String(bill.id.clone())),
+        ("bill_doc_type", Value::String(bill.doc_type.clone())),
+        ("bill_financial_year", Value::from(bill.financial_year)),
+        ("bill_running_number", Value::from(bill.running_number)),
+    ]);
+    fields
+}
+
+/// A saved document's receipt bytes, or why it has none to print.
+fn receipt_bytes(
+    document: &Printable,
+    paper: Paper,
+    copy: &Copy,
+    drawer: bool,
+) -> Result<Vec<u8>, PrintError> {
+    Ok(match document.document {
+        Document::Bill => {
+            let receipt = prints::receipt_of(document).ok_or(PrintError::NO_RECEIPT)?;
+            escpos::receipt(&receipt, paper, copy, drawer)
+        }
+        Document::CreditNote => {
+            let receipt = prints::note_receipt_of(document).ok_or(PrintError::NO_RECEIPT)?;
+            escpos::credit_note(&receipt, paper, copy, drawer)
+        }
+    })
+}
+
+/// The copy a document prints as: the original, or its numbered reprint.
+fn copy_of(reprint: bool, now: &str, prints: u32) -> Copy {
+    if reprint {
+        Copy::Reprint {
+            printed: now.to_string(),
+            print: prints,
+        }
+    } else {
+        Copy::Original
+    }
 }
 
 /// How the log names a bill or note: never by its number's text.
@@ -557,6 +632,129 @@ impl PrintService {
             drawer,
         })
     }
+
+    /// Prints an exchange's credit note and new bill in one job (A7-2b):
+    /// the note, cut, then the bill, cut, and the drawer after it on the
+    /// originals when cash moved either way. An A4 or A5 copy of both is
+    /// recorded as its dialog opens. Both print as originals or both as
+    /// reprints, each with its own print number, recorded together.
+    pub fn print_exchange(
+        &self,
+        window: &dyn WindowState,
+        book: &dyn BillBook,
+        job: &ExchangeJob<'_>,
+    ) -> Result<ExchangePrinted, PrintError> {
+        let _one = self.exclusive()?;
+        self.take(window, job.token, job.purpose, job.note_id)?;
+
+        let credit = book
+            .printable(Document::CreditNote, job.note_id)?
+            .ok_or(PrintError::UNKNOWN_BILL)?;
+        let partner = credit.exchange.clone().ok_or(PrintError::UNKNOWN_BILL)?;
+        let bill = book
+            .printable(Document::Bill, &partner.id)?
+            .ok_or(PrintError::UNKNOWN_BILL)?;
+        let reprint = job.purpose == Purpose::Reprint;
+        if !reprint && (credit.print_count > 0 || bill.print_count > 0) {
+            return Err(PrintError::ALREADY_PRINTED);
+        }
+        if reprint && (credit.print_count == 0 || bill.print_count == 0) {
+            return Err(PrintError::NOT_PRINTED_YET);
+        }
+        let next = |count: i64| u32::try_from(count + 1).map_err(|_| PrintError::READ_FAILED);
+        let (note_prints, bill_prints) = (next(credit.print_count)?, next(bill.print_count)?);
+        let mut fields = exchange_fields(&credit, &bill);
+        fields.push(("print_number", Value::from(note_prints)));
+        fields.push(("bill_print_number", Value::from(bill_prints)));
+        fields.push(("format", Value::String(job.format.name().into())));
+
+        let (printer, drawer) = match job.format {
+            Format::Receipt => {
+                let (printer, paper) = self.chosen()?;
+                let drawer = !reprint
+                    && (prints::refunded_cash(&credit.entry) || prints::took_cash(&bill.entry));
+                let mut bytes = receipt_bytes(
+                    &credit,
+                    paper,
+                    &copy_of(reprint, job.now, note_prints),
+                    false,
+                )?;
+                bytes.extend(receipt_bytes(
+                    &bill,
+                    paper,
+                    &copy_of(reprint, job.now, bill_prints),
+                    drawer,
+                )?);
+                fields.push(("printer", Value::String(printer.clone())));
+                fields.push(("drawer", Value::Bool(drawer)));
+                if let Err(failure) = self.send(&printer, BILL_DOCUMENT, &bytes) {
+                    fields.push(("problem", Value::String(failure.problem.key().into())));
+                    fields.push(("detail", Value::String(failure.detail.clone())));
+                    note(
+                        log::Level::Error,
+                        "An exchange's receipts didn't print",
+                        &fields,
+                    );
+                    return Err(PrintError::from(&failure));
+                }
+                (Some(printer), drawer)
+            }
+            Format::A4 | Format::A5 => (None, false),
+        };
+
+        if !reprint {
+            if let Some(saved) = crate::device::lease::parse_iso(&credit.issued_at) {
+                fields.push(("ms_since_save", Value::from(job.now_ms - saved)));
+            }
+        }
+        let note_print = Print {
+            document: Document::CreditNote,
+            id: &credit.id,
+            format: job.format,
+            reprint,
+            print_number: i64::from(note_prints),
+            nothing_came_out: reprint && job.nothing_came_out,
+            printer: printer.as_deref(),
+            membership_id: job.membership_id,
+            cashier_name: job.cashier_name,
+            printed_at: job.stamp,
+        };
+        let bill_print = Print {
+            document: Document::Bill,
+            id: &bill.id,
+            print_number: i64::from(bill_prints),
+            ..note_print
+        };
+        let recorded = book.record_all(&[&note_print, &bill_print]);
+        if recorded.is_err() {
+            // It printed: the screen says so. The counts stay where they were.
+            note(
+                log::Level::Error,
+                "An exchange printed but its prints weren't recorded",
+                &fields,
+            );
+        } else {
+            note(
+                log::Level::Info,
+                match (job.format, reprint) {
+                    (Format::Receipt, false) => "An exchange's receipts were printed",
+                    (Format::Receipt, true) => "An exchange's receipts were reprinted",
+                    (_, false) => "An exchange's page copies were opened to print",
+                    (_, true) => "An exchange's page reprints were opened to print",
+                },
+                &fields,
+            );
+        }
+        let printed = |prints: u32, drawer: bool| Printed {
+            prints,
+            printed: job.now.to_string(),
+            drawer,
+        };
+        Ok(ExchangePrinted {
+            note: printed(note_prints, false),
+            bill: printed(bill_prints, drawer),
+        })
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -635,6 +833,13 @@ impl BillBook for LocalBook<'_> {
     fn record(&self, print: &Print<'_>) -> Result<(), PrintError> {
         self.0
             .with_store(|store| prints::record(store.connection_mut(), print))
+            .ok_or(PrintError::DATABASE_NOT_READY)?
+            .map_err(|_| PrintError::NOT_SAVED)
+    }
+
+    fn record_all(&self, all: &[&Print<'_>]) -> Result<(), PrintError> {
+        self.0
+            .with_store(|store| prints::record_all(store.connection_mut(), all))
             .ok_or(PrintError::DATABASE_NOT_READY)?
             .map_err(|_| PrintError::NOT_SAVED)
     }
@@ -779,6 +984,46 @@ pub async fn note_print(
         format,
         nothing_came_out,
     )
+    .await
+}
+
+/// An exchange's credit note and new bill (A7-2b), in one job: printed on
+/// the receipt printer, or their A4 or A5 copies recorded as the page's
+/// print dialog opens. `id` is the note's; its token was begun for it.
+#[tauri::command]
+pub async fn exchange_print(
+    app: AppHandle,
+    cashiers: State<'_, Arc<Cashiers>>,
+    token: String,
+    purpose: Purpose,
+    id: String,
+    format: String,
+    nothing_came_out: bool,
+) -> Result<ExchangePrinted, PrintError> {
+    let (membership_id, cashier_name) = printing_cashier(&cashiers).await?;
+    let format = Format::parse(&format).ok_or(PrintError::UNKNOWN_FORMAT)?;
+    off_screen(app, move |app| {
+        let window = main_window(app)?;
+        let local = app.state::<Arc<Local>>();
+        let now = local_time();
+        let stamp = crate::store::now_stamp();
+        app.state::<PrintService>().print_exchange(
+            &window,
+            &LocalBook(&local),
+            &ExchangeJob {
+                token: &token,
+                purpose,
+                note_id: &id,
+                format,
+                nothing_came_out,
+                now: &now,
+                stamp: &stamp,
+                now_ms: crate::now_millis(),
+                membership_id: &membership_id,
+                cashier_name: &cashier_name,
+            },
+        )
+    })
     .await
 }
 
@@ -1070,6 +1315,7 @@ mod tests {
                 receipt: Some(sample["saved"].to_string()),
                 entry: json!({ "payments": payments, "buyer": null, "buyer_gstin": null }),
                 print_count: 0,
+                exchange: None,
             })),
             prints: RefCell::new(Vec::new()),
         }
@@ -1104,6 +1350,10 @@ mod tests {
                 print.printer.map(str::to_string),
             ));
             Ok(())
+        }
+
+        fn record_all(&self, all: &[&Print<'_>]) -> Result<(), PrintError> {
+            all.iter().try_for_each(|print| self.record(print))
         }
     }
 
@@ -1367,6 +1617,7 @@ mod tests {
                 receipt: Some(sample["saved"].to_string()),
                 entry: json!({ "refunds": refunds }),
                 print_count: 0,
+                exchange: None,
             })),
             prints: RefCell::new(Vec::new()),
         }
@@ -1487,5 +1738,401 @@ mod tests {
             *book.prints.borrow(),
             vec![("A5", 1, false, false, None), ("A4", 2, true, false, None)]
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Exchanges (A7-2b).
+
+    /// The counter's database with one exchange: its note and new bill,
+    /// each naming the other.
+    struct ExchangeBook {
+        note: RefCell<Printable>,
+        bill: RefCell<Printable>,
+        /// Each print: which document, its format, number and reprint.
+        prints: RefCell<Vec<(Document, &'static str, i64, bool)>>,
+        /// The record fails, as a full disk would.
+        record_fails: bool,
+    }
+
+    fn exchange_book(refunds: Value, payments: Value) -> ExchangeBook {
+        let note: Value = serde_json::from_str(NOTE).unwrap();
+        let bill: Value = serde_json::from_str(SAMPLE).unwrap();
+        let partner = |id: &str, number: &str| {
+            Some(prints::Partner {
+                id: id.into(),
+                number: number.into(),
+            })
+        };
+        ExchangeBook {
+            note: RefCell::new(Printable {
+                document: Document::CreditNote,
+                id: "note-1".into(),
+                doc_type: "credit_note".into(),
+                financial_year: 2026,
+                running_number: 17,
+                number: "DEV1/R2627/0017".into(),
+                document_date: "2026-12-30".into(),
+                issued_at: "2026-12-30T12:30:00.000Z".into(),
+                receipt: Some(note["saved"].to_string()),
+                entry: json!({ "refunds": refunds }),
+                print_count: 0,
+                exchange: partner("bill-1", "DEV1/2627/00027"),
+            }),
+            bill: RefCell::new(Printable {
+                document: Document::Bill,
+                id: "bill-1".into(),
+                doc_type: "sales_invoice".into(),
+                financial_year: 2026,
+                running_number: 27,
+                number: "DEV1/2627/00027".into(),
+                document_date: "2026-12-30".into(),
+                issued_at: "2026-12-30T12:30:00.000Z".into(),
+                receipt: Some(bill["saved"].to_string()),
+                entry: json!({ "payments": payments, "buyer": null, "buyer_gstin": null }),
+                print_count: 0,
+                exchange: partner("note-1", "DEV1/R2627/0017"),
+            }),
+            prints: RefCell::new(Vec::new()),
+            record_fails: false,
+        }
+    }
+
+    impl BillBook for ExchangeBook {
+        fn printable(&self, document: Document, id: &str) -> Result<Option<Printable>, PrintError> {
+            let found = match document {
+                Document::CreditNote => self.note.borrow().clone(),
+                Document::Bill => self.bill.borrow().clone(),
+            };
+            Ok(Some(found).filter(|doc| doc.id == id))
+        }
+
+        fn record(&self, print: &Print<'_>) -> Result<(), PrintError> {
+            self.record_all(&[print])
+        }
+
+        fn record_all(&self, all: &[&Print<'_>]) -> Result<(), PrintError> {
+            if self.record_fails {
+                return Err(PrintError::NOT_SAVED);
+            }
+            for print in all {
+                let doc = match print.document {
+                    Document::CreditNote => &self.note,
+                    Document::Bill => &self.bill,
+                };
+                let mut doc = doc.borrow_mut();
+                assert_eq!(doc.print_count, print.print_number - 1);
+                doc.print_count = print.print_number;
+                self.prints.borrow_mut().push((
+                    print.document,
+                    print.format.name(),
+                    print.print_number,
+                    print.reprint,
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    fn exchange_job<'a>(token: &'a str, purpose: Purpose, format: Format) -> ExchangeJob<'a> {
+        ExchangeJob {
+            token,
+            purpose,
+            note_id: "note-1",
+            format,
+            nothing_came_out: false,
+            now: "30 Dec 2026, 6:01 pm",
+            stamp: "2026-12-30T12:31:00.000Z",
+            now_ms: 0,
+            membership_id: "0194f3a0-0000-7000-8000-000000000101",
+            cashier_name: "Priya",
+        }
+    }
+
+    fn even() -> (Value, Value) {
+        (
+            json!([{ "mode": "exchange", "amount_paise": 8_000 }]),
+            json!([{ "mode": "exchange", "amount_paise": 8_000, "tendered_paise": null }]),
+        )
+    }
+
+    /// Where `needle` starts in what the printer took.
+    fn at(written: &[u8], needle: &[u8]) -> usize {
+        written
+            .windows(needle.len())
+            .position(|window| window == needle)
+            .unwrap_or_else(|| panic!("{:?} wasn't printed", String::from_utf8_lossy(needle)))
+    }
+
+    const CUT: [u8; 4] = [0x1D, 0x56, 0x42, 0x00];
+    const KICK: [u8; 2] = [0x1B, 0x70];
+
+    fn count(written: &[u8], needle: &[u8]) -> usize {
+        written
+            .windows(needle.len())
+            .filter(|window| *window == needle)
+            .count()
+    }
+
+    #[test]
+    fn an_exchange_prints_the_note_then_the_bill_in_one_job_each_naming_the_other() {
+        let (service, printer, window) = ready("exchange-original");
+        let (refunds, payments) = even();
+        let book = exchange_book(refunds, payments);
+
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        let printed = service
+            .print_exchange(
+                &window,
+                &book,
+                &exchange_job(&issued, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        assert_eq!((printed.note.prints, printed.bill.prints), (1, 1));
+        // Nothing moved in cash: the drawer stays shut.
+        assert!(!printed.bill.drawer);
+        assert_eq!(printer.jobs(), 1);
+        assert_eq!(
+            *book.prints.borrow(),
+            vec![
+                (Document::CreditNote, "receipt", 1, false),
+                (Document::Bill, "receipt", 1, false),
+            ]
+        );
+
+        let written = printer.written();
+        let note = at(&written, b"CREDIT NOTE");
+        let set = at(&written, b"Set against bill DEV1/2627/00027");
+        let cut = at(&written, &CUT);
+        let paid = at(&written, b"CREDIT NOTE DEV1/R2627/0017");
+        assert!(note < set && set < cut && cut < paid);
+        assert_eq!(count(&written, &CUT), 2);
+        assert_eq!(count(&written, &KICK), 0);
+
+        // The originals print once: then each is a reprint.
+        let again = token(&service, &window, Purpose::Print, "note-1");
+        assert_eq!(
+            service.print_exchange(
+                &window,
+                &book,
+                &exchange_job(&again, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError::ALREADY_PRINTED)
+        );
+        let bill_alone = token(&service, &window, Purpose::Print, "bill-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &job(&bill_alone, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError::ALREADY_PRINTED)
+        );
+        assert_eq!(printer.jobs(), 1);
+    }
+
+    #[test]
+    fn the_drawer_opens_after_the_bill_whenever_cash_moves_either_way() {
+        for (name, refunds, payments) in [
+            (
+                "exchange-cash-paid",
+                json!([{ "mode": "exchange", "amount_paise": 8_000 }]),
+                json!([
+                    { "mode": "exchange", "amount_paise": 8_000, "tendered_paise": null },
+                    { "mode": "cash", "amount_paise": 8_000, "tendered_paise": 10_000 },
+                ]),
+            ),
+            (
+                "exchange-cash-refund",
+                json!([
+                    { "mode": "exchange", "amount_paise": 8_000 },
+                    { "mode": "cash", "amount_paise": 8_000 },
+                ]),
+                json!([{ "mode": "exchange", "amount_paise": 8_000, "tendered_paise": null }]),
+            ),
+        ] {
+            let (service, printer, window) = ready(name);
+            let book = exchange_book(refunds, payments);
+            let issued = token(&service, &window, Purpose::Print, "note-1");
+            let printed = service
+                .print_exchange(
+                    &window,
+                    &book,
+                    &exchange_job(&issued, Purpose::Print, Format::Receipt),
+                )
+                .unwrap();
+            assert!(printed.bill.drawer, "{name}");
+            let written = printer.written();
+            assert_eq!(count(&written, &KICK), 1, "{name}");
+            // After the bill's cut: the note and the bill come out first.
+            let kick = at(&written, &KICK);
+            let last_cut = written
+                .windows(CUT.len())
+                .rposition(|window| window == CUT)
+                .unwrap();
+            assert!(kick > last_cut, "{name}");
+        }
+
+        // A UPI refund moves no cash.
+        let (service, printer, window) = ready("exchange-upi-refund");
+        let book = exchange_book(
+            json!([
+                { "mode": "exchange", "amount_paise": 8_000 },
+                { "mode": "upi", "amount_paise": 8_000 },
+            ]),
+            json!([{ "mode": "exchange", "amount_paise": 8_000, "tendered_paise": null }]),
+        );
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        let printed = service
+            .print_exchange(
+                &window,
+                &book,
+                &exchange_job(&issued, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        assert!(!printed.bill.drawer);
+        assert_eq!(count(&printer.written(), &KICK), 0);
+    }
+
+    #[test]
+    fn an_exchange_reprints_both_marked_with_each_one_s_own_number_and_no_drawer() {
+        let (service, printer, window) = ready("exchange-reprint");
+        let book = exchange_book(
+            json!([
+                { "mode": "exchange", "amount_paise": 8_000 },
+                { "mode": "cash", "amount_paise": 8_000 },
+            ]),
+            json!([{ "mode": "exchange", "amount_paise": 8_000, "tendered_paise": null }]),
+        );
+
+        // Not printed yet: no reprint.
+        let early = token(&service, &window, Purpose::Reprint, "note-1");
+        assert_eq!(
+            service.print_exchange(
+                &window,
+                &book,
+                &exchange_job(&early, Purpose::Reprint, Format::Receipt)
+            ),
+            Err(PrintError::NOT_PRINTED_YET)
+        );
+
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        service
+            .print_exchange(
+                &window,
+                &book,
+                &exchange_job(&issued, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        // The bill once more on its own.
+        let bill_again = token(&service, &window, Purpose::Reprint, "bill-1");
+        service
+            .print_bill(
+                &window,
+                &book,
+                &job(&bill_again, Purpose::Reprint, Format::Receipt),
+            )
+            .unwrap();
+
+        let reprint = token(&service, &window, Purpose::Reprint, "note-1");
+        let printed = service
+            .print_exchange(
+                &window,
+                &book,
+                &ExchangeJob {
+                    nothing_came_out: true,
+                    ..exchange_job(&reprint, Purpose::Reprint, Format::Receipt)
+                },
+            )
+            .unwrap();
+        assert_eq!((printed.note.prints, printed.bill.prints), (2, 3));
+        assert!(!printed.bill.drawer);
+        let written = printer.written();
+        assert_eq!(count(&written, &KICK), 1, "only the originals' job");
+        assert_eq!(
+            book.prints.borrow()[3..],
+            [
+                (Document::CreditNote, "receipt", 2, true),
+                (Document::Bill, "receipt", 3, true),
+            ]
+        );
+        assert!(at(&written, b"DUPLICATE") > 0);
+    }
+
+    #[test]
+    fn an_exchange_s_page_copies_are_recorded_without_the_receipt_printer() {
+        let windows = FakeDefault::new("Office laser");
+        let dir = folder("exchange-page");
+        let printer = FakeSpooler::new(usize::MAX, windows.clone(), "Receipt printer");
+        let service = service_on(&dir, printer.clone(), windows);
+        let window = Fake(Cell::new(FRONT));
+        let (refunds, payments) = even();
+        let book = exchange_book(refunds, payments);
+
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        let printed = service
+            .print_exchange(
+                &window,
+                &book,
+                &exchange_job(&issued, Purpose::Print, Format::A5),
+            )
+            .unwrap();
+        assert_eq!((printed.note.prints, printed.bill.prints), (1, 1));
+        assert_eq!(printer.jobs(), 0);
+        assert_eq!(
+            *book.prints.borrow(),
+            vec![
+                (Document::CreditNote, "A5", 1, false),
+                (Document::Bill, "A5", 1, false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_note_outside_an_exchange_or_a_token_for_the_bill_prints_nothing() {
+        let (service, printer, window) = ready("exchange-refused");
+        let (refunds, payments) = even();
+        let book = exchange_book(refunds, payments);
+
+        // The token was begun for the bill, not the note.
+        let for_bill = token(&service, &window, Purpose::Print, "bill-1");
+        assert!(service
+            .print_exchange(
+                &window,
+                &book,
+                &exchange_job(&for_bill, Purpose::Print, Format::Receipt)
+            )
+            .is_err());
+
+        book.note.borrow_mut().exchange = None;
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        assert_eq!(
+            service.print_exchange(
+                &window,
+                &book,
+                &exchange_job(&issued, Purpose::Print, Format::Receipt)
+            ),
+            Err(PrintError::UNKNOWN_BILL)
+        );
+        assert_eq!(printer.jobs(), 0);
+        assert!(book.prints.borrow().is_empty());
+    }
+
+    #[test]
+    fn an_exchange_that_printed_but_wasn_t_recorded_says_it_printed() {
+        let (service, printer, window) = ready("exchange-unrecorded");
+        let (refunds, payments) = even();
+        let mut book = exchange_book(refunds, payments);
+        book.record_fails = true;
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        let printed = service
+            .print_exchange(
+                &window,
+                &book,
+                &exchange_job(&issued, Purpose::Print, Format::Receipt),
+            )
+            .unwrap();
+        assert_eq!((printed.note.prints, printed.bill.prints), (1, 1));
+        assert_eq!(printer.jobs(), 1);
+        assert_eq!(book.note.borrow().print_count, 0);
     }
 }

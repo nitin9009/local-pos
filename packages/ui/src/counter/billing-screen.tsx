@@ -1247,6 +1247,80 @@ export function BillingScreen({
     const totals = good?.totals ?? null;
     const stale = updating || refused || unreachable;
 
+    // The customer: their own card, or inside an exchange's, where they
+    // can't be changed (A7-2b).
+    const CustomerHeading = exchange === undefined ? 'h2' : 'h3';
+    const customerCard = (
+        <section
+            aria-labelledby={`${ids}-customer`}
+            className={cn(
+                'flex flex-wrap items-center justify-between gap-2',
+                exchange === undefined && 'rounded-md border border-border p-3',
+            )}
+        >
+            <div className="text-sm">
+                <CustomerHeading id={`${ids}-customer`} className="font-medium">
+                    {t('Customer')}
+                </CustomerHeading>
+                {customer === null ? (
+                    <>
+                        <p className="text-muted-foreground">
+                            {t('Walk-in customer')}
+                        </p>
+                        {exchange !== undefined && (
+                            <p>
+                                {t(
+                                    'To bill a GST-registered buyer, take a return, then a new sale.',
+                                )}
+                            </p>
+                        )}
+                    </>
+                ) : (
+                    <>
+                        <p>{customer.name}</p>
+                        <p className="text-muted-foreground">
+                            {customer.gstin !== null
+                                ? t('GSTIN: :gstin', {
+                                      gstin: customer.gstin,
+                                  })
+                                : t('Not registered for GST')}
+                        </p>
+                    </>
+                )}
+            </div>
+            {exchange === undefined && (
+                <div className="flex gap-2">
+                    <button
+                        type="button"
+                        className={cn(button, 'h-11')}
+                        onClick={() => {
+                            setMatches(null);
+                            setPanel('customer');
+                        }}
+                    >
+                        {customer === null
+                            ? t('Choose a customer')
+                            : t('Change')}
+                    </button>
+                    {customer !== null && (
+                        <button
+                            type="button"
+                            className={cn(button, 'h-11')}
+                            aria-label={t('Remove the customer')}
+                            onClick={() => {
+                                setCustomer(null);
+                                setBuyerState('');
+                                focusScan();
+                            }}
+                        >
+                            {t('Remove')}
+                        </button>
+                    )}
+                </div>
+            )}
+        </section>
+    );
+
     return (
         <div className="grid gap-4 max-md:pb-24 md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[minmax(0,1fr)_auto] lg:grid-cols-[minmax(0,1fr)_24rem] print:block print:pb-0">
             <div className="flex flex-col gap-3 md:min-h-0 print:block">
@@ -1528,30 +1602,40 @@ export function BillingScreen({
             {/* Its parts keep their height and the column scrolls as a whole:
                 shrunk, a button was squashed on a short screen (#208). */}
             <aside className="flex flex-col gap-3 md:min-h-0 md:overflow-y-auto md:p-0.5 print:hidden [&>*]:shrink-0">
+                {/* One card for the exchange and its customer, who can't be
+                    changed: room for "Settle the exchange" on a short
+                    screen (A7-2b's layout check at 1024 × 600). */}
                 {exchange !== undefined && (
                     <section
                         aria-labelledby={`${ids}-exchange`}
-                        className="rounded-md border border-border p-3"
+                        className="space-y-2 rounded-md border border-border p-3"
                     >
-                        <h2
-                            id={`${ids}-exchange`}
-                            className="text-sm font-medium"
-                        >
-                            {t('Exchange')}
-                        </h2>
-                        <p className="text-sm">
-                            {t('Return from bill :number: ₹:amount', {
-                                number: exchange.billNumber,
-                                amount: formatRupees(exchange.returnPaise),
-                            })}
-                        </p>
-                        <button
-                            type="button"
-                            className={cn(button, 'mt-2')}
-                            onClick={exchange.onBack}
-                        >
-                            {t('Back to the return')}
-                        </button>
+                        <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 text-sm">
+                                <h2
+                                    id={`${ids}-exchange`}
+                                    className="font-medium"
+                                >
+                                    {t('Exchange')}
+                                </h2>
+                                <p>
+                                    {t('Return from bill :number: ₹:amount', {
+                                        number: exchange.billNumber,
+                                        amount: formatRupees(
+                                            exchange.returnPaise,
+                                        ),
+                                    })}
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                className={cn(button, 'shrink-0')}
+                                onClick={exchange.onBack}
+                            >
+                                {t('Back to the return')}
+                            </button>
+                        </div>
+                        {customerCard}
                     </section>
                 )}
                 {takesReturns && panel !== 'payment' && (
@@ -1560,71 +1644,7 @@ export function BillingScreen({
                         onClick={() => perform('takeReturn')}
                     />
                 )}
-                <section
-                    aria-labelledby={`${ids}-customer`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border p-3"
-                >
-                    <div className="text-sm">
-                        <h2 id={`${ids}-customer`} className="font-medium">
-                            {t('Customer')}
-                        </h2>
-                        {customer === null ? (
-                            <>
-                                <p className="text-muted-foreground">
-                                    {t('Walk-in customer')}
-                                </p>
-                                {exchange !== undefined && (
-                                    <p>
-                                        {t(
-                                            'To bill a GST-registered buyer, take a return, then a new sale.',
-                                        )}
-                                    </p>
-                                )}
-                            </>
-                        ) : (
-                            <>
-                                <p>{customer.name}</p>
-                                <p className="text-muted-foreground">
-                                    {customer.gstin !== null
-                                        ? t('GSTIN: :gstin', {
-                                              gstin: customer.gstin,
-                                          })
-                                        : t('Not registered for GST')}
-                                </p>
-                            </>
-                        )}
-                    </div>
-                    {exchange === undefined && (
-                        <div className="flex gap-2">
-                            <button
-                                type="button"
-                                className={cn(button, 'h-11')}
-                                onClick={() => {
-                                    setMatches(null);
-                                    setPanel('customer');
-                                }}
-                            >
-                                {customer === null
-                                    ? t('Choose a customer')
-                                    : t('Change')}
-                            </button>
-                            {customer !== null && (
-                                <button
-                                    type="button"
-                                    className={cn(button, 'h-11')}
-                                    aria-label={t('Remove the customer')}
-                                    onClick={() => {
-                                        setCustomer(null);
-                                        setBuyerState('');
-                                        focusScan();
-                                    }}
-                                >
-                                    {t('Remove')}
-                                </button>
-                            )}
-                        </div>
-                    )}
-                </section>
+                {exchange === undefined && customerCard}
                 <section
                     aria-labelledby={`${ids}-totals`}
                     hidden={panel === 'payment'}
@@ -2127,6 +2147,11 @@ function SavedBill({
                             )}
                         </>
                     )}
+                    {onPc &&
+                        again.done === 'receipt' &&
+                        printState === null && (
+                            <p className="text-sm">{t('Printed again.')}</p>
+                        )}
                 </div>
                 <div className="flex flex-wrap gap-2">
                     {!printing ? null : prints === 0 ? (
@@ -2209,7 +2234,10 @@ function SavedBill({
                         refusal={again.refusal}
                         onConfirm={() => void again.confirm()}
                         onNothingCameOut={
-                            onPc ? () => void again.confirm(true) : undefined
+                            // Only a receipt can fail to come out unseen.
+                            onPc && again.asking === 'receipt'
+                                ? () => void again.confirm(true)
+                                : undefined
                         }
                         onCancel={again.close}
                     />

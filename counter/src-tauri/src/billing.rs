@@ -41,6 +41,9 @@ pub struct Context {
     /// What the cashier may return (A7-1b): none without `sales.return`
     /// in their session.
     pub returns: Option<TillReturns>,
+    /// Whether the cashier may take an exchange (A7-2b): `sales.return`
+    /// and `sales.bill` in their session.
+    pub exchanges: bool,
 }
 
 /// A cashier's return rights as the return screen takes them.
@@ -62,6 +65,15 @@ pub fn return_rights(session: &SessionView) -> Option<TillReturns> {
         max_return_paise: rights.max_return_paise(),
         may_exceed_mode_caps: rights.may_exceed_caps(),
     })
+}
+
+/// Whether the cashier may take an exchange: return and bill, both.
+pub fn may_exchange(session: &SessionView) -> bool {
+    let rights = Rights {
+        permissions: &session.permissions,
+        limits: &session.limits,
+    };
+    rights.may_return() && rights.may_bill()
 }
 
 /// The cashier's discount limit from their session's limits.
@@ -87,6 +99,7 @@ pub fn context(store: &Store, session: &SessionView) -> rusqlite::Result<Context
         upi_id: settings.upi_id(),
         max_discount_basis_points: discount_limit(session),
         returns: return_rights(session),
+        exchanges: may_exchange(session),
     })
 }
 
@@ -542,6 +555,13 @@ mod tests {
                 may_exceed_mode_caps: false
             })
         );
+
+        assert!(may_exchange(&cashier));
+        cashier.permissions = vec!["sales.return".into()];
+        assert!(!may_exchange(&cashier));
+        cashier.permissions = vec!["sales.bill".into()];
+        assert!(!may_exchange(&cashier));
+        cashier.permissions = vec!["sales.bill".into(), "sales.return".into()];
 
         cashier.permissions.push("sales.approve".into());
         cashier.limits = json!({});

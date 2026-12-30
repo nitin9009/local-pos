@@ -67,6 +67,7 @@ const context: BillingContext = {
     upi_id: '',
     max_discount_basis_points: 1000,
     returns: null,
+    exchanges: false,
 };
 
 const pcs = { symbol: 'pcs', system_key: 'pcs', uqc: 'PCS', decimals: 0 };

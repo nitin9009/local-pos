@@ -394,6 +394,9 @@ pub struct Receipt {
     #[serde(default)]
     pub buyer: Option<Buyer>,
     pub payments: Vec<Payment>,
+    /// The credit note an exchange's bill was paid by (A7-2b).
+    #[serde(default)]
+    pub exchange_note: Option<String>,
 }
 
 pub const DOCUMENT_KINDS: [&str; 3] = [
@@ -457,6 +460,16 @@ pub fn shown_date(day: &str) -> String {
             }
         }
         _ => day.to_string(),
+    }
+}
+
+/// A payment as a bill prints it: its mode, or for an exchange (A7-2b) the
+/// credit note it was set against.
+fn payment_label(mode: &str, note: Option<&str>) -> String {
+    match (mode, note) {
+        ("exchange", Some(number)) => format!("CREDIT NOTE {number}"),
+        ("exchange", None) => "CREDIT NOTE".into(),
+        _ => mode.to_uppercase(),
     }
 }
 
@@ -621,7 +634,10 @@ pub fn receipt(receipt: &Receipt, paper: Paper, copy: &Copy, drawer: bool) -> Ve
     }
 
     for pay in &receipt.payments {
-        p.pair(&pay.mode.to_uppercase(), &rupees(pay.amount_paise));
+        p.pair(
+            &payment_label(&pay.mode, receipt.exchange_note.as_deref()),
+            &rupees(pay.amount_paise),
+        );
         if let Some(tendered) = pay.tendered_paise {
             p.pair("  Tendered", &rupees(tendered));
             p.pair("  Change", &rupees(tendered - pay.amount_paise));
@@ -812,17 +828,21 @@ pub struct NoteReceipt {
     /// "30 Dec 2026"
     pub date: String,
     pub refunds: Vec<Refund>,
+    /// The new bill an exchange's note was set against (A7-2b).
+    #[serde(default)]
+    pub exchange_bill: Option<String>,
 }
 
 /// A refund as a note prints it, in English.
-fn refund_line(mode: &str) -> String {
-    match mode {
-        "cash" => "Refunded by Cash".into(),
-        "upi" => "Refunded by UPI".into(),
-        "card" => "Refunded by Card".into(),
-        "credit" => "Credited to the customer's account".into(),
-        "exchange" => "Set against the new bill".into(),
-        other => format!("Refunded by {other}"),
+fn refund_line(mode: &str, bill: Option<&str>) -> String {
+    match (mode, bill) {
+        ("exchange", Some(number)) => format!("Set against bill {number}"),
+        ("exchange", None) => "Set against the new bill".into(),
+        ("cash", _) => "Refunded by Cash".into(),
+        ("upi", _) => "Refunded by UPI".into(),
+        ("card", _) => "Refunded by Card".into(),
+        ("credit", _) => "Credited to the customer's account".into(),
+        (other, _) => format!("Refunded by {other}"),
     }
 }
 
@@ -1018,7 +1038,10 @@ pub fn credit_note(receipt: &NoteReceipt, paper: Paper, copy: &Copy, drawer: boo
     }
 
     for refund in &receipt.refunds {
-        p.pair(&refund_line(&refund.mode), &rupees(refund.amount_paise));
+        p.pair(
+            &refund_line(&refund.mode, receipt.exchange_bill.as_deref()),
+            &rupees(refund.amount_paise),
+        );
     }
 
     // The signature (Rule 53(1A)(h)).

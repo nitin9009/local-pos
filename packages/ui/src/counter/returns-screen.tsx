@@ -17,8 +17,13 @@ import type { BillKeeper, KeptBill } from './bill';
 import { BillingScreen } from './billing-screen';
 import type { CopyMark } from './copy-mark';
 import { CreditNotePage, CreditNoteReceipt } from './credit-note';
-import { SavedExchangeView } from './exchange';
-import type { ExchangePrint, ExchangePrints, ExchangeTools } from './exchange';
+import { ExchangeRefusal, SavedExchangeView } from './exchange';
+import type {
+    ExchangeAsk,
+    ExchangePrint,
+    ExchangePrints,
+    ExchangeTools,
+} from './exchange';
 import { EDGE_PADDING, EDGE_PAGE_STYLES, PAGE_STYLES } from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { counterAction } from './keys';
@@ -34,7 +39,13 @@ import {
     ReprintRefusal,
     useReprintAsk,
 } from './reprint';
-import type { BillPrinted, ReceiptPrinter, RecordReprint } from './reprint';
+import type {
+    BillPrinted,
+    ExchangePrinter,
+    ReceiptPrinter,
+    ReceiptPrintState,
+    RecordReprint,
+} from './reprint';
 import { quantityRefusal, returnErrors, returnLines } from './returns';
 import type { ReturnKeeper } from './returns';
 import type {
@@ -66,17 +77,20 @@ const primary =
 /** The browser's print dialog, or a silent print with Chrome's --kiosk-printing. */
 const browserPrint = () => window.print();
 
-/** The counter app's note as it prints on the receipt printer (A7-1c). */
-type PrintState =
-    | { kind: 'printing' }
-    | {
-          kind: 'failed';
-          /** Why, already translated. */
-          reason: string;
-          /** A cash refund: the drawer didn't open either. */
-          drawer: boolean;
-      }
-    | null;
+/** The counter app's note or exchange as it prints on the receipt printer. */
+type PrintState = ReceiptPrintState;
+
+/** Whether an exchange moved cash either way: the drawer opens on its print. */
+function cashMoved(saved: SavedExchange): boolean {
+    return (
+        saved.note.refunds.some(
+            (refund) => refund.mode === 'cash' && refund.amount_paise > 0,
+        ) ||
+        saved.invoice.payments.some(
+            (payment) => payment.mode === 'cash' && payment.amount_paise > 0,
+        )
+    );
+}
 
 /** An exchange's new bill is saved with its note, never on its own. */
 const noSaleAlone = (): Promise<SaveAnswer> =>
@@ -116,8 +130,13 @@ const noCustomers = (): Promise<CustomerLookup> =>
  * printer has it, as the billing screen's bill does: "Printing…" while it
  * prints, or why it didn't (and that the drawer didn't open, for a cash
  * refund), with "Print the credit note" to try again. After the first
- * print, "Print again" and the A4 and A5 copies ask first and offer
- * "Nothing came out".
+ * print, "Print again" and the A4 and A5 copies ask first, a receipt's
+ * question offers "Nothing came out", and a reprint that printed says so.
+ *
+ * With `exchangePrinter` (the counter app, A7-2b) an exchange's two
+ * documents print in one job on the receipt printer, started with the
+ * Save click: the note, cut, then the new bill, with the drawer whenever
+ * cash moved either way. Each prints again on its own too.
  */
 export function ReturnScreen({
     till,
@@ -129,6 +148,7 @@ export function ReturnScreen({
     print = browserPrint,
     recordReprint,
     receiptPrinter,
+    exchangePrinter,
     formatDate,
     onClose,
     exchange,
@@ -144,6 +164,8 @@ export function ReturnScreen({
     recordReprint?: RecordReprint;
     /** The counter app's printing (A7-1c): the note on its receipt printer. */
     receiptPrinter?: ReceiptPrinter;
+    /** The counter app's printing of an exchange (A7-2b). */
+    exchangePrinter?: ExchangePrinter;
     formatDate: (date: string) => string;
     /** Back to billing. */
     onClose: () => void;
@@ -205,6 +227,10 @@ export function ReturnScreen({
         note: 0,
         bill: 0,
     });
+    const [exchangePrintState, setExchangePrintState] =
+        useState<PrintState>(null);
+    // The counter app's exchange reprint, started as its question opens.
+    const exchangeToken = useRef<Promise<string> | null>(null);
     const billKeeper = useMemo(
         (): BillKeeper => ({
             load: () => newBillRef.current,
@@ -529,11 +555,163 @@ export function ReturnScreen({
             copies,
         }));
 
+    // The counter app's first print of the saved exchange: both documents
+    // in one job, counted once the printer has them. A page copy opens its
+    // dialog once recorded.
+    const printExchangeOnPc = async (
+        token: Promise<string>,
+        savedPair: SavedExchange,
+        format: ExchangePrint['format'],
+    ) => {
+        if (exchangePrinter === undefined) {
+            return;
+        }
+
+        if (format === 'receipt') {
+            setExchangePrintState({ kind: 'printing' });
+        }
+
+        try {
+            const printed = await exchangePrinter.print({
+                token: await token,
+                purpose: 'print',
+                documents: 'both',
+                noteId: savedPair.note.id,
+                billId: savedPair.invoice.id,
+                format,
+                nothingCameOut: false,
+            });
+            setExchangePrints((now) => ({
+                note: printed.note?.prints ?? now.note,
+                bill: printed.bill?.prints ?? now.bill,
+            }));
+            setExchangePrintState(null);
+
+            if (format !== 'receipt') {
+                printExchange('both', format);
+            }
+        } catch (error) {
+            const reason =
+                error instanceof ReprintRefusal
+                    ? error.message
+                    : t(
+                          'The app couldn’t reach its printing. Close it and open it again.',
+                      );
+
+            if (shownNote.current === savedPair.note.id) {
+                setExchangePrintState({
+                    kind: 'failed',
+                    reason,
+                    drawer: format === 'receipt' && cashMoved(savedPair),
+                });
+            } else {
+                setMessage(
+                    t(
+                        'Credit note :note and bill :bill didn’t print. Reprint them from the back office once they reach the server.',
+                        {
+                            note: savedPair.note.number,
+                            bill: savedPair.invoice.number,
+                        },
+                    ),
+                );
+            }
+        }
+    };
+
+    // The document a reprint's token is begun for: the note, unless the
+    // bill prints alone.
+    const exchangeDocumentId = (what: ExchangeAsk): string =>
+        savedExchange === null
+            ? ''
+            : what === 'bill'
+              ? savedExchange.invoice.id
+              : savedExchange.note.id;
+
+    // The counter app's reprint: started as the question opened, recorded
+    // with whether nothing came out of the last one. A page reprint of both
+    // opens its dialog marked as copies.
+    const reprintExchangeOnPc = async (
+        what: ExchangeAsk,
+        nothingCameOut: boolean,
+    ) => {
+        if (savedExchange === null || exchangePrinter === undefined) {
+            return;
+        }
+
+        const documentId = exchangeDocumentId(what);
+        const token =
+            exchangeToken.current ??
+            exchangePrinter.begin('reprint', documentId);
+        exchangeToken.current = token;
+        let started: string;
+
+        try {
+            started = await token;
+        } catch (error) {
+            // Refused as it started: the next press starts again.
+            exchangeToken.current = null;
+            throw error;
+        }
+
+        const page = what === 'A4' || what === 'A5';
+        try {
+            const printed = await exchangePrinter.print({
+                token: started,
+                purpose: 'reprint',
+                documents: page ? 'both' : what,
+                noteId: savedExchange.note.id,
+                billId: savedExchange.invoice.id,
+                format: page ? what : 'receipt',
+                nothingCameOut,
+            });
+            exchangeToken.current = null;
+            setExchangePrints((now) => ({
+                note: printed.note?.prints ?? now.note,
+                bill: printed.bill?.prints ?? now.bill,
+            }));
+            setExchangePrintState(null);
+
+            if (page) {
+                printExchange('both', what, {
+                    ...(printed.note === null
+                        ? {}
+                        : { note: reprintMark(printed.note) }),
+                    ...(printed.bill === null
+                        ? {}
+                        : { bill: reprintMark(printed.bill) }),
+                });
+            }
+        } catch (error) {
+            // A token taken by a print that failed is spent: start another.
+            if (!(error instanceof ReprintRefusal && keptToken(error.key))) {
+                exchangeToken.current = quietly(
+                    exchangePrinter.begin('reprint', documentId),
+                );
+            }
+
+            throw error;
+        }
+    };
+
     // The first print of the saved exchange's documents: the originals.
     const printExchangeOriginals = (
         documents: ExchangePrint['documents'],
         format: ExchangePrint['format'],
     ) => {
+        if (exchangePrinter !== undefined) {
+            if (savedExchange !== null) {
+                void printExchangeOnPc(
+                    quietly(
+                        exchangePrinter.begin('print', savedExchange.note.id),
+                    ),
+                    savedExchange,
+                    format,
+                );
+            }
+
+            return;
+        }
+
         if (format === 'receipt') {
             setExchangePrints((now) => ({
                 note: documents === 'bill' ? now.note : Math.max(now.note, 1),
@@ -547,10 +725,13 @@ export function ReturnScreen({
     // Each document reprinted is recorded first, the note then the bill;
     // if either can't be, nothing prints (a note already recorded still
     // counts, as a cancelled print dialog does).
-    const reprintExchange = async (documents: ExchangePrint['documents']) => {
+    const reprintExchange = async (what: ExchangeAsk) => {
         if (savedExchange === null || recordReprint === undefined) {
             return;
         }
+
+        // The web counter asks only about receipts.
+        const documents = what === 'A4' || what === 'A5' ? 'both' : what;
 
         const copies: ExchangePrint['copies'] = {};
 
@@ -601,11 +782,13 @@ export function ReturnScreen({
             const customer = await exchange.customerOf(bill.id);
             setMessage(null);
             setExchangeFor({ customer });
-        } catch {
+        } catch (error) {
             setMessage(
-                t(
-                    'The server could not be reached. Check the internet connection and try again.',
-                ),
+                error instanceof ExchangeRefusal
+                    ? error.message
+                    : t(
+                          'The server could not be reached. Check the internet connection and try again.',
+                      ),
             );
         }
     }, [bill, exchange, t]);
@@ -708,6 +891,8 @@ export function ReturnScreen({
         setSavedExchange(null);
         setExchangePrint(null);
         setExchangePrints({ note: 0, bill: 0 });
+        setExchangePrintState(null);
+        exchangeToken.current = null;
         billKeeper.clear();
         resumeExchange.current = false;
         setNoteId(uuid7());
@@ -789,6 +974,12 @@ export function ReturnScreen({
             return null;
         }
 
+        // The counter app's print starts with the Save click, while the
+        // window is in front with the keyboard; both print once saved.
+        const token =
+            exchangePrinter === undefined
+                ? null
+                : quietly(exchangePrinter.begin('print', noteId));
         const answer = await exchange.save({
             id: noteId,
             bill_id: request.id,
@@ -808,8 +999,13 @@ export function ReturnScreen({
             keeper?.clear();
             setExchangeFor(null);
             setSavedExchange(answer.exchange);
-            // Only into a window in front; else they wait for "Print both".
-            if (mayPrintNow()) {
+            shownNote.current = answer.exchange.note.id;
+            exchangeToken.current = null;
+            if (token !== null) {
+                setExchangePrints({ note: 0, bill: 0 });
+                void printExchangeOnPc(token, answer.exchange, 'receipt');
+            } else if (mayPrintNow()) {
+                // Only into a window in front; else they wait for "Print both".
                 setExchangePrints({ note: 1, bill: 1 });
                 printExchange('both', 'receipt');
             }
@@ -854,7 +1050,25 @@ export function ReturnScreen({
                 prints={exchangePrints}
                 onPrint={printExchangeOriginals}
                 onReprint={
-                    recordReprint === undefined ? undefined : reprintExchange
+                    exchangePrinter !== undefined
+                        ? reprintExchangeOnPc
+                        : recordReprint === undefined
+                          ? undefined
+                          : reprintExchange
+                }
+                printState={exchangePrintState}
+                onPc={exchangePrinter !== undefined}
+                onAsk={
+                    exchangePrinter === undefined
+                        ? undefined
+                        : (what) => {
+                              exchangeToken.current = quietly(
+                                  exchangePrinter.begin(
+                                      'reprint',
+                                      exchangeDocumentId(what),
+                                  ),
+                              );
+                          }
                 }
                 onNewReturn={startOver}
                 onClose={() => {
@@ -1632,6 +1846,11 @@ function SavedNote({
                             )}
                         </>
                     )}
+                    {onPc &&
+                        again.done === 'receipt' &&
+                        printState === null && (
+                            <p className="text-sm">{t('Printed again.')}</p>
+                        )}
                 </div>
                 <div className="flex flex-wrap gap-2">
                     {prints === 0 ? (
@@ -1709,7 +1928,10 @@ function SavedNote({
                         refusal={again.refusal}
                         onConfirm={() => void again.confirm()}
                         onNothingCameOut={
-                            onPc ? () => void again.confirm(true) : undefined
+                            // Only a receipt can fail to come out unseen.
+                            onPc && again.asking === 'receipt'
+                                ? () => void again.confirm(true)
+                                : undefined
                         }
                         onCancel={again.close}
                     />

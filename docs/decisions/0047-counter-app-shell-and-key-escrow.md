@@ -472,6 +472,16 @@ Nitin approved the A7 plan on 30 Dec 2026: three PRs, A7-0 (the server, this ame
 - **The same entry, both sides.** The PC's own sample exchange entry (`server/tests/Fixtures/sync/exchange-entry.json`) is written by its tests, which fail when the app saves anything else, and read by the server's `ExchangeEntryFixtureTest` with `DeviceBillData`, `DeviceNoteData` and their figure checks.
 - **Logged** only by each document's type, year and running number ("Exchange saved").
 
+**A7-2b, the exchange screen and its printing (as built).**
+
+- **The screen** is the web counter's (`ReturnScreen` with `exchange`), offered only when the session holds `sales.bill` and `sales.return` (`billing::may_exchange`, `context.exchanges`). The new bill is worked out with `buildBill` and the note with `buildReturn`, both on the PC, and saved through `exchange_save`; the app sends only the cash, UPI or card parts, and Rust puts the exchange part first on each document. The customer card sits inside the exchange card, so "Settle the exchange" stays in view at 1024 × 600 (the layout check walks an exchange to the payment panel).
+- **The customer** is read from the pulled data by the returned bill's `party_id` only (`exchange_customer`, which needs `sales.bill` and `sales.return`), with no phone. One that isn't pulled yet says so, and the new bill doesn't open; a walk-in's bill has none.
+- **One job, both documents.** Only through `PrintService::print_exchange` (`exchange_print`, the note's ID and a token begun for it): the note, a cut, then the bill, in one spooler job checked and watched as a bill's. The drawer opens after the bill, on the originals only, when cash moves either way (decision 2). Both prints are recorded in one transaction (`prints::record_all`), or neither. An A4 or A5 copy prints both pages through the dialog and records both. If it doesn't print, the screen says why, and that the drawer didn't open when it should have, with "Print both" to try again.
+- **Each names the other.** The note's refund line reads "Set against bill <number>" and the bill's payment line "CREDIT NOTE <number>", from the linked rows (migration 11) when the receipt is printed.
+- **Reprints** go one document at a time, as a bill's or a note's (`bill_print`, `note_print`), each with its own count and its own "DUPLICATE / REPRINT"; the A4 and A5 copies print both again. No drawer on a reprint.
+- **On every saved screen** (bill, note, exchange), "Printed again." shows once a receipt reprint printed, and "Nothing came out" is offered only for a receipt print, never for an A4 or A5 copy.
+- **#200:** the A5 copy's "No." column is wider (6 %, discount 8 %) and its header never wraps.
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).

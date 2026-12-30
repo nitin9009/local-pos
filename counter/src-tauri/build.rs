@@ -17,6 +17,7 @@ fn main() {
             "print_test",
             "bill_print",
             "note_print",
+            "exchange_print",
             "last_bill",
             "bills_waiting",
             "check_update",
@@ -49,6 +50,7 @@ fn main() {
             "return_find",
             "return_save",
             "exchange_save",
+            "exchange_customer",
         ]),
     ))
     .expect("tauri-build failed");

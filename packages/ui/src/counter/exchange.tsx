@@ -5,10 +5,16 @@ import { useUiText } from '../text';
 import { CreditNotePage, CreditNoteReceipt } from './credit-note';
 import { originalFor } from './copy-mark';
 import type { CopyMark } from './copy-mark';
-import { InvoicePage, PAGE_STYLES } from './invoice-page';
+import {
+    EDGE_PADDING,
+    EDGE_PAGE_STYLES,
+    InvoicePage,
+    PAGE_STYLES,
+} from './invoice-page';
 import type { PageSize } from './invoice-page';
 import { ReceiptPreview } from './receipt-preview';
 import { ReprintConfirm, useReprintAsk } from './reprint';
+import type { ReceiptPrintState } from './reprint';
 import type {
     CounterCustomer,
     CounterLookup,
@@ -26,6 +32,13 @@ const primary =
     'inline-flex h-10 items-center justify-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground outline-none hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50';
 
 /**
+ * Thrown by `ExchangeTools.customerOf` when the new bill can't open, with
+ * the reason the cashier reads, already translated (the counter app, when
+ * the returned bill's customer isn't on the PC yet).
+ */
+export class ExchangeRefusal extends Error {}
+
+/**
  * What the return screen needs to take an exchange (W2b-2): the billing
  * screen's own calls for the new bill, the returned bill's customer, and
  * the save of both documents. Given only where the user may also bill.
@@ -34,7 +47,10 @@ export type ExchangeTools = {
     lookup: (text: string) => Promise<CounterLookup>;
     preview: (request: PreviewRequest) => Promise<PreviewAnswer>;
     upiQr: (amountPaise: number) => Promise<string | null>;
-    /** The returned bill's customer, with GSTIN and state, never the phone. */
+    /**
+     * The returned bill's customer, with GSTIN and state, never the phone.
+     * Throws an `ExchangeRefusal` to say why not.
+     */
     customerOf: (invoiceId: string) => Promise<CounterCustomer | null>;
     save: (request: ExchangeSaveRequest) => Promise<ExchangeSaveAnswer>;
 };
@@ -53,6 +69,12 @@ export type ExchangePrint = {
 export type ExchangePrints = { note: number; bill: number };
 
 /**
+ * What "Print again" asks about: a receipt of both, the note or the bill,
+ * or (on the counter app, once printed) A4 or A5 copies of both.
+ */
+export type ExchangeAsk = ExchangePrint['documents'] | PageSize;
+
+/**
  * A saved exchange: the credit note, then the new bill, on screen and in
  * one print job, with a page break between them (`break-after: page`) so
  * the roll is cut or fed between the two. Either one prints again on its
@@ -62,6 +84,12 @@ export type ExchangePrints = { note: number; bill: number };
  * Focus starts on "New return" (A1b-1). Not yet printed, "Print both"
  * prints the originals; after that, each "Print …" asks first and prints
  * copies once `onReprint` has recorded each document.
+ *
+ * On the counter app (`onPc`, A7-2b) both go to the receipt printer in one
+ * job: "Printing…" while they print, or why they didn't (and that the
+ * drawer didn't open, when cash moved). Once printed, the A4 and A5
+ * copies ask first too, a receipt's question offers "Nothing came out",
+ * and a reprint that printed says so.
  */
 export function SavedExchangeView({
     saved,
@@ -73,6 +101,9 @@ export function SavedExchangeView({
     onNewReturn,
     onClose,
     formatDate,
+    printState = null,
+    onPc = false,
+    onAsk,
 }: {
     saved: SavedExchange;
     till: BillingTill;
@@ -83,16 +114,27 @@ export function SavedExchangeView({
         format: ExchangePrint['format'],
     ) => void;
     /** Records and prints a reprint; without it, none is offered. */
-    onReprint?: (documents: ExchangePrint['documents']) => Promise<void>;
+    onReprint?: (what: ExchangeAsk, nothingCameOut: boolean) => Promise<void>;
     onNewReturn: () => void;
     onClose: () => void;
     formatDate: (date: string) => string;
+    /** The counter app's receipt: printing, or why it didn't print. */
+    printState?: ReceiptPrintState;
+    /** Printed on the PC (the counter app, A7-2b). */
+    onPc?: boolean;
+    /** As the reprint question opens: the counter app starts its print. */
+    onAsk?: (what: ExchangeAsk) => void;
 }) {
     const { t, tc } = useUiText();
     const id = useId();
-    const again = useReprintAsk<ExchangePrint['documents']>(onReprint);
+    const again = useReprintAsk<ExchangeAsk>(onReprint, onAsk);
     const printed = prints.note > 0 || prints.bill > 0;
     const asked = again.asking;
+    // On the PC, a copy after the first print is a reprint: asked first.
+    const copyAsked = onPc && printed && onReprint !== undefined;
+    const pageAsked = asked === 'A4' || asked === 'A5';
+    const receiptDone =
+        again.done === 'both' || again.done === 'note' || again.done === 'bill';
     const noteCount = tc(
         'This credit note has printed :count time.|This credit note has printed :count times.',
         prints.note,
@@ -135,7 +177,9 @@ export function SavedExchangeView({
             <style>
                 {format === 'receipt'
                     ? '@page { margin: 0; }'
-                    : PAGE_STYLES[format]}
+                    : onPc
+                      ? EDGE_PAGE_STYLES[format]
+                      : PAGE_STYLES[format]}
             </style>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 print:hidden">
                 <div role="status">
@@ -152,12 +196,30 @@ export function SavedExchangeView({
                             )}
                         </p>
                     )}
-                    {!printed && (
+                    {!printed && !onPc && (
                         <p className="text-sm">
                             {t(
                                 'Not printed: the counter wasn’t the window in front when the exchange was saved.',
                             )}
                         </p>
+                    )}
+                    {printState?.kind === 'printing' && (
+                        <p className="text-sm">{t('Printing…')}</p>
+                    )}
+                    {printState?.kind === 'failed' && (
+                        <>
+                            <p className="text-sm text-destructive">
+                                {printState.reason}
+                            </p>
+                            {printState.drawer && (
+                                <p className="text-sm text-destructive">
+                                    {t('The drawer didn’t open either.')}
+                                </p>
+                            )}
+                        </>
+                    )}
+                    {onPc && receiptDone && printState === null && (
+                        <p className="text-sm">{t('Printed again.')}</p>
                     )}
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -165,6 +227,7 @@ export function SavedExchangeView({
                         <button
                             type="button"
                             className={button}
+                            disabled={printState?.kind === 'printing'}
                             onClick={() => onPrint('both', 'receipt')}
                         >
                             {t('Print both')}
@@ -208,14 +271,24 @@ export function SavedExchangeView({
                     <button
                         type="button"
                         className={registered ? primary : button}
-                        onClick={() => onPrint('both', 'A4')}
+                        aria-expanded={copyAsked ? asked === 'A4' : undefined}
+                        onClick={(event) =>
+                            copyAsked
+                                ? again.ask('A4', event.currentTarget)
+                                : onPrint('both', 'A4')
+                        }
                     >
                         {t('Print A4 copies')}
                     </button>
                     <button
                         type="button"
                         className={button}
-                        onClick={() => onPrint('both', 'A5')}
+                        aria-expanded={copyAsked ? asked === 'A5' : undefined}
+                        onClick={(event) =>
+                            copyAsked
+                                ? again.ask('A5', event.currentTarget)
+                                : onPrint('both', 'A5')
+                        }
                     >
                         {t('Print A5 copies')}
                     </button>
@@ -240,6 +313,11 @@ export function SavedExchangeView({
                         busy={again.recording}
                         refusal={again.refusal}
                         onConfirm={() => void again.confirm()}
+                        onNothingCameOut={
+                            onPc && !pageAsked
+                                ? () => void again.confirm(true)
+                                : undefined
+                        }
                         onCancel={again.close}
                     />
                 )}
@@ -291,6 +369,8 @@ export function SavedExchangeView({
                             counterName={till.name}
                             size={format}
                             formatDate={formatDate}
+                            className={cn(onPc && EDGE_PADDING[format])}
+                            copy={job?.copies?.note}
                         />
                     </div>
                     <InvoicePage
@@ -301,8 +381,14 @@ export function SavedExchangeView({
                         payments={payments}
                         size={format}
                         formatDate={formatDate}
-                        className="hidden print:block"
-                        copy={originalFor(invoice.bill.document_kind)}
+                        className={cn(
+                            'hidden print:block',
+                            onPc && EDGE_PADDING[format],
+                        )}
+                        copy={
+                            job?.copies?.bill ??
+                            originalFor(invoice.bill.document_kind)
+                        }
                     />
                 </>
             )}

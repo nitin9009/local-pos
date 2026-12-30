@@ -4,7 +4,8 @@
  * (server/resources/js/test/layout/web.html), each with an empty bill,
  * eight lines, the payment open, and a return of an eight-line bill with
  * its refund split between modes (A7-1b), in English and Hindi, at the
- * sizes below. At each one:
+ * sizes below; and, in the counter app, an exchange's new bill and its
+ * settle panel (A7-2b). At each one:
  *
  *  - no two controls a cashier can see overlap, and no text spills out of
  *    its button;
@@ -64,6 +65,8 @@ const STILL_FROM = 768;
 
 const PAY = '[aria-keyshortcuts="F9"]';
 const SAVE = 'aside form button[type="submit"]';
+/** "Take payment" on the screen in view: an exchange's sale screen keeps the first one hidden. */
+const SHOWN_PAY = '[aria-keyshortcuts="F9"]:not([hidden] *)';
 
 let browser: Browser;
 const servers: ViteDevServer[] = [];
@@ -539,6 +542,76 @@ async function returnProblemsAt(
     }
 }
 
+/** "Exchange for other items", as each language shows it. */
+const EXCHANGE = {
+    en: 'Exchange for other items',
+    hi: 'दूसरे आइटम से एक्सचेंज करें',
+} as const;
+
+/**
+ * An exchange (A7-2b, the counter app): two lines of the eight-line bill
+ * back, then the new bill on the billing screen with its banner and three
+ * lines, and the panel that settles the difference.
+ */
+async function exchangeProblemsAt(
+    url: string,
+    size: Size,
+    lang: 'en' | 'hi',
+    name: string,
+): Promise<string[]> {
+    const page = await browser.newPage({
+        viewport: { width: size[0], height: size[1] },
+    });
+
+    try {
+        await page.goto(`${url}?lang=${lang}`);
+        await page.locator('[role="combobox"]').waitFor();
+        await page.waitForLoadState('networkidle');
+        await page.keyboard.press('Shift+F12');
+        const number = page
+            .locator('form input[autocomplete="off"]:visible')
+            .first();
+        await number.waitFor();
+        await number.fill('21');
+        await number.press('Enter');
+        const quantities = page.locator('table input:visible');
+        await expect.poll(() => quantities.count()).toBe(8);
+        await quantities.nth(0).fill('1');
+        await quantities.nth(1).fill('1');
+        await page.waitForLoadState('networkidle');
+        await page.getByRole('button', { name: EXCHANGE[lang] }).click();
+
+        const search = page.locator('[role="combobox"]:visible');
+        await search.waitFor();
+        const lines = page.locator(
+            '[role="listbox"][aria-label]:visible [role="option"]',
+        );
+        for (let item = 1; item <= 3; item++) {
+            await search.fill(`LP${item}`);
+            await search.press('Enter');
+            await expect.poll(() => lines.count()).toBe(item);
+        }
+        await page.waitForLoadState('networkidle');
+        const problems = await check(
+            page,
+            'exchange new bill',
+            size,
+            [SHOWN_PAY],
+            name,
+        );
+
+        await page.keyboard.press('F9');
+        await page.locator(SAVE).waitFor();
+        problems.push(
+            ...(await check(page, 'exchange settle', size, [SAVE], name)),
+        );
+
+        return problems;
+    } finally {
+        await page.close();
+    }
+}
+
 const LANGS = ['en', 'hi'] as const;
 
 describe.each([
@@ -552,6 +625,9 @@ describe.each([
                 expect([
                     ...(await problemsAt(url(), size, lang, name)),
                     ...(await returnProblemsAt(url(), size, lang, name)),
+                    ...(shell === 'the counter app'
+                        ? await exchangeProblemsAt(url(), size, lang, name)
+                        : []),
                 ]).toEqual([]);
             });
         }

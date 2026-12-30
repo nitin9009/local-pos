@@ -1,12 +1,15 @@
-import { UiTextProvider } from '@local-pos/ui';
+import { ReprintRefusal, UiTextProvider } from '@local-pos/ui';
+import type { ExchangePrinter } from '@local-pos/ui';
 import {
     act,
     cleanup,
     fireEvent,
     render,
+    renderHook,
     screen,
     within,
 } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { textFor } from './i18n';
 import type { LastBill } from './printer';
@@ -16,7 +19,8 @@ vi.mock('@tauri-apps/api/core', () => ({
     invoke: (...args: unknown[]) => invoke(...args),
 }));
 
-const { LastBillStrip, useReceiptPrinter } = await import('./bill-printing');
+const { LastBillStrip, useExchangePrinter, useReceiptPrinter } =
+    await import('./bill-printing');
 
 const BILL = '0194f3a0-0000-7000-8000-000000000301';
 
@@ -176,5 +180,149 @@ describe('the last bill on this PC', () => {
         ).toBeTruthy();
         expect(screen.queryByRole('button')).toBeNull();
         expect(invoke).not.toHaveBeenCalled();
+    });
+});
+
+describe('an exchange’s printing (A7-2b)', () => {
+    const NOTE = '0194f3a0-0000-7000-8000-000000000401';
+    const printed = (prints: number) => ({
+        prints,
+        printed: '30 Dec 2026, 6:05 pm',
+        drawer: false,
+    });
+
+    async function printerOf(after = vi.fn()) {
+        const { result } = renderHook(() => useExchangePrinter(after), {
+            wrapper: ({ children }: { children: ReactNode }) => (
+                <UiTextProvider text={textFor('en')}>{children}</UiTextProvider>
+            ),
+        });
+        await act(async () => {});
+        const printer: ExchangePrinter = result.current;
+
+        return { printer, after };
+    }
+
+    it('prints both in one job, or each on its own, by the command for it', async () => {
+        const sent: [string, Record<string, unknown>][] = [];
+        rust({
+            exchange_print: (args) => {
+                sent.push(['exchange_print', args]);
+
+                return { note: printed(1), bill: printed(1) };
+            },
+            note_print: (args) => {
+                sent.push(['note_print', args]);
+
+                return printed(2);
+            },
+            bill_print: (args) => {
+                sent.push(['bill_print', args]);
+
+                return printed(2);
+            },
+        });
+        const { printer, after } = await printerOf();
+        const job = {
+            purpose: 'print' as const,
+            noteId: NOTE,
+            billId: BILL,
+            format: 'receipt' as const,
+            nothingCameOut: false,
+        };
+
+        const token = await printer.begin('print', NOTE);
+        expect(invoke).toHaveBeenLastCalledWith('begin_print', {
+            purpose: 'print',
+            document: NOTE,
+        });
+        expect(
+            await printer.print({ ...job, token, documents: 'both' }),
+        ).toEqual({ note: printed(1), bill: printed(1) });
+        expect(
+            await printer.print({
+                ...job,
+                token: 't',
+                purpose: 'reprint',
+                documents: 'note',
+            }),
+        ).toEqual({ note: printed(2), bill: null });
+        expect(
+            await printer.print({
+                ...job,
+                token: 't',
+                purpose: 'reprint',
+                documents: 'bill',
+                nothingCameOut: true,
+            }),
+        ).toEqual({ note: null, bill: printed(2) });
+
+        expect(sent).toEqual([
+            [
+                'exchange_print',
+                {
+                    token,
+                    purpose: 'print',
+                    id: NOTE,
+                    format: 'receipt',
+                    nothingCameOut: false,
+                },
+            ],
+            [
+                'note_print',
+                {
+                    token: 't',
+                    purpose: 'reprint',
+                    id: NOTE,
+                    format: 'receipt',
+                    nothingCameOut: false,
+                },
+            ],
+            [
+                'bill_print',
+                {
+                    token: 't',
+                    purpose: 'reprint',
+                    id: BILL,
+                    format: 'receipt',
+                    nothingCameOut: true,
+                },
+            ],
+        ]);
+        expect(after).toHaveBeenCalledTimes(3);
+    });
+
+    it('says why, in the words for what it printed', async () => {
+        rust({
+            exchange_print: () => {
+                throw { refused: 'already_printed' };
+            },
+            bill_print: () => {
+                throw { refused: 'not_printed_yet' };
+            },
+        });
+        const { printer } = await printerOf();
+        const job = {
+            token: 't',
+            purpose: 'print' as const,
+            noteId: NOTE,
+            billId: BILL,
+            format: 'receipt' as const,
+            nothingCameOut: false,
+        };
+
+        const both = await printer
+            .print({ ...job, documents: 'both' })
+            .catch((error: unknown) => error);
+        expect(both).toBeInstanceOf(ReprintRefusal);
+        expect((both as ReprintRefusal).message).toBe(
+            'This exchange has printed already. Use “Print both again”.',
+        );
+        const bill = await printer
+            .print({ ...job, documents: 'bill' })
+            .catch((error: unknown) => error);
+        expect((bill as ReprintRefusal).message).toBe(
+            'This bill hasn’t printed yet. Use “Print the bill”.',
+        );
     });
 });

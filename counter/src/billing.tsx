@@ -18,6 +18,8 @@ import type {
     CounterLookup,
     CustomerLookup,
     Discount,
+    ExchangeSaveRequest,
+    ExchangeTools,
     GstState,
     BuiltBill,
     EntryTerms,
@@ -48,14 +50,24 @@ import {
     formatCalendarDate,
     formatDateTime,
 } from '../../server/resources/js/lib/dates';
-import { LastBillStrip, useReceiptPrinter } from './bill-printing';
+import {
+    LastBillStrip,
+    useExchangePrinter,
+    useReceiptPrinter,
+} from './bill-printing';
 import { billBack, billHolds, billKeeper, billQueue, customerOf } from './held';
 import type { CustomerRow, OpenAnswer } from './held';
 import { lastBill } from './printer';
 import type { LastBill } from './printer';
 import type { Locale } from './i18n';
 import { log } from './log';
-import { findReturnBill, previewReturn, saveReturn } from './returns';
+import {
+    exchangeCustomer,
+    findReturnBill,
+    previewReturn,
+    saveExchange,
+    saveReturn,
+} from './returns';
 import type { BillRow } from './returns';
 import { InSlot, useSetupOpen } from './shell';
 
@@ -118,6 +130,8 @@ export type BillingContext = {
     max_discount_basis_points: number;
     /** What the cashier may return (A7-1b); null without `sales.return`. */
     returns: TillReturns | null;
+    /** Whether the cashier may take an exchange (A7-2b): `sales.bill` too. */
+    exchanges: boolean;
 };
 
 type MatchRow = {
@@ -383,7 +397,7 @@ export function tillOf(
     };
 }
 
-type BillAsked = Omit<PreviewRequest, 'seq'>;
+export type BillAsked = Omit<PreviewRequest, 'seq'>;
 
 /**
  * The bill's figures, worked out here: the masters from the local
@@ -406,7 +420,7 @@ export async function previewBill(
     return { seq: request.seq, bill: built.bill, errors: built.errors };
 }
 
-async function workOut(
+export async function workOut(
     request: BillAsked,
     context: BillingContext,
     shop: ShopRow,
@@ -484,7 +498,7 @@ async function workOut(
 }
 
 /** What `bill_save` gives back. */
-type SavedRow = {
+export type SavedRow = {
     id: string;
     doc_type: string;
     number: string;
@@ -499,7 +513,7 @@ type SavedRow = {
     };
 };
 
-type RefusalRow = {
+export type RefusalRow = {
     key: string;
     doc_type: string | null;
     field: string | null;
@@ -696,7 +710,7 @@ export async function saveBill(
 }
 
 /** The saved bill as its receipt shows it, with the buyer as saved. */
-function savedInvoice(
+export function savedInvoice(
     saved: SavedRow,
     bill: NonNullable<BuiltBill['bill']>,
     payments: SaveRequest['payments'],
@@ -974,6 +988,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     }, []);
     const receiptPrinter = useReceiptPrinter(readLast);
     const notePrinter = useReceiptPrinter(noAfter, 'credit_note');
+    const exchangePrinter = useExchangePrinter(readLast);
     useEffect(() => {
         readLast();
     }, [readLast, showing]);
@@ -1022,6 +1037,34 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                   }),
         [context, shop, names, formatDate, text, t],
     );
+    // An exchange (A7-2b): the new bill on the billing screen's own calls,
+    // for the returned bill's customer; offered only with `sales.bill` too.
+    const exchangeTools = useMemo((): ExchangeTools | undefined => {
+        if (context === null || shop === null || !context.exchanges) {
+            return undefined;
+        }
+
+        return {
+            lookup,
+            preview,
+            // No UPI QR on the counter app's screen yet.
+            upiQr: () => Promise.resolve(null),
+            customerOf: (invoiceId: string) =>
+                exchangeCustomer(returnRows.current.get(invoiceId), t),
+            save: (request: ExchangeSaveRequest) =>
+                saveExchange(
+                    request,
+                    returnRows.current.get(request.invoice_id),
+                    context,
+                    shop,
+                    {
+                        counter: names.counter ?? shop.counter_code ?? '',
+                        formatDate,
+                    },
+                    text,
+                ),
+        };
+    }, [context, shop, lookup, preview, names, formatDate, text, t]);
     const closeReturn = useCallback(() => {
         returnRows.current.clear();
         setReturning(false);
@@ -1164,6 +1207,8 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     preview={previewNote}
                     save={saveNote}
                     receiptPrinter={notePrinter}
+                    exchangePrinter={exchangePrinter}
+                    exchange={exchangeTools}
                     formatDate={formatDate}
                     onClose={closeReturn}
                 />
