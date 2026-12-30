@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (the counter on short screens)
+
+- **The counter's right column scrolls as a whole on a short screen**, instead of squashing "Take a return" to half its height and cutting off "Clear the bill" (#208 on staging, at 1000 × 700).
+- The layout checks add 1280 × 650, and fail on any button squashed below its smallest height or anything cut off where nothing scrolls.
+
 ### Fixed (the counter between 768 and 1024 px, and "Printed again.")
 
 - **From 768 px the web counter has two columns**, the bill and, beside it, the customer and total. Between 768 and 1023 px the bill ran over the customer and Take a return when a shift's bar was open (#207 on staging).
