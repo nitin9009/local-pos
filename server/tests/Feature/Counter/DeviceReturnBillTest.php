@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Authorization\MembershipService;
 use App\Authorization\RoleService;
+use App\Authorization\TenantAccess;
 use App\Business\CompanyService;
 use App\Counter\WebCounterReturns;
 use App\Counter\WebCounterSales;
@@ -28,6 +29,7 @@ use App\Sales\InvoiceStore;
 use App\Sales\Payment;
 use App\Sales\Refund;
 use App\Sales\ReturnRequest;
+use App\Sales\ReturnRequestLine;
 use App\Settings\Gstin;
 use App\Settings\SettingsService;
 use App\Stock\OpeningStock;
@@ -225,7 +227,7 @@ it('finds another counter’s bill by its whole number, each line as taxed, with
     // Half a kilo of dal came back at WEB1 already.
     $this->context->run($this->tenant, function () use ($bill): void {
         $dal = $bill->lines->firstWhere('line_no', 2);
-        app(WebCounterReturns::class)->return($this->owner, new ReturnRequest((string) Str::uuid7(), $this->web, $bill->id, '2026-12-10', [['invoice_line_id' => $dal->id, 'quantity' => '0.5']]), [new Refund('upi', 5_500)]);
+        app(WebCounterReturns::class)->return($this->owner, new ReturnRequest((string) Str::uuid7(), $this->web, $bill->id, '2026-12-10', [new ReturnRequestLine($dal->id, '0.5')]), [new Refund('upi', 5_500)]);
     });
 
     $answer = drbFind($this, 'web1/2627/00001')->assertOk()->json('bill');
@@ -327,14 +329,18 @@ it('says “not found” for another company’s bill, refuses what isn’t a nu
 it('needs a signed-in cashier with sales.return here, who has changed a temporary PIN', function () {
     $bill = drbSell($this, [[$this->shirt, '1']]);
 
-    $biller = User::factory()->create(['name' => 'Bina Biller']);
-    $role = $this->context->run($this->tenant, fn (): Role => app(RoleService::class)->create($this->owner, 'Biller', 4, Role::SCOPE_COUNTER, ['sales.bill'], roleLimits()));
-    drbFind($this, $bill->number, drbSignIn($this, $biller, $role))->assertForbidden()
-        ->assertExactJson(['message' => 'You need the permission “Accept returns within the role\'s return limit” at this counter.', 'status' => 'not_allowed']);
-
     $newcomer = User::factory()->create(['name' => 'Naya Cashier']);
     drbFind($this, $bill->number, drbSignIn($this, $newcomer, 'cashier', changePin: false))
         ->assertForbidden()->assertJsonPath('status', 'pin_change_required');
+
+    // Only the Cashier role opens a counter: an Admin takes returns off it.
+    $this->context->run($this->tenant, function (): void {
+        $cashier = Role::query()->with('permissions')->where('system_key', 'cashier')->sole();
+        app(RoleService::class)->update($this->owner, $cashier, ['sales.bill', 'shifts.own'], $cashier->limits);
+        app(TenantAccess::class)->forget();
+    });
+    drbFind($this, $bill->number)->assertForbidden()
+        ->assertExactJson(['message' => 'You need the permission “Accept returns within the role\'s return limit” at this counter.', 'status' => 'not_allowed']);
 
     drbFind($this, $bill->number, 'not-a-session')->assertUnauthorized();
     $this->getJson(route('api.v1.counter.return-bill', ['number' => $bill->number]))->assertUnauthorized();
