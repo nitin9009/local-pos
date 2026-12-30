@@ -26,7 +26,7 @@ fn cashier_rights() -> (Vec<String>, Value) {
 }
 
 /// The whole of the ₹100 + 18% line back, refunded as given.
-fn whole_back(bill_id: &str, gst_reduced: bool, refunds: Value) -> Value {
+pub(crate) fn whole_back(bill_id: &str, gst_reduced: bool, refunds: Value) -> Value {
     let (cgst, sgst, taxable, total) = if gst_reduced {
         (900, 900, 10_000, 11_800)
     } else {
@@ -54,11 +54,11 @@ fn whole_back(bill_id: &str, gst_reduced: bool, refunds: Value) -> Value {
     })
 }
 
-fn refund(mode: &str, amount: i64) -> Value {
+pub(crate) fn refund(mode: &str, amount: i64) -> Value {
     json!([{ "mode": mode, "amount_paise": amount }])
 }
 
-struct Try<'a> {
+pub(crate) struct Try<'a> {
     day: &'a str,
     clock: Clock,
     permissions: Vec<String>,
@@ -79,12 +79,114 @@ impl Default for Try<'_> {
     }
 }
 
-fn try_save(
+/// The receipt the screen sends with `note` (A7-1c), as `creditNoteOf`
+/// would make it, against the bill numbered `bill_number`.
+pub(crate) fn receipt_for(note: &Value, bill_number: &str) -> Value {
+    let lines: Vec<Value> = note["lines"]
+        .as_array()
+        .map(|lines| {
+            lines
+                .iter()
+                .map(|line| {
+                    let tax: i64 = ["cgst_paise", "sgst_paise", "igst_paise", "cess_paise"]
+                        .iter()
+                        .map(|key| line[*key].as_i64().unwrap_or(0))
+                        .sum();
+                    json!({
+                        "name": "Toor Dal",
+                        "hsn": "0713",
+                        "quantity": line["quantity"],
+                        "unit": "pc",
+                        "per_unit": "pc",
+                        "uqc": "PCS",
+                        "price_paise": line["gross_paise"],
+                        "gross_paise": line["gross_paise"],
+                        "discount_paise": 0,
+                        "tax_kind": "taxable",
+                        "rate": "18",
+                        "taxable_paise": line["taxable_paise"],
+                        "tax_paise": tax,
+                        "total_paise": line["total_paise"],
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let sum = |key: &str| -> i64 {
+        note["lines"]
+            .as_array()
+            .map(|lines| lines.iter().map(|l| l[key].as_i64().unwrap_or(0)).sum())
+            .unwrap_or(0)
+    };
+    json!({
+        "note": {
+            "number": null,
+            "date": "2026-12-27",
+            "supplier": {
+                "name": "Typed on the screen",
+                "legal_name": "Typed on the screen",
+                "address": "",
+                "gstin": null,
+                "state": { "code": "27", "name": "Maharashtra" },
+                "as_of_today": false,
+            },
+            "recipient": null,
+            "original": { "number": bill_number, "date": "2026-12-26", "bill_of_supply": false },
+            "place_of_supply": { "code": "27", "name": "Maharashtra" },
+            "inter_state": false,
+            "gst_reduced": note["gst_reduced"],
+            "notes": [],
+            "lines": lines,
+            "tax_summary": [],
+            "totals": {
+                "taxable_paise": sum("taxable_paise"),
+                "exempt_paise": 0,
+                "nil_rated_paise": 0,
+                "non_gst_paise": 0,
+                "cgst_paise": sum("cgst_paise"),
+                "sgst_paise": sum("sgst_paise"),
+                "igst_paise": sum("igst_paise"),
+                "cess_paise": sum("cess_paise"),
+                "round_off_paise": note["round_off_paise"],
+                "total_paise": note["total_paise"],
+            },
+            "refunds": note["refunds"],
+            "exchanged_for": null,
+            "signatory": "",
+        },
+        "levy": "SGST",
+        "counter": null,
+    })
+}
+
+pub(crate) fn try_save(
     conn: &mut Connection,
     note_id: &str,
     note: &Value,
     how: Try<'_>,
 ) -> Result<SavedNote, SaveError> {
+    // Every note the screen saves carries its receipt (A7-1c): one is made
+    // here for a note that doesn't, against its bill's number.
+    let mut note = note.clone();
+    if note.get("receipt").is_none() && note.is_object() {
+        let bill_id = note["bill_id"].as_str().unwrap_or_default().to_string();
+        let number: Option<String> = conn
+            .query_row(
+                "SELECT number FROM bills WHERE id = ?1",
+                [&bill_id],
+                |row| row.get(0),
+            )
+            .optional()
+            .unwrap()
+            .or_else(|| {
+                how.found
+                    .and_then(|found| found["number"].as_str().map(str::to_string))
+            });
+        if let Some(number) = number {
+            note["receipt"] = receipt_for(&note, &number);
+        }
+    }
+    let note = &note;
     save(
         conn,
         &NoteInput {
@@ -118,7 +220,7 @@ fn count(conn: &Connection, table: &str) -> i64 {
 }
 
 /// A bill of the taxable line saved on 26 December, with its UUID.
-fn with_bill() -> (Connection, String) {
+pub(crate) fn with_bill() -> (Connection, String) {
     let mut conn = pulled();
     let bill_id = id(500);
     saved(&mut conn, &bill_id, "2026-12-26", &taxable());
@@ -304,6 +406,72 @@ fn a_note_is_numbered_stored_and_queued_as_format_v1() {
         json!({ "credited_paise": 11_800, "refunded_paise": 11_800 })
     );
     assert_eq!(after["refundable"], json!({ "cash": 0 }));
+}
+
+#[test]
+fn a_note_keeps_its_receipt_with_the_shop_written_in_from_the_store() {
+    let (mut conn, bill_id) = with_bill();
+    let note = whole_back(&bill_id, true, refund("cash", 11_800));
+    try_save(&mut conn, &id(600), &note, Try::default()).unwrap();
+
+    let text: String = conn
+        .query_row(
+            "SELECT receipt FROM credit_notes WHERE id = ?1",
+            [id(600)],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let saved: SavedNoteReceipt = serde_json::from_str(&text).unwrap();
+    let supplier = &saved.note.supplier;
+    assert_eq!(supplier.name, "Saanvi Fashions");
+    assert_eq!(supplier.legal_name, "Saanvi Garments Private Limited");
+    assert_eq!(supplier.gstin.as_deref(), Some("27AABCU9603R1Z5"));
+    assert_eq!(saved.note.signatory, "Ramesh Gupta");
+    assert_eq!(saved.counter.as_deref(), Some("P1"));
+    assert_eq!(saved.levy, "SGST");
+    assert_eq!(saved.note.lines.len(), 1);
+    assert_eq!(saved.note.totals.total_paise, 11_800);
+}
+
+#[test]
+fn a_receipt_that_isn_t_this_note_s_is_refused() {
+    let (mut conn, bill_id) = with_bill();
+    let note = whole_back(&bill_id, true, refund("cash", 11_800));
+    let number: String = conn
+        .query_row(
+            "SELECT number FROM bills WHERE id = ?1",
+            [&bill_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let good = receipt_for(&note, &number);
+
+    let mut wrong_total = good.clone();
+    wrong_total["note"]["totals"]["total_paise"] = json!(11_700);
+    let mut wrong_bill = good.clone();
+    wrong_bill["note"]["original"]["number"] = json!("P1/2627/99999");
+    let mut wrong_gst = good.clone();
+    wrong_gst["note"]["gst_reduced"] = json!(false);
+    let mut no_lines = good.clone();
+    no_lines["note"]["lines"] = json!([]);
+    let mut unreadable = good;
+    unreadable["note"]["supplier"] = json!("Saanvi");
+
+    for receipt in [wrong_total, wrong_bill, wrong_gst, no_lines, unreadable] {
+        let mut sent = note.clone();
+        sent["receipt"] = receipt;
+        assert_eq!(
+            refusal(&mut conn, &id(600), &sent, Try::default()),
+            Refusal::Malformed("receipt")
+        );
+    }
+    let mut none = note;
+    none["receipt"] = Value::Null;
+    assert_eq!(
+        refusal(&mut conn, &id(600), &none, Try::default()),
+        Refusal::Malformed("receipt")
+    );
+    assert_eq!(count(&conn, "credit_notes"), 0);
 }
 
 #[test]

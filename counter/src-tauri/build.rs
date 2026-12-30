@@ -16,6 +16,7 @@ fn main() {
             "begin_print",
             "print_test",
             "bill_print",
+            "note_print",
             "last_bill",
             "bills_waiting",
             "check_update",

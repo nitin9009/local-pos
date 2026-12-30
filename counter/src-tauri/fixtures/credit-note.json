@@ -1,0 +1,111 @@
+{
+    "_about": "A credit note as the app's return screen saves it for its receipt (A7-1c, credit_notes.receipt), with the number, date and refunds its entry gives: against a registered buyer's tax invoice, two lines at 5% and 18%, one discounted, refunded in cash and UPI. The escpos and print service tests print it.",
+    "saved": {
+        "note": {
+            "number": null,
+            "date": "2026-12-30",
+            "supplier": {
+                "name": "Gwalior POS",
+                "legal_name": "Gwalior POS Private Limited",
+                "address": "QA test address, Gwalior, Madhya Pradesh 474001",
+                "gstin": "23ZZZCQ9999Z1Z0",
+                "state": { "code": "23", "name": "Madhya Pradesh" },
+                "as_of_today": false
+            },
+            "recipient": {
+                "name": "Asha Stores Private Limited",
+                "address": "12 MG Road, Gwalior 474001",
+                "gstin": "23AAACA1234A1Z5",
+                "state": { "code": "23", "name": "Madhya Pradesh" }
+            },
+            "original": {
+                "number": "DEV1/2627/00023",
+                "date": "2026-12-29",
+                "bill_of_supply": false
+            },
+            "place_of_supply": { "code": "23", "name": "Madhya Pradesh" },
+            "inter_state": false,
+            "gst_reduced": true,
+            "notes": [],
+            "lines": [
+                {
+                    "name": "QA NRV Shampoo",
+                    "hsn": "3305",
+                    "quantity": "1",
+                    "unit": "pc",
+                    "per_unit": "pc",
+                    "uqc": "PCS",
+                    "price_paise": 8000,
+                    "gross_paise": 8000,
+                    "discount_paise": 0,
+                    "tax_kind": "taxable",
+                    "rate": "5",
+                    "taxable_paise": 7620,
+                    "tax_paise": 380,
+                    "total_paise": 8000
+                },
+                {
+                    "name": "Cotton towel",
+                    "hsn": "6302",
+                    "quantity": "2",
+                    "unit": "pc",
+                    "per_unit": "pc",
+                    "uqc": "PCS",
+                    "price_paise": 11800,
+                    "gross_paise": 23600,
+                    "discount_paise": 2360,
+                    "tax_kind": "taxable",
+                    "rate": "18",
+                    "taxable_paise": 18000,
+                    "tax_paise": 3240,
+                    "total_paise": 21240
+                }
+            ],
+            "tax_summary": [
+                {
+                    "rate": "5",
+                    "cess_rate": "0",
+                    "tax_kind": "taxable",
+                    "taxable_paise": 7620,
+                    "cgst_paise": 190,
+                    "sgst_paise": 190,
+                    "igst_paise": 0,
+                    "cess_paise": 0
+                },
+                {
+                    "rate": "18",
+                    "cess_rate": "0",
+                    "tax_kind": "taxable",
+                    "taxable_paise": 18000,
+                    "cgst_paise": 1620,
+                    "sgst_paise": 1620,
+                    "igst_paise": 0,
+                    "cess_paise": 0
+                }
+            ],
+            "totals": {
+                "taxable_paise": 25620,
+                "exempt_paise": 0,
+                "nil_rated_paise": 0,
+                "non_gst_paise": 0,
+                "cgst_paise": 1810,
+                "sgst_paise": 1810,
+                "igst_paise": 0,
+                "cess_paise": 0,
+                "round_off_paise": -40,
+                "total_paise": 29200
+            },
+            "refunds": [],
+            "exchanged_for": null,
+            "signatory": "QA Test Signatory"
+        },
+        "levy": "SGST",
+        "counter": "DEV1"
+    },
+    "number": "DEV1/R2627/0015",
+    "date": "30 Dec 2026",
+    "refunds": [
+        { "mode": "cash", "amount_paise": 20000 },
+        { "mode": "upi", "amount_paise": 9200 }
+    ]
+}

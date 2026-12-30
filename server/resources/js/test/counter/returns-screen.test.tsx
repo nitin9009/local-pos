@@ -7,6 +7,7 @@ import {
     quantityRefusal,
     returnErrors,
     returnLines,
+    ReprintRefusal,
     ReturnScreen,
 } from '@local-pos/ui';
 import type {
@@ -19,6 +20,7 @@ import type {
     ReturnPreviewAnswer,
     ReturnPreviewRequest,
     ReturnSaveAnswer,
+    ReceiptPrinter,
     RecordReprint,
     ReturnSaveRequest,
     Till,
@@ -204,11 +206,13 @@ function setUp({
     returns = till.returns ?? undefined,
     kept = null,
     saveAnswer,
+    receiptPrinter,
 }: {
     bill?: ReturnBill | null;
     returns?: Till['returns'];
     kept?: KeptReturn | null;
     saveAnswer?: (request: ReturnSaveRequest) => ReturnSaveAnswer;
+    receiptPrinter?: ReceiptPrinter;
 } = {}) {
     const calls: Pending[] = [];
     const findBill = vi.fn(async () =>
@@ -272,6 +276,7 @@ function setUp({
             keeper={keeper}
             print={print}
             recordReprint={recordReprint}
+            receiptPrinter={receiptPrinter}
             formatDate={(date) => date}
             onClose={onClose}
         />,
@@ -502,6 +507,106 @@ describe('ReturnScreen', () => {
             ),
         ).toBeTruthy();
     });
+    it('prints the note on the counter app’s receipt printer, says why it didn’t, and reprints asked first (A7-1c)', async () => {
+        const begin = vi.fn<ReceiptPrinter['begin']>(
+            async (purpose, id) => `${purpose}-${id}`,
+        );
+        const printed = vi
+            .fn<ReceiptPrinter['print']>()
+            .mockRejectedValueOnce(
+                new ReprintRefusal(
+                    'The receipt printer is out of paper. Load a roll, then print again.',
+                    'paper_out',
+                ),
+            )
+            .mockResolvedValueOnce({
+                prints: 1,
+                printed: '30 Dec 2026, 6:05 pm',
+                drawer: true,
+            })
+            .mockResolvedValueOnce({
+                prints: 2,
+                printed: '30 Dec 2026, 6:06 pm',
+                drawer: false,
+            });
+        const context = setUp({
+            kept: { id: NOTE_ID, number: '', quantities: {} },
+            receiptPrinter: { begin, print: printed },
+        });
+        await shirtBack(context);
+        fireEvent.keyDown(window, { key: 'F9' });
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Save and print' }),
+            );
+        });
+        await act(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+
+        // Started with the Save click, for the note's UUID; never the dialog.
+        expect(begin).toHaveBeenCalledWith('print', NOTE_ID);
+        expect(printed).toHaveBeenCalledWith({
+            token: `print-${NOTE_ID}`,
+            purpose: 'print',
+            billId: NOTE_ID,
+            format: 'receipt',
+            nothingCameOut: false,
+        });
+        expect(context.print).not.toHaveBeenCalled();
+        // Out of paper: why, the drawer, and the way to try again.
+        expect(
+            screen.getByText(
+                'The receipt printer is out of paper. Load a roll, then print again.',
+            ),
+        ).toBeTruthy();
+        expect(screen.getByText('The drawer didn’t open either.')).toBeTruthy();
+        expect(
+            screen.queryByText(/the counter wasn’t the window in front/),
+        ).toBeNull();
+
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Print the credit note' }),
+            );
+        });
+        expect(printed).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText('The drawer didn’t open either.')).toBeNull();
+
+        // Printed: "Print again" asks, starts its print as it opens, and
+        // offers "Nothing came out".
+        fireEvent.click(screen.getByRole('button', { name: 'Print again' }));
+        expect(begin).toHaveBeenLastCalledWith('reprint', NOTE_ID);
+        expect(
+            screen.getByRole('alertdialog', { name: 'Print again?' })
+                .textContent,
+        ).toContain('This credit note has printed 1 time.');
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', {
+                    name: 'Nothing came out: print again',
+                }),
+            );
+        });
+        expect(printed).toHaveBeenLastCalledWith({
+            token: `reprint-${NOTE_ID}`,
+            purpose: 'reprint',
+            billId: NOTE_ID,
+            format: 'receipt',
+            nothingCameOut: true,
+        });
+        expect(context.recordReprint).not.toHaveBeenCalled();
+
+        // A page copy after the first print is a reprint too: asked first.
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print an A4 copy' }),
+        );
+        expect(
+            screen.getByRole('alertdialog', { name: 'Print again?' }),
+        ).toBeTruthy();
+        expect(context.print).not.toHaveBeenCalled();
+    });
+
     it('refuses a mode above its cap under that mode', async () => {
         const context = setUp();
         await shirtBack(context);

@@ -152,6 +152,7 @@ pub fn run() {
             print::begin_print,
             print::print_test,
             print::bill_print,
+            print::note_print,
             print::last_bill,
             print::bills_waiting,
             update::check_update,

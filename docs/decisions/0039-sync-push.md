@@ -145,6 +145,7 @@ The counter app records two things about its bills besides the bills themselves:
 
 - **`bill_reprinted`**: `bill_id` (the bill's UUID), `format` (`receipt`, `A4` or `A5`), `print_number` (2 or more: the first print is the original), `printer` (Windows' name for it, up to 255 characters, or null for an A4 or A5 copy printed through the dialog), `nothing_came_out` (whether the cashier said nothing came out of the last one) and `membership_id` (who reprinted it). Audited as `counter_bill.reprinted`.
 - **`bill_discarded`**: `held_bill_id` (the held bill's UUID), `line_count`, `total_paise` (or null when the held bill had no total yet) and `membership_id` (who discarded it). Never its lines or its customer. Audited as `counter_bill.held_discarded`.
+- **`credit_note_reprinted`** (A7-1c, 30 Dec 2026): a credit note's reprint at the counter app (ADR 0047 §18), read as `bill_reprinted` is but naming the note by `credit_note_id` (its UUID). Audited as `counter_credit_note.reprinted`.
 - Both are stored as received (`sync_entries`) and audited like PIN events: the device as actor, the cashier's membership as subject, the counter's own time and the time received. Either needs the counter's time. One that can't be read is held as `invalid_entry`, never refused.
 - For now they are only audited (Nitin, 29 Dec 2026). Showing a counter bill's print count on its bill page is for later.
 

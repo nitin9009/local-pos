@@ -10,6 +10,7 @@ import { useId, useMemo, useRef, useState } from 'react';
 import {
     beginPrint,
     billPrint,
+    notePrint,
     PrintRefused,
     refusalText as printRefusalText,
 } from './printer';
@@ -27,14 +28,24 @@ import type { LastBill } from './printer';
 type Translate = (text: string, replace?: Record<string, string>) => string;
 
 /** A refusal from Rust as the screens show it, translated. */
-function refused(error: unknown, t: Translate): ReprintRefusal {
+function refused(
+    error: unknown,
+    t: Translate,
+    document: 'invoice' | 'credit_note' = 'invoice',
+): ReprintRefusal {
     const key = error instanceof PrintRefused ? error.key : 'unreachable';
 
-    return new ReprintRefusal(t(printRefusalText(key)), key);
+    return new ReprintRefusal(t(printRefusalText(key, document)), key);
 }
 
-/** The counter app's printing for BillingScreen; `after` runs after every print. */
-export function useReceiptPrinter(after: () => void): ReceiptPrinter {
+/**
+ * The counter app's printing for BillingScreen, or for ReturnScreen's
+ * credit notes (A7-1c); `after` runs after every print.
+ */
+export function useReceiptPrinter(
+    after: () => void,
+    document: 'invoice' | 'credit_note' = 'invoice',
+): ReceiptPrinter {
     const { t } = useUiText();
 
     return useMemo<ReceiptPrinter>(
@@ -43,12 +54,14 @@ export function useReceiptPrinter(after: () => void): ReceiptPrinter {
                 try {
                     return await beginPrint(purpose, billId);
                 } catch (error) {
-                    throw refused(error, t);
+                    throw refused(error, t, document);
                 }
             },
             print: async (job) => {
+                const printSaved =
+                    document === 'credit_note' ? notePrint : billPrint;
                 try {
-                    return await billPrint(
+                    return await printSaved(
                         job.token,
                         job.purpose,
                         job.billId,
@@ -56,13 +69,13 @@ export function useReceiptPrinter(after: () => void): ReceiptPrinter {
                         job.nothingCameOut,
                     );
                 } catch (error) {
-                    throw refused(error, t);
+                    throw refused(error, t, document);
                 } finally {
                     after();
                 }
             },
         }),
-        [t, after],
+        [t, after, document],
     );
 }
 

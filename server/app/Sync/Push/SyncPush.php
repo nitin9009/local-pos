@@ -321,6 +321,7 @@ final readonly class SyncPush
             PushEntry::PIN_EVENT => $this->pins->record($device, $entry, $pushed, $memberships, $receivedAt),
             PushEntry::BILL_REPRINTED => $this->billEvents->reprinted($device, $entry, $pushed, $memberships, $receivedAt),
             PushEntry::BILL_DISCARDED => $this->billEvents->discarded($device, $entry, $pushed, $memberships, $receivedAt),
+            PushEntry::CREDIT_NOTE_REPRINTED => $this->billEvents->noteReprinted($device, $entry, $pushed, $memberships, $receivedAt),
             PushEntry::CUSTOMER => $this->customers->apply($device, $entry, $pushed),
             PushEntry::SHIFT_OPEN, PushEntry::SHIFT_HANDOVER, PushEntry::CASH_MOVE, PushEntry::BILL_CLEARED, PushEntry::SHIFT_CLOSE => $this->shifts->apply($device, $entry, $pushed),
             default => EntryOutcome::held(SyncHeldEntry::UNKNOWN_KIND, (string) __('The server doesn’t know entries of kind “:kind” yet.', ['kind' => $pushed->kind])),

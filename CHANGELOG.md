@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (returns at the counter app, A7-1c: printing credit notes)
+
+- **The counter app prints credit notes on the receipt printer** (ADR 0047 §18), as it prints bills: once saved, with every Rule 53(1A) particular, and the cash drawer opens when the refund was in cash. If it doesn't print, the screen says why (out of paper, printer off) and that the drawer didn't open, with "Print the credit note" to try again.
+- **"Print again" for a credit note** asks first, offers "Nothing came out", and prints "DUPLICATE / REPRINT"; the A4 and A5 copies ask first too once the note has printed. Every print is recorded on the PC, and reprints reach the server, recorded in the audit log (`credit_note_reprinted`, ADR 0039 §13) and named on the Devices page if one is ever held.
+- A credit note saved before this version isn't printed by the app; reprint it from the back office.
+
 ### Added (returns at the counter app, A7-1b: the return screen)
 
 - **The counter app takes returns** (ADR 0047 §18): "Take a return" (Shift+F12) finds the bill, the cashier enters what comes back, sees the credit note and its refund, refunds by cash, UPI or card, and saves and prints it. The same screen as the web counter, worked out on the PC, so a return of this PC's own bill works offline. A cashier without the right to accept returns isn't offered it.

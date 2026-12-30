@@ -17,8 +17,14 @@
 //! on the original of a bill that took cash. An A4 or A5 copy prints from
 //! the page through Windows' dialog, recorded as the dialog opens.
 //!
-//! The log names a bill by its ID, type, year and running number, never
-//! its number's text or anything on it.
+//! A credit note prints the same way (A7-1c, ADR 0047 §18): saved first,
+//! printed on the receipt printer off the screen's thread, counted once the
+//! job left the queue (`credit_note_prints`), the original once and every
+//! later print a numbered reprint. The drawer opens only on the original
+//! of a note that refunded cash.
+//!
+//! The log names a bill or note by its ID, type, year and running number,
+//! never its number's text or anything on it.
 
 pub mod escpos;
 pub mod gate;
@@ -37,7 +43,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::cashiers::Cashiers;
 use crate::log;
-use crate::store::prints::{self, Format, LastBill, Print, Printable};
+use crate::store::prints::{self, Document, Format, LastBill, Print, Printable};
 use crate::store::Local;
 use escpos::{Copy, Paper};
 use gate::{Purpose, Refusal, Tokens, WindowFacts, WindowState};
@@ -138,16 +144,18 @@ pub struct Printed {
     pub drawer: bool,
 }
 
-/// Where a bill's prints are read and recorded: the counter's database.
+/// Where a bill's or note's prints are read and recorded: the counter's
+/// database.
 pub trait BillBook {
-    fn printable(&self, id: &str) -> Result<Option<Printable>, PrintError>;
+    fn printable(&self, document: Document, id: &str) -> Result<Option<Printable>, PrintError>;
     fn record(&self, print: &Print<'_>) -> Result<(), PrintError>;
 }
 
-/// One bill to print, or to open in the print dialog.
+/// One bill or credit note to print, or to open in the print dialog.
 pub struct BillJob<'a> {
     pub token: &'a str,
     pub purpose: Purpose,
+    pub document: Document,
     pub bill_id: &'a str,
     pub format: Format,
     /// On a reprint: the cashier said nothing came out of the last print.
@@ -191,10 +199,10 @@ fn note(level: log::Level, message: &str, fields: &[(&str, Value)]) {
     log::write(level, "print", message, &map);
 }
 
-/// How the log names a bill: never by its number's text.
+/// How the log names a bill or note: never by its number's text.
 fn bill_fields(bill: &Printable) -> Vec<(&'static str, Value)> {
     vec![
-        ("bill_id", Value::String(bill.id.clone())),
+        (bill.document.id_name(), Value::String(bill.id.clone())),
         ("doc_type", Value::String(bill.doc_type.clone())),
         ("financial_year", Value::from(bill.financial_year)),
         ("running_number", Value::from(bill.running_number)),
@@ -411,8 +419,8 @@ impl PrintService {
         }
     }
 
-    /// Prints a saved bill's receipt, or records its A4 or A5 copy as the
-    /// dialog opens. The original prints once (until then, a reprint is
+    /// Prints a saved bill's or note's receipt, or records its A4 or A5 copy
+    /// as the dialog opens. The original prints once (until then, a reprint is
     /// refused); every later print is a reprint, marked with its number and
     /// time, even after "nothing came out", since a reprint is never the
     /// original (ADR 0047 §5).
@@ -426,7 +434,7 @@ impl PrintService {
         self.take(window, job.token, job.purpose, job.bill_id)?;
 
         let bill = book
-            .printable(job.bill_id)?
+            .printable(job.document, job.bill_id)?
             .ok_or(PrintError::UNKNOWN_BILL)?;
         let reprint = job.purpose == Purpose::Reprint;
         match (reprint, bill.print_count) {
@@ -449,16 +457,42 @@ impl PrintService {
 
         let (printer, drawer) = match job.format {
             Format::Receipt => {
-                let receipt = prints::receipt_of(&bill).ok_or(PrintError::NO_RECEIPT)?;
-                let (printer, paper) = self.chosen()?;
-                let drawer = !reprint && prints::took_cash(&bill.entry);
-                let bytes = escpos::receipt(&receipt, paper, &copy, drawer);
+                let (bytes, drawer, printer) = match job.document {
+                    Document::Bill => {
+                        let receipt = prints::receipt_of(&bill).ok_or(PrintError::NO_RECEIPT)?;
+                        let (printer, paper) = self.chosen()?;
+                        let drawer = !reprint && prints::took_cash(&bill.entry);
+                        (
+                            escpos::receipt(&receipt, paper, &copy, drawer),
+                            drawer,
+                            printer,
+                        )
+                    }
+                    Document::CreditNote => {
+                        let receipt =
+                            prints::note_receipt_of(&bill).ok_or(PrintError::NO_RECEIPT)?;
+                        let (printer, paper) = self.chosen()?;
+                        let drawer = !reprint && prints::refunded_cash(&bill.entry);
+                        (
+                            escpos::credit_note(&receipt, paper, &copy, drawer),
+                            drawer,
+                            printer,
+                        )
+                    }
+                };
                 fields.push(("printer", Value::String(printer.clone())));
                 fields.push(("drawer", Value::Bool(drawer)));
                 if let Err(failure) = self.send(&printer, BILL_DOCUMENT, &bytes) {
                     fields.push(("problem", Value::String(failure.problem.key().into())));
                     fields.push(("detail", Value::String(failure.detail.clone())));
-                    note(log::Level::Error, "A bill's receipt didn't print", &fields);
+                    note(
+                        log::Level::Error,
+                        match job.document {
+                            Document::Bill => "A bill's receipt didn't print",
+                            Document::CreditNote => "A credit note's receipt didn't print",
+                        },
+                        &fields,
+                    );
                     return Err(PrintError::from(&failure));
                 }
                 (Some(printer), drawer)
@@ -472,7 +506,8 @@ impl PrintService {
             }
         }
         let recorded = book.record(&Print {
-            bill_id: &bill.id,
+            document: job.document,
+            id: &bill.id,
             format: job.format,
             reprint,
             print_number: i64::from(prints),
@@ -486,17 +521,32 @@ impl PrintService {
             // It printed: the screen says so. The count stays where it was.
             note(
                 log::Level::Error,
-                "A bill printed but its print wasn't recorded",
+                match job.document {
+                    Document::Bill => "A bill printed but its print wasn't recorded",
+                    Document::CreditNote => "A credit note printed but its print wasn't recorded",
+                },
                 &fields,
             );
         } else {
             note(
                 log::Level::Info,
-                match (job.format, reprint) {
-                    (Format::Receipt, false) => "A bill's receipt was printed",
-                    (Format::Receipt, true) => "A bill's receipt was reprinted",
-                    (_, false) => "A bill's page copy was opened to print",
-                    (_, true) => "A bill's page reprint was opened to print",
+                match (job.document, job.format, reprint) {
+                    (Document::Bill, Format::Receipt, false) => "A bill's receipt was printed",
+                    (Document::Bill, Format::Receipt, true) => "A bill's receipt was reprinted",
+                    (Document::Bill, _, false) => "A bill's page copy was opened to print",
+                    (Document::Bill, _, true) => "A bill's page reprint was opened to print",
+                    (Document::CreditNote, Format::Receipt, false) => {
+                        "A credit note's receipt was printed"
+                    }
+                    (Document::CreditNote, Format::Receipt, true) => {
+                        "A credit note's receipt was reprinted"
+                    }
+                    (Document::CreditNote, _, false) => {
+                        "A credit note's page copy was opened to print"
+                    }
+                    (Document::CreditNote, _, true) => {
+                        "A credit note's page reprint was opened to print"
+                    }
                 },
                 &fields,
             );
@@ -575,9 +625,9 @@ pub fn service(data: &Path) -> PrintService {
 struct LocalBook<'a>(&'a Local);
 
 impl BillBook for LocalBook<'_> {
-    fn printable(&self, id: &str) -> Result<Option<Printable>, PrintError> {
+    fn printable(&self, document: Document, id: &str) -> Result<Option<Printable>, PrintError> {
         self.0
-            .with_store(|store| prints::printable(store.connection(), id))
+            .with_store(|store| prints::printable(store.connection(), document, id))
             .ok_or(PrintError::DATABASE_NOT_READY)?
             .map_err(|_| PrintError::READ_FAILED)
     }
@@ -694,7 +744,56 @@ pub async fn bill_print(
     format: String,
     nothing_came_out: bool,
 ) -> Result<Printed, PrintError> {
-    let (membership_id, cashier_name) = printing_cashier(&cashiers).await?;
+    print_saved(
+        app,
+        &cashiers,
+        Document::Bill,
+        token,
+        purpose,
+        id,
+        format,
+        nothing_came_out,
+    )
+    .await
+}
+
+/// A saved credit note (A7-1c): its receipt printed, or its A4 or A5 copy
+/// recorded as the page's print dialog opens.
+#[tauri::command]
+pub async fn note_print(
+    app: AppHandle,
+    cashiers: State<'_, Arc<Cashiers>>,
+    token: String,
+    purpose: Purpose,
+    id: String,
+    format: String,
+    nothing_came_out: bool,
+) -> Result<Printed, PrintError> {
+    print_saved(
+        app,
+        &cashiers,
+        Document::CreditNote,
+        token,
+        purpose,
+        id,
+        format,
+        nothing_came_out,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn print_saved(
+    app: AppHandle,
+    cashiers: &Cashiers,
+    document: Document,
+    token: String,
+    purpose: Purpose,
+    id: String,
+    format: String,
+    nothing_came_out: bool,
+) -> Result<Printed, PrintError> {
+    let (membership_id, cashier_name) = printing_cashier(cashiers).await?;
     let format = Format::parse(&format).ok_or(PrintError::UNKNOWN_FORMAT)?;
     off_screen(app, move |app| {
         let window = main_window(app)?;
@@ -707,6 +806,7 @@ pub async fn bill_print(
             &BillJob {
                 token: &token,
                 purpose,
+                document,
                 bill_id: &id,
                 format,
                 nothing_came_out,
@@ -959,6 +1059,7 @@ mod tests {
         let sample: Value = serde_json::from_str(SAMPLE).unwrap();
         FakeBook {
             bill: RefCell::new(Some(Printable {
+                document: Document::Bill,
                 id: "bill-1".into(),
                 doc_type: "sales_invoice".into(),
                 financial_year: 2026,
@@ -982,8 +1083,12 @@ mod tests {
     }
 
     impl BillBook for FakeBook {
-        fn printable(&self, id: &str) -> Result<Option<Printable>, PrintError> {
-            Ok(self.bill.borrow().clone().filter(|bill| bill.id == id))
+        fn printable(&self, document: Document, id: &str) -> Result<Option<Printable>, PrintError> {
+            Ok(self
+                .bill
+                .borrow()
+                .clone()
+                .filter(|bill| bill.id == id && bill.document == document))
         }
 
         fn record(&self, print: &Print<'_>) -> Result<(), PrintError> {
@@ -1006,6 +1111,7 @@ mod tests {
         BillJob {
             token,
             purpose,
+            document: Document::Bill,
             bill_id: "bill-1",
             format,
             nothing_came_out: false,
@@ -1238,6 +1344,124 @@ mod tests {
             Err(PrintError::UNKNOWN_BILL)
         );
         assert_eq!(printer.jobs(), 0);
+    }
+
+    // -----------------------------------------------------------------------
+    // Credit notes (A7-1c).
+
+    const NOTE: &str = include_str!("../../fixtures/credit-note.json");
+
+    /// The counter's database with one saved note, refunded as given.
+    fn note_book(refunds: Value) -> FakeBook {
+        let sample: Value = serde_json::from_str(NOTE).unwrap();
+        FakeBook {
+            bill: RefCell::new(Some(Printable {
+                document: Document::CreditNote,
+                id: "note-1".into(),
+                doc_type: "credit_note".into(),
+                financial_year: 2026,
+                running_number: 15,
+                number: "DEV1/R2627/0015".into(),
+                document_date: "2026-12-30".into(),
+                issued_at: "2026-12-30T12:30:00.000Z".into(),
+                receipt: Some(sample["saved"].to_string()),
+                entry: json!({ "refunds": refunds }),
+                print_count: 0,
+            })),
+            prints: RefCell::new(Vec::new()),
+        }
+    }
+
+    fn note_job<'a>(token: &'a str, purpose: Purpose) -> BillJob<'a> {
+        BillJob {
+            document: Document::CreditNote,
+            bill_id: "note-1",
+            ..job(token, purpose, Format::Receipt)
+        }
+    }
+
+    #[test]
+    fn prints_a_note_s_original_once_and_opens_the_drawer_for_a_cash_refund() {
+        let (service, printer, window) = ready("note-original");
+        let book = note_book(json!([
+            { "mode": "cash", "amount_paise": 20_000 },
+            { "mode": "upi", "amount_paise": 9_200 },
+        ]));
+
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        let printed = service
+            .print_bill(&window, &book, &note_job(&issued, Purpose::Print))
+            .unwrap();
+        assert_eq!((printed.prints, printed.drawer), (1, true));
+        assert_eq!(printer.jobs(), 1);
+        assert_eq!(
+            *book.prints.borrow(),
+            vec![("receipt", 1, false, false, Some("Receipt printer".into()))]
+        );
+
+        let again = token(&service, &window, Purpose::Print, "note-1");
+        assert_eq!(
+            service.print_bill(&window, &book, &note_job(&again, Purpose::Print)),
+            Err(PrintError::ALREADY_PRINTED)
+        );
+
+        let reprint = token(&service, &window, Purpose::Reprint, "note-1");
+        let printed = service
+            .print_bill(
+                &window,
+                &book,
+                &BillJob {
+                    nothing_came_out: true,
+                    ..note_job(&reprint, Purpose::Reprint)
+                },
+            )
+            .unwrap();
+        assert_eq!((printed.prints, printed.drawer), (2, false));
+        assert_eq!(
+            book.prints.borrow()[1],
+            ("receipt", 2, true, true, Some("Receipt printer".into()))
+        );
+        assert_eq!(printer.jobs(), 2);
+    }
+
+    #[test]
+    fn a_note_refunded_without_cash_keeps_the_drawer_shut() {
+        let (service, _printer, window) = ready("note-upi");
+        let book = note_book(json!([{ "mode": "card", "amount_paise": 29_200 }]));
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        let printed = service
+            .print_bill(&window, &book, &note_job(&issued, Purpose::Print))
+            .unwrap();
+        assert!(!printed.drawer);
+    }
+
+    #[test]
+    fn a_note_saved_before_printing_came_or_asked_for_as_a_bill_isn_t_printed() {
+        let (service, printer, window) = ready("note-no-receipt");
+        let book = note_book(json!([{ "mode": "cash", "amount_paise": 29_200 }]));
+
+        // A note's ID asked for as a bill finds no bill.
+        let as_bill = token(&service, &window, Purpose::Print, "note-1");
+        assert_eq!(
+            service.print_bill(
+                &window,
+                &book,
+                &BillJob {
+                    document: Document::Bill,
+                    ..note_job(&as_bill, Purpose::Print)
+                }
+            ),
+            Err(PrintError::UNKNOWN_BILL)
+        );
+
+        book.bill.borrow_mut().as_mut().unwrap().receipt = None;
+        let issued = token(&service, &window, Purpose::Print, "note-1");
+        assert_eq!(
+            service.print_bill(&window, &book, &note_job(&issued, Purpose::Print)),
+            Err(PrintError::NO_RECEIPT)
+        );
+        assert_eq!(printer.jobs(), 0);
+        assert!(book.prints.borrow().is_empty());
     }
 
     #[test]

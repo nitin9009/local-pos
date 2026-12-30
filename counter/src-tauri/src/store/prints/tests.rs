@@ -8,7 +8,8 @@ use crate::store::bills::tests::{cash, id, pulled, saved, taxable, ASHA, CASHIER
 
 fn print(bill_id: &str, number: i64) -> Print<'_> {
     Print {
-        bill_id,
+        document: Document::Bill,
+        id: bill_id,
         format: Format::Receipt,
         reprint: number > 1,
         print_number: number,
@@ -40,14 +41,14 @@ fn reads_a_saved_bill_with_its_receipt_and_count() {
     let mut conn = pulled();
     let first = saved(&mut conn, &id(1), "2026-12-29", &taxable());
 
-    let bill = printable(&conn, &id(1)).unwrap().unwrap();
+    let bill = printable(&conn, Document::Bill, &id(1)).unwrap().unwrap();
     assert_eq!(bill.number, first.number);
     assert_eq!(bill.doc_type, "sales_invoice");
     assert_eq!(bill.financial_year, 2026);
     assert_eq!(bill.document_date, "2026-12-29");
     assert_eq!(bill.print_count, 0);
     assert!(bill.receipt.is_some());
-    assert_eq!(printable(&conn, &id(99)).unwrap(), None);
+    assert_eq!(printable(&conn, Document::Bill, &id(99)).unwrap(), None);
 }
 
 #[test]
@@ -66,7 +67,13 @@ fn records_prints_and_moves_the_count_one_at_a_time() {
         },
     )
     .unwrap();
-    assert_eq!(printable(&conn, &id(1)).unwrap().unwrap().print_count, 2);
+    assert_eq!(
+        printable(&conn, Document::Bill, &id(1))
+            .unwrap()
+            .unwrap()
+            .print_count,
+        2
+    );
 
     // A count that moved meanwhile records nothing.
     assert!(record(&mut conn, &print(&id(1), 2)).is_err());
@@ -77,7 +84,13 @@ fn records_prints_and_moves_the_count_one_at_a_time() {
             ("A4".to_string(), 2, true, true),
         ]
     );
-    assert_eq!(printable(&conn, &id(1)).unwrap().unwrap().print_count, 2);
+    assert_eq!(
+        printable(&conn, Document::Bill, &id(1))
+            .unwrap()
+            .unwrap()
+            .print_count,
+        2
+    );
 }
 
 #[test]
@@ -120,7 +133,7 @@ fn a_bill_saved_before_printing_came_has_no_receipt() {
     conn.execute_batch("UPDATE bills SET receipt = NULL")
         .unwrap();
 
-    let bill = printable(&conn, &id(1)).unwrap().unwrap();
+    let bill = printable(&conn, Document::Bill, &id(1)).unwrap().unwrap();
     assert_eq!(receipt_of(&bill), None);
     assert!(!last(&conn).unwrap().unwrap().printable);
 }
@@ -155,7 +168,7 @@ fn the_receipt_carries_the_number_date_payments_and_the_buyer_as_saved() {
     });
     let first = saved(&mut conn, &id(1), "2026-12-29", &sale);
 
-    let receipt = receipt_of(&printable(&conn, &id(1)).unwrap().unwrap()).unwrap();
+    let receipt = receipt_of(&printable(&conn, Document::Bill, &id(1)).unwrap().unwrap()).unwrap();
     assert_eq!(receipt.number, first.number);
     assert_eq!(receipt.date, "29 Dec 2026");
     assert_eq!(receipt.payments.len(), 1);
@@ -178,4 +191,123 @@ fn the_receipt_carries_the_number_date_payments_and_the_buyer_as_saved() {
             name: "Maharashtra".into()
         })
     );
+}
+
+// ---------------------------------------------------------------------------
+// Credit notes (A7-1c).
+
+use crate::store::returns::tests::{refund, try_save, whole_back, with_bill, Try};
+
+/// A note of the whole ₹118 line, saved with its receipt, refunded as given.
+fn with_note(refunds: serde_json::Value) -> (Connection, String) {
+    let (mut conn, bill_id) = with_bill();
+    let note_id = id(600);
+    try_save(
+        &mut conn,
+        &note_id,
+        &whole_back(&bill_id, true, refunds),
+        Try::default(),
+    )
+    .unwrap();
+    (conn, note_id)
+}
+
+fn note_print(note_id: &str, number: i64) -> Print<'_> {
+    Print {
+        document: Document::CreditNote,
+        ..print(note_id, number)
+    }
+}
+
+#[test]
+fn reads_a_saved_note_with_its_receipt_and_count() {
+    let (conn, note_id) = with_note(refund("cash", 11_800));
+
+    let note = printable(&conn, Document::CreditNote, &note_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(note.document, Document::CreditNote);
+    assert_eq!(note.doc_type, "credit_note");
+    assert_eq!(note.number, "P1/R2627/0001");
+    assert_eq!(note.running_number, 1);
+    assert_eq!(note.document_date, "2026-12-27");
+    assert_eq!(note.print_count, 0);
+    // A bill's ID isn't a note's, nor a note's a bill's.
+    assert_eq!(printable(&conn, Document::Bill, &note_id).unwrap(), None);
+
+    let receipt = note_receipt_of(&note).unwrap();
+    assert_eq!(receipt.number, "P1/R2627/0001");
+    assert_eq!(receipt.date, "27 Dec 2026");
+    assert_eq!(receipt.saved.note.supplier.name, "Saanvi Fashions");
+    assert_eq!(receipt.refunds.len(), 1);
+    assert_eq!(receipt.refunds[0].mode, "cash");
+    assert_eq!(receipt.refunds[0].amount_paise, 11_800);
+    assert!(refunded_cash(&note.entry));
+}
+
+#[test]
+fn records_a_note_s_prints_apart_from_its_bill_s() {
+    let (mut conn, note_id) = with_note(refund("cash", 11_800));
+
+    record(&mut conn, &note_print(&note_id, 1)).unwrap();
+    record(
+        &mut conn,
+        &Print {
+            nothing_came_out: true,
+            ..note_print(&note_id, 2)
+        },
+    )
+    .unwrap();
+    assert!(record(&mut conn, &note_print(&note_id, 2)).is_err());
+    let note = printable(&conn, Document::CreditNote, &note_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(note.print_count, 2);
+
+    let rows: Vec<(String, i64, bool, bool)> = conn
+        .prepare(
+            "SELECT note_id, print_number, reprint, nothing_came_out FROM credit_note_prints ORDER BY id",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (note_id.clone(), 1, false, false),
+            (note_id.clone(), 2, true, true)
+        ]
+    );
+    assert!(prints(&conn).is_empty(), "no bill printed");
+    assert!(conn
+        .execute("UPDATE credit_note_prints SET nothing_came_out = 0", [])
+        .is_err());
+    assert!(conn.execute("DELETE FROM credit_note_prints", []).is_err());
+}
+
+#[test]
+fn a_note_saved_before_printing_came_has_no_receipt() {
+    let (conn, note_id) = with_note(refund("cash", 11_800));
+    conn.execute_batch("UPDATE credit_notes SET receipt = NULL")
+        .unwrap();
+    let note = printable(&conn, Document::CreditNote, &note_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(note_receipt_of(&note), None);
+}
+
+#[test]
+fn the_drawer_opens_for_a_cash_refund_alone_or_in_a_split() {
+    assert!(refunded_cash(&json!({"refunds": [
+        {"mode": "upi", "amount_paise": 10_000},
+        {"mode": "cash", "amount_paise": 1_800},
+    ]})));
+    assert!(!refunded_cash(&json!({"refunds": [
+        {"mode": "card", "amount_paise": 11_800},
+    ]})));
+    assert!(!refunded_cash(&json!({})));
 }

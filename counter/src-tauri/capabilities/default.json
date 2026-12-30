@@ -12,6 +12,7 @@
         "allow-begin-print",
         "allow-print-test",
         "allow-bill-print",
+        "allow-note-print",
         "allow-last-bill",
         "allow-bills-waiting",
         "allow-check-update",

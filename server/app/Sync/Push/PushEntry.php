@@ -41,8 +41,11 @@ final readonly class PushEntry
     /** A held bill discarded at the counter app (A6-0), by CounterBillEvents. */
     public const BILL_DISCARDED = 'bill_discarded';
 
+    /** A credit note reprinted at the counter app (A7-1c), by CounterBillEvents. */
+    public const CREDIT_NOTE_REPRINTED = 'credit_note_reprinted';
+
     /** The kinds that name the cashier's membership. */
-    public const NAME_MEMBERSHIPS = [self::PIN_EVENT, self::BILL_REPRINTED, self::BILL_DISCARDED];
+    public const NAME_MEMBERSHIPS = [self::PIN_EVENT, self::BILL_REPRINTED, self::BILL_DISCARDED, self::CREDIT_NOTE_REPRINTED];
 
     public const BILLS = [self::SALES_INVOICE, self::BILL_OF_SUPPLY, self::CREDIT_NOTE];
 

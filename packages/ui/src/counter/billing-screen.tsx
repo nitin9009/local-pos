@@ -60,6 +60,7 @@ import {
     ReprintConfirm,
     reprintMark,
     ReprintRefusal,
+    quietly,
     useReprintAsk,
 } from './reprint';
 import type { BillPrinted, ReceiptPrinter, RecordReprint } from './reprint';
@@ -113,13 +114,6 @@ type PrintState =
           drawer: boolean;
       }
     | null;
-
-/** The promise, with its refusal caught where it is awaited later. */
-function quietly<T>(promise: Promise<T>): Promise<T> {
-    promise.catch(() => undefined);
-
-    return promise;
-}
 
 /**
  * The billing screen as the new side of an exchange (W2b-2, ADR 0041): the
