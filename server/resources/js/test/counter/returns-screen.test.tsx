@@ -450,7 +450,9 @@ describe('ReturnScreen', () => {
         fireEvent.keyDown(window, { key: 'F9' });
 
         expect(screen.getByText('Cash: up to ₹1,520')).toBeTruthy();
-        expect(screen.getByText('UPI: up to ₹0')).toBeTruthy();
+        expect(
+            screen.getByText('UPI: the bill wasn’t paid this way'),
+        ).toBeTruthy();
         expect(screen.getByText('Refund: ₹759')).toBeTruthy();
         // No customer on the bill: no refund to an account.
         expect(screen.queryByText(/customer’s account/)).toBeNull();
@@ -504,7 +506,11 @@ describe('ReturnScreen', () => {
         const context = setUp();
         await shirtBack(context);
         fireEvent.keyDown(window, { key: 'F9' });
-        fireEvent.click(screen.getByRole('radio', { name: 'UPI: up to ₹0' }));
+        fireEvent.click(
+            screen.getByRole('radio', {
+                name: 'UPI: the bill wasn’t paid this way',
+            }),
+        );
         await act(async () => {
             fireEvent.click(
                 screen.getByRole('button', { name: 'Save and print' }),
@@ -516,7 +522,9 @@ describe('ReturnScreen', () => {
         );
         expect(
             screen
-                .getByRole('radio', { name: 'UPI: up to ₹0' })
+                .getByRole('radio', {
+                    name: 'UPI: the bill wasn’t paid this way',
+                })
                 .getAttribute('aria-describedby'),
         ).toBe(reason.id);
         expect(context.save).not.toHaveBeenCalled();
@@ -584,6 +592,85 @@ describe('ReturnScreen', () => {
                 refunds: [{ mode: 'card', amount_paise: 75_900 }],
             }),
         );
+    });
+
+    it('clears what was said about the refunds once the cashier changes them (B1)', async () => {
+        const context = setUp({
+            bill: { ...shirtBill, refundable: { cash: 40_000, upi: 40_000 } },
+            saveAnswer: () => ({
+                note: null,
+                errors: { refunds: 'The server says the refunds are wrong.' },
+            }),
+        });
+        await shirtBack(context);
+        fireEvent.keyDown(window, { key: 'F9' });
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Split between refund modes',
+            }),
+        );
+        fireEvent.change(screen.getByLabelText('Cash: up to ₹400'), {
+            target: { value: '300' },
+        });
+        fireEvent.change(screen.getByLabelText('UPI: up to ₹400'), {
+            target: { value: '300' },
+        });
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Save and print' }),
+            );
+        });
+        const mismatch =
+            'The refunds come to ₹600, but the credit note is ₹759. They must match exactly.';
+        expect(screen.getByText(mismatch)).toBeTruthy();
+
+        fireEvent.change(screen.getByLabelText('UPI: up to ₹400'), {
+            target: { value: '400' },
+        });
+        expect(screen.queryByText(mismatch)).toBeNull();
+        fireEvent.change(screen.getByLabelText('Cash: up to ₹400'), {
+            target: { value: '359' },
+        });
+
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'I have sent ₹400 back by UPI.',
+            }),
+        );
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Save and print' }),
+            );
+        });
+        expect(
+            screen.getByText('The server says the refunds are wrong.'),
+        ).toBeTruthy();
+
+        fireEvent.change(screen.getByLabelText('Cash: up to ₹400'), {
+            target: { value: '358' },
+        });
+        expect(
+            screen.queryByText('The server says the refunds are wrong.'),
+        ).toBeNull();
+    });
+
+    it('says a mode the bill wasn’t paid in may still refund, for someone who approves (B3)', async () => {
+        const context = setUp({
+            returns: { max_return_paise: 500_000, may_exceed_mode_caps: true },
+        });
+        await shirtBack(context);
+        fireEvent.keyDown(window, { key: 'F9' });
+
+        expect(
+            screen.getByText(
+                'UPI: the bill wasn’t paid this way (you may still refund by it)',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.getByText(
+                'Cash: up to ₹1,520 from this bill (you may refund more)',
+            ),
+        ).toBeTruthy();
     });
 
     it('offers credit only with a customer, saying their balance goes down', async () => {

@@ -2,8 +2,9 @@
  * Layout checks for the counter's one screen (ADR 0047 §17), in a real
  * browser: the counter app's window (./app.html) and the web counter's page
  * (server/resources/js/test/layout/web.html), each with an empty bill,
- * eight lines, and the payment open, in English and Hindi, at the sizes
- * below. At each one:
+ * eight lines, the payment open, and a return of an eight-line bill with
+ * its refund split between modes (A7-1b), in English and Hindi, at the
+ * sizes below. At each one:
  *
  *  - no two controls a cashier can see overlap, and no text spills out of
  *    its button;
@@ -492,6 +493,52 @@ async function problemsAt(
     }
 }
 
+/**
+ * A return (A7-1b): an eight-line bill found, two lines coming back, and
+ * the refund split between modes, the tallest the refund panel gets
+ * (Chrome's B2 at 1150 × 762).
+ */
+async function returnProblemsAt(
+    url: string,
+    size: Size,
+    lang: 'en' | 'hi',
+    name: string,
+): Promise<string[]> {
+    const page = await browser.newPage({
+        viewport: { width: size[0], height: size[1] },
+    });
+
+    try {
+        await page.goto(`${url}?lang=${lang}`);
+        await page.locator('[role="combobox"]').waitFor();
+        await page.waitForLoadState('networkidle');
+        await page.keyboard.press('Shift+F12');
+        const number = page
+            .locator('form input[autocomplete="off"]:visible')
+            .first();
+        await number.waitFor();
+        await number.fill('21');
+        await number.press('Enter');
+        const quantities = page.locator('table input:visible');
+        await expect.poll(() => quantities.count()).toBe(8);
+        await quantities.nth(0).fill('1');
+        await quantities.nth(1).fill('1');
+        await page.waitForLoadState('networkidle');
+        const problems = await check(page, 'return found', size, [], name);
+
+        await page.keyboard.press('F9');
+        await page.locator(SAVE).waitFor();
+        await page.locator('aside form input[type="checkbox"]').first().check();
+        problems.push(
+            ...(await check(page, 'return split refund', size, [SAVE], name)),
+        );
+
+        return problems;
+    } finally {
+        await page.close();
+    }
+}
+
 const LANGS = ['en', 'hi'] as const;
 
 describe.each([
@@ -502,7 +549,10 @@ describe.each([
         for (const lang of LANGS) {
             const name = `${shell.replace(/\s+/g, '-')}-${size[0]}x${size[1]}-${lang}`;
             it(`at ${size[0]} × ${size[1]} in ${lang === 'en' ? 'English' : 'Hindi'}`, async () => {
-                expect(await problemsAt(url(), size, lang, name)).toEqual([]);
+                expect([
+                    ...(await problemsAt(url(), size, lang, name)),
+                    ...(await returnProblemsAt(url(), size, lang, name)),
+                ]).toEqual([]);
             });
         }
     }

@@ -255,7 +255,6 @@ pub fn pulled_pin_version(conn: &Connection, membership_id: &str) -> rusqlite::R
     .map(Option::flatten)
 }
 
-/// A cashier's name as last pulled.
 /// A pulled cashier's counter permissions and limits as JSON, and when the
 /// pull brought them (A7-1a), if the pull carried them.
 pub fn pulled_rights(
@@ -278,6 +277,7 @@ pub fn pulled_rights(
         .and_then(|(permissions, limits, at)| Some((permissions?, limits?, at?))))
 }
 
+/// A cashier's name as last pulled.
 pub fn pulled_name(conn: &Connection, membership_id: &str) -> rusqlite::Result<Option<String>> {
     conn.query_row(
         "SELECT name FROM cashiers WHERE membership_id = ?1",

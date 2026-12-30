@@ -3,12 +3,17 @@
  * started by counter/layout/layout.test.ts: the real page, with
  * `@inertiajs/react` swapped for test/inertia.tsx and the page's JSON calls
  * answered here. SKUs LP1 to LP8 find eight items (the same as
- * counter/layout/items.ts); `?lang=hi` opens it in Hindi. Nothing is saved.
+ * counter/layout/items.ts); any bill number finds WEB1/2627/00021 for a
+ * return, those eight items paid in cash and UPI. `?lang=hi` opens it in
+ * Hindi. Nothing is saved.
  */
 import type {
     CounterLookup,
+    CreditNote,
     PreviewBill,
     PreviewRequest,
+    ReturnBill,
+    ReturnPreviewRequest,
     Till,
 } from '@local-pos/ui';
 import { StrictMode } from 'react';
@@ -165,6 +170,77 @@ function preview(request: PreviewRequest): PreviewBill {
     };
 }
 
+const billTotal = ITEMS.reduce((sum, item) => sum + item.pricePaise, 0);
+
+const returnBill: ReturnBill = {
+    id: 'b-21',
+    number: 'WEB1/2627/00021',
+    date: till.today,
+    document_kind: 'tax_invoice',
+    total_paise: billTotal,
+    customer: null,
+    lines: ITEMS.map((item) => ({
+        id: `l-${item.id}`,
+        name: item.name,
+        unit: 'pcs',
+        per_unit: 'pc',
+        decimals: 0,
+        tax_kind: 'taxable',
+        rate: String(item.rate),
+        total_paise: item.pricePaise,
+        sold: '1',
+        returned: '0',
+        left: '1',
+    })),
+    refundable: { cash: billTotal - 50_000, upi: 50_000 },
+};
+
+/** The note for what comes back, from the same figures as the bill. */
+function returnNote(request: ReturnPreviewRequest): CreditNote {
+    const bill = preview({
+        seq: 0,
+        lines: request.lines.map((line) => ({
+            variant_id: line.invoice_line_id.slice(2),
+            quantity: line.quantity,
+            pack_id: null,
+            discount_basis_points: null,
+            discount_paise: null,
+        })),
+        bill_discount_basis_points: null,
+        bill_discount_paise: null,
+        party_id: null,
+        buyer: null,
+    });
+
+    return {
+        number: null,
+        date: till.today,
+        supplier: {
+            name: till.receipt.name,
+            legal_name: till.receipt.legal_name,
+            address: till.receipt.address,
+            gstin: till.receipt.gstin,
+            state: { code: '23', name: 'Madhya Pradesh' },
+        },
+        recipient: null,
+        original: {
+            number: returnBill.number,
+            date: returnBill.date,
+            bill_of_supply: false,
+        },
+        place_of_supply: bill.place_of_supply,
+        inter_state: false,
+        gst_reduced: true,
+        notes: [],
+        lines: bill.lines.map((line) => ({ ...line, hsn: line.hsn })),
+        tax_summary: [],
+        totals: bill.totals,
+        refunds: [],
+        exchanged_for: null,
+        signatory: till.receipt.signatory,
+    };
+}
+
 const realFetch = window.fetch.bind(window);
 
 window.fetch = async (input, init) => {
@@ -182,6 +258,16 @@ window.fetch = async (input, init) => {
         const request = JSON.parse(String(init?.body)) as PreviewRequest;
 
         return json({ seq: request.seq, bill: preview(request) });
+    }
+
+    if (url.pathname === '/counter/returns/bill') {
+        return json({ bill: returnBill });
+    }
+
+    if (url.pathname === '/counter/returns/preview') {
+        const request = JSON.parse(String(init?.body)) as ReturnPreviewRequest;
+
+        return json({ seq: request.seq, note: returnNote(request) });
     }
 
     if (url.pathname.startsWith('/counter/')) {

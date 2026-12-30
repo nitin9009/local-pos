@@ -4,6 +4,19 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (returns at the counter app, A7-1b: the return screen)
+
+- **The counter app takes returns** (ADR 0047 §18): "Take a return" (Shift+F12) finds the bill, the cashier enters what comes back, sees the credit note and its refund, refunds by cash, UPI or card, and saves and prints it. The same screen as the web counter, worked out on the PC, so a return of this PC's own bill works offline. A cashier without the right to accept returns isn't offered it.
+- The note prints through the print dialog for now; A7-1c prints it on the receipt printer and opens the drawer for a cash refund.
+
+### Fixed (the refund panel, both counters)
+
+- **A refund's red message clears once the amounts change**, instead of staying after the cashier corrected them.
+- **A refund mode the bill wasn't paid in says so** ("UPI: the bill wasn’t paid this way"), instead of "UPI: up to ₹0".
+- **The return screen holds still with the refund split**: at 1150 × 762 the page scrolled and "Save and print" went out of view. The lines and the refund panel now scroll within the screen.
+- **"Find the bill" stays on one line**, and the bill's columns keep their widths when a reason shows under a quantity.
+- **A return fits a phone**: below 640 px the bill's "Returned" column is left out ("Left" says what can still come back), and the screen is no wider than the phone.
+
 ### Added (returns at the counter app, A7-1a: finding a bill and saving its note)
 
 - **The counter app finds a bill for a return by its number**: one it saved itself, online or not, and another counter's online (ADR 0047 §18). A cashier can type the number as printed, without the counter's code, or just its running number. What this PC's credit notes already took back is counted.

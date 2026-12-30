@@ -2,8 +2,9 @@
  * Stands in for `@tauri-apps/api/core` in the layout checks (ADR 0047 §17):
  * the real screens, against a PC that is signed up as DEV1, with Chhaya
  * Cashier signed in, eight items that SKUs LP1 to LP8 find, and a last bill
- * to reprint (each reprint adds to its count). Nothing is saved or printed;
- * nothing leaves the page.
+ * to reprint (each reprint adds to its count). Any bill number finds
+ * DEV1/2627/00021 for a return: the eight items, paid in cash and UPI.
+ * Nothing is saved or printed; nothing leaves the page.
  */
 import { ITEMS } from './items';
 
@@ -22,6 +23,64 @@ const session = {
     permissions: ['sales.bill', 'sales.return'],
     limits: null,
     idle_seconds: 0,
+};
+
+/** Each item's figures, prices including tax, split evenly into CGST and SGST. */
+function returnLine(item: (typeof ITEMS)[number], index: number) {
+    const rate = Number(item.rate);
+    const taxable = Math.round((item.pricePaise * 100) / (100 + rate));
+    const tax = item.pricePaise - taxable;
+    const cgst = Math.floor(tax / 2);
+
+    return {
+        line_no: index + 1,
+        item_id: `${item.id}-item`,
+        variant_id: item.id,
+        name: item.name,
+        hsn_code: item.hsn,
+        unit_id: 'u-pcs',
+        unit_symbol: 'pcs',
+        unit_system_key: 'pcs',
+        unit_decimals: 0,
+        uqc_code: 'PCS',
+        unit_price_paise: item.pricePaise,
+        tax_kind: 'taxable',
+        tax_rate: item.rate,
+        cess_rate: '0',
+        prices_include_tax: true,
+        sold: '1',
+        returned: '0',
+        left: '1',
+        gross_paise: item.pricePaise,
+        line_discount_paise: 0,
+        bill_discount_paise: 0,
+        taxable_paise: taxable,
+        cgst_paise: cgst,
+        sgst_paise: tax - cgst,
+        igst_paise: 0,
+        cess_paise: 0,
+        total_paise: item.pricePaise,
+    };
+}
+
+const billTotal = ITEMS.reduce((sum, item) => sum + item.pricePaise, 0);
+
+const returnBill = {
+    id: '0194f3a0-0000-7000-8000-0000000000b8',
+    number: 'DEV1/2627/00021',
+    date: now.toISOString().slice(0, 10),
+    document_kind: 'tax_invoice',
+    place_of_supply: '23',
+    inter_state: false,
+    prices_include_tax: true,
+    rounding: '1.00',
+    total_paise: billTotal,
+    year: { ends_on: '2099-03-31', annual_return_filed_on: null },
+    buyer: null,
+    lines: ITEMS.map(returnLine),
+    earlier: { credited_paise: 0, refunded_paise: 0 },
+    refundable: { cash: billTotal - 50_000, upi: 50_000 },
+    source: 'local',
 };
 
 const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -84,7 +143,9 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
         paper: '80mm',
         upi_id: '',
         max_discount_basis_points: 1000,
+        returns: { max_return_paise: 500_000, may_exceed_mode_caps: false },
     }),
+    return_find: () => ({ bill: returnBill, refused: null }),
     bill_open: () => ({ open: null, held_from: null }),
     bill_lookup: ({ text }) => {
         const item = ITEMS.find((one) => one.sku === text);

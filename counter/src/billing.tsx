@@ -1,5 +1,6 @@
 import {
     BillingScreen,
+    ReturnScreen,
     buildBill,
     indiaToday,
     TAX_KINDS,
@@ -23,14 +24,25 @@ import type {
     KeptBill,
     PreviewAnswer,
     PreviewRequest,
+    ReturnPreviewRequest,
+    ReturnSaveAnswer,
+    ReturnSaveRequest,
     Rounding,
     SaveAnswer,
     SaveRequest,
     TaxKind,
+    TillReturns,
     Translate,
 } from '@local-pos/ui';
 import { invoke } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useId,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import gstStatesFile from '../../server/tests/Fixtures/gst-states.json';
 import {
     formatCalendarDate,
@@ -43,6 +55,8 @@ import { lastBill } from './printer';
 import type { LastBill } from './printer';
 import type { Locale } from './i18n';
 import { log } from './log';
+import { findReturnBill, previewReturn, saveReturn } from './returns';
+import type { BillRow } from './returns';
 import { InSlot, useSetupOpen } from './shell';
 
 /**
@@ -102,6 +116,8 @@ export type BillingContext = {
     paper: string;
     upi_id: string;
     max_discount_basis_points: number;
+    /** What the cashier may return (A7-1b); null without `sales.return`. */
+    returns: TillReturns | null;
 };
 
 type MatchRow = {
@@ -363,7 +379,7 @@ export function tillOf(
             (row) => !row.legacy && !row.place_of_supply_only,
         ).map((row) => ({ code: row.code, name: row.name })),
         today,
-        returns: null,
+        returns: context.returns,
     };
 }
 
@@ -819,7 +835,8 @@ export function withCode(name: string | null, code: string | null): string {
 type Names = { branch: string | null; counter: string | null };
 
 export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
-    const { t, tc } = useUiText();
+    const text = useUiText();
+    const { t, tc } = text;
     const setupOpen = useSetupOpen();
     const id = useId();
     const [context, setContext] = useState<BillingContext | null>(null);
@@ -957,6 +974,55 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
         readLast();
     }, [readLast, showing]);
 
+    // Returns (A7-1b, ./returns): the bills found in this return, for its
+    // preview and save; the billing screen stays mounted, hidden, so the
+    // open bill is still there afterwards.
+    const [returning, setReturning] = useState(false);
+    const returnRows = useRef(new Map<string, BillRow>());
+    const findBill = useCallback(
+        (number: string) => findReturnBill(number, returnRows.current, t),
+        [t],
+    );
+    const previewNote = useCallback(
+        (request: ReturnPreviewRequest) =>
+            Promise.resolve(
+                context !== null && shop !== null
+                    ? previewReturn(
+                          request,
+                          returnRows.current.get(request.invoice_id),
+                          context,
+                          shop,
+                          text,
+                      )
+                    : { seq: request.seq, note: null, errors: null },
+            ),
+        [context, shop, text],
+    );
+    const saveNote = useCallback(
+        (request: ReturnSaveRequest) =>
+            context !== null && shop !== null
+                ? saveReturn(
+                      request,
+                      returnRows.current.get(request.invoice_id),
+                      context,
+                      shop,
+                      {
+                          counter: names.counter ?? shop.counter_code ?? '',
+                          formatDate,
+                      },
+                      text,
+                  )
+                : Promise.resolve<ReturnSaveAnswer>({
+                      note: null,
+                      errors: { return: refusalText('no_shop', t) },
+                  }),
+        [context, shop, names, formatDate, text, t],
+    );
+    const closeReturn = useCallback(() => {
+        returnRows.current.clear();
+        setReturning(false);
+    }, []);
+
     if (failed) {
         return (
             <p role="status" className="text-sm">
@@ -1050,31 +1116,53 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     )}
                 </p>
             )}
-            <BillingScreen
-                till={till}
-                lookup={lookup}
-                preview={preview}
-                save={save}
-                creditLater
-                receiptPrinter={receiptPrinter}
-                onSavedChange={setShowing}
-                findCustomers={findCustomers}
-                formatDate={formatDate}
-                keeper={keeper}
-                holds={holds}
-                active={!setupOpen}
-                asideFooter={
-                    last !== null && last.id !== showing ? (
-                        <LastBillStrip
-                            // By the bill alone: a reprint raises its count,
-                            // and a new key would lose "Printed again." (#207).
-                            key={last.id}
-                            last={last}
-                            printer={receiptPrinter}
-                        />
-                    ) : undefined
-                }
-            />
+            {/* Kept while a return is open: the open bill is still there afterwards. */}
+            <div
+                className="flex min-h-0 flex-1 flex-col print:block"
+                hidden={returning}
+            >
+                <BillingScreen
+                    till={till}
+                    lookup={lookup}
+                    preview={preview}
+                    save={save}
+                    creditLater
+                    receiptPrinter={receiptPrinter}
+                    onSavedChange={setShowing}
+                    findCustomers={findCustomers}
+                    formatDate={formatDate}
+                    keeper={keeper}
+                    holds={holds}
+                    active={!setupOpen && !returning}
+                    onTakeReturn={
+                        till.returns === null
+                            ? undefined
+                            : () => setReturning(true)
+                    }
+                    asideFooter={
+                        last !== null && last.id !== showing ? (
+                            <LastBillStrip
+                                // By the bill alone: a reprint raises its count,
+                                // and a new key would lose "Printed again." (#207).
+                                key={last.id}
+                                last={last}
+                                printer={receiptPrinter}
+                            />
+                        ) : undefined
+                    }
+                />
+            </div>
+            {returning && till.returns !== null && (
+                <ReturnScreen
+                    till={till}
+                    returns={till.returns}
+                    findBill={findBill}
+                    preview={previewNote}
+                    save={saveNote}
+                    formatDate={formatDate}
+                    onClose={closeReturn}
+                />
+            )}
         </section>
     );
 }

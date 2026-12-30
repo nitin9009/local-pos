@@ -49,7 +49,7 @@ import type {
     SaveRequest,
     SavedCreditNote,
     SavedExchange,
-    Till,
+    BillingTill,
     TillReturns,
 } from './types';
 
@@ -109,7 +109,7 @@ export function ReturnScreen({
     onClose,
     exchange,
 }: {
-    till: Till;
+    till: BillingTill;
     returns: TillReturns;
     findBill: (number: string) => Promise<ReturnBillLookup>;
     preview: (request: ReturnPreviewRequest) => Promise<ReturnPreviewAnswer>;
@@ -763,9 +763,11 @@ export function ReturnScreen({
     const stale = updating || unreachable;
 
     return (
-        <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-[1fr_22rem]">
-            <div className="flex min-h-0 flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+        // From 768 px the screen holds still (ADR 0047 §17): the bill's lines
+        // and the right-hand panel scroll within it, as the billing screen's do.
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:min-h-0 md:flex-1 md:grid-cols-[minmax(0,1fr)_20rem] md:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <div className="flex flex-col gap-3 md:min-h-0">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
                     <h2 className="text-base font-medium">
                         {t('Take a return')}
                     </h2>
@@ -780,7 +782,7 @@ export function ReturnScreen({
                         {t('Back to billing')}
                     </button>
                 </div>
-                <form onSubmit={find} className="flex flex-col gap-1">
+                <form onSubmit={find} className="flex shrink-0 flex-col gap-1">
                     <label
                         htmlFor={`${ids}-number`}
                         className="text-sm font-medium"
@@ -793,7 +795,7 @@ export function ReturnScreen({
                             id={`${ids}-number`}
                             autoFocus
                             autoComplete="off"
-                            className={cn(field, 'h-12 text-lg')}
+                            className={cn(field, 'h-12 min-w-0 text-lg')}
                             value={numberText}
                             aria-invalid={lookupError !== null}
                             aria-describedby={cn(
@@ -806,7 +808,10 @@ export function ReturnScreen({
                         />
                         <button
                             type="submit"
-                            className={cn(primary, 'h-12')}
+                            className={cn(
+                                primary,
+                                'h-12 shrink-0 whitespace-nowrap',
+                            )}
                             disabled={looking}
                         >
                             {t('Find the bill')}
@@ -824,12 +829,12 @@ export function ReturnScreen({
                     <FieldError id={`${ids}-number-error`} text={lookupError} />
                 </form>
 
-                <p role="status" className="min-h-5 text-sm">
+                <p role="status" className="min-h-5 shrink-0 text-sm">
                     {message}
                 </p>
 
                 {bill === null ? (
-                    <p className="min-h-40 rounded-md border border-border p-4 text-sm text-muted-foreground">
+                    <p className="min-h-40 shrink-0 rounded-md border border-border p-4 text-sm text-muted-foreground">
                         {t(
                             'Find the bill the goods were sold on, then choose what comes back.',
                         )}
@@ -852,7 +857,7 @@ export function ReturnScreen({
                 )}
             </div>
 
-            <aside className="flex min-h-0 flex-col gap-3">
+            <aside className="relative flex flex-col gap-3 md:min-h-0 md:overflow-y-auto md:p-0.5 [&>*]:shrink-0">
                 <section
                     aria-labelledby={`${ids}-note`}
                     className="rounded-md border border-border p-3"
@@ -932,6 +937,7 @@ export function ReturnScreen({
                         }
                         saving={saving}
                         refusal={refusal}
+                        onEdit={() => setRefusal(null)}
                         onSave={(refunds) => void saveReturn(refunds)}
                         onCancel={() => {
                             setRefunding(false);
@@ -1000,7 +1006,7 @@ function BillLines({
     return (
         <section
             aria-labelledby={`${ids}-bill`}
-            className="flex flex-col gap-2"
+            className="relative flex flex-col gap-2 md:min-h-0 md:overflow-y-auto"
         >
             <div className="text-sm">
                 <h3 id={`${ids}-bill`} className="font-medium">
@@ -1019,7 +1025,7 @@ function BillLines({
                     })}
                 </p>
             </div>
-            <table className="w-full border-collapse text-sm">
+            <table className="w-full border-collapse text-sm md:table-fixed">
                 <caption className="sr-only">{t('Lines of the bill')}</caption>
                 <thead>
                     <tr className="border-b border-border text-left">
@@ -1028,23 +1034,26 @@ function BillLines({
                         </th>
                         <th
                             scope="col"
-                            className="px-2 py-1 text-right font-medium"
+                            className="px-2 py-1 text-right font-medium md:w-24"
                         >
                             {t('Sold')}
                         </th>
                         <th
                             scope="col"
-                            className="px-2 py-1 text-right font-medium"
+                            className="px-2 py-1 text-right font-medium max-sm:hidden md:w-24"
                         >
                             {t('Returned')}
                         </th>
                         <th
                             scope="col"
-                            className="px-2 py-1 text-right font-medium"
+                            className="px-2 py-1 text-right font-medium md:w-24"
                         >
                             {t('Left')}
                         </th>
-                        <th scope="col" className="py-1 pl-2 font-medium">
+                        <th
+                            scope="col"
+                            className="py-1 pl-2 font-medium md:w-40"
+                        >
                             {t('Comes back')}
                         </th>
                     </tr>
@@ -1066,7 +1075,7 @@ function BillLines({
                                 key={line.id}
                                 className="border-b border-border align-top last:border-b-0"
                             >
-                                <td className="py-2 pr-2">
+                                <td className="py-2 pr-2 break-words">
                                     <span className="font-medium">
                                         {line.name}
                                     </span>
@@ -1078,7 +1087,8 @@ function BillLines({
                                 <td className="px-2 py-2 text-right tabular-nums">
                                     {shown(line.sold)}
                                 </td>
-                                <td className="px-2 py-2 text-right tabular-nums">
+                                {/* On a phone, "Left" says enough. */}
+                                <td className="px-2 py-2 text-right tabular-nums max-sm:hidden">
                                     {shown(line.returned)}
                                 </td>
                                 <td className="px-2 py-2 text-right tabular-nums">
@@ -1112,7 +1122,10 @@ function BillLines({
                                                 }
                                                 inputMode="decimal"
                                                 autoComplete="off"
-                                                className={cn(field, 'w-28')}
+                                                className={cn(
+                                                    field,
+                                                    'w-20 sm:w-28',
+                                                )}
                                                 value={
                                                     quantities[line.id] ?? ''
                                                 }
@@ -1254,15 +1267,18 @@ function RefundPanel({
     totalPaise,
     saving,
     refusal,
+    onEdit,
     onSave,
     onCancel,
 }: {
     bill: ReturnBill;
-    till: Till;
+    till: BillingTill;
     returns: TillReturns;
     totalPaise: number | null;
     saving: boolean;
     refusal: string | null;
+    /** The cashier changed the refund: what the save said no longer holds. */
+    onEdit: () => void;
     onSave: (refunds: RefundInput[]) => void;
     onCancel: () => void;
 }) {
@@ -1271,6 +1287,8 @@ function RefundPanel({
     const refund = useRefundModes(
         refundSource(bill, till, returns),
         totalPaise,
+        false,
+        onEdit,
     );
 
     const submit = (event: FormEvent) => {
@@ -1303,7 +1321,7 @@ function RefundPanel({
                         {t('Saving…')}
                     </p>
                 )}
-                <div className="flex gap-2">
+                <div className="sticky bottom-0 z-10 flex gap-2 bg-background py-2">
                     <button type="submit" className={primary} disabled={saving}>
                         {t('Save and print')}
                     </button>
@@ -1319,7 +1337,7 @@ function RefundPanel({
 /** Where a return's refund may go: the bill's modes and customer. */
 export function refundSource(
     bill: ReturnBill,
-    till: Till,
+    till: BillingTill,
     returns: TillReturns,
 ): RefundSource {
     return {
@@ -1349,7 +1367,7 @@ function SavedNote({
     formatDate,
 }: {
     note: SavedCreditNote;
-    till: Till;
+    till: BillingTill;
     format: 'receipt' | PageSize;
     /** The receipt's marking when it was last printed as a reprint. */
     copy: CopyMark | undefined;

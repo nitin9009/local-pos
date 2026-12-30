@@ -20,6 +20,7 @@ use crate::device::lease::Lease;
 use crate::device::Device;
 use crate::store::bills::{self, Clock, RefusalView, SaveError, SaveInput};
 use crate::store::held::{self, BillInput, Cashier, HeldError, HeldSummary};
+use crate::store::returns::Rights;
 use crate::store::settings::{Paper, PaymentMode, Rounding};
 use crate::store::shop::{self, Shop};
 use crate::store::{bill, now_stamp, Local, Store};
@@ -37,6 +38,30 @@ pub struct Context {
     /// The signed-in cashier's discount limit (`max_discount_basis_points`,
     /// none meaning no discount).
     pub max_discount_basis_points: i64,
+    /// What the cashier may return (A7-1b): none without `sales.return`
+    /// in their session.
+    pub returns: Option<TillReturns>,
+}
+
+/// A cashier's return rights as the return screen takes them.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct TillReturns {
+    pub max_return_paise: i64,
+    /// `sales.approve`: a mode's refund may go beyond what the bill took
+    /// in it.
+    pub may_exceed_mode_caps: bool,
+}
+
+/// The cashier's return rights from their session.
+pub fn return_rights(session: &SessionView) -> Option<TillReturns> {
+    let rights = Rights {
+        permissions: &session.permissions,
+        limits: &session.limits,
+    };
+    rights.may_return().then(|| TillReturns {
+        max_return_paise: rights.max_return_paise(),
+        may_exceed_mode_caps: rights.may_exceed_caps(),
+    })
 }
 
 /// The cashier's discount limit from their session's limits.
@@ -61,6 +86,7 @@ pub fn context(store: &Store, session: &SessionView) -> rusqlite::Result<Context
         paper: settings.paper(),
         upi_id: settings.upi_id(),
         max_discount_basis_points: discount_limit(session),
+        returns: return_rights(session),
     })
 }
 
@@ -500,6 +526,31 @@ mod tests {
         assert_eq!(
             discount_limit(&session(json!({"max_discount_basis_points": "1000"}))),
             0
+        );
+    }
+
+    #[test]
+    fn return_rights_come_from_the_session_only_with_sales_return() {
+        let mut cashier = session(json!({"max_return_paise": 500_000}));
+        assert_eq!(return_rights(&cashier), None);
+
+        cashier.permissions = vec!["sales.bill".into(), "sales.return".into()];
+        assert_eq!(
+            return_rights(&cashier),
+            Some(TillReturns {
+                max_return_paise: 500_000,
+                may_exceed_mode_caps: false
+            })
+        );
+
+        cashier.permissions.push("sales.approve".into());
+        cashier.limits = json!({});
+        assert_eq!(
+            return_rights(&cashier),
+            Some(TillReturns {
+                max_return_paise: 0,
+                may_exceed_mode_caps: true
+            })
         );
     }
 

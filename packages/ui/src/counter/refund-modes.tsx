@@ -53,12 +53,18 @@ function FieldError({ id, text }: { id: string; text: string | null }) {
  * back only to the bill's customer. UPI and card refunds need the
  * cashier's tick that they were made. `collect()` checks it all and gives
  * the refunds, or null with the reasons shown under their fields.
+ *
+ * Changing a mode, the split or an amount clears what was said about the
+ * refunds as a whole, and about that amount: the cashier is correcting it
+ * (A7-1b). `onEdit` lets the caller clear what the save said too.
  */
 export function useRefundModes(
     source: RefundSource,
     totalPaise: number | null,
     /** An exchange refunds the difference, not the whole note. */
     exchange = false,
+    /** Called whenever the cashier changes the refund. */
+    onEdit?: () => void,
 ): {
     fields: ReactNode;
     collect: () => RefundInput[] | null;
@@ -95,6 +101,18 @@ export function useRefundModes(
     const [amounts, setAmounts] = useState<Record<string, string>>({});
     const [ticks, setTicks] = useState<Record<string, boolean>>({});
     const [errors, setErrors] = useState<Record<string, string>>({});
+    // What no longer holds once the refund changes: the whole's reason,
+    // and the changed amount's.
+    const edited = (one?: string) => {
+        setErrors((now) =>
+            Object.fromEntries(
+                Object.entries(now).filter(
+                    ([key]) => key !== 'form' && key !== one,
+                ),
+            ),
+        );
+        onEdit?.();
+    };
 
     const shares: { mode: string; paise: number | null }[] = split
         ? modes.map((one) => ({
@@ -182,16 +200,27 @@ export function useRefundModes(
             }));
     };
 
-    const capText = (one: string) =>
-        source.mayExceed
+    // A mode the bill wasn't paid in says so, rather than "up to ₹0".
+    const capText = (one: string) => {
+        const mode = modeLabels[one] ?? one;
+        const cap = formatRupees(capOf(one));
+
+        if (capOf(one) <= 0 && one !== 'credit') {
+            return source.mayExceed
+                ? t(
+                      ':mode: the bill wasn’t paid this way (you may still refund by it)',
+                      { mode },
+                  )
+                : t(':mode: the bill wasn’t paid this way', { mode });
+        }
+
+        return source.mayExceed
             ? t(':mode: up to ₹:cap from this bill (you may refund more)', {
-                  mode: modeLabels[one] ?? one,
-                  cap: formatRupees(capOf(one)),
+                  mode,
+                  cap,
               })
-            : t(':mode: up to ₹:cap', {
-                  mode: modeLabels[one] ?? one,
-                  cap: formatRupees(capOf(one)),
-              });
+            : t(':mode: up to ₹:cap', { mode, cap });
+    };
 
     const tick = (one: 'upi' | 'card', label: string) => (
         <>
@@ -239,7 +268,10 @@ export function useRefundModes(
                                             ? `${id}-${one}-error`
                                             : undefined
                                     }
-                                    onChange={() => setMode(one)}
+                                    onChange={() => {
+                                        setMode(one);
+                                        edited();
+                                    }}
                                 />
                                 {capText(one)}
                             </label>
@@ -256,7 +288,10 @@ export function useRefundModes(
                     <input
                         type="checkbox"
                         checked={split}
-                        onChange={(event) => setSplit(event.target.checked)}
+                        onChange={(event) => {
+                            setSplit(event.target.checked);
+                            edited();
+                        }}
                     />
                     {t('Split between refund modes')}
                 </label>
@@ -282,12 +317,13 @@ export function useRefundModes(
                                     ? `${id}-${one}-error`
                                     : undefined
                             }
-                            onChange={(event) =>
+                            onChange={(event) => {
                                 setAmounts((now) => ({
                                     ...now,
                                     [one]: event.target.value,
-                                }))
-                            }
+                                }));
+                                edited(one);
+                            }}
                         />
                         <FieldError
                             id={`${id}-${one}-error`}
