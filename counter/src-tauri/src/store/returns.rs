@@ -224,8 +224,8 @@ pub fn local_bill(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>
         let variant = line["variant_id"].as_str().unwrap_or_default();
         let (item_id, unit_id) = item_and_unit(conn, variant, line["pack_id"].as_str())?;
         let unit = match &unit_id {
-            Some(unit) => unit_symbol(conn, unit)?,
-            None => None,
+            Some(unit) => unit_shown(conn, unit)?,
+            None => UnitShown::default(),
         };
         let kind = line["tax_kind"].as_str().unwrap_or("taxable");
         kinds.push(kind.to_string());
@@ -237,7 +237,9 @@ pub fn local_bill(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>
             "name": shown["name"].as_str().unwrap_or_default(),
             "hsn_code": shown["hsn"],
             "unit_id": unit_id,
-            "unit_symbol": unit,
+            "unit_symbol": unit.symbol,
+            "unit_system_key": unit.system_key,
+            "unit_decimals": unit.decimals,
             "uqc_code": shown["uqc"].as_str().filter(|u| !u.is_empty()),
             "unit_price_paise": line["unit_price_paise"],
             "tax_kind": kind,
@@ -297,16 +299,19 @@ pub fn local_bill(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>
 
 /// The bill as the server found it (`GET /api/v1/counter/return-bill`),
 /// with this PC's notes against it that the server hasn't acknowledged
-/// taken off, and each line's unit symbol from the pulled units.
+/// taken off, and each line's unit (symbol, key and decimals) from the
+/// pulled units.
 pub fn merge_unsent(conn: &Connection, mut bill: Value) -> rusqlite::Result<Value> {
     let id = bill["id"].as_str().unwrap_or_default().to_string();
     if let Some(lines) = bill["lines"].as_array_mut() {
         for line in lines {
-            let symbol = match line["unit_id"].as_str() {
-                Some(unit) => unit_symbol(conn, unit)?,
-                None => None,
+            let unit = match line["unit_id"].as_str() {
+                Some(unit) => unit_shown(conn, unit)?,
+                None => UnitShown::default(),
             };
-            line["unit_symbol"] = json!(symbol);
+            line["unit_symbol"] = json!(unit.symbol);
+            line["unit_system_key"] = json!(unit.system_key);
+            line["unit_decimals"] = json!(unit.decimals);
         }
     }
     bill["source"] = json!("server");
@@ -407,13 +412,31 @@ fn item_and_unit(
     Ok((Some(item), pack_unit.flatten().or(base)))
 }
 
-fn unit_symbol(conn: &Connection, unit: &str) -> rusqlite::Result<Option<String>> {
+/// How a line's unit shows on the return screen: its symbol, its built-in
+/// key (for the symbol in the reader's language) and how many decimals a
+/// quantity in it may have.
+#[derive(Default)]
+struct UnitShown {
+    symbol: Option<String>,
+    system_key: Option<String>,
+    decimals: i64,
+}
+
+fn unit_shown(conn: &Connection, unit: &str) -> rusqlite::Result<UnitShown> {
     Ok(conn
-        .query_row("SELECT symbol FROM units WHERE id = ?1", [unit], |row| {
-            row.get::<_, Option<String>>(0)
-        })
+        .query_row(
+            "SELECT symbol, system_key, decimals FROM units WHERE id = ?1",
+            [unit],
+            |row| {
+                Ok(UnitShown {
+                    symbol: row.get(0)?,
+                    system_key: row.get(1)?,
+                    decimals: row.get::<_, Option<i64>>(2)?.unwrap_or(0),
+                })
+            },
+        )
         .optional()?
-        .flatten())
+        .unwrap_or_default())
 }
 
 /// The buyer by name; their GSTIN, address and state only with a GSTIN.

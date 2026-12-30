@@ -240,6 +240,8 @@ fn a_bill_found_here_is_shaped_as_the_server_shapes_one() {
         json!("0194f3a0-0000-7000-8000-000000000003")
     );
     assert_eq!(line["unit_symbol"], json!("pc"));
+    assert_eq!(line["unit_system_key"], json!("pcs"));
+    assert_eq!(line["unit_decimals"], json!(0));
     assert_eq!(line["name"], json!("Cotton kurta"));
     assert_eq!(line["hsn_code"], json!("6211"));
     assert_eq!(line["uqc_code"], json!("PCS"));
@@ -580,6 +582,8 @@ fn another_counter_s_bill_found_online_takes_this_pc_s_unsent_notes_off() {
     let merged = merge_unsent(&conn, found.clone()).unwrap();
     assert_eq!(merged["source"], json!("server"));
     assert_eq!(merged["lines"][0]["unit_symbol"], json!("pc"));
+    assert_eq!(merged["lines"][0]["unit_system_key"], json!("pcs"));
+    assert_eq!(merged["lines"][0]["unit_decimals"], json!(0));
     assert_eq!(merged["lines"][0]["left"], json!("1"));
 
     let note = whole_back(&id(900), true, refund("card", 11_800));

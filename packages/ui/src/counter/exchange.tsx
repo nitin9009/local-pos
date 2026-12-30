@@ -17,7 +17,7 @@ import type {
     PreviewAnswer,
     PreviewRequest,
     SavedExchange,
-    Till,
+    BillingTill,
 } from './types';
 
 const button =
@@ -75,7 +75,7 @@ export function SavedExchangeView({
     formatDate,
 }: {
     saved: SavedExchange;
-    till: Till;
+    till: BillingTill;
     job: ExchangePrint | null;
     prints: ExchangePrints;
     onPrint: (

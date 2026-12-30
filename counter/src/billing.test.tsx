@@ -66,6 +66,7 @@ const context: BillingContext = {
     paper: '80mm',
     upi_id: '',
     max_discount_basis_points: 1000,
+    returns: null,
 };
 
 const pcs = { symbol: 'pcs', system_key: 'pcs', uqc: 'PCS', decimals: 0 };
