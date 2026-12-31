@@ -6,11 +6,13 @@ namespace App\Sync;
 
 use App\Counter\CounterSessions;
 use App\Devices\KeyEscrows;
+use App\Models\Account;
 use App\Models\Counter;
 use App\Models\Device;
 use App\Models\Tenant;
 use App\Settings\Settings;
 use App\Settings\SettingsCatalogue;
+use App\Shifts\PettyExpenseAccounts;
 use Carbon\CarbonImmutable;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Database\DatabaseManager;
@@ -27,7 +29,10 @@ use stdClass;
  * its company's printed details, GSTIN and state, the branch and counter
  * codes, the HSN and e-invoicing terms, and its annual returns' dates for
  * the credit note cutoff), and where its own numbering
- * stands (CounterSeries). Then the rows of SyncTables, table by table, in
+ * stands (CounterSeries). For A8 (ADR 0038 amendment of 31 Dec 2026),
+ * each cashier's pay-out rights there, what each customer with a credit
+ * limit owes at the company (CounterCredit), and the petty expense
+ * accounts the drawer may pay. Then the rows of SyncTables, table by table, in
  * sync_seq order, up to sync.page_size rows a page.
  *
  * After a finished pull, the next sends rows with a higher sync_seq than
@@ -36,8 +41,8 @@ use stdClass;
  * is never missed and a long transaction elsewhere costs nothing.
  *
  * Queries per page are fixed: the snapshot, the cashiers, settings, shop
- * (its annual returns included), series and escrow on a pull's first
- * page, and at most one per table.
+ * (its annual returns included), series, escrow, credit balances and
+ * expense accounts on a pull's first page, and at most one per table.
  */
 final class SyncPull
 {
@@ -52,6 +57,8 @@ final class SyncPull
         private readonly KeyEscrows $escrows,
         private readonly CounterShop $shop,
         private readonly CounterSeries $series,
+        private readonly CounterCredit $credit,
+        private readonly PettyExpenseAccounts $expenseAccounts,
     ) {}
 
     /**
@@ -83,6 +90,9 @@ final class SyncPull
             // The escrow key to wrap the database key to, and which of the
             // device's keys the server holds for it (ADR 0047 §7).
             $page['escrow'] = $this->escrows->forPull($device);
+            // For A8: credit limits (A8-2) and petty expenses (A8-3b).
+            $page['credit'] = $this->credit->of($counter);
+            $page['expense_accounts'] = $this->expenseAccountsOf($counter);
         }
 
         [$changes, $position, $more] = $this->walk($position);
@@ -199,6 +209,24 @@ final class SyncPull
         }
 
         return $values;
+    }
+
+    /**
+     * The petty expense accounts the drawer may pay at the counter's
+     * company, in the order chosen: a built-in one by its system key too,
+     * so the app shows its name in the cashier's language.
+     *
+     * @return list<array{id: string, system_key: string|null, name: string}>
+     */
+    private function expenseAccountsOf(Counter $counter): array
+    {
+        $company = $counter->branch->company ?? throw new LogicException('A branch belongs to a company.');
+
+        return array_values($this->expenseAccounts->chosen($company)->map(fn (Account $account): array => [
+            'id' => $account->id,
+            'system_key' => $account->system_key,
+            'name' => $account->shownName(),
+        ])->all());
     }
 
     private function counterOf(Device $device): Counter

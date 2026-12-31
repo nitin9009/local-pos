@@ -1,8 +1,8 @@
 {
-    "_about": "Pull answers (ADR 0038 §7) as GET /api/v1/sync/pull sends them, in order, for the counter app's applier tests (counter/src-tauri/src/store/pull/tests.rs). PullFixtureTest holds every answer to what SyncPull sends today: the same keys, every SyncTables table and column with its type, the settings marked for counters, the cashier, shop, series and escrow fields. Cursors are placeholders; IDs are made up.",
+    "_about": "Pull answers (ADR 0038 §7) as GET /api/v1/sync/pull sends them, in order, for the counter app's applier tests (counter/src-tauri/src/store/pull/tests.rs). PullFixtureTest holds every answer to what SyncPull sends today: the same keys, every SyncTables table and column with its type, the settings marked for counters, the cashier (with their pay-out rights), shop, series, escrow, credit balance and expense account fields. Cursors are placeholders; IDs are made up.",
     "pages": [
         {
-            "about": "A full pull begins: no cursor was sent. Cashiers, settings, the shop and the escrow key in full; the variant \"Kurta\" arrives before its item, which comes on the next page.",
+            "about": "A full pull begins: no cursor was sent. Cashiers, settings, the shop and the escrow key in full; the variant \"Kurta\" arrives before its item, which comes on the next page. Asha Traders owes ₹12,500 against a credit limit; no petty expense accounts chosen yet.",
             "answer": {
                 "cashiers": [
                     {
@@ -20,7 +20,8 @@
                             "bill_edit_window_minutes": 15,
                             "max_return_paise": 200000,
                             "see_cost_and_margin": false
-                        }
+                        },
+                        "pay_outs": []
                     },
                     {
                         "membership_id": "0194f3a0-0000-7000-8000-000000000002",
@@ -40,7 +41,8 @@
                             "bill_edit_window_minutes": 1440,
                             "max_return_paise": 5000000,
                             "see_cost_and_margin": true
-                        }
+                        },
+                        "pay_outs": ["shifts.pay_expenses"]
                     }
                 ],
                 "settings": {
@@ -137,6 +139,16 @@
                     "key_id": null,
                     "stored_db_key_ids": []
                 },
+                "credit": {
+                    "as_of": "2026-12-28T04:30:00Z",
+                    "balances": [
+                        {
+                            "party_id": "0194f3a0-0000-7000-8000-000000000026",
+                            "balance_paise": 1250000
+                        }
+                    ]
+                },
+                "expense_accounts": [],
                 "changes": {
                     "units": [
                         {
@@ -440,7 +452,7 @@
             }
         },
         {
-            "about": "The next pull, from the cursor kept: Raju is no longer a cashier here; settings changed; the escrow key is v1; the dal is renamed; the old barcode and the café's variant are archived; Meena stops being a customer; the annual return for 2025-26 was filed on 15 Oct 2026.",
+            "about": "The next pull, from the cursor kept: Raju is no longer a cashier here; settings changed; the escrow key is v1; the dal is renamed; the old barcode and the café's variant are archived; Meena stops being a customer; the annual return for 2025-26 was filed on 15 Oct 2026. Asha Traders paid ₹4,200 (owes ₹8,300); two petty expense accounts are chosen, one built-in.",
             "answer": {
                 "cashiers": [
                     {
@@ -458,7 +470,8 @@
                             "bill_edit_window_minutes": 15,
                             "max_return_paise": 200000,
                             "see_cost_and_margin": false
-                        }
+                        },
+                        "pay_outs": []
                     }
                 ],
                 "settings": {
@@ -555,6 +568,27 @@
                     "key_id": "v1",
                     "stored_db_key_ids": []
                 },
+                "credit": {
+                    "as_of": "2026-12-31T05:15:00Z",
+                    "balances": [
+                        {
+                            "party_id": "0194f3a0-0000-7000-8000-000000000026",
+                            "balance_paise": 830000
+                        }
+                    ]
+                },
+                "expense_accounts": [
+                    {
+                        "id": "0194f3a0-0000-7000-8000-000000000041",
+                        "system_key": "stationery",
+                        "name": "Printing and stationery"
+                    },
+                    {
+                        "id": "0194f3a0-0000-7000-8000-000000000042",
+                        "system_key": null,
+                        "name": "Tea and snacks"
+                    }
+                ],
                 "changes": {
                     "items": [
                         {
@@ -630,7 +664,8 @@
                             "bill_edit_window_minutes": 15,
                             "max_return_paise": 200000,
                             "see_cost_and_margin": false
-                        }
+                        },
+                        "pay_outs": []
                     }
                 ],
                 "settings": {
@@ -727,6 +762,11 @@
                     "key_id": "v1",
                     "stored_db_key_ids": []
                 },
+                "credit": {
+                    "as_of": "2027-01-02T03:00:00Z",
+                    "balances": []
+                },
+                "expense_accounts": [],
                 "changes": {
                     "units": [
                         {

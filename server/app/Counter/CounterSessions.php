@@ -83,6 +83,8 @@ final readonly class CounterSessions
                 ...($withRights ? [
                     'permissions' => $this->counterAccess->permissionsAt($membership, $counter),
                     'limits' => $this->counterAccess->limitsAt($membership, $counter),
+                    // The pay-outs the app may offer them (A8-0).
+                    'pay_outs' => $this->counterAccess->payOutRightsAt($membership, $counter),
                 ] : []),
             ])->values()->all());
     }

@@ -226,3 +226,20 @@ The S6 answers asked that customers be limited to the counter's company. **A par
 - A cashier's limits now leave the server on every pull, not only at sign-in. They are the counter limits of their own roles; nothing about other people or other counters.
 - One more query on a first page (the company's financial years), still fixed per page. The cashiers' rights come from the roles already loaded for the list.
 - An annual return recorded after the counter's last pull reaches it with the next one. Until then a return offline may print GST as reduced after the earlier cutoff; the server decides by `CreditNoteCutoff` only and flags the difference (`gst_not_reduced`, ADR 0044 amendment S7b-2).
+
+## Amendment (2026-12-31): credit balances, pay-out rights and petty expense accounts (A8-0)
+
+**Context.** From A8 the counter app gives credit within a customer's limit and runs shifts with pay-outs, offline too (Nitin approved the A8 plan, 31 Dec 2026; ADR 0047 §19). The plan's acceptance limits credit "by the last-synced balance less unsynced credit". A pay-out the device records is judged on the server by the cashier's own rights at the counter (ADR 0044 amendment, S7b-3b) and flagged `without_right` without them, so the app needs those rights to offer only what the cashier holds, and the petty expense accounts the company allows.
+
+**Decision** (decision 1 of the A8 plan, option a, approved by Nitin, 31 Dec 2026):
+
+- **`credit` on every first page:** `as_of` (when the pull read it, UTC) and `balances`, one `{party_id, balance_paise}` for each customer with a credit limit (archived and anonymised ones left out): debits less credits on the counter's company's Customers account for that party, over every posting date, as the web counter sums one customer's (`CounterCredit`, through `Ledgers::partyBalances`, one grouped query). A customer with a limit and no lines owes 0. By ID only; the limit comes with the customer's synced row.
+- **Each cashier on a first page carries `pay_outs`:** which of `CounterAccess::PAY_OUT_PERMISSIONS` (`shifts.pay_expenses`, `shifts.owner_cash`) they hold at the counter, as the Gate answers there (`TenantAccess::membershipAllows` on the roles already loaded). Not part of a PIN session, which still carries only `CounterAccess::PERMISSIONS`.
+- **`expense_accounts` on every first page:** the company's chosen petty expense accounts (`PettyExpenseAccounts::chosen`), in the order chosen, each `{id, system_key, name}`; a built-in one by its key too, so the app shows its name in the cashier's language.
+- The recorded answers carry all three, and `PullFixtureTest` holds them to the pull. The counter app ignores them until A8-2 and A8-3b keep them.
+
+**Consequences.**
+
+- What credit customers owe leaves the server on every pull, by party ID, to a device whose database is encrypted (ADR 0047 §7). Nothing about suppliers, other companies' balances or anyone without a credit limit.
+- Three more queries on a first page (the credit customers, the Customers account and their balances) and two for the expense accounts, still fixed per page however many customers.
+- A balance is as of the pull: a payment or a credit bill posted since reaches the counter with the next one. The app subtracts its own unacknowledged credit bills (A8-2), so what it allows errs on the cautious side; the server flags an over-limit bill and never refuses it (ADR 0040).

@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (shifts, customers and credit at the counter app, A8-0: the server)
+
+- **A counter's pull carries what A8 needs** (ADR 0038 amendment of 31 Dec 2026): what each customer with a credit limit owes at the counter's company, by customer ID, with when it was read, for the app's credit limit (A8-2); each cashier's pay-out rights there (petty expenses, the owner's cash), for the app to offer only those (A8-3b); and the petty expense accounts the drawer may pay. The counter app doesn't use them yet.
+
 ### Fixed (after A7-2b's staging)
 
 - **The counter app's saved credit note and saved exchange screens hold still** (ADR 0047 §17): the receipts scroll within the screen, as a saved bill's do, instead of the whole window scrolling (seen with "Print again?" open on DEV1). The layout check now covers both saved screens and their "Print again?" question at every size.

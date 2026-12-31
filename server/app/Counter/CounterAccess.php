@@ -30,6 +30,14 @@ final readonly class CounterAccess
 {
     public const PERMISSIONS = ['sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve'];
 
+    /**
+     * The pay-outs a counter app's cashier may record (S7b-3b), pulled for
+     * the app to offer (A8-0). Not part of a PIN session: the server judges
+     * a device's pay-out by the cashier's own rights at the counter, as
+     * DeviceShiftEntries does, and flags one without them.
+     */
+    public const PAY_OUT_PERMISSIONS = ['shifts.pay_expenses', 'shifts.owner_cash'];
+
     public function __construct(
         private TenantAccess $access,
         private PermissionCatalogue $catalogue,
@@ -77,6 +85,24 @@ final readonly class CounterAccess
         }
 
         return array_values(array_intersect(self::PERMISSIONS, array_unique($held)));
+    }
+
+    /**
+     * Which PAY_OUT_PERMISSIONS the cashier holds at $counter, as the Gate
+     * answers for them there; none without a counter role there.
+     *
+     * @return list<string>
+     */
+    public function payOutRightsAt(Membership $membership, Counter $counter): array
+    {
+        if (! $this->mayUse($membership, $counter)) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            self::PAY_OUT_PERMISSIONS,
+            fn (string $permission): bool => $this->access->membershipAllows($membership, $permission, $counter),
+        ));
     }
 
     /**

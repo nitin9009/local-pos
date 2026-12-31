@@ -23,8 +23,9 @@ use Illuminate\Support\Str;
  * answers, and with them the counter, follow it: the same keys on a first
  * page, a later page and a full resync; every SyncTables table, each row
  * with exactly its columns and their types; the settings marked for
- * counters; the cashier (with their counter rights, A7-0), shop (with its
- * annual returns), series and escrow fields.
+ * counters; the cashier (with their counter rights, A7-0, and pay-out
+ * rights, A8-0), shop (with its annual returns), series and escrow
+ * fields, and the credit balances and petty expense accounts (A8-0).
  */
 
 const PULL_ANSWERS = 'tests/Fixtures/sync/pull-answers.json';
@@ -89,7 +90,7 @@ function matchesPullType(mixed $value, string $type): bool
 
 it('records answers with the keys the pull sends: a first page, a later page and a full resync', function () {
     $first = livePull($this->token);
-    $later = array_values(array_diff(array_keys($first), ['cashiers', 'settings', 'shop', 'series', 'escrow']));
+    $later = array_values(array_diff(array_keys($first), ['cashiers', 'settings', 'shop', 'series', 'escrow', 'credit', 'expense_accounts']));
     $resync = livePull($this->token, 'not-a-cursor');
 
     $kinds = [];
@@ -122,7 +123,7 @@ it('records answers with the keys the pull sends: a first page, a later page and
     expect(array_keys($kinds))->toEqualCanonicalizing(['first', 'later', 'resync']);
 });
 
-it('records the settings, cashier, shop, series and escrow fields of a first page as the pull sends them', function () {
+it('records the settings, cashier, shop, series, escrow, credit and expense account fields of a first page as the pull sends them', function () {
     $first = livePull($this->token);
     $cashierKeys = array_keys($first['cashiers'][0]);
     $seriesKeys = array_keys($first['series'][0]);
@@ -133,6 +134,25 @@ it('records the settings, cashier, shop, series and escrow fields of a first pag
     foreach (pullAnswers() as $index => ['answer' => $answer]) {
         if (! isset($answer['cashiers'])) {
             continue;
+        }
+
+        expect(array_keys($answer['credit']))->toBe(array_keys($first['credit']), "page {$index}")
+            ->and(matchesPullType($answer['credit']['as_of'], 't'))->toBeTrue()
+            ->and($answer['credit']['as_of'])->not->toBeNull()
+            ->and(array_is_list($answer['credit']['balances']))->toBeTrue()
+            ->and(array_is_list($answer['expense_accounts']))->toBeTrue();
+
+        foreach ($answer['credit']['balances'] as $balance) {
+            expect(array_keys($balance))->toBe(['party_id', 'balance_paise'], "page {$index}")
+                ->and(Str::isUuid($balance['party_id']))->toBeTrue()
+                ->and($balance['balance_paise'])->toBeInt();
+        }
+
+        foreach ($answer['expense_accounts'] as $account) {
+            expect(array_keys($account))->toBe(['id', 'system_key', 'name'], "page {$index}")
+                ->and(Str::isUuid($account['id']))->toBeTrue()
+                ->and(matchesPullType($account['system_key'], 's'))->toBeTrue()
+                ->and($account['name'])->toBeString()->not->toBe('');
         }
 
         expect(array_keys($answer['settings']))->toBe(array_keys($first['settings']), "page {$index}")
@@ -181,6 +201,8 @@ it('records the settings, cashier, shop, series and escrow fields of a first pag
                 ->and($cashier['pin_version'] === null || is_int($cashier['pin_version']))->toBeTrue()
                 ->and(array_is_list($cashier['permissions']))->toBeTrue()
                 ->and(array_diff($cashier['permissions'], CounterAccess::PERMISSIONS))->toBe([])
+                ->and(array_is_list($cashier['pay_outs']))->toBeTrue()
+                ->and(array_diff($cashier['pay_outs'], CounterAccess::PAY_OUT_PERMISSIONS))->toBe([])
                 ->and(array_keys($cashier['limits']))->toBe($limitKeys, "page {$index}");
 
             foreach ($cashier['limits'] as $limit) {
