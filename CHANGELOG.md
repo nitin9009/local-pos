@@ -4,6 +4,10 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after A8-3a's staging)
+
+- **"Finish or clear the open bill first." goes away once the open bill is finished or cleared**, instead of staying on screen until the next shift action (the counter app and the web counter).
+
 ### Added (shifts, customers and credit at the counter app, A8-3a: shifts)
 
 - **The counter app opens, takes over and closes shifts** (ADR 0047 §19), offline too, as the web counter does: open with the float in the drawer; take over another cashier's shift with an optional count; close with a count of the cash (by notes and coins if you like) and the UPI and card machines' totals, blind where the business counts blind. After the close it shows what was counted, what was expected and the difference; beyond the counter's tolerance the close waits for approval in the back office, under Shifts.
