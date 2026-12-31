@@ -108,7 +108,10 @@ it('stores the counter app’s own shift entries as recorded, and settles the cl
         'HTTP_ACCEPT' => 'application/json',
         'HTTP_X_BATCH_SIGNATURE' => $this->pair->sign(PushBatch::message($body)),
         'HTTP_AUTHORIZATION' => 'Bearer '.$this->token,
-    ], $body)->assertOk();
+    ], $body);
+
+    // The server's answer, should it refuse the batch.
+    expect($response->status())->toBe(200, (string) $response->getContent());
 
     expect(array_column((array) $response->json('results'), 'result'))->toBe(['stored', 'stored', 'stored', 'stored'])
         ->and(array_column($entries, 'kind'))->toBe(['shift_open', 'shift_handover', 'bill_cleared', 'shift_close']);
