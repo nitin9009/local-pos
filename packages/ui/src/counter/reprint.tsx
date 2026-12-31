@@ -84,6 +84,50 @@ export type ReceiptPrinter = {
     }) => Promise<BillPrinted>;
 };
 
+/**
+ * What an exchange's job printed on the counter app (A7-2b): each
+ * document's count, or null for the one that didn't print.
+ */
+export type ExchangePrinted = {
+    note: BillPrinted | null;
+    bill: BillPrinted | null;
+};
+
+/**
+ * The counter app's printing of a saved exchange (A7-2b): both documents
+ * in one job (the credit note, cut, then the new bill), or either one on
+ * its own. `begin` starts the action for the document it prints: the
+ * note's ID for both or the note, the bill's for the bill alone. Throws a
+ * `ReprintRefusal`, already translated.
+ */
+export type ExchangePrinter = {
+    begin: (
+        purpose: 'print' | 'reprint',
+        documentId: string,
+    ) => Promise<string>;
+    print: (job: {
+        token: string;
+        purpose: 'print' | 'reprint';
+        documents: 'both' | 'note' | 'bill';
+        noteId: string;
+        billId: string;
+        format: 'receipt' | PageSize;
+        nothingCameOut: boolean;
+    }) => Promise<ExchangePrinted>;
+};
+
+/** A saved document printing on the counter app's receipt printer, or why it didn't. */
+export type ReceiptPrintState =
+    | { kind: 'printing' }
+    | {
+          kind: 'failed';
+          /** Why, already translated. */
+          reason: string;
+          /** Cash moved: the drawer didn't open either. */
+          drawer: boolean;
+      }
+    | null;
+
 /** The promise, with its refusal caught where it is awaited later. */
 export function quietly<T>(promise: Promise<T>): Promise<T> {
     promise.catch(() => undefined);
@@ -122,10 +166,13 @@ export function useReprintAsk<T extends string>(
     const [asking, setAsking] = useState<T | null>(null);
     const [recording, setRecording] = useState(false);
     const [refusal, setRefusal] = useState<string | null>(null);
+    // What last printed again, until the next question opens.
+    const [done, setDone] = useState<T | null>(null);
 
     const ask = (what: T, from: HTMLElement) => {
         returnFocus.current = from;
         setRefusal(null);
+        setDone(null);
         setAsking(what);
         onAsk?.(what);
     };
@@ -147,6 +194,7 @@ export function useReprintAsk<T extends string>(
 
         try {
             await onReprint(asking, nothingCameOut);
+            setDone(asking);
             close();
         } catch (error) {
             setRefusal(
@@ -161,7 +209,7 @@ export function useReprintAsk<T extends string>(
         }
     };
 
-    return { asking, recording, refusal, ask, close, confirm };
+    return { asking, recording, refusal, done, ask, close, confirm };
 }
 
 /**

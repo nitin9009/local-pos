@@ -31,6 +31,7 @@ import {
     fireEvent,
     render,
     screen,
+    within,
 } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -596,14 +597,20 @@ describe('ReturnScreen', () => {
             nothingCameOut: true,
         });
         expect(context.recordReprint).not.toHaveBeenCalled();
+        // It printed, and the screen says so.
+        expect(screen.getByText('Printed again.')).toBeTruthy();
 
-        // A page copy after the first print is a reprint too: asked first.
+        // A page copy after the first print is a reprint too: asked first,
+        // with no "Nothing came out" (a page can't come out unseen).
         fireEvent.click(
             screen.getByRole('button', { name: 'Print an A4 copy' }),
         );
+        const page = screen.getByRole('alertdialog', { name: 'Print again?' });
         expect(
-            screen.getByRole('alertdialog', { name: 'Print again?' }),
-        ).toBeTruthy();
+            within(page).queryByRole('button', {
+                name: 'Nothing came out: print again',
+            }),
+        ).toBeNull();
         expect(context.print).not.toHaveBeenCalled();
     });
 

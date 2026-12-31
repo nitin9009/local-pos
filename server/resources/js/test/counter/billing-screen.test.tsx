@@ -1011,14 +1011,23 @@ describe('BillingScreen', () => {
         });
         expect(screen.queryByRole('alertdialog')).toBeNull();
         expect(context.print).not.toHaveBeenCalled();
+        // It printed, and the screen says so.
+        expect(screen.getByText('Printed again.')).toBeTruthy();
 
         // After the first print, a page copy is a reprint: asked first,
-        // then its dialog opens marked as a copy.
+        // then its dialog opens marked as a copy. A page can't come out
+        // unseen, so the question doesn't ask.
         fireEvent.click(
             screen.getByRole('button', { name: 'Print an A4 copy' }),
         );
         const copy = screen.getByRole('alertdialog', { name: 'Print again?' });
         expect(copy.textContent).toContain('This bill has printed 2 times.');
+        expect(screen.queryByText('Printed again.')).toBeNull();
+        expect(
+            within(copy).queryByRole('button', {
+                name: 'Nothing came out: print again',
+            }),
+        ).toBeNull();
         await act(async () => {
             fireEvent.click(
                 within(copy).getByRole('button', { name: 'Yes, print again' }),

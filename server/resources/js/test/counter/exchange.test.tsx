@@ -1,7 +1,9 @@
 import {
     BillingScreen,
     CreditNoteReceipt,
+    ExchangeRefusal,
     isKeptReturn,
+    ReprintRefusal,
     ReturnScreen,
 } from '@local-pos/ui';
 import type {
@@ -9,6 +11,7 @@ import type {
     CounterMatch,
     CreditNote,
     ExchangeSaveAnswer,
+    ExchangePrinter,
     ExchangeSaveRequest,
     ExchangeTools,
     KeptReturn,
@@ -295,12 +298,16 @@ function setUp({
     kept = null,
     answer,
     returns = till.returns ?? undefined,
+    exchangePrinter,
+    customerOf,
 }: {
     customer?: CounterCustomer | null;
     billPaise?: number;
     kept?: KeptReturn | null;
     answer?: (request: ExchangeSaveRequest) => ExchangeSaveAnswer;
     returns?: Till['returns'];
+    exchangePrinter?: ExchangePrinter;
+    customerOf?: ExchangeTools['customerOf'];
 } = {}) {
     const notes: ((
         answer: Omit<ReturnPreviewAnswer, 'seq'>,
@@ -323,7 +330,7 @@ function setUp({
             errors: null,
         })),
         upiQr: vi.fn(async () => null),
-        customerOf: vi.fn(async () => customer),
+        customerOf: vi.fn(customerOf ?? (async () => customer)),
         save: vi.fn(
             async (request: ExchangeSaveRequest): Promise<ExchangeSaveAnswer> =>
                 answer?.(request) ?? {
@@ -364,6 +371,7 @@ function setUp({
             formatDate={(date) => date}
             onClose={() => undefined}
             exchange={tools}
+            exchangePrinter={exchangePrinter}
         />,
     );
 
@@ -586,6 +594,165 @@ describe('an exchange at the counter', () => {
         expect(note.textContent).toContain(
             'DUPLICATE / REPRINT · printed 25 Dec 2026, 7:07 pm',
         );
+    });
+
+    it('prints both on the counter app’s receipt printer in one job, and each again on its own (A7-2b)', async () => {
+        const begin = vi.fn<ExchangePrinter['begin']>(
+            async (purpose, id) => `${purpose}-${id}`,
+        );
+        const printed = (prints: number, drawer = false) => ({
+            prints,
+            printed: '30 Dec 2026, 6:05 pm',
+            drawer,
+        });
+        const printer = vi
+            .fn<ExchangePrinter['print']>()
+            .mockRejectedValueOnce(
+                new ReprintRefusal(
+                    'The receipt printer is out of paper. Load a roll, then print again.',
+                    'paper_out',
+                ),
+            )
+            .mockResolvedValueOnce({
+                note: printed(1),
+                bill: printed(1, true),
+            })
+            .mockResolvedValueOnce({ note: null, bill: printed(2) })
+            .mockResolvedValueOnce({ note: printed(2), bill: printed(3) });
+        const context = setUp({
+            exchangePrinter: { begin, print: printer },
+        });
+        await exchangeForDal(context);
+        fireEvent.keyDown(window, { key: 'F9' });
+        await act(async () => {
+            fireEvent.click(
+                within(settlePanel()).getByRole('button', {
+                    name: 'Save and print',
+                }),
+            );
+        });
+        await settle();
+
+        // Started with the Save click, for the note; both in one job.
+        const request = context.tools.save.mock.calls[0]?.[0];
+        const noteId = request?.id ?? '';
+        const billId = request?.bill_id ?? '';
+        expect(begin).toHaveBeenCalledWith('print', noteId);
+        expect(printer).toHaveBeenCalledWith({
+            token: `print-${noteId}`,
+            purpose: 'print',
+            documents: 'both',
+            noteId,
+            billId,
+            format: 'receipt',
+            nothingCameOut: false,
+        });
+        expect(context.print).not.toHaveBeenCalled();
+        // Out of paper: why, the drawer (cash refunded), and the way to try again.
+        expect(
+            screen.getByText(
+                'The receipt printer is out of paper. Load a roll, then print again.',
+            ),
+        ).toBeTruthy();
+        expect(screen.getByText('The drawer didn’t open either.')).toBeTruthy();
+        expect(
+            screen.queryByText(/the counter wasn’t the window in front/),
+        ).toBeNull();
+
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Print both' }));
+        });
+        await settle();
+        expect(printer).toHaveBeenCalledTimes(2);
+        expect(screen.queryByText('The drawer didn’t open either.')).toBeNull();
+
+        // The new bill on its own: asked first, started for the bill as the
+        // question opens, with "Nothing came out".
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print the new bill' }),
+        );
+        expect(begin).toHaveBeenLastCalledWith('reprint', billId);
+        const ask = screen.getByRole('alertdialog', { name: 'Print again?' });
+        expect(ask.textContent).toContain('This bill has printed 1 time.');
+        await act(async () => {
+            fireEvent.click(
+                within(ask).getByRole('button', {
+                    name: 'Nothing came out: print again',
+                }),
+            );
+        });
+        expect(printer).toHaveBeenLastCalledWith({
+            token: `reprint-${billId}`,
+            purpose: 'reprint',
+            documents: 'bill',
+            noteId,
+            billId,
+            format: 'receipt',
+            nothingCameOut: true,
+        });
+        expect(screen.getByText('Printed again.')).toBeTruthy();
+
+        // Both again, for the note's token: each count from the printer.
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print both again' }),
+        );
+        expect(begin).toHaveBeenLastCalledWith('reprint', noteId);
+        expect(screen.queryByText('Printed again.')).toBeNull();
+        expect(screen.getByRole('alertdialog').textContent).toContain(
+            'This bill has printed 2 times.',
+        );
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Yes, print again' }),
+            );
+        });
+        expect(printer).toHaveBeenLastCalledWith(
+            expect.objectContaining({ documents: 'both', purpose: 'reprint' }),
+        );
+        expect(context.recordReprint).not.toHaveBeenCalled();
+
+        // A page copy once printed is a reprint of both: asked first, with
+        // no "Nothing came out" (a page can't come out unseen).
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Print A4 copies' }),
+        );
+        const page = screen.getByRole('alertdialog', { name: 'Print again?' });
+        expect(page.textContent).toContain(
+            'This credit note has printed 2 times.',
+        );
+        expect(page.textContent).toContain('This bill has printed 3 times.');
+        expect(
+            within(page).queryByRole('button', {
+                name: 'Nothing came out: print again',
+            }),
+        ).toBeNull();
+        expect(context.print).not.toHaveBeenCalled();
+    });
+
+    it('says why the new bill can’t open when the customer isn’t there', async () => {
+        const context = setUp({
+            customerOf: async () => {
+                throw new ExchangeRefusal(
+                    'This bill’s customer isn’t on this PC yet, so the exchange can’t bill them. Connect to the internet and wait for the items to update, or take a return, then a new sale.',
+                );
+            },
+        });
+        await shirtBack(context);
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', {
+                    name: 'Exchange for other items',
+                }),
+            );
+        });
+        await settle();
+
+        expect(
+            screen.getByText(/This bill’s customer isn’t on this PC yet/),
+        ).toBeTruthy();
+        expect(
+            screen.queryByLabelText('Scan a barcode, or type a name or SKU'),
+        ).toBeNull();
     });
 
     it('takes the payment when the new bill is more, with the UPI tick', async () => {

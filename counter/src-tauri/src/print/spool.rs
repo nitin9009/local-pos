@@ -228,6 +228,8 @@ pub(crate) mod tests {
         states: Arc<Mutex<Vec<JobView>>>,
         looks: Arc<AtomicUsize>,
         deleted: Arc<AtomicUsize>,
+        /// Every byte the printer took, across jobs.
+        written: Arc<Mutex<Vec<u8>>>,
     }
 
     /// A short watch for tests.
@@ -275,7 +277,13 @@ pub(crate) mod tests {
                 states: Arc::new(Mutex::new(Vec::new())),
                 looks: Arc::new(AtomicUsize::new(0)),
                 deleted: Arc::new(AtomicUsize::new(0)),
+                written: Arc::new(Mutex::new(Vec::new())),
             }
+        }
+
+        /// What the printer took, as text (ESC/POS commands included).
+        pub(crate) fn written(&self) -> Vec<u8> {
+            self.written.lock().unwrap().clone()
         }
 
         /// The printer reports `problem` before any job.
@@ -344,6 +352,11 @@ pub(crate) mod tests {
             }
             let now = bytes.len().min(room);
             self.0.taken.fetch_add(now, Ordering::SeqCst);
+            self.0
+                .written
+                .lock()
+                .unwrap()
+                .extend_from_slice(&bytes[..now]);
             Ok(now)
         }
 

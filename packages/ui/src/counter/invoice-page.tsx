@@ -48,15 +48,16 @@ export const EDGE_PADDING = {
  * width (148 mm less two 8 mm margins: 132 mm, about 499 px). The table is
  * laid out fixed at the full width, so it never grows past the page, and
  * the description takes what is left. Value and Discount show only when a
- * line has a discount: otherwise the taxable value is the value.
+ * line has a discount: otherwise the taxable value is the value. "No." has
+ * room for its header on one line, in English and Hindi (#200).
  */
 export const A5_COLUMNS = {
-    no: 4,
+    no: 6,
     hsn: 10,
     quantity: 9,
     rate: 8,
     value: 10,
-    discount: 9,
+    discount: 8,
     taxable: 11,
     gst: 6,
     tax: 9,
@@ -261,7 +262,10 @@ export function InvoicePage({
                 )}
                 <thead>
                     <tr>
-                        <th scope="col" className={head}>
+                        <th
+                            scope="col"
+                            className={cn(cell, 'whitespace-nowrap')}
+                        >
                             {t('No.')}
                         </th>
                         <th scope="col" className={cn(head, 'text-left')}>

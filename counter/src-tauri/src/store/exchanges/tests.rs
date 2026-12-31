@@ -575,3 +575,100 @@ fn the_entry_is_the_sample_the_server_reads() {
         serde_json::to_string_pretty(&pair.note.entry).unwrap()
     );
 }
+
+#[test]
+fn each_document_prints_naming_the_other_and_both_prints_record_together() {
+    use crate::store::prints::{self, Document, Format, Partner, Print};
+
+    let (mut conn, bill_id) = with_bill();
+    try_exchange(
+        &mut conn,
+        &note_of(&bill_id, json!([])),
+        &new_bill(1, json!([])),
+        &How::default(),
+    )
+    .unwrap();
+
+    let note = prints::printable(&conn, Document::CreditNote, &id(NOTE))
+        .unwrap()
+        .unwrap();
+    let sold = prints::printable(&conn, Document::Bill, &id(NEW_BILL))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        note.exchange,
+        Some(Partner {
+            id: id(NEW_BILL),
+            number: "P1/2627/00002".into()
+        })
+    );
+    assert_eq!(
+        sold.exchange,
+        Some(Partner {
+            id: id(NOTE),
+            number: "P1/R2627/0001".into()
+        })
+    );
+    assert_eq!(
+        prints::note_receipt_of(&note)
+            .unwrap()
+            .exchange_bill
+            .as_deref(),
+        Some("P1/2627/00002")
+    );
+    assert_eq!(
+        prints::receipt_of(&sold).unwrap().exchange_note.as_deref(),
+        Some("P1/R2627/0001")
+    );
+    // The returned bill is in no exchange.
+    let returned = prints::printable(&conn, Document::Bill, &bill_id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(returned.exchange, None);
+
+    fn print(document: Document, doc_id: &str, number: i64) -> Print<'_> {
+        Print {
+            document,
+            id: doc_id,
+            format: Format::Receipt,
+            reprint: false,
+            print_number: number,
+            nothing_came_out: false,
+            printer: Some("Receipt printer"),
+            membership_id: CASHIER,
+            cashier_name: "Priya",
+            printed_at: "2026-12-30T04:31:00.000Z",
+        }
+    }
+    let prints_of = |conn: &Connection| -> (i64, i64, i64) {
+        conn.query_row(
+            "SELECT (SELECT print_count FROM credit_notes WHERE id = ?1),
+                    (SELECT print_count FROM bills WHERE id = ?2),
+                    (SELECT COUNT(*) FROM credit_note_prints) + (SELECT COUNT(*) FROM bill_prints)",
+            [id(NOTE), id(NEW_BILL)],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap()
+    };
+
+    // The bill's print can't be recorded (its count moved): neither is.
+    assert!(prints::record_all(
+        &mut conn,
+        &[
+            &print(Document::CreditNote, &id(NOTE), 1),
+            &print(Document::Bill, &id(NEW_BILL), 2),
+        ],
+    )
+    .is_err());
+    assert_eq!(prints_of(&conn), (0, 0, 0));
+
+    prints::record_all(
+        &mut conn,
+        &[
+            &print(Document::CreditNote, &id(NOTE), 1),
+            &print(Document::Bill, &id(NEW_BILL), 1),
+        ],
+    )
+    .unwrap();
+    assert_eq!(prints_of(&conn), (1, 1, 2));
+}

@@ -25,8 +25,9 @@ export { englishText, tk, UiTextProvider, useUiText } from './text';
 export type { TextReplacements, UiText } from './text';
 export { BillingScreen, KeyHelp } from './counter/billing-screen';
 export type { ExchangeMode } from './counter/billing-screen';
-export { SavedExchangeView } from './counter/exchange';
+export { ExchangeRefusal, SavedExchangeView } from './counter/exchange';
 export type {
+    ExchangeAsk,
     ExchangePrint,
     ExchangePrints,
     ExchangeTools,
@@ -41,7 +42,10 @@ export {
 } from './counter/reprint';
 export type {
     BillPrinted,
+    ExchangePrinted,
+    ExchangePrinter,
     ReceiptPrinter,
+    ReceiptPrintState,
     RecordReprint,
     ReprintDocument,
     ReprintRecorded,

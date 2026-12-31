@@ -1,5 +1,10 @@
 import { UiTextProvider } from '@local-pos/ui';
-import type { ReturnSaveRequest, TillReturns } from '@local-pos/ui';
+import { ExchangeRefusal } from '@local-pos/ui';
+import type {
+    ExchangeSaveRequest,
+    ReturnSaveRequest,
+    TillReturns,
+} from '@local-pos/ui';
 import {
     act,
     cleanup,
@@ -20,10 +25,13 @@ vi.mock('@tauri-apps/api/core', () => ({
 
 const {
     creditNoteOf,
+    exchangeCustomer,
+    exchangeRefusalOf,
     findReturnBill,
     noteBody,
     previewReturn,
     returnBillOf,
+    saveExchange,
     saveRefusalOf,
     saveReturn,
     workOutReturn,
@@ -73,6 +81,7 @@ const context: BillingContext = {
     upi_id: '',
     max_discount_basis_points: 1000,
     returns,
+    exchanges: true,
 };
 
 type FixtureBill = (typeof fixture.bills)['fresh'];
@@ -90,6 +99,7 @@ function rowOf(bill: FixtureBill, extra: Partial<BillRow> = {}): BillRow {
         prices_include_tax: true,
         buyer: null,
         source: 'local',
+        party_id: null,
         lines: bill.lines.map((line): BillRowLine => ({
             ...line,
             tax_kind: line.tax_kind as BillRowLine['tax_kind'],
@@ -560,6 +570,282 @@ describe('the save', () => {
     });
 });
 
+describe('an exchange', () => {
+    const NEW_BILL = '0194f3a0-0000-7000-8000-0000000000e1';
+    const RICE = '0194f3a0-0000-7000-8000-000000000012';
+    const words = { counter: 'DEV1', formatDate: (date: string) => date };
+    /** Rice at ₹550 with 5% GST included. */
+    const catalogue = {
+        variants: [
+            {
+                id: RICE,
+                item: {
+                    id: '0194f3a0-0000-7000-8000-000000000009',
+                    name: 'Basmati Rice',
+                    hsn: '1006',
+                    tax_kind: 'taxable',
+                    versions: [
+                        {
+                            effective_from: '2017-07-01',
+                            rate: '5.000',
+                            cess_rate: '0.000',
+                            slab_threshold_paise: null,
+                            rate_above: null,
+                        },
+                    ],
+                    unit: {
+                        symbol: 'pcs',
+                        system_key: 'pcs',
+                        uqc: 'PCS',
+                        decimals: 0,
+                    },
+                    prices_include_tax: true,
+                    archived: false,
+                },
+                options: ['5 kg'],
+                sale_paise: 55_000,
+                archived: false,
+            },
+        ],
+        packs: [],
+        customer: null,
+    };
+    // The shirt back (₹759), two bags of rice (₹1,100): ₹341 paid in cash.
+    const request: ExchangeSaveRequest = {
+        id: NOTE,
+        bill_id: NEW_BILL,
+        invoice_id: BILL,
+        lines: asked(1),
+        sale: {
+            lines: [
+                {
+                    variant_id: RICE,
+                    quantity: '2',
+                    pack_id: null,
+                    discount_basis_points: null,
+                    discount_paise: null,
+                },
+            ],
+            bill_discount_basis_points: null,
+            bill_discount_paise: null,
+            buyer: null,
+        },
+        refunds: [],
+        payments: [
+            { mode: 'cash', amount_paise: 34_100, tendered_paise: 50_000 },
+        ],
+    };
+    const queue = { run: <T,>(work: () => Promise<T>) => work() };
+
+    it('saves both through exchange_save, the new bill for the returned bill’s customer', async () => {
+        const calls: [string, Record<string, unknown> | undefined][] = [];
+        invoke.mockImplementation(
+            async (command: string, args?: Record<string, unknown>) => {
+                calls.push([command, args]);
+                if (command === 'bill_catalogue') {
+                    return catalogue;
+                }
+
+                return {
+                    saved: {
+                        note: {
+                            id: NOTE,
+                            number: 'DEV1/R2627/0017',
+                            entry: { date: '2026-12-30' },
+                        },
+                        bill: {
+                            id: NEW_BILL,
+                            doc_type: 'sales_invoice',
+                            number: 'DEV1/2627/00027',
+                            entry: { buyer: null, buyer_gstin: null },
+                        },
+                    },
+                    refused: null,
+                };
+            },
+        );
+
+        const answer = await saveExchange(
+            request,
+            { ...fresh, party_id: null },
+            context,
+            dev1,
+            words,
+            english,
+            queue as never,
+        );
+
+        // The bill is worked out for the returned bill's customer, here a
+        // walk-in: never whoever the screen sent.
+        expect(
+            calls.find(([command]) => command === 'bill_catalogue')?.[1],
+        ).toMatchObject({ partyId: null });
+        const sent = calls.find(
+            ([command]) => command === 'exchange_save',
+        )?.[1] as {
+            note: Record<string, unknown>;
+            bill: Record<string, unknown>;
+        };
+        expect(sent.note).toMatchObject({
+            id: NOTE,
+            bill_id: BILL,
+            total_paise: 75_900,
+            refunds: [],
+            receipt: { note: { totals: { total_paise: 75_900 } } },
+        });
+        expect(sent.bill).toMatchObject({
+            id: NEW_BILL,
+            party_id: null,
+            total_paise: 110_000,
+            payments: [
+                { mode: 'cash', amount_paise: 34_100, tendered_paise: 50_000 },
+            ],
+            receipt: { counter: 'DEV1' },
+        });
+
+        expect(answer.errors).toBeNull();
+        // The note is set against the bill, which names the note.
+        expect(answer.exchange?.note).toMatchObject({
+            id: NOTE,
+            number: 'DEV1/R2627/0017',
+            date: '2026-12-30',
+            refunds: [{ mode: 'exchange', amount_paise: 75_900 }],
+            exchanged_for: 'DEV1/2627/00027',
+        });
+        expect(answer.exchange?.invoice).toMatchObject({
+            id: NEW_BILL,
+            number: 'DEV1/2627/00027',
+            payments: [
+                {
+                    mode: 'exchange',
+                    amount_paise: 75_900,
+                    tendered_paise: null,
+                    credit_note_number: 'DEV1/R2627/0017',
+                },
+                { mode: 'cash', amount_paise: 34_100, tendered_paise: 50_000 },
+            ],
+        });
+    });
+
+    it('needs the right to bill as well, and saves nothing without it', async () => {
+        const answer = await saveExchange(
+            request,
+            fresh,
+            { ...context, exchanges: false },
+            dev1,
+            words,
+            english,
+            queue as never,
+        );
+
+        expect(answer.exchange).toBeNull();
+        expect(Object.keys(answer.errors ?? {})).toEqual(['return.return']);
+        expect(invoke).not.toHaveBeenCalled();
+    });
+
+    it('puts each refusal where its document is shown', () => {
+        const refusal = (
+            key: string,
+            document: 'return' | 'bill' | null,
+            extra = {},
+        ) =>
+            exchangeRefusalOf(
+                {
+                    key,
+                    document,
+                    field: null,
+                    doc_type: null,
+                    date: null,
+                    line_no: null,
+                    mode: null,
+                    ...extra,
+                },
+                request,
+                fresh,
+                returns,
+                75_900,
+                words,
+                english.t,
+            );
+
+        // The return's go back to the return screen.
+        expect(refusal('more_than_left', 'return', { line_no: 1 })).toEqual({
+            'return.lines.0.quantity':
+                'Only 1 pc of this line is left to return.',
+        });
+        expect(Object.keys(refusal('no_series', 'return'))).toEqual([
+            'return.return',
+        ]);
+        // The new bill's stay on the billing screen.
+        expect(
+            refusal('no_series', 'bill', { doc_type: 'bill_of_supply' }).bill,
+        ).toContain('“Bill of supply number format”');
+        expect(refusal('address_needed', 'bill')).toHaveProperty(
+            'buyer.address',
+        );
+        // The exchange's own, in the payment panel.
+        expect(refusal('part_saved', null)).toEqual({
+            payments:
+                'Part of this exchange was saved already, by someone else or on its own. Start a new exchange.',
+        });
+        expect(refusal('other_customer', null).payments).toContain(
+            'An exchange bills the customer of the bill returned.',
+        );
+        expect(refusal('payments_not_needed', null).payments).toContain(
+            'refund the difference instead',
+        );
+        expect(refusal('refunds_not_needed', null).payments).toContain(
+            'take the difference as payment instead',
+        );
+        expect(refusal('not_allowed', null).payments).toContain(
+            '“Create bills and take payments”',
+        );
+        // The PC's clock, as a bill's save says it.
+        expect(refusal('clock_behind', null).bill).toContain(
+            'this PC’s clock is behind',
+        );
+    });
+
+    it('bills the returned bill’s customer as pulled, never their phone', async () => {
+        expect(
+            await exchangeCustomer({ ...fresh, party_id: null }, english.t),
+        ).toBeNull();
+        expect(invoke).not.toHaveBeenCalled();
+
+        invoke.mockResolvedValueOnce({
+            id: 'p-1',
+            name: 'QA Traders',
+            gstin: '23AAAPQ1234C1Z5',
+            phone: '98xxxxxx21',
+            state_code: '23',
+            has_address: false,
+        });
+        expect(
+            await exchangeCustomer({ ...fresh, party_id: 'p-1' }, english.t),
+        ).toEqual({
+            id: 'p-1',
+            name: 'QA Traders',
+            gstin: '23AAAPQ1234C1Z5',
+            phone: null,
+            state: { code: '23', name: 'Madhya Pradesh' },
+            has_address: false,
+        });
+        expect(invoke).toHaveBeenLastCalledWith('exchange_customer', {
+            partyId: 'p-1',
+        });
+
+        invoke.mockRejectedValueOnce('customer_not_here');
+        const refused = await exchangeCustomer(
+            { ...fresh, party_id: 'p-2' },
+            english.t,
+        ).catch((error: unknown) => error);
+        expect(refused).toBeInstanceOf(ExchangeRefusal);
+        expect((refused as Error).message).toContain(
+            'This bill’s customer isn’t on this PC yet',
+        );
+    });
+});
+
 type Handler = (args: Record<string, unknown> | undefined) => unknown;
 
 function rust(handlers: Record<string, Handler>) {
@@ -597,6 +883,39 @@ describe('a return at the sale screen', () => {
         expect(
             screen.queryByRole('button', { name: /Take a return/ }),
         ).toBeNull();
+    });
+
+    it('offers an exchange only with sales.bill too', async () => {
+        for (const exchanges of [false, true]) {
+            rust({
+                billing_context: () => ({ ...context, exchanges }),
+                device_status: () => ({ branch: 'Gwalior', counter: 'DEV1' }),
+                return_find: () => ({ bill: fresh, refused: null }),
+            });
+
+            renderScreen();
+            await screen.findByLabelText(
+                'Scan a barcode, or type a name or SKU',
+            );
+            fireEvent.click(
+                screen.getByRole('button', { name: /Take a return/ }),
+            );
+            const number = screen.getByLabelText('Bill number');
+            fireEvent.change(number, { target: { value: '3' } });
+            await act(async () => {
+                fireEvent.submit(number.closest('form') as HTMLFormElement);
+            });
+            await act(async () => {
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            });
+
+            expect(
+                screen.queryByRole('button', {
+                    name: 'Exchange for other items',
+                }) !== null,
+            ).toBe(exchanges);
+            cleanup();
+        }
     });
 
     it('finds this PC’s bill, takes the return and saves it, the bill kept behind', async () => {

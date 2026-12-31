@@ -1,5 +1,6 @@
 import {
     buildReturn,
+    ExchangeRefusal,
     formatQuantity,
     formatRupees,
     indiaToday,
@@ -8,8 +9,11 @@ import {
 } from '@local-pos/ui';
 import type {
     BuiltReturn,
+    CounterCustomer,
     CreditNote,
     DocumentKind,
+    ExchangeSaveAnswer,
+    ExchangeSaveRequest,
     PreviewTaxRow,
     ReturnBill,
     ReturnBillData,
@@ -26,8 +30,18 @@ import type {
 } from '@local-pos/ui';
 import { invoke } from '@tauri-apps/api/core';
 import gstStatesFile from '../../server/tests/Fixtures/gst-states.json';
-import { legalName, refusalText } from './billing';
-import type { BillingContext, ShopRow } from './billing';
+import {
+    legalName,
+    receiptHeader,
+    refusalText,
+    saveBody,
+    savedInvoice,
+    saveRefusal,
+    workOut,
+} from './billing';
+import type { BillingContext, SavedRow, ShopRow } from './billing';
+import { billQueue, customerOf } from './held';
+import type { CustomerRow } from './held';
 import { log } from './log';
 
 /**
@@ -48,6 +62,12 @@ import { log } from './log';
  * Refunds go by cash, UPI or card: a refund to the customer's account
  * waits for A8, so the bill's customer isn't offered. Nothing typed or
  * found is logged.
+ *
+ * An exchange (A7-2b) takes the return into a new bill on the billing
+ * screen, for the returned bill's customer (`exchange_customer`, from the
+ * pulled customers by the ID the bill names). The save works both out
+ * again on the day it saves, the note with `buildReturn` and the bill
+ * with `buildBill`, and `exchange_save` numbers both in one transaction.
  */
 
 type StateRow = { code: string; name: string; intra_state_levy?: string };
@@ -101,6 +121,8 @@ export type BillRow = Omit<ReturnBillData, 'lines'> & {
     } | null;
     lines: BillRowLine[];
     source: 'local' | 'server';
+    /** The bill's customer by ID (A7-2a), for an exchange's new bill. */
+    party_id: string | null;
 };
 
 type FindAnswer = {
@@ -824,6 +846,308 @@ export async function saveReturn(
             id: answer.saved.id,
             number: answer.saved.number,
             refunds: request.refunds,
+        },
+        errors: null,
+    };
+}
+
+/**
+ * The returned bill's customer for an exchange's new bill (A7-2b): none for
+ * a walk-in; else from this PC's pulled customers, by the ID the bill
+ * names, never the phone. Throws an `ExchangeRefusal` when the customer
+ * isn't on the PC yet.
+ */
+export async function exchangeCustomer(
+    row: BillRow | undefined,
+    t: UiText['t'],
+): Promise<CounterCustomer | null> {
+    if (row === undefined) {
+        throw new ExchangeRefusal(t('Find the bill the goods were sold on.'));
+    }
+
+    if (row.party_id === null) {
+        return null;
+    }
+
+    try {
+        const found = await invoke<CustomerRow>('exchange_customer', {
+            partyId: row.party_id,
+        });
+
+        return { ...customerOf(found), phone: null };
+    } catch (error) {
+        throw new ExchangeRefusal(
+            error === 'customer_not_here'
+                ? t(
+                      'This bill’s customer isn’t on this PC yet, so the exchange can’t bill them. Connect to the internet and wait for the items to update, or take a return, then a new sale.',
+                  )
+                : error === 'not_allowed'
+                  ? exchangeNotAllowed(t)
+                  : t(
+                        'The bill’s customer could not be read on this PC. Try again; if it keeps happening, restart the app.',
+                    ),
+        );
+    }
+}
+
+function exchangeNotAllowed(t: UiText['t']): string {
+    return t(
+        'You can’t take an exchange here: your role needs “Create bills and take payments” and “Accept returns within the role’s return limit” at this counter.',
+    );
+}
+
+/** What `exchange_save` refuses (store::exchanges::RefusalView). */
+type ExchangeRefusalRow = {
+    key: string;
+    /** Which document it is about; none for the exchange as a whole. */
+    document: 'return' | 'bill' | null;
+    field: string | null;
+    doc_type: string | null;
+    date: string | null;
+    line_no: number | null;
+    mode: string | null;
+};
+
+type ExchangeAnswerRow = {
+    saved: {
+        note: { id: string; number: string; entry: { date: string } };
+        bill: SavedRow;
+    } | null;
+    refused: ExchangeRefusalRow | null;
+};
+
+/** The return's refusals go back to the return screen, under `return.`. */
+function onReturn(errors: Record<string, string>): Record<string, string> {
+    return Object.fromEntries(
+        Object.entries(errors).map(([key, reason]) => [
+            `return.${key}`,
+            reason,
+        ]),
+    );
+}
+
+/**
+ * What `exchange_save` refused, where the screens show it: the return's
+ * under `return.` (the return screen takes over), the new bill's by its
+ * field, and the exchange's own in the payment panel.
+ */
+export function exchangeRefusalOf(
+    refused: ExchangeRefusalRow,
+    request: ExchangeSaveRequest,
+    row: BillRow | undefined,
+    returns: TillReturns,
+    total: number,
+    words: SaveWords,
+    t: UiText['t'],
+): Record<string, string> {
+    if (refused.document === 'return') {
+        return onReturn(
+            saveRefusalOf(
+                refused,
+                {
+                    id: request.id,
+                    invoice_id: request.invoice_id,
+                    lines: request.lines,
+                    refunds: request.refunds,
+                },
+                row,
+                returns,
+                total,
+                words,
+                t,
+            ),
+        );
+    }
+
+    if (refused.document === 'bill') {
+        return saveRefusal(refused, words, t);
+    }
+
+    switch (refused.key) {
+        case 'not_allowed':
+            return { payments: exchangeNotAllowed(t) };
+        case 'part_saved':
+            return {
+                payments: t(
+                    'Part of this exchange was saved already, by someone else or on its own. Start a new exchange.',
+                ),
+            };
+        case 'other_customer':
+            return {
+                payments: t(
+                    'An exchange bills the customer of the bill returned. To bill anyone else, take a return, then a new sale.',
+                ),
+            };
+        case 'payments_not_needed':
+            return {
+                payments: t(
+                    'The return covers the new bill, so nothing is paid: refund the difference instead.',
+                ),
+            };
+        case 'refunds_not_needed':
+            return {
+                payments: t(
+                    'The new bill is more than the return, so nothing is refunded: take the difference as payment instead.',
+                ),
+            };
+        default:
+            // The PC's clock, date, lease or shop: as a bill's save says it.
+            return saveRefusal(refused, words, t);
+    }
+}
+
+/**
+ * Saves an exchange on this PC (A7-2b): the note and the new bill worked
+ * out again on the day it saves, then both through `exchange_save`, which
+ * sets the smaller total against the other and numbers both in one
+ * transaction. Never throws: a failure is a refusal the cashier reads.
+ */
+export async function saveExchange(
+    request: ExchangeSaveRequest,
+    row: BillRow | undefined,
+    context: BillingContext,
+    shop: ShopRow,
+    words: SaveWords,
+    text: UiText,
+    queue = billQueue,
+): Promise<ExchangeSaveAnswer> {
+    const { t } = text;
+    if (row === undefined || context.returns === null || !context.exchanges) {
+        return {
+            exchange: null,
+            errors: {
+                'return.return': t('Find the bill the goods were sold on.'),
+            },
+        };
+    }
+
+    const today = indiaToday();
+    const worked = workOutReturn(
+        row,
+        request.lines,
+        context.returns,
+        today,
+        text,
+    );
+    if (worked.built === null) {
+        return { exchange: null, errors: onReturn(worked.errors) };
+    }
+
+    // The new bill is the returned bill's customer's, whoever the screen
+    // shows: Rust refuses any other.
+    const sale = {
+        ...request.sale,
+        id: request.bill_id,
+        party_id: row.party_id,
+        payments: request.payments,
+    };
+    const built = await workOut(sale, context, shop, today, t);
+    if (built.bill === null) {
+        return { exchange: null, errors: built.errors };
+    }
+
+    const note = creditNoteOf(row, worked.built, shop, today, t);
+    let answer: ExchangeAnswerRow;
+    try {
+        answer = await queue.run(() =>
+            invoke<ExchangeAnswerRow>('exchange_save', {
+                note: noteBody(
+                    {
+                        id: request.id,
+                        invoice_id: request.invoice_id,
+                        lines: request.lines,
+                        refunds: request.refunds,
+                    },
+                    worked.built,
+                    { note, levy: levyOf(shop.state_code), counter: null },
+                ),
+                bill: saveBody(sale, built.terms, {
+                    header: receiptHeader(shop),
+                    counter: shop.counter_code,
+                    bill: built.bill,
+                }),
+            }),
+        );
+    } catch (error) {
+        void log('warn', 'An exchange could not be saved on this PC');
+
+        return {
+            exchange: null,
+            errors: {
+                payments:
+                    error === 'signed_out' || error === 'must_change'
+                        ? t(
+                              'The exchange wasn’t saved: nobody is signed in. Sign in with your PIN, then take the exchange again.',
+                          )
+                        : t(
+                              'The exchange wasn’t saved on this PC, and nothing was printed. Save again; if it keeps happening, restart the app.',
+                          ),
+            },
+        };
+    }
+
+    if (answer.saved === null) {
+        return {
+            exchange: null,
+            errors: exchangeRefusalOf(
+                answer.refused ?? {
+                    key: 'malformed',
+                    document: 'return',
+                    field: null,
+                    doc_type: null,
+                    date: null,
+                    line_no: null,
+                    mode: null,
+                },
+                request,
+                row,
+                context.returns,
+                worked.built.tax.totalPaise,
+                words,
+                t,
+            ),
+        };
+    }
+
+    // The smaller total is set against the other; the rest is refunded or
+    // paid, as the screen settled it.
+    const { note: savedNote, bill: savedBill } = answer.saved;
+    const set = Math.min(
+        worked.built.tax.totalPaise,
+        built.bill.totals.total_paise,
+    );
+    const invoice = savedInvoice(savedBill, built.bill, request.payments);
+
+    return {
+        exchange: {
+            note: {
+                ...creditNoteOf(
+                    row,
+                    worked.built,
+                    shop,
+                    savedNote.entry.date,
+                    t,
+                ),
+                id: savedNote.id,
+                number: savedNote.number,
+                refunds: [
+                    { mode: 'exchange', amount_paise: set },
+                    ...request.refunds,
+                ],
+                exchanged_for: savedBill.number,
+            },
+            invoice: {
+                ...invoice,
+                payments: [
+                    {
+                        mode: 'exchange',
+                        amount_paise: set,
+                        tendered_paise: null,
+                        credit_note_number: savedNote.number,
+                    },
+                    ...request.payments,
+                ],
+            },
         },
         errors: null,
     };

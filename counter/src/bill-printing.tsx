@@ -5,11 +5,12 @@ import {
     useReprintAsk,
     useUiText,
 } from '@local-pos/ui';
-import type { ReceiptPrinter } from '@local-pos/ui';
+import type { ExchangePrinter, ReceiptPrinter } from '@local-pos/ui';
 import { useId, useMemo, useRef, useState } from 'react';
 import {
     beginPrint,
     billPrint,
+    exchangePrint,
     notePrint,
     PrintRefused,
     refusalText as printRefusalText,
@@ -31,7 +32,7 @@ type Translate = (text: string, replace?: Record<string, string>) => string;
 function refused(
     error: unknown,
     t: Translate,
-    document: 'invoice' | 'credit_note' = 'invoice',
+    document: 'invoice' | 'credit_note' | 'exchange' = 'invoice',
 ): ReprintRefusal {
     const key = error instanceof PrintRefused ? error.key : 'unreachable';
 
@@ -76,6 +77,77 @@ export function useReceiptPrinter(
             },
         }),
         [t, after, document],
+    );
+}
+
+/**
+ * The counter app's printing of a saved exchange (A7-2b): both documents in
+ * one job through `exchange_print`, or either one on its own as a bill or
+ * a note prints. `after` runs after every print.
+ */
+export function useExchangePrinter(after: () => void): ExchangePrinter {
+    const { t } = useUiText();
+
+    return useMemo<ExchangePrinter>(
+        () => ({
+            begin: async (purpose, documentId) => {
+                try {
+                    return await beginPrint(purpose, documentId);
+                } catch (error) {
+                    throw refused(error, t, 'exchange');
+                }
+            },
+            print: async (job) => {
+                const { token, purpose, format, nothingCameOut } = job;
+                try {
+                    switch (job.documents) {
+                        case 'both':
+                            return await exchangePrint(
+                                token,
+                                purpose,
+                                job.noteId,
+                                format,
+                                nothingCameOut,
+                            );
+                        case 'note':
+                            return {
+                                note: await notePrint(
+                                    token,
+                                    purpose,
+                                    job.noteId,
+                                    format,
+                                    nothingCameOut,
+                                ),
+                                bill: null,
+                            };
+                        case 'bill':
+                            return {
+                                note: null,
+                                bill: await billPrint(
+                                    token,
+                                    purpose,
+                                    job.billId,
+                                    format,
+                                    nothingCameOut,
+                                ),
+                            };
+                    }
+                } catch (error) {
+                    throw refused(
+                        error,
+                        t,
+                        job.documents === 'both'
+                            ? 'exchange'
+                            : job.documents === 'note'
+                              ? 'credit_note'
+                              : 'invoice',
+                    );
+                } finally {
+                    after();
+                }
+            },
+        }),
+        [t, after],
     );
 }
 

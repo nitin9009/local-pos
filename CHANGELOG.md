@@ -4,6 +4,16 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (exchanges at the counter app, A7-2b: the exchange screen and its printing)
+
+- **The counter app takes exchanges** (ADR 0047 §18): from a return, "Exchange for other items" opens a new bill for the returned bill's customer, and "Settle the exchange" sets the smaller total against the other, refunding or taking the rest. It's the web counter's screen, worked out on the PC, so an exchange of this PC's own bill works offline. Offered only to a cashier who may both bill and accept returns. If the customer hasn't reached this PC yet, the screen says so.
+- **Both documents print in one receipt job**: the credit note, a cut, then the new bill, each naming the other ("Set against bill …" on the note, "CREDIT NOTE …" on the bill). The drawer opens when cash moves either way. Each document reprints on its own; the A4 and A5 copies print both.
+- **"Printed again."** shows after a receipt reprint of a bill, a note or an exchange, and "Nothing came out" is offered only for receipt prints, not for A4 or A5 copies.
+
+### Fixed (the A5 copy)
+
+- **The A5 copy's "No." header no longer wraps** (#200).
+
 ### Added (exchanges at the counter app, A7-2a: saving an exchange)
 
 - **The counter app saves an exchange** (ADR 0047 §18): a return and a new sale to the same customer, saved together, as at the web counter. The smaller of the two totals settles the other; the customer is refunded the rest or pays it, never both, and an even exchange has neither. Both documents are numbered in their own series, or neither is, and go to the server as one entry. It needs the rights to bill and to accept returns. The screen comes in A7-2b.

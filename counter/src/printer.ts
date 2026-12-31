@@ -106,6 +106,25 @@ export const notePrint = (
         nothingCameOut,
     });
 
+/**
+ * An exchange's credit note and new bill (A7-2b), in one job: the token is
+ * begun for the note, whose ID goes here.
+ */
+export const exchangePrint = (
+    token: string,
+    purpose: Purpose,
+    id: string,
+    format: 'receipt' | 'A4' | 'A5',
+    nothingCameOut: boolean,
+) =>
+    call<{ note: Printed; bill: Printed }>('exchange_print', {
+        token,
+        purpose,
+        id,
+        format,
+        nothingCameOut,
+    });
+
 export const lastBill = () => call<LastBill | null>('last_bill');
 
 /** How many saved bills wait to reach the server. */
@@ -114,8 +133,27 @@ export const billsWaiting = () => call<number>('bills_waiting');
 /** What each refusal says, in English (tk): callers translate it with t(). */
 export function refusalText(
     key: string,
-    document: 'invoice' | 'credit_note' = 'invoice',
+    document: 'invoice' | 'credit_note' | 'exchange' = 'invoice',
 ): string {
+    if (document === 'exchange') {
+        switch (key) {
+            case 'no_receipt':
+                return tk(
+                    'This exchange was saved before it could print here. Reprint it from the back office once it reaches the server.',
+                );
+            case 'already_printed':
+                return tk(
+                    'This exchange has printed already. Use “Print both again”.',
+                );
+            case 'not_printed_yet':
+                return tk(
+                    'This exchange hasn’t printed yet. Use “Print both”.',
+                );
+            case 'unknown_bill':
+                return tk('This exchange isn’t on this PC.');
+        }
+    }
+
     if (document === 'credit_note') {
         switch (key) {
             case 'no_receipt':

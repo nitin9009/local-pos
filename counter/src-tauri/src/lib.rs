@@ -153,6 +153,7 @@ pub fn run() {
             print::print_test,
             print::bill_print,
             print::note_print,
+            print::exchange_print,
             print::last_bill,
             print::bills_waiting,
             update::check_update,
@@ -184,7 +185,8 @@ pub fn run() {
             billing::bill_saved,
             returns::return_find,
             returns::return_save,
-            returns::exchange_save
+            returns::exchange_save,
+            returns::exchange_customer
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

@@ -14,6 +14,11 @@
 //! saved (`credit_notes.receipt`) with its number, date and refunds, each
 //! print a row of `credit_note_prints` with the note's `print_count`.
 //!
+//! An exchange's two documents (A7-2b) print in one job, the note then the
+//! bill, and both prints are recorded in one transaction (`record_all`).
+//! Each names the other (`Printable::exchange`): the bill's receipt says
+//! which credit note paid it, and the note's which bill it was set against.
+//!
 //! Kept through a revoke for A6 to send (ADR 0039 §4), and never logged.
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -71,6 +76,16 @@ pub struct Printable {
     pub receipt: Option<String>,
     pub entry: Value,
     pub print_count: i64,
+    /// The exchange's other document (A7-2b): a note's new bill, a bill's
+    /// credit note. None outside an exchange.
+    pub exchange: Option<Partner>,
+}
+
+/// The other document of an exchange.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Partner {
+    pub id: String,
+    pub number: String,
 }
 
 /// The bill a reprint after a restart offers: the last one saved here.
@@ -131,15 +146,21 @@ pub fn printable(
     document: Document,
     id: &str,
 ) -> rusqlite::Result<Option<Printable>> {
-    let doc_type = match document {
-        Document::Bill => "doc_type",
-        Document::CreditNote => "'credit_note'",
+    let (doc_type, partner) = match document {
+        Document::Bill => (
+            "d.doc_type",
+            "LEFT JOIN credit_notes x ON x.id = d.exchange_note_id",
+        ),
+        Document::CreditNote => (
+            "'credit_note'",
+            "LEFT JOIN bills x ON x.id = d.exchange_bill_id",
+        ),
     };
     conn.query_row(
         &format!(
-            "SELECT id, {doc_type}, financial_year, running_number, number, document_date, issued_at,
-                    receipt, entry, print_count
-             FROM {} WHERE id = ?1",
+            "SELECT d.id, {doc_type}, d.financial_year, d.running_number, d.number, d.document_date,
+                    d.issued_at, d.receipt, d.entry, d.print_count, x.id, x.number
+             FROM {} d {partner} WHERE d.id = ?1",
             document.table()
         ),
         [id],
@@ -156,6 +177,10 @@ pub fn printable(
                 receipt: row.get(7)?,
                 entry: serde_json::from_str(&row.get::<_, String>(8)?).unwrap_or(Value::Null),
                 print_count: row.get(9)?,
+                exchange: match (row.get(10)?, row.get(11)?) {
+                    (Some(id), Some(number)) => Some(Partner { id, number }),
+                    _ => None,
+                },
             })
         },
     )
@@ -184,7 +209,20 @@ pub fn last(conn: &Connection) -> rusqlite::Result<Option<LastBill>> {
 /// from the count it printed from: a count that moved meanwhile
 /// fails the transaction rather than count twice.
 pub fn record(conn: &mut Connection, print: &Print<'_>) -> rusqlite::Result<()> {
+    record_all(conn, &[print])
+}
+
+/// Records the prints of one job (an exchange's two documents, A7-2b) in
+/// one transaction: all of them, or none.
+pub fn record_all(conn: &mut Connection, prints: &[&Print<'_>]) -> rusqlite::Result<()> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for print in prints {
+        insert(&tx, print)?;
+    }
+    tx.commit()
+}
+
+fn insert(tx: &rusqlite::Transaction<'_>, print: &Print<'_>) -> rusqlite::Result<()> {
     // Recorded with the device signed up now: only it ever sends a reprint.
     tx.execute(
         &format!(
@@ -218,7 +256,7 @@ pub fn record(conn: &mut Connection, print: &Print<'_>) -> rusqlite::Result<()> 
     if moved != 1 {
         return Err(rusqlite::Error::QueryReturnedNoRows);
     }
-    tx.commit()
+    Ok(())
 }
 
 /// How many entries wait to reach the server (A6 sends them).
@@ -259,6 +297,7 @@ pub fn note_receipt_of(note: &Printable) -> Option<NoteReceipt> {
         number: note.number.clone(),
         date: shown_date(&note.document_date),
         refunds,
+        exchange_bill: note.exchange.as_ref().map(|bill| bill.number.clone()),
     })
 }
 
@@ -314,6 +353,7 @@ pub fn receipt_of(bill: &Printable) -> Option<Receipt> {
         date: shown_date(&bill.document_date),
         buyer,
         payments,
+        exchange_note: bill.exchange.as_ref().map(|note| note.number.clone()),
     })
 }
 

@@ -81,6 +81,8 @@ const returnBill = {
     earlier: { credited_paise: 0, refunded_paise: 0 },
     refundable: { cash: billTotal - 50_000, upi: 50_000 },
     source: 'local',
+    // A walk-in's bill: an exchange's new bill names nobody either.
+    party_id: null,
 };
 
 const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
@@ -144,6 +146,7 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
         upi_id: '',
         max_discount_basis_points: 1000,
         returns: { max_return_paise: 500_000, may_exceed_mode_caps: false },
+        exchanges: true,
     }),
     return_find: () => ({ bill: returnBill, refused: null }),
     bill_open: () => ({ open: null, held_from: null }),
