@@ -627,6 +627,8 @@ export function DeviceSummary({
     }
 
     const { bills, entries } = status.outbox;
+    // Other entries (a customer added here, a reprint, an offline sign-in)
+    // are "sending" only while the server can be used; otherwise they wait.
     const sent =
         bills > 0
             ? tc(
@@ -634,7 +636,9 @@ export function DeviceSummary({
                   bills,
               )
             : entries > 0
-              ? t('Sending to the server…')
+              ? status.problem === null
+                  ? t('Sending to the server…')
+                  : t('Waiting to send to the server.')
               : t('All bills sent.');
     const pulled =
         status.last_pull_at === null

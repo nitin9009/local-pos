@@ -501,8 +501,9 @@ const CHOOSE = { en: 'Choose a customer', hi: 'ग्राहक चुने�
 const ADD_NEW = { en: 'Add a new customer', hi: 'नया ग्राहक जोड़ें' } as const;
 
 /**
- * A customer the search found no one by, then the form adding them, on a
- * bill of eight lines (A8-1): the counter app only, which adds customers.
+ * A customer the search found no one by, then the form adding them, then
+ * the card with them chosen, on a bill of eight lines (A8-1): the counter
+ * app only, which adds customers.
  */
 async function customerProblemsAt(
     url: string,
@@ -544,9 +545,18 @@ async function customerProblemsAt(
         );
 
         await add.click();
-        await page.locator('aside form input').first().waitFor();
+        const customerName = page.locator('aside form input').first();
+        await customerName.waitFor();
         problems.push(
             ...(await check(page, 'customer add', size, [SAVE], name)),
+        );
+
+        // Added and chosen: the card shows them with their masked phone.
+        await customerName.fill('Sunita Rao');
+        await customerName.press('Enter');
+        await page.getByText('98xxxxxx45').waitFor();
+        problems.push(
+            ...(await check(page, 'customer chosen', size, [PAY], name)),
         );
 
         return problems;

@@ -4,6 +4,12 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after A8-1's staging)
+
+- **The customer card shows the customer's phone**, masked as the search shows it, so the cashier can see they chose the right person (the counter app and the web counter).
+- **A customer added in the counter app goes to the server at once** when it can, as a saved bill does, instead of waiting for the next round.
+- **The counter app's top bar says "Waiting to send to the server."** while it's offline or the server refuses, when only entries other than bills wait (a customer added here, a reprint, an offline sign-in). It said "Sending to the server…" even offline.
+
 ### Added (shifts, customers and credit at the counter app, A8-1: customers at billing)
 
 - **The counter app adds customers at billing** (ADR 0047 §19): when a search by phone or GSTIN finds no one, "Add a new customer" takes a name for that phone or GSTIN and chooses the customer at once. They are saved on the PC, found again by the same phone or GSTIN, and sent to the back office with the next push, where they keep the same ID (or join the customer who already has the GSTIN). A GSTIN is checked as the back office checks it, and one already on file is found rather than added twice. A new customer gets no credit until the back office sets a credit limit. The web counter still adds customers only in the back office.

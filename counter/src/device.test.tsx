@@ -406,6 +406,31 @@ describe('the device', () => {
         });
         expect(screen.queryByRole('status')).toBeNull();
         expect(screen.getByText(/^1 bill waiting to send\./)).toBeTruthy();
+        cleanup();
+
+        // Only other entries wait (a customer added here): sending while
+        // the server can be used, waiting while it can't.
+        const others = {
+            ...active.outbox,
+            bills: 0,
+            entries: 1,
+            oldest_at: '2027-01-03T10:14:00.000Z',
+        };
+        await inShell({ ...active, outbox: others });
+        expect(
+            screen.getByText(
+                'Sending to the server… Items updated 3 Jan 2027, 10:15 am.',
+            ),
+        ).toBeTruthy();
+        cleanup();
+
+        await inShell({ ...active, problem: 'offline', outbox: others });
+        expect(
+            screen.getByText(
+                'Offline: billing goes on. Waiting to send to the server. Items updated 3 Jan 2027, 10:15 am.',
+            ),
+        ).toBeTruthy();
+        expect(screen.queryByText(/Sending to the server/)).toBeNull();
     });
 
     it('speaks Hindi', async () => {
