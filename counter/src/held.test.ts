@@ -83,11 +83,15 @@ describe('what goes to Rust', () => {
         const keeper = billKeeper(null, queue);
 
         expect(keeper.keepsCustomer).toBe(true);
+        expect(keeper.openLines()).toBe(0);
         keeper.keep(
             { id: ID, lines: [line], billDiscount: null, customer },
             { lines: [], total_paise: 33_000 },
         );
+        // What a shift's close asks (A8-3a): whether the open bill has lines.
+        expect(keeper.openLines()).toBe(1);
         keeper.clear();
+        expect(keeper.openLines()).toBe(0);
         await queue.run(async () => undefined);
 
         expect(calls).toHaveLength(2);
@@ -124,6 +128,17 @@ describe('a bill back from Rust', () => {
 
         expect(back?.customer).toEqual(customer);
         expect(back?.held?.name).toBe('Asha');
+    });
+
+    it('counts the lines of the open bill found on signing in', () => {
+        const keeper = billKeeper({
+            id: ID,
+            lines: [line, { ...line, key: 2 }],
+            billDiscount: null,
+            customer: null,
+        });
+
+        expect(keeper.openLines()).toBe(2);
     });
 
     it('is dropped when it isn’t a bill the screen made', () => {

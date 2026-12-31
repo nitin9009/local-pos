@@ -120,6 +120,10 @@ pub enum Refusal {
     DateBehind(String),
     ClockBehind,
     LeaseExpired,
+    /// "Bill only in an open shift" is on and no shift is open (A8-3a).
+    NoShift,
+    /// It is on and another cashier holds the open shift.
+    ShiftNotYours,
 }
 
 impl Refusal {
@@ -139,6 +143,8 @@ impl Refusal {
             Refusal::DateBehind(_) => "date_behind",
             Refusal::ClockBehind => "clock_behind",
             Refusal::LeaseExpired => "lease_expired",
+            Refusal::NoShift => "no_shift",
+            Refusal::ShiftNotYours => "shift_not_yours",
         }
     }
 
@@ -195,6 +201,16 @@ impl From<rusqlite::Error> for SaveError {
 impl From<Refusal> for SaveError {
     fn from(refusal: Refusal) -> Self {
         SaveError::Refused(refusal)
+    }
+}
+
+/// The shift a document `cashier` saves now belongs to (`store::shifts`),
+/// or why it can't be saved.
+pub(crate) fn shift_for(conn: &Connection, cashier: &str) -> Result<Option<String>, SaveError> {
+    match super::shifts::for_document(conn, cashier)? {
+        Ok(shift) => Ok(shift),
+        Err(super::shifts::DocRefusal::NoShift) => Err(Refusal::NoShift.into()),
+        Err(super::shifts::DocRefusal::NotHolder) => Err(Refusal::ShiftNotYours.into()),
     }
 }
 
@@ -285,6 +301,7 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
         Some(shop) if shop::refusal(Some(&shop)).is_none() => shop,
         _ => return Err(Refusal::NoShop.into()),
     };
+    let shift_id = shift_for(&tx, input.cashier_membership_id)?;
 
     let checked = check(&tx, input.bill, 0)?;
     let receipt = receipt_of(input.bill, &checked, &shop)?;
@@ -296,6 +313,7 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
             today: &today,
             issued_at: input.issued_at,
             cashier_membership_id: input.cashier_membership_id,
+            shift_id: shift_id.as_deref(),
         },
         &numbered,
         &shop,
@@ -319,6 +337,7 @@ pub fn save(conn: &mut Connection, input: &SaveInput<'_>) -> Result<Saved, SaveE
             today: &today,
             issued_at: input.issued_at,
             cashier_membership_id: input.cashier_membership_id,
+            shift_id: shift_id.as_deref(),
         },
         &checked,
         &numbered,
@@ -346,6 +365,8 @@ pub(crate) struct Stamp<'a> {
     pub today: &'a str,
     pub issued_at: &'a str,
     pub cashier_membership_id: &'a str,
+    /// The shift it was saved in (A8-3a), if any.
+    pub shift_id: Option<&'a str>,
 }
 
 /// What a bill's row keeps beside its figures.
@@ -390,10 +411,10 @@ pub(crate) fn entry_of(
         "cashier_membership_id".into(),
         json!(stamp.cashier_membership_id),
     );
-    // Shifts come with A8. Rule 48 marks the first print of a tax invoice
+    // Its shift (A8-3a). Rule 48 marks the first print of a tax invoice
     // or invoice-cum-bill of supply "Original for recipient"; a bill of
     // supply carries no marking.
-    entry.insert("shift_id".into(), Value::Null);
+    entry.insert("shift_id".into(), json!(stamp.shift_id));
     entry.insert(
         "copy".into(),
         if numbered.doc_type == "sales_invoice" {
@@ -436,8 +457,8 @@ pub(crate) fn insert(
         "INSERT INTO bills (id, doc_type, financial_year, number, prefix, running_number,
                             document_date, issued_at, cashier_membership_id, line_count,
                             total_paise, entry, held_by_name, held_at, recalled_by_name,
-                            recalled_at, outbox_seq, receipt, exchange_note_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                            recalled_at, outbox_seq, receipt, exchange_note_id, shift_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         params![
             stamp.id,
             checked.doc_type,
@@ -458,6 +479,7 @@ pub(crate) fn insert(
             stored.outbox_seq,
             stored.receipt,
             stored.exchange_note_id,
+            stamp.shift_id,
         ],
     )?;
     series::take(tx, numbered)

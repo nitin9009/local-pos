@@ -366,6 +366,21 @@ fn saved(conn: &Connection, bill_id: &str) -> rusqlite::Result<bool> {
     )
 }
 
+/// The cashier's open bill with lines, as a cleared bill records it
+/// (A8-3a): its UUID, line count and total as last worked out (nil when
+/// none was), never its lines or customer.
+pub fn open_summary(
+    conn: &Connection,
+    by: Cashier<'_>,
+) -> rusqlite::Result<Option<(String, i64, i64)>> {
+    Ok(open_row(conn)?
+        .filter(|row| row.membership_id == by.id && row.line_count > 0)
+        .map(|row| {
+            let total = total_of(parse(row.figures.clone()).as_ref()).unwrap_or(0);
+            (row.bill_id, row.line_count, total)
+        }))
+}
+
 /// The cashier's open bill, if it has lines: for signing out.
 pub fn open_line_count(conn: &Connection, by: Cashier<'_>) -> rusqlite::Result<i64> {
     Ok(open_row(conn)?

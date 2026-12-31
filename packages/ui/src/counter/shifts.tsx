@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import {
+    createContext,
+    useContext,
+    useEffect,
+    useId,
+    useRef,
+    useState,
+} from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { cn } from '../cn';
 import { formatRupees, rupeesToPaise } from '../money';
@@ -13,6 +20,7 @@ import {
 import type {
     AwaitingClose,
     ClosedShift,
+    HeldWaiting,
     OpenShift,
     ShiftAnswer,
     ShiftCountRequest,
@@ -86,6 +94,18 @@ function typedPaise(text: string): number | null | undefined {
  * shift is fetched again every 30 seconds, so a move recorded on the
  * Shifts page shows here, naming who recorded it.
  */
+/**
+ * The shift's actions where the billing screen shows them, beside "Take a
+ * return" (`ShiftGate`'s `actionsBeside`): the counter app's smallest
+ * window has no height to spare for the shift bar (ADR 0047 §17, A8-3a).
+ */
+const ShiftActionsContext = createContext<ReactNode>(null);
+
+/** The shift's actions to show beside the bill, if the gate put them there. */
+export function useShiftActions(): ReactNode {
+    return useContext(ShiftActionsContext);
+}
+
 export function ShiftGate({
     shift: initial,
     tools,
@@ -93,6 +113,7 @@ export function ShiftGate({
     formatDateTime,
     formatTime,
     openWork,
+    actionsBeside = false,
     children,
 }: {
     shift: TillShift;
@@ -103,9 +124,16 @@ export function ShiftGate({
     formatTime: (iso: string) => string;
     /** Whether this tab has an open bill, return or exchange. */
     openWork: () => boolean;
+    /**
+     * "Close the shift" beside the bill's "Take a return" instead of the
+     * bar above it (the counter app, which has no cash moves, pay-outs or
+     * reports until A8-3b).
+     */
+    actionsBeside?: boolean;
     children: ReactNode;
 }) {
     const { t } = useUiText();
+    const ids = useId();
     const [shift, setShift] = useState(initial);
     const [closing, setClosing] = useState(false);
     const [closed, setClosed] = useState<ClosedShift | null>(null);
@@ -194,6 +222,7 @@ export function ShiftGate({
             <CloseShiftPanel
                 open={shift.open}
                 tools={tools}
+                formatDateTime={formatDateTime}
                 onBack={() => setClosing(false)}
                 onClosed={(answer) => {
                     apply(answer);
@@ -212,6 +241,36 @@ export function ShiftGate({
     const open = shift.open;
     const mine = open?.held_by_me ?? false;
     const bills = !shift.required || mine;
+    const askClose = () => {
+        if (openWork()) {
+            setMessage(t('Finish or clear the open bill first.'));
+
+            return;
+        }
+
+        setMessage(null);
+        setClosing(true);
+    };
+    const beside = actionsBeside && open !== null && mine;
+    const actions = beside ? (
+        <>
+            <button
+                type="button"
+                className={button}
+                aria-describedby={`${ids}-shift`}
+                onClick={askClose}
+            >
+                {t('Close the shift')}
+            </button>
+            <span id={`${ids}-shift`} className="sr-only">
+                {shiftLine(open, shift.today, t, {
+                    formatDate,
+                    formatDateTime,
+                    formatTime,
+                })}
+            </span>
+        </>
+    ) : null;
 
     return (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -224,29 +283,19 @@ export function ShiftGate({
                 className="flex min-h-0 flex-1 flex-col gap-3"
                 hidden={reportView !== false}
             >
-                {open !== null && mine && (
+                {open !== null && mine && !beside && (
                     <ShiftBar
                         open={open}
                         today={shift.today}
                         pay={shift.pay}
+                        cashMoves={shift.cash_moves !== false}
                         tools={tools}
                         formatDate={formatDate}
                         formatDateTime={formatDateTime}
                         formatTime={formatTime}
                         apply={apply}
                         onReport={() => showReport(open.id)}
-                        onClose={() => {
-                            if (openWork()) {
-                                setMessage(
-                                    t('Finish or clear the open bill first.'),
-                                );
-
-                                return;
-                            }
-
-                            setMessage(null);
-                            setClosing(true);
-                        }}
+                        onClose={askClose}
                     />
                 )}
                 {open !== null && !mine && (
@@ -285,10 +334,36 @@ export function ShiftGate({
                         apply={apply}
                     />
                 )}
-                {bills && children}
+                {bills && (
+                    <ShiftActionsContext.Provider value={actions}>
+                        {children}
+                    </ShiftActionsContext.Provider>
+                )}
             </div>
         </div>
     );
+}
+
+/** "Shift of 31 Dec 2026, opened 4:13 pm · float ₹500" */
+function shiftLine(
+    open: OpenShift,
+    today: string,
+    t: (text: string, replace?: Record<string, string>) => string,
+    formats: {
+        formatDate: (date: string) => string;
+        formatDateTime: (iso: string) => string;
+        formatTime: (iso: string) => string;
+    },
+): string {
+    // The date once while it is today's; both once it runs past midnight.
+    return t('Shift of :date, opened :opened · float ₹:float', {
+        date: formats.formatDate(open.business_date),
+        opened:
+            open.business_date === today
+                ? formats.formatTime(open.opened_at)
+                : formats.formatDateTime(open.opened_at),
+        float: formatRupees(open.float_paise),
+    });
 }
 
 function OpenShiftForm({
@@ -502,6 +577,7 @@ function ShiftBar({
     open,
     today,
     pay,
+    cashMoves,
     tools,
     formatDate,
     formatDateTime,
@@ -513,6 +589,8 @@ function ShiftBar({
     open: OpenShift;
     today: string;
     pay: ShiftPayOptions;
+    /** Cash to and from the safe offered here. */
+    cashMoves: boolean;
     tools: ShiftTools;
     formatDate: (date: string) => string;
     formatDateTime: (iso: string) => string;
@@ -535,14 +613,10 @@ function ShiftBar({
         >
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <p className="text-sm">
-                    {/* The date once while it is today's; both once it runs past midnight. */}
-                    {t('Shift of :date, opened :opened · float ₹:float', {
-                        date: formatDate(open.business_date),
-                        opened:
-                            open.business_date === today
-                                ? formatTime(open.opened_at)
-                                : formatDateTime(open.opened_at),
-                        float: formatRupees(open.float_paise),
+                    {shiftLine(open, today, t, {
+                        formatDate,
+                        formatDateTime,
+                        formatTime,
                     })}
                 </p>
                 {open.expected !== null && (
@@ -553,22 +627,26 @@ function ShiftBar({
                     </p>
                 )}
                 <div className="ml-auto flex flex-wrap gap-2">
-                    <button
-                        type="button"
-                        className={button}
-                        aria-expanded={moving === 'safe_drop'}
-                        onClick={() => toggle('safe_drop')}
-                    >
-                        {t('Cash to the safe')}
-                    </button>
-                    <button
-                        type="button"
-                        className={button}
-                        aria-expanded={moving === 'safe_change'}
-                        onClick={() => toggle('safe_change')}
-                    >
-                        {t('Change from the safe')}
-                    </button>
+                    {cashMoves && (
+                        <>
+                            <button
+                                type="button"
+                                className={button}
+                                aria-expanded={moving === 'safe_drop'}
+                                onClick={() => toggle('safe_drop')}
+                            >
+                                {t('Cash to the safe')}
+                            </button>
+                            <button
+                                type="button"
+                                className={button}
+                                aria-expanded={moving === 'safe_change'}
+                                onClick={() => toggle('safe_change')}
+                            >
+                                {t('Change from the safe')}
+                            </button>
+                        </>
+                    )}
                     {pay.reasons.length > 0 && (
                         <button
                             type="button"
@@ -1735,21 +1813,42 @@ function focusFirst(ids: string, keys: string[]) {
 function CloseShiftPanel({
     open,
     tools,
+    formatDateTime,
     onBack,
     onClosed,
 }: {
     open: OpenShift;
     tools: ShiftTools;
+    formatDateTime: (iso: string) => string;
     onBack: () => void;
     onClosed: (
         answer: ShiftAnswer & { closed: ClosedShift | null },
     ) => Errors | null;
 }) {
-    const { t } = useUiText();
+    const { t, tc } = useUiText();
     const ids = useId();
     const [id] = useState(() => uuid7());
     const count = useCountFields(t('What is in the drawer'));
     const [busy, setBusy] = useState(false);
+    // The bills held here, listed so nobody forgets them (the counter app).
+    const [held, setHeld] = useState<HeldWaiting[]>([]);
+    const listHeld = tools.held;
+
+    useEffect(() => {
+        if (listHeld === undefined) {
+            return;
+        }
+
+        let current = true;
+        listHeld()
+            .then((found) => current && setHeld(found))
+            // Only a list: the close goes on without it.
+            .catch(() => undefined);
+
+        return () => {
+            current = false;
+        };
+    }, [listHeld]);
 
     const submit = async (event: FormEvent) => {
         event.preventDefault();
@@ -1793,6 +1892,41 @@ function CloseShiftPanel({
                         amount: formatRupees(open.expected.cash_paise),
                     })}
                 </p>
+            )}
+            {held.length > 0 && (
+                <section
+                    aria-labelledby={`${ids}-held`}
+                    className="flex flex-col gap-1 rounded-md border border-border p-3"
+                >
+                    <h3 id={`${ids}-held`} className="text-sm font-medium">
+                        {tc(
+                            ':count held bill is still waiting|:count held bills are still waiting',
+                            held.length,
+                        )}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
+                        {t(
+                            'They stay held after the close. A held bill belongs to the shift it is saved in.',
+                        )}
+                    </p>
+                    <ul className="text-sm">
+                        {held.map((bill, index) => (
+                            <li key={index}>
+                                {t(':name held it :when', {
+                                    name: bill.held_by,
+                                    when: formatDateTime(bill.held_at),
+                                })}
+                                {' · '}
+                                {tc(
+                                    ':count line|:count lines',
+                                    bill.line_count,
+                                )}
+                                {bill.total_paise !== null &&
+                                    ` · ₹${formatRupees(bill.total_paise)}`}
+                            </li>
+                        ))}
+                    </ul>
+                </section>
             )}
             {count.fields}
             <div className="flex flex-wrap gap-2">
@@ -1918,7 +2052,17 @@ function ClosedView({
                 {differenceText(closed.difference_paise, t)}
             </p>
             <CountTable count={closed} />
-            {closed.needs_approval ? (
+            {closed.settles_on_server === true ? (
+                <p className="text-sm">
+                    {closed.needs_approval
+                        ? t(
+                              'The difference is more than this counter allows. Once the server has every bill of the shift, someone who approves shift closes approves it in the back office, under Shifts. Nothing is posted until then.',
+                          )
+                        : t(
+                              'The server posts any difference once it has every bill of the shift.',
+                          )}
+                </p>
+            ) : closed.needs_approval ? (
                 <p className="text-sm">
                     {t(
                         'The difference is more than this counter allows, so the close waits for someone who approves shift closes. Nothing is posted until then.',
@@ -1933,34 +2077,38 @@ function ClosedView({
                     </p>
                 )
             )}
-            {closed.needs_approval && closed.may_approve_self && (
-                <div className="flex flex-col gap-2 rounded-md border border-border p-3">
-                    <p className="text-sm">
-                        {t(
-                            'Nobody else approves shift closes at this branch, so you may approve your own. It is recorded as approved by the person who closed it.',
-                        )}
-                    </p>
-                    <button
-                        type="button"
-                        className={cn(primary, 'self-start')}
-                        disabled={busy}
-                        onClick={() => {
-                            setBusy(true);
-                            void tools
-                                .approve(closed.shift_id, null)
-                                .then(onApproved)
-                                .finally(() => setBusy(false));
-                        }}
-                    >
-                        {t('Approve it yourself')}
-                    </button>
-                </div>
-            )}
+            {closed.needs_approval &&
+                closed.may_approve_self &&
+                closed.settles_on_server !== true && (
+                    <div className="flex flex-col gap-2 rounded-md border border-border p-3">
+                        <p className="text-sm">
+                            {t(
+                                'Nobody else approves shift closes at this branch, so you may approve your own. It is recorded as approved by the person who closed it.',
+                            )}
+                        </p>
+                        <button
+                            type="button"
+                            className={cn(primary, 'self-start')}
+                            disabled={busy}
+                            onClick={() => {
+                                setBusy(true);
+                                void tools
+                                    .approve(closed.shift_id, null)
+                                    .then(onApproved)
+                                    .finally(() => setBusy(false));
+                            }}
+                        >
+                            {t('Approve it yourself')}
+                        </button>
+                    </div>
+                )}
             <p className="text-sm empty:hidden">{message}</p>
             <div className="flex flex-wrap gap-2">
-                <button type="button" className={button} onClick={onReport}>
-                    {t('Print the Z report')}
-                </button>
+                {closed.settles_on_server !== true && (
+                    <button type="button" className={button} onClick={onReport}>
+                        {t('Print the Z report')}
+                    </button>
+                )}
                 <button
                     type="button"
                     className={button}

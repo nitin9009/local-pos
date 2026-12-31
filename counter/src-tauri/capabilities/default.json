@@ -48,6 +48,11 @@
         "allow-return-find",
         "allow-return-save",
         "allow-exchange-save",
-        "allow-exchange-customer"
+        "allow-exchange-customer",
+        "allow-shift-state",
+        "allow-shift-open",
+        "allow-shift-take-over",
+        "allow-shift-close",
+        "allow-bill-cleared"
     ]
 }

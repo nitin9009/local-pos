@@ -5,7 +5,8 @@
  * eight lines, the payment open, and a return of an eight-line bill with
  * its refund split between modes (A7-1b), in English and Hindi, at the
  * sizes below; and, in the counter app, an exchange's new bill and its
- * settle panel (A7-2b). At each one:
+ * settle panel (A7-2b), and its shift screens: opening, taking over,
+ * closing with bills still held, and closed (A8-3a). At each one:
  *
  *  - no two controls a cashier can see overlap, and no text spills out of
  *    its button;
@@ -747,6 +748,80 @@ async function exchangeProblemsAt(
     }
 }
 
+/** The shift screens' buttons, as each language shows them (A8-3a). */
+const OPEN_SHIFT = { en: 'Open the shift', hi: 'शिफ़्ट खोलें' } as const;
+const CLOSE_SHIFT = { en: 'Close the shift', hi: 'शिफ़्ट बंद करें' } as const;
+const SAVE_COUNT = {
+    en: 'Save the count and close',
+    hi: 'गिनती सेव करें और बंद करें',
+} as const;
+const TAKE_OVER = { en: 'Take over the shift', hi: 'शिफ़्ट सँभालें' } as const;
+const SUBMIT = 'form button[type="submit"]';
+
+/**
+ * The counter app's shift screens (A8-3a): the float asked for before the
+ * first bill, the shift bar over the bill once open, the close's count
+ * with two bills still held, the close as counted beyond the tolerance,
+ * and another cashier's shift to take over.
+ */
+async function shiftProblemsAt(
+    url: string,
+    size: Size,
+    lang: 'en' | 'hi',
+    name: string,
+): Promise<string[]> {
+    const page = await browser.newPage({
+        viewport: { width: size[0], height: size[1] },
+    });
+
+    try {
+        await page.goto(`${url}?lang=${lang}&shift=none`);
+        const open = page.getByRole('button', { name: OPEN_SHIFT[lang] });
+        await open.waitFor();
+        await page.waitForLoadState('networkidle');
+        const problems = await check(
+            page,
+            'shift to open',
+            size,
+            [SUBMIT],
+            name,
+        );
+
+        await page.locator('form input:visible').first().fill('500');
+        await open.click();
+        await page.locator('[role="combobox"]').waitFor();
+        problems.push(...(await check(page, 'shift open', size, [PAY], name)));
+
+        await page.getByRole('button', { name: CLOSE_SHIFT[lang] }).click();
+        const save = page.getByRole('button', { name: SAVE_COUNT[lang] });
+        await save.waitFor();
+        await page.locator('form ul li').first().waitFor();
+        problems.push(
+            ...(await check(page, 'shift closing', size, [SUBMIT], name)),
+        );
+
+        await page
+            .locator('form input[inputmode="decimal"]:visible')
+            .first()
+            .fill('2300');
+        await save.click();
+        await page.locator('[role="status"]').first().waitFor();
+        await page.waitForLoadState('networkidle');
+        problems.push(...(await check(page, 'shift closed', size, [], name)));
+
+        await page.goto(`${url}?lang=${lang}&shift=other`);
+        await page.getByRole('heading', { name: TAKE_OVER[lang] }).waitFor();
+        await page.waitForLoadState('networkidle');
+        problems.push(
+            ...(await check(page, 'shift to take over', size, [], name)),
+        );
+
+        return problems;
+    } finally {
+        await page.close();
+    }
+}
+
 const LANGS = ['en', 'hi'] as const;
 
 describe.each([
@@ -771,6 +846,9 @@ describe.each([
                         : []),
                     ...(shell === 'the counter app'
                         ? await customerProblemsAt(url(), size, lang, name)
+                        : []),
+                    ...(shell === 'the counter app'
+                        ? await shiftProblemsAt(url(), size, lang, name)
                         : []),
                 ]).toEqual([]);
             });

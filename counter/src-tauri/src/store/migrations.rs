@@ -423,6 +423,79 @@ pub const MIGRATIONS: &[&str] = &[
          party_id TEXT PRIMARY KEY NOT NULL,
          balance_paise INTEGER NOT NULL
      ) WITHOUT ROWID;",
+    // 14 (A8-3a): shifts at the counter app (ADR 0047 §19), kept only
+    // through store::shifts, each row written with its outbox entry
+    // (`shift_open`, `shift_handover`, `shift_close`, `bill_cleared`).
+    // Insert-only, as on the server: who holds a shift is its last
+    // handover, and it is closed once it has a close. Bills and credit
+    // notes name the shift they were saved in. Kept through a revoke, for
+    // the push (ADR 0039 §4), and never logged.
+    "CREATE TABLE shifts (
+         id TEXT PRIMARY KEY NOT NULL,
+         business_date TEXT NOT NULL,
+         opened_by TEXT NOT NULL,
+         opened_by_name TEXT NOT NULL,
+         opened_at TEXT NOT NULL,
+         float_paise INTEGER NOT NULL CHECK (float_paise >= 0),
+         device_id TEXT
+     ) WITHOUT ROWID;
+     CREATE TABLE shift_handovers (
+         n INTEGER PRIMARY KEY AUTOINCREMENT,
+         id TEXT NOT NULL UNIQUE,
+         shift_id TEXT NOT NULL,
+         from_membership_id TEXT NOT NULL,
+         to_membership_id TEXT NOT NULL,
+         to_name TEXT NOT NULL,
+         handed_at TEXT NOT NULL,
+         counted_cash_paise INTEGER,
+         expected_cash_paise INTEGER
+     );
+     CREATE INDEX shift_handovers_shift ON shift_handovers (shift_id);
+     CREATE TABLE shift_closes (
+         shift_id TEXT PRIMARY KEY NOT NULL,
+         count_id TEXT NOT NULL UNIQUE,
+         closed_by TEXT NOT NULL,
+         closed_at TEXT NOT NULL,
+         closed_on TEXT NOT NULL,
+         blind INTEGER NOT NULL CHECK (blind IN (0, 1)),
+         cash_paise INTEGER NOT NULL,
+         denominations TEXT,
+         upi_paise INTEGER,
+         card_paise INTEGER,
+         expected_cash_paise INTEGER NOT NULL,
+         expected_upi_paise INTEGER NOT NULL,
+         expected_card_paise INTEGER NOT NULL,
+         credit_paise INTEGER NOT NULL,
+         tolerance_paise INTEGER NOT NULL
+     ) WITHOUT ROWID;
+     CREATE TABLE cleared_bills (
+         id TEXT PRIMARY KEY NOT NULL,
+         shift_id TEXT NOT NULL,
+         cleared_by TEXT NOT NULL,
+         cleared_at TEXT NOT NULL,
+         line_count INTEGER NOT NULL,
+         total_paise INTEGER NOT NULL
+     ) WITHOUT ROWID;
+     ALTER TABLE bills ADD COLUMN shift_id TEXT;
+     ALTER TABLE credit_notes ADD COLUMN shift_id TEXT;
+     CREATE INDEX bills_shift ON bills (shift_id) WHERE shift_id IS NOT NULL;
+     CREATE INDEX credit_notes_shift ON credit_notes (shift_id) WHERE shift_id IS NOT NULL;
+     CREATE TRIGGER shifts_insert_only_update BEFORE UPDATE ON shifts
+     BEGIN SELECT RAISE(ABORT, 'shifts is insert-only'); END;
+     CREATE TRIGGER shifts_insert_only_delete BEFORE DELETE ON shifts
+     BEGIN SELECT RAISE(ABORT, 'shifts is insert-only'); END;
+     CREATE TRIGGER shift_handovers_insert_only_update BEFORE UPDATE ON shift_handovers
+     BEGIN SELECT RAISE(ABORT, 'shift_handovers is insert-only'); END;
+     CREATE TRIGGER shift_handovers_insert_only_delete BEFORE DELETE ON shift_handovers
+     BEGIN SELECT RAISE(ABORT, 'shift_handovers is insert-only'); END;
+     CREATE TRIGGER shift_closes_insert_only_update BEFORE UPDATE ON shift_closes
+     BEGIN SELECT RAISE(ABORT, 'shift_closes is insert-only'); END;
+     CREATE TRIGGER shift_closes_insert_only_delete BEFORE DELETE ON shift_closes
+     BEGIN SELECT RAISE(ABORT, 'shift_closes is insert-only'); END;
+     CREATE TRIGGER cleared_bills_insert_only_update BEFORE UPDATE ON cleared_bills
+     BEGIN SELECT RAISE(ABORT, 'cleared_bills is insert-only'); END;
+     CREATE TRIGGER cleared_bills_insert_only_delete BEFORE DELETE ON cleared_bills
+     BEGIN SELECT RAISE(ABORT, 'cleared_bills is insert-only'); END;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -503,6 +576,7 @@ mod tests {
             "bill_prints",
             "bills",
             "cashiers",
+            "cleared_bills",
             "counter_customers",
             "credit_balances",
             "credit_note_prints",
@@ -519,6 +593,9 @@ mod tests {
             "pin_lockouts",
             "series",
             "settings",
+            "shift_closes",
+            "shift_handovers",
+            "shifts",
             "sqlite_sequence",
         ]);
         expected.sort();

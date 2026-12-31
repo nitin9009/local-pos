@@ -30,7 +30,20 @@ pub(crate) fn pulled() -> Connection {
     let mut conn = Connection::open_in_memory().unwrap();
     migrate(&mut conn).unwrap();
     pull_first_two(&mut conn);
+    // The recorded settings bill only in an open shift; the store's own
+    // tests save without one, and store::shifts' tests turn it back on.
+    shifts_required(&conn, false);
     conn
+}
+
+/// Turns "Bill only in an open shift" on or off, as a pull would.
+pub(crate) fn shifts_required(conn: &Connection, on: bool) {
+    conn.execute(
+        "INSERT INTO settings (key, value) VALUES ('shifts.required', ?1)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [on.to_string()],
+    )
+    .unwrap();
 }
 
 /// Milliseconds at 10 am in India on `day`.
@@ -219,6 +232,7 @@ fn numbers_run_on_in_their_series_across_a_restart() {
         let mut conn = Connection::open(&path).unwrap();
         migrate(&mut conn).unwrap();
         pull_first_two(&mut conn);
+        shifts_required(&conn, false);
         assert_eq!(
             saved(&mut conn, &id(1), "2026-12-29", &taxable()).number,
             "P1/2627/00001"

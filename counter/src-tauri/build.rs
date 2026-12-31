@@ -53,6 +53,11 @@ fn main() {
             "return_save",
             "exchange_save",
             "exchange_customer",
+            "shift_state",
+            "shift_open",
+            "shift_take_over",
+            "shift_close",
+            "bill_cleared",
         ]),
     ))
     .expect("tauri-build failed");

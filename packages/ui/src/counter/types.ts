@@ -523,6 +523,8 @@ export type TillShift = {
     today: string;
     /** What the user may pay out of or into the drawer here (S5-2). */
     pay: ShiftPayOptions;
+    /** False where cash to and from the safe isn't offered yet (the counter app until A8-3b). */
+    cash_moves?: boolean;
 };
 
 /** Pay-outs and pay-ins that post (S5-2): the reasons the user may record, and where petty expenses go. */
@@ -568,6 +570,20 @@ export type ClosedShift = ShiftCountResult & {
     voucher_number: string | null;
     /** Nobody else may approve it here: the closer may, recorded as such. */
     may_approve_self: boolean;
+    /**
+     * A counter app's close (A8-3a): the server settles it once it has
+     * every bill of the shift, and the back office approves it; no Z
+     * report on screen until A8-3b.
+     */
+    settles_on_server?: boolean;
+};
+
+/** A bill held at the counter, listed when its shift closes (A8-3a). */
+export type HeldWaiting = {
+    held_by: string;
+    held_at: string;
+    line_count: number;
+    total_paise: number | null;
 };
 
 /** Cash counted: one amount, or notes by count and coins. */
@@ -620,6 +636,8 @@ export type ShiftTools = {
     report: (shiftId: string) => Promise<ShiftReportData>;
     /** The counter's shift as it is now. */
     refresh: () => Promise<ShiftAnswer>;
+    /** The bills held at the counter, listed at the close (the counter app, A8-3a). */
+    held?: () => Promise<HeldWaiting[]>;
 };
 
 /** A shift's X report (open) or Z report (closed), from ShiftReport. */

@@ -616,6 +616,10 @@ pub enum Refusal {
     DateBehind(String),
     ClockBehind,
     LeaseExpired,
+    /// "Bill only in an open shift" is on and no shift is open (A8-3a).
+    NoShift,
+    /// It is on and another cashier holds the open shift.
+    ShiftNotYours,
 }
 
 impl Refusal {
@@ -637,6 +641,8 @@ impl Refusal {
             Refusal::DateBehind(_) => "date_behind",
             Refusal::ClockBehind => "clock_behind",
             Refusal::LeaseExpired => "lease_expired",
+            Refusal::NoShift => "no_shift",
+            Refusal::ShiftNotYours => "shift_not_yours",
         }
     }
 
@@ -732,11 +738,12 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
     if let Some(saved) = find(&tx, input.id)? {
         return Ok(saved);
     }
-    let (today, shop) = opening(&tx, input)?;
-    let prepared = prepare(&tx, input, &today, &shop, 0)?;
-    let numbered = number(&tx, financial_year(&today))?;
-    let entry = entry_of(input, &today, &prepared, &numbered, &shop, Value::Null);
-    store(&tx, input, &today, &prepared, &numbered, &entry, None)?;
+    let opened = opening(&tx, input)?;
+    let (today, shop) = (&opened.today, &opened.shop);
+    let prepared = prepare(&tx, input, today, shop, 0)?;
+    let numbered = number(&tx, financial_year(today))?;
+    let entry = entry_of(input, &opened, &prepared, &numbered, Value::Null);
+    store(&tx, input, &opened, &prepared, &numbered, &entry, None)?;
     tx.commit()?;
 
     Ok(SavedNote {
@@ -746,13 +753,18 @@ pub fn save(conn: &mut Connection, input: &NoteInput<'_>) -> Result<SavedNote, S
     })
 }
 
+/// What every save finds first: the PC's day in India, the shop and the
+/// shift it is saved in (A8-3a).
+pub(crate) struct Opening {
+    pub today: String,
+    pub shop: shop::Shop,
+    pub shift_id: Option<String>,
+}
+
 /// What every save checks first: the UUID, the cashier's right to take a
-/// return, the clock, the day against the last saved bill's or note's, and
-/// the shop. Gives back the PC's day in India and the shop.
-pub(crate) fn opening(
-    tx: &Connection,
-    input: &NoteInput<'_>,
-) -> Result<(String, shop::Shop), SaveError> {
+/// return, the clock, the day against the last saved bill's or note's, the
+/// shop and the shift.
+pub(crate) fn opening(tx: &Connection, input: &NoteInput<'_>) -> Result<Opening, SaveError> {
     if !super::pull::is_id(input.id) {
         return Err(malformed("id").into());
     }
@@ -774,7 +786,16 @@ pub(crate) fn opening(
         Some(shop) if shop::refusal(Some(&shop)).is_none() => shop,
         _ => return Err(Refusal::NoShop.into()),
     };
-    Ok((today, shop))
+    let shift_id = match super::shifts::for_document(tx, input.cashier_membership_id)? {
+        Ok(shift) => shift,
+        Err(super::shifts::DocRefusal::NoShift) => return Err(Refusal::NoShift.into()),
+        Err(super::shifts::DocRefusal::NotHolder) => return Err(Refusal::ShiftNotYours.into()),
+    };
+    Ok(Opening {
+        today,
+        shop,
+        shift_id,
+    })
 }
 
 /// A note checked against its bill and the cashier's rights, not yet
@@ -872,12 +893,12 @@ pub(crate) fn number(conn: &Connection, year: i32) -> Result<series::Numbered, S
 /// exchange's new bill as `exchange` (null for any other note).
 pub(crate) fn entry_of(
     input: &NoteInput<'_>,
-    today: &str,
+    opened: &Opening,
     prepared: &Prepared,
     numbered: &series::Numbered,
-    shop: &shop::Shop,
     exchange: Value,
 ) -> Value {
+    let (today, shop) = (&opened.today, &opened.shop);
     json!({
         "v": super::bills::ENTRY_VERSION,
         "id": input.id,
@@ -888,8 +909,7 @@ pub(crate) fn entry_of(
         "invoice_id": prepared.bill_id,
         "issued_at": input.issued_at,
         "cashier_membership_id": input.cashier_membership_id,
-        // Shifts come with A8.
-        "shift_id": null,
+        "shift_id": opened.shift_id,
         "gst_reduced": prepared.checked.gst_reduced,
         "lines": prepared.checked.lines,
         "round_off_paise": prepared.checked.round_off_paise,
@@ -910,7 +930,7 @@ pub(crate) fn entry_of(
 pub(crate) fn store(
     tx: &Connection,
     input: &NoteInput<'_>,
-    today: &str,
+    opened: &Opening,
     prepared: &Prepared,
     numbered: &series::Numbered,
     entry: &Value,
@@ -931,8 +951,8 @@ pub(crate) fn store(
         "INSERT INTO credit_notes (id, bill_id, bill_number, financial_year, number, prefix,
                                    running_number, document_date, issued_at,
                                    cashier_membership_id, line_count, total_paise, entry, bill,
-                                   outbox_seq, receipt, exchange_bill_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+                                   outbox_seq, receipt, exchange_bill_id, shift_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             input.id,
             prepared.bill_id,
@@ -941,7 +961,7 @@ pub(crate) fn store(
             numbered.number,
             numbered.prefix,
             numbered.running_number,
-            today,
+            opened.today,
             input.issued_at,
             input.cashier_membership_id,
             prepared.checked.lines.len() as i64,
@@ -951,6 +971,7 @@ pub(crate) fn store(
             outbox_seq,
             prepared.receipt,
             exchange_bill_id,
+            opened.shift_id,
         ],
     )?;
     series::take(tx, numbered)?;

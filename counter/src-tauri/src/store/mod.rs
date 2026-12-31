@@ -43,6 +43,7 @@ pub mod returns;
 pub mod search;
 pub mod series;
 pub mod settings;
+pub mod shifts;
 pub mod shop;
 pub mod synced;
 #[cfg(windows)]

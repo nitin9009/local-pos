@@ -463,6 +463,66 @@ describe('the sale screen', () => {
         ).toBeTruthy();
     });
 
+    it('asks for the float first while no shift is open, and bills once it is (A8-3a)', async () => {
+        const noShift = {
+            required: true,
+            blind_count: true,
+            may_own: true,
+            may_approve: false,
+            open: null,
+            awaiting: [],
+            today: '2026-12-28',
+            pay: { reasons: [], accounts: [], warn_above_paise: 0 },
+            cash_moves: false,
+        };
+        const open = {
+            ...noShift,
+            open: {
+                id: '0194f3a0-0000-7000-8000-000000000a01',
+                business_date: '2026-12-28',
+                opened_at: '2026-12-28T03:30:00.000Z',
+                opened_by: 'Priya',
+                holder: 'Priya',
+                held_by_me: true,
+                float_paise: 50_000,
+                moves: [],
+                expected: null,
+                may_report: false,
+            },
+        };
+        const calls = rust({
+            billing_context: () => context,
+            device_status: () => ({ branch: 'Gwalior', counter: 'DEV1' }),
+            shift_state: () => noShift,
+            shift_open: () => ({ shift: open, refused: null }),
+        });
+
+        renderScreen();
+        const float = await screen.findByLabelText('Float in the drawer (₹)');
+
+        expect(
+            screen.queryByLabelText('Scan a barcode, or type a name or SKU'),
+        ).toBeNull();
+        fireEvent.change(float, { target: { value: '500' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Open the shift' }));
+
+        expect(
+            await screen.findByLabelText(
+                'Scan a barcode, or type a name or SKU',
+            ),
+        ).toBeTruthy();
+        const opened = calls.find(([command]) => command === 'shift_open');
+        expect(opened?.[1]).toMatchObject({ floatPaise: 50_000 });
+        // Beside "Take a return": no height to spare for a bar.
+        expect(
+            screen.getByRole('button', { name: 'Close the shift' }),
+        ).toBeTruthy();
+        // No cash moves on the app until A8-3b.
+        expect(
+            screen.queryByRole('button', { name: /Cash to the safe/ }),
+        ).toBeNull();
+    });
+
     it.each([
         ['no_shop', 'hasn’t come from the server'],
         ['no_gstin', 'its company has no GSTIN'],
@@ -725,6 +785,20 @@ describe('saving a bill (A5-1)', () => {
                 english,
             ),
         ).toHaveProperty('buyer.address');
+    });
+
+    it('says when the bill is outside the shift it must be in (A8-3a)', () => {
+        const refused = (key: string) =>
+            saveRefusal(
+                { key, doc_type: null, field: null, date: null },
+                words,
+                english,
+            );
+
+        expect(refused('no_shift')).toEqual({ bill: 'Open a shift first.' });
+        expect(refused('shift_not_yours')).toEqual({
+            bill: 'Another cashier holds the shift here. Take it over first.',
+        });
     });
 
     it('shows a failed save as the PC’s, never the server’s, and saves nothing', async () => {

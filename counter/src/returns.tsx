@@ -38,6 +38,7 @@ import {
     savedInvoice,
     saveRefusal,
     workOut,
+    shiftRefusalOf,
 } from './billing';
 import type { BillingContext, SavedRow, ShopRow } from './billing';
 import { billQueue, customerOf } from './held';
@@ -708,6 +709,9 @@ export function saveRefusalOf(
             };
         case 'no_shop':
             return { return: refusalText('no_shop', t) };
+        case 'no_shift':
+        case 'shift_not_yours':
+            return { return: shiftRefusalOf(refused.key, t) ?? '' };
         case 'no_series':
             return {
                 return: t(

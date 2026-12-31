@@ -174,6 +174,7 @@ export type {
     ShiftCountRequest,
     ShiftCountResult,
     ShiftExpected,
+    HeldWaiting,
     ShiftMove,
     ShiftPayOptions,
     ShiftPayRequest,
@@ -191,6 +192,7 @@ export {
     SHIFT_NOTES,
     SHIFT_REFRESH_MS,
     ShiftGate,
+    useShiftActions,
 } from './counter/shifts';
 export { moveReasonLabel, ShiftReportView } from './counter/shift-report';
 export { voucherFlagLabel } from './counter/voucher-flags';

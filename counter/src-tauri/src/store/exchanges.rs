@@ -255,7 +255,8 @@ pub fn save(conn: &mut Connection, input: &ExchangeInput<'_>) -> Result<SavedExc
         return Err(Refusal::PartSaved.into());
     }
 
-    let (today, shop) = returns::opening(&tx, &input.note)?;
+    let opened = returns::opening(&tx, &input.note)?;
+    let (today, shop) = (opened.today.clone(), &opened.shop);
     if !input.note.rights.may_bill() {
         return Err(Refusal::NotAllowed.into());
     }
@@ -280,7 +281,7 @@ pub fn save(conn: &mut Connection, input: &ExchangeInput<'_>) -> Result<SavedExc
     }
     let set = note_total.min(bill_total);
 
-    let prepared = returns::prepare(&tx, &input.note, &today, &shop, set)?;
+    let prepared = returns::prepare(&tx, &input.note, &today, shop, set)?;
     let checked = bills::check(&tx, input.bill, set).map_err(bill_refusal)?;
     let returned_to = prepared.bill["party_id"]
         .as_str()
@@ -288,7 +289,7 @@ pub fn save(conn: &mut Connection, input: &ExchangeInput<'_>) -> Result<SavedExc
     if checked.party_id.as_deref().map(str::to_ascii_lowercase) != returned_to {
         return Err(Refusal::OtherCustomer.into());
     }
-    let receipt = bills::receipt_of(input.bill, &checked, &shop).map_err(bill_refusal)?;
+    let receipt = bills::receipt_of(input.bill, &checked, shop).map_err(bill_refusal)?;
 
     let year = financial_year(&today);
     let note_number = returns::number(&tx, year)?;
@@ -299,16 +300,16 @@ pub fn save(conn: &mut Connection, input: &ExchangeInput<'_>) -> Result<SavedExc
         today: &today,
         issued_at: input.note.issued_at,
         cashier_membership_id: input.note.cashier_membership_id,
+        shift_id: opened.shift_id.as_deref(),
     };
-    let bill_entry = bills::entry_of(checked.entry.clone(), &stamp, &bill_number, &shop);
+    let bill_entry = bills::entry_of(checked.entry.clone(), &stamp, &bill_number, shop);
     let mut carried = bill_entry.clone();
     carried["doc_type"] = json!(checked.doc_type);
-    let note_entry =
-        returns::entry_of(&input.note, &today, &prepared, &note_number, &shop, carried);
+    let note_entry = returns::entry_of(&input.note, &opened, &prepared, &note_number, carried);
     let outbox_seq = returns::store(
         &tx,
         &input.note,
-        &today,
+        &opened,
         &prepared,
         &note_number,
         &note_entry,
