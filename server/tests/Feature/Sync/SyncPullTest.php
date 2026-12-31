@@ -2,14 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Accounting\CompanyBooks;
+use App\Accounting\DraftLine;
 use App\Accounting\FinancialYears;
+use App\Accounting\PostingService;
+use App\Accounting\VoucherDraft;
 use App\Authorization\MembershipService;
+use App\Authorization\TenantAccess;
 use App\Devices\CounterHandovers;
 use App\Devices\CounterService;
 use App\Devices\DeviceService;
 use App\EInvoicing\EInvoicing;
 use App\Items\ItemCatalogueService;
 use App\Items\ItemService;
+use App\Models\Account;
 use App\Models\Branch;
 use App\Models\Brand;
 use App\Models\Company;
@@ -18,6 +24,7 @@ use App\Models\Item;
 use App\Models\ItemVariant;
 use App\Models\Membership;
 use App\Models\MembershipRole;
+use App\Models\Party;
 use App\Models\Role;
 use App\Models\TaxRate;
 use App\Models\Tenant;
@@ -56,6 +63,9 @@ use Illuminate\Testing\TestResponse;
  * where its own numbering stands (CounterSeries, amendment of 28 Dec 2026, A5-0).
  * Each cashier comes with their counter rights and limits, and the shop
  * with its annual returns (A7-0), for returns at the counter offline.
+ * For A8 (amendment of 31 Dec 2026, A8-0): each cashier's pay-out rights,
+ * what each customer with a credit limit owes at the company, and the
+ * petty expense accounts the drawer may pay.
  *
  * Every test runs inside one transaction, so all its rows share one
  * transaction ID. Where that matters, SyncClock is replaced by one that
@@ -191,7 +201,7 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
     spClockAfterCommit();
     $page = spPull($this->token)->assertOk()->json();
 
-    expect(array_keys($page))->toBe(['cashiers', 'settings', 'shop', 'series', 'escrow', 'changes', 'has_more', 'cursor', 'accepted_through'])
+    expect(array_keys($page))->toBe(['cashiers', 'settings', 'shop', 'series', 'escrow', 'credit', 'expense_accounts', 'changes', 'has_more', 'cursor', 'accepted_through'])
         ->and($page['cashiers'])->toBe([[
             'membership_id' => $this->cashier->id,
             'name' => 'Chhaya Cashier',
@@ -199,7 +209,11 @@ it('starts a pull with the counter’s cashiers and settings, in full, then the 
             'pin_version' => 1,
             'permissions' => ['sales.bill', 'sales.return', 'shifts.own'],
             'limits' => ['max_discount_basis_points' => 500, 'bill_edit_window_minutes' => 15, 'max_return_paise' => 200_000, 'see_cost_and_margin' => false],
+            'pay_outs' => [],
         ]])
+        ->and($page['credit']['balances'])->toBe([])
+        ->and($page['credit']['as_of'])->toMatch('/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/')
+        ->and($page['expense_accounts'])->toBe([])
         ->and(array_keys($page['settings']))->toBe(['billing.series_format', 'billing.credit_note_series_format', 'billing.bill_of_supply_series_format', 'billing.rounding', 'billing.payment_modes', 'billing.upi_id', 'shifts.required', 'shifts.blind_count', 'shifts.close_tolerance_paise', 'printing.paper', 'counter.scan_max_gap_ms', 'sync.unpushed_warning_hours'])
         ->and($page['settings']['billing.series_format'])->toBe('{CTR}/{FY}/{SEQ:5}')
         ->and($page['has_more'])->toBeFalse();
@@ -303,10 +317,124 @@ it('gives each cashier the counter rights and limits of every role that applies 
 
     $asha = collect(spPull($this->token)->assertOk()->json('cashiers'))->firstWhere('membership_id', $membership->id);
     expect($asha['permissions'])->toBe(['sales.bill', 'sales.return', 'sales.void', 'sales.approve', 'shifts.own', 'shifts.approve'])
-        ->and($asha['limits'])->toBe(['max_discount_basis_points' => 2000, 'bill_edit_window_minutes' => 1440, 'max_return_paise' => 5_000_000, 'see_cost_and_margin' => true]);
+        ->and($asha['limits'])->toBe(['max_discount_basis_points' => 2000, 'bill_edit_window_minutes' => 1440, 'max_return_paise' => 5_000_000, 'see_cost_and_margin' => true])
+        // A Manager's petty expenses; the owner's cash is the Admin's alone.
+        ->and($asha['pay_outs'])->toBe(['shifts.pay_expenses']);
 
     $listed = $this->getJson(route('api.v1.counter.cashiers'), ['Authorization' => "Bearer {$this->token}"])->assertOk()->json('cashiers');
     expect(array_keys($listed[0]))->toBe(['membership_id', 'name', 'has_pin', 'pin_version']);
+});
+
+it('gives an Admin with a counter role there both pay-outs, as the server judges a device’s (A8-0)', function () {
+    spClockAfterCommit();
+    $owner = User::factory()->create(['name' => 'Asha Admin']);
+    $adminId = $this->context->run($this->tenant, function () use ($owner): string {
+        $membership = giveRole($owner, 'admin');
+        // The cashier role at this counter, as an Admin would give it.
+        MembershipRole::query()->create([
+            'membership_id' => $membership->id,
+            'role_id' => Role::query()->where('system_key', 'cashier')->sole()->id,
+            'branch_id' => $this->counter->branch_id,
+            'counter_id' => $this->counter->id,
+        ]);
+        app(TenantAccess::class)->forget();
+
+        return $membership->id;
+    });
+
+    $cashiers = collect(spPull($this->token)->assertOk()->json('cashiers'));
+    expect($cashiers->firstWhere('membership_id', $adminId)['pay_outs'])->toBe(['shifts.pay_expenses', 'shifts.owner_cash'])
+        ->and($cashiers->firstWhere('membership_id', $this->cashier->id)['pay_outs'])->toBe([]);
+});
+
+function spCustomer(User $admin, string $name, ?int $creditLimit): Party
+{
+    return app(PartyService::class)->create($admin, [
+        'name' => $name,
+        'is_customer' => true,
+        'is_supplier' => false,
+        'registration_type' => 'consumer',
+        'gstin' => null,
+        'credit_limit_paise' => $creditLimit,
+    ]);
+}
+
+/** A journal at $company: $paise on the customer's Customers line (+ owes more, − paid). */
+function spOwes(User $admin, Company $company, Party $customer, int $paise): void
+{
+    $account = fn (string $key): string => Account::query()->where('company_id', $company->id)->where('system_key', $key)->sole()->id;
+    $today = CarbonImmutable::now('Asia/Kolkata')->toDateString();
+    $lines = $paise > 0
+        ? [new DraftLine($account('customers'), $paise, 0, $customer->id), new DraftLine($account('sales'), 0, $paise)]
+        : [new DraftLine($account('cash'), -$paise, 0), new DraftLine($account('customers'), 0, -$paise, $customer->id)];
+
+    app(PostingService::class)->post($admin, $company, new VoucherDraft('journal', 'journal_entry', (string) Str::uuid7(), $today, $lines, null, false));
+}
+
+it('sends what each customer with a credit limit owes at the counter’s company, and nobody else (A8-0)', function () {
+    spClockAfterCommit();
+    $ids = $this->context->run($this->tenant, function () {
+        $company = $this->counter->branch->company;
+        $elsewhere = Company::factory()->create(['state_code' => '27']);
+        app(CompanyBooks::class)->prepareAll();
+
+        $asha = spCustomer($this->admin, 'Asha Traders', 5_000_000);
+        $meena = spCustomer($this->admin, 'Meena Joshi', 1_000_000);
+        $ravi = spCustomer($this->admin, 'Ravi Kumar', null);
+        $kiran = spCustomer($this->admin, 'Kiran Shah', 1_000_000);
+
+        spOwes($this->admin, $company, $asha, 2_000_000);
+        spOwes($this->admin, $company, $asha, -800_000);
+        // Owed at another company of the business: not this counter's.
+        spOwes($this->admin, $elsewhere, $asha, 3_000_000);
+        spOwes($this->admin, $company, $ravi, 500_000);
+        app(PartyService::class)->archive($this->admin, $kiran);
+
+        return ['asha' => $asha->id, 'meena' => $meena->id];
+    });
+
+    $credit = spPull($this->token)->assertOk()->json('credit');
+    $expected = [
+        ['party_id' => $ids['asha'], 'balance_paise' => 1_200_000],
+        ['party_id' => $ids['meena'], 'balance_paise' => 0],
+    ];
+    usort($expected, fn (array $a, array $b): int => strcmp($a['party_id'], $b['party_id']));
+
+    expect($credit['balances'])->toBe($expected)
+        ->and(json_encode($credit))->not->toContain('Asha')->not->toContain('Meena');
+});
+
+it('reads the credit balances in the same number of queries for 1 customer or 20 (A8-0)', function () {
+    spClockAfterCommit();
+    $this->context->run($this->tenant, function () {
+        app(CompanyBooks::class)->prepareAll();
+        spCustomer($this->admin, 'Customer 0', 100_000);
+    });
+    spPull($this->token)->assertOk();
+    $one = spCountQueries(fn () => spPull($this->token)->assertOk());
+
+    $this->context->run($this->tenant, function () {
+        foreach (range(1, 19) as $n) {
+            spOwes($this->admin, $this->counter->branch->company, spCustomer($this->admin, "Customer {$n}", 100_000), 1_000 * $n);
+        }
+    });
+
+    expect(spCountQueries(fn () => spPull($this->token)->assertOk()))->toBe($one);
+});
+
+it('sends the petty expense accounts the drawer may pay at the company, in the order chosen (A8-0)', function () {
+    spClockAfterCommit();
+    $this->context->run($this->tenant, function () {
+        $company = $this->counter->branch->company;
+        app(CompanyBooks::class)->prepareAll();
+        $id = fn (string $key): string => Account::query()->where('company_id', $company->id)->where('system_key', $key)->sole()->id;
+        app(SettingsService::class)->set($this->admin, 'shifts.petty_expense_accounts', $company, [$id('stationery'), $id('repairs')]);
+    });
+
+    $accounts = spPull($this->token)->assertOk()->json('expense_accounts');
+    expect(array_keys($accounts[0]))->toBe(['id', 'system_key', 'name'])
+        ->and(array_column($accounts, 'system_key'))->toBe(['stationery', 'repairs'])
+        ->and(array_column($accounts, 'name'))->toBe(['Printing and stationery', 'Repairs and maintenance']);
 });
 
 it('sends whether HSN codes need 6 digits this year and next, and when e-invoicing starts, as billing reads them', function () {

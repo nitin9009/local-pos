@@ -80,6 +80,35 @@ final class Ledgers
     }
 
     /**
+     * What each of $partyIds owes on one account (debits less credits),
+     * over every posting date, in one query: a party missing from the
+     * answer has no lines there. The counter's pull sends customers'
+     * balances on the Customers account this way (A8-0), as the web
+     * counter sums one customer's for its credit limit.
+     *
+     * @param  list<string>  $partyIds
+     * @return array<string, int>
+     */
+    public function partyBalances(Company $company, string $accountId, array $partyIds): array
+    {
+        if ($partyIds === []) {
+            return [];
+        }
+
+        return VoucherLine::query()
+            ->toBase()
+            ->where('company_id', $company->id)
+            ->where('account_id', $accountId)
+            ->whereIn('party_id', $partyIds)
+            ->groupBy('party_id')
+            ->select('party_id')
+            ->selectRaw('sum(debit_paise - credit_paise) AS balance')
+            ->get()
+            ->mapWithKeys(fn (object $row): array => [(string) $row->party_id => (int) $row->balance])
+            ->all();
+    }
+
+    /**
      * The figures around a page of a party's lines, in one query. A party
      * is in the balance sheet, so everything before $from counts.
      *

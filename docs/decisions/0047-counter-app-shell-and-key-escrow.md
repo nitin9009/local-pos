@@ -482,6 +482,28 @@ Nitin approved the A7 plan on 30 Dec 2026: three PRs, A7-0 (the server, this ame
 - **On every saved screen** (bill, note, exchange), "Printed again." shows once a receipt reprint printed, and "Nothing came out" is offered only for a receipt print, never for an A4 or A5 copy.
 - **#200:** the A5 copy's "No." column is wider (6 %, discount 8 %) and its header never wraps.
 
+### 19. Shifts, customers and credit at the counter app (A8; amendment of 31 Dec 2026)
+
+Nitin approved the A8 plan on 31 Dec 2026, all as recommended. It follows the plan's A8 row: shifts open and close, a customer captured at billing, credit within the limit, and from A4-2 the held bills listed at close and a cleared open bill recorded with its line count and total only. Acceptance: shift totals match the server's; personal data stays encrypted; credit is limited by the last-synced balance less unsynced credit. The rules are those already built for the web counter and the server: ADR 0042 (shifts), ADR 0044's shift and pay-out amendments (the server receives `shift_open`, `shift_handover`, `cash_move`, `bill_cleared` and `shift_close`), ADR 0039 (counter customers through `CounterCustomers`), ADR 0029 (parties), ADR 0041 (refund to the account). No new packages.
+
+**Five PRs, in order:**
+
+1. **A8-0 (server):** credit balances, cashiers' pay-out rights and the petty expense accounts on every pull's first page (ADR 0038 amendment of 31 Dec 2026).
+2. **A8-1 (customers):** a new customer at billing by phone and name, or by GSTIN; kept in the encrypted database; sent as a `customer` entry keyed by the PC's UUID and named on the bill by `counter_id`; found by `=` on phone or GSTIN, this PC's own included; the phone masked.
+3. **A8-2 (credit):** credit as a payment mode, and refund to the account on returns and exchanges (the bill's customer only).
+4. **A8-3a (shifts):** open with a float, take over, close with a count (blind per the setting); documents carry the open shift; `shifts.required`; the close lists held bills still waiting; a cleared open bill sent as `bill_cleared`.
+5. **A8-3b (cash and reports):** safe moves, pay-outs within the rights, corrections; the X report on screen, the Z report printed at close; `ShiftTotals` ported to `packages/ui/src/calc` with a shared case file.
+
+**Decisions** (all as recommended):
+
+1. **The credit balance** comes on every pull's first page for customers with a credit limit (ADR 0038 amendment). A balance table kept by the Posting Service waits until a business has too many credit customers for that.
+2. **A customer added on the PC** gets no credit until the back office sets their limit (`parties.manage` for the whole business) and it is pulled.
+3. **Unsynced credit** is this PC's credit bills the server hasn't acknowledged. Unacknowledged refunds to the account aren't counted back: the cautious side.
+4. **Shift reports:** the X report on screen only, the Z report printed at close, both worked out on the PC; the server's own Z report stays the record.
+5. **The order** above: customers before credit, since credit needs a named customer; shifts last, and from A8-3a documents carry their shift.
+
+**A8-0 (as built).** `App\Sync\CounterCredit` (the balances, through `Ledgers::partyBalances`), `CounterAccess::PAY_OUT_PERMISSIONS` and `payOutRightsAt` (on `TenantAccess::membershipAllows`), and `expense_accounts` from `PettyExpenseAccounts::chosen`; the recorded pull answers carry them. The app reads none of it yet.
+
 ## Consequences
 
 - A1b, A1c, A3 and A6 carry out §5, §10, §7 (device side) and §6. The server's escrow PR (blobs, the pull field and the runbook file) comes before A3; recovery approval, the export command and the restore runbook come in one PR before A9 (Nitin, 26 Dec 2026).

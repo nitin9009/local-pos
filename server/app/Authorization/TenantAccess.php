@@ -97,11 +97,21 @@ final class TenantAccess
 
     public function allows(User $user, string $permission, mixed $target = null): bool
     {
+        return $this->membershipAllows($this->membership($user), $permission, $target);
+    }
+
+    /**
+     * What allows() answers for a membership already loaded with its
+     * assignments' roles and permissions: no query (the counter's pull
+     * checks each cashier this way, A8-0).
+     */
+    public function membershipAllows(?Membership $membership, string $permission, mixed $target = null): bool
+    {
         if (! $this->catalogue->isTenant($permission)) {
             return false;
         }
 
-        foreach (self::activeAssignmentsOf($this->membership($user)) as $assignment) {
+        foreach (self::activeAssignmentsOf($membership) as $assignment) {
             if ($this->grants($assignment, $permission) && $this->covers($assignment, $target)) {
                 return true;
             }
