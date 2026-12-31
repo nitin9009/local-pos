@@ -195,7 +195,8 @@ pub struct AddedCustomer {
 
 /// Adds a customer with the phone or GSTIN the search found no one by, and
 /// a name (A8-1, `store::customers`): saved here with their outbox entry,
-/// under the UUID the screen made. Never logs what was typed.
+/// under the UUID the screen made, and sent at once if the server can be
+/// reached. Never logs what was typed.
 #[tauri::command]
 pub async fn customer_add(
     id: String,
@@ -210,7 +211,7 @@ pub async fn customer_add(
     let session = billing_session(&cashiers).await?;
     let query = bill::customer_query(text.trim()).ok_or("not_phone_or_gstin")?;
     let now = crate::log::timestamp(device.now()).1;
-    on_store(&local, |store| {
+    let answer = on_store(&local, |store| {
         let shop = store.shop().map_err(|_| "read_failed".to_string())?;
         if let Some(refused) = shop::refusal(shop.as_ref()) {
             return Err(refused.to_string());
@@ -235,7 +236,12 @@ pub async fn customer_add(
             }),
             Err(AddError::Db(_)) => Err("save_failed".to_string()),
         }
-    })
+    })?;
+    if answer.customer.is_some() {
+        // The customer goes to the server at once if it can, as a bill does.
+        device.wake();
+    }
+    Ok(answer)
 }
 
 // Hold and recall (A4-2; ADR 0047 amendment of 28 Dec 2026). The open bill

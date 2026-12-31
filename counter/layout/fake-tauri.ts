@@ -169,7 +169,7 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
                   ],
               };
     },
-    bill_catalogue: ({ variantIds }) => ({
+    bill_catalogue: ({ variantIds, partyId }) => ({
         variants: ITEMS.filter((item) =>
             (variantIds as string[]).includes(item.id),
         ).map((item) => ({
@@ -197,10 +197,33 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
             archived: false,
         })),
         packs: [],
-        customer: null,
+        // The customer added here, once chosen (A8-1).
+        customer:
+            typeof partyId === 'string'
+                ? {
+                      id: partyId,
+                      name: 'Sunita Rao',
+                      gstin: null,
+                      state_code: '23',
+                      archived: false,
+                      list: null,
+                  }
+                : null,
     }),
     held_bills: () => [],
     find_customers: () => [],
+    // A customer added here (A8-1), chosen with their masked phone on the card.
+    customer_add: ({ id, name }) => ({
+        customer: {
+            id,
+            name,
+            gstin: null,
+            phone: '98xxxxxx45',
+            state_code: '23',
+            has_address: false,
+        },
+        refused: null,
+    }),
     printers: () => ({ printers: [], chosen: null, paper: '80mm' }),
     last_bill: () => ({
         id: '0194f3a0-0000-7000-8000-0000000000b9',

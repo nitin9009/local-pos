@@ -674,8 +674,10 @@ describe('BillingScreen', () => {
         });
         expect(second?.id).toBe(first?.id);
 
-        // Chosen at once: the bill is worked out again for them.
+        // Chosen at once: the bill is worked out again for them, and the
+        // card shows the phone as the picker does (masked).
         expect(screen.getByText('Sunita Rao')).toBeTruthy();
+        expect(screen.getByText('Phone: 98xxxxxx45')).toBeTruthy();
         expect(context.calls.at(-1)?.request.party_id).toBe(sunita.id);
         expect(document.activeElement).toBe(context.scan);
     });

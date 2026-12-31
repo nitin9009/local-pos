@@ -1293,6 +1293,14 @@ export function BillingScreen({
                                   })
                                 : t('Not registered for GST')}
                         </p>
+                        {customer.phone !== null && (
+                            // The phone as the picker shows it (masked where
+                            // the role can't manage customers), so the
+                            // cashier can see they chose the right person.
+                            <p className="text-muted-foreground">
+                                {t('Phone: :phone', { phone: customer.phone })}
+                            </p>
+                        )}
                     </>
                 )}
             </div>
