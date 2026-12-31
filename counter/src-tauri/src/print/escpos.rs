@@ -463,12 +463,13 @@ pub fn shown_date(day: &str) -> String {
     }
 }
 
-/// A payment as a bill prints it: its mode, or for an exchange (A7-2b) the
-/// credit note it was set against.
+/// A payment as a bill prints it: its mode, credit as "pay later" (A8-2),
+/// or for an exchange (A7-2b) the credit note it was set against.
 fn payment_label(mode: &str, note: Option<&str>) -> String {
     match (mode, note) {
         ("exchange", Some(number)) => format!("CREDIT NOTE {number}"),
         ("exchange", None) => "CREDIT NOTE".into(),
+        ("credit", _) => "CREDIT (PAY LATER)".into(),
         _ => mode.to_uppercase(),
     }
 }

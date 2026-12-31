@@ -52,8 +52,9 @@ pub const MAX_RECEIPT_BYTES: usize = 512 * 1024;
 /// Cash of ₹2,00,000 or more on one bill is refused, as at the web counter
 /// (`CashReceiptLimit`, Income-tax Act s.269ST).
 pub const CASH_LIMIT_PAISE: i64 = 20_000_000;
-/// The modes a bill is paid in here; credit comes with A8.
-const MODES: [&str; 3] = ["cash", "upi", "card"];
+/// The modes a bill is paid in here: credit within the customer's credit
+/// left (store::credit, A8-2).
+const MODES: [&str; 4] = ["cash", "upi", "card", "credit"];
 const TAX_KINDS: [&str; 4] = ["taxable", "exempt", "nil_rated", "non_gst"];
 const ROUNDING: [&str; 3] = ["none", "0.50", "1.00"];
 const DAY_MS: i64 = 86_400_000;
@@ -96,7 +97,17 @@ pub struct Saved {
 pub enum Refusal {
     /// The bill as sent can't be read: the field, never its value.
     Malformed(&'static str),
-    Credit,
+    /// Credit with no customer chosen, or one not found here.
+    CreditNoCustomer,
+    /// A customer this PC added: no credit until a limit is pulled.
+    CreditNeedsLimit,
+    /// A limit with no balance from a pull yet.
+    CreditUnknown,
+    /// More credit than is left.
+    CreditOver {
+        limit_paise: i64,
+        left_paise: i64,
+    },
     PaymentsDontAdd,
     CashLimit,
     NoShop,
@@ -115,7 +126,10 @@ impl Refusal {
     pub fn key(&self) -> &'static str {
         match self {
             Refusal::Malformed(_) => "malformed",
-            Refusal::Credit => "credit_later",
+            Refusal::CreditNoCustomer => "credit_no_customer",
+            Refusal::CreditNeedsLimit => "credit_needs_limit",
+            Refusal::CreditUnknown => "credit_unknown",
+            Refusal::CreditOver { .. } => "credit_over",
             Refusal::PaymentsDontAdd => "payments_dont_add",
             Refusal::CashLimit => "cash_limit",
             Refusal::NoShop => "no_shop",
@@ -137,11 +151,20 @@ impl Refusal {
             Refusal::DateBehind(date) => (None, None, Some(date.clone())),
             _ => (None, None, None),
         };
+        let (limit_paise, left_paise) = match self {
+            Refusal::CreditOver {
+                limit_paise,
+                left_paise,
+            } => (Some(*limit_paise), Some(*left_paise)),
+            _ => (None, None),
+        };
         RefusalView {
             key: self.key(),
             doc_type,
             field,
             date,
+            limit_paise,
+            left_paise,
         }
     }
 }
@@ -152,6 +175,9 @@ pub struct RefusalView {
     pub doc_type: Option<&'static str>,
     pub field: Option<&'static str>,
     pub date: Option<String>,
+    /// For `credit_over`: the customer's limit and what is left of it.
+    pub limit_paise: Option<i64>,
+    pub left_paise: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -664,8 +690,8 @@ pub(crate) fn check(
         return Err(malformed("total_paise"));
     }
 
-    // The payments: cash, UPI and card, adding up to the total exactly,
-    // after what an exchange's note pays.
+    // The payments: cash, UPI, card and credit, adding up to the total
+    // exactly, after what an exchange's note pays.
     let payments = bill
         .get("payments")
         .and_then(Value::as_array)
@@ -676,6 +702,7 @@ pub(crate) fn check(
         .ok_or(malformed("payments"))?;
     let mut paid: i64 = exchange_paise;
     let mut cash: i64 = 0;
+    let mut credit: i64 = 0;
     let mut kept_payments = Vec::with_capacity(payments.len() + 1);
     if exchange_paise > 0 {
         kept_payments.push(json!({
@@ -690,9 +717,6 @@ pub(crate) fn check(
             .get("mode")
             .and_then(Value::as_str)
             .ok_or(malformed("payments.mode"))?;
-        if mode == "credit" {
-            return Err(Refusal::Credit);
-        }
         let mode = MODES
             .iter()
             .find(|known| **known == mode)
@@ -711,6 +735,9 @@ pub(crate) fn check(
         paid += amount;
         if mode == "cash" {
             cash += amount;
+        }
+        if mode == "credit" {
+            credit += amount;
         }
         kept_payments.push(json!({
             "mode": mode,
@@ -793,6 +820,26 @@ pub(crate) fn check(
             )
         }
     };
+
+    // Credit, within what the customer has left here (store::credit).
+    match super::credit::check(conn, party.as_str(), credit) {
+        Ok(()) => {}
+        Err(super::credit::CheckError::Refused(refused)) => {
+            return Err(match refused {
+                super::credit::Refusal::NoCustomer => Refusal::CreditNoCustomer,
+                super::credit::Refusal::NeedsLimit => Refusal::CreditNeedsLimit,
+                super::credit::Refusal::Unknown => Refusal::CreditUnknown,
+                super::credit::Refusal::Over {
+                    limit_paise,
+                    left_paise,
+                } => Refusal::CreditOver {
+                    limit_paise,
+                    left_paise,
+                },
+            })
+        }
+        Err(super::credit::CheckError::Db(_)) => return Err(malformed("credit")),
+    }
 
     let mut entry = Map::new();
     entry.insert("customer".into(), customer);

@@ -84,6 +84,25 @@ export type CustomerLookup = {
 };
 
 /**
+ * What a customer may have on credit at the counter app (A8-2): no check
+ * (a pulled customer with no limit), none until the back office sets a
+ * limit (one added on this PC), none until a pull brings their balance,
+ * or what is left of their limit after the last balance pulled and this
+ * PC's credit since. `as_of_shown` is when the balance was read, as the
+ * reader reads it ("31 Dec 2026, 1:47 pm").
+ */
+export type CreditStanding =
+    | { kind: 'open' }
+    | { kind: 'needs_limit' }
+    | { kind: 'unknown' }
+    | {
+          kind: 'limited';
+          limit_paise: number;
+          left_paise: number;
+          as_of_shown: string;
+      };
+
+/**
  * A customer added at billing (the counter app, A8-1): the phone or GSTIN
  * the search found no one by, and a name, under a UUID the screen made
  * (the same UUID again gives back the customer first added).

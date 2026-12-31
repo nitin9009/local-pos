@@ -69,6 +69,7 @@ import type {
     BillingTill,
     BuyerInput,
     CounterCustomer,
+    CreditStanding,
     CounterLookup,
     CustomerLookup,
     CounterMatch,
@@ -193,8 +194,11 @@ const NO_REFUNDS: RefundSource = {
  * `printing` false says "Save", prints nothing and says printing comes
  * with the next update. A customer with a GSTIN
  * and no address on file (`has_address` false) has one typed (Rule 46).
- * Without `upiQr` it makes no QR and names the UPI ID and amount; with
- * `creditLater` a customer's bill says credit comes with a later update.
+ * Without `upiQr` it makes no QR and names the UPI ID and amount. With
+ * `creditOf` (the counter app, A8-2) the payment panel asks what the
+ * customer may have on credit: credit is offered only within it, with
+ * what is left shown, and refused above it; without it (the web counter)
+ * the server's save decides.
  *
  * With `receiptPrinter` (the counter app, A5-2) the receipt prints on the
  * PC's receipt printer, never through the browser: the Save click starts
@@ -222,7 +226,7 @@ export function BillingScreen({
     exchange,
     holds,
     printing = true,
-    creditLater = false,
+    creditOf,
     receiptPrinter,
     onSavedChange,
     asideFooter,
@@ -275,10 +279,10 @@ export function BillingScreen({
     /** False while saved bills don't print yet (the counter app, A5-1). */
     printing?: boolean;
     /**
-     * True where credit comes with a later update rather than a setting
-     * (the counter app until A8): a customer's bill says so.
+     * What the customer may have on credit (the counter app, A8-2), asked
+     * as the payment panel opens; null for a customer not found.
      */
-    creditLater?: boolean;
+    creditOf?: (partyId: string) => Promise<CreditStanding | null>;
     /** The counter app's receipt printer (A5-2); without it, the browser prints. */
     receiptPrinter?: ReceiptPrinter;
     /** The saved bill on screen, by its ID, or null once "New bill" closes it. */
@@ -372,14 +376,67 @@ export function BillingScreen({
     const [unreachable, setUnreachable] = useState(false);
     // A line or the bill is refused: nothing updates until it is fixed.
     const refused = errors !== null;
-    // Credit needs the bill's customer.
+    // What the customer may have on credit, where the screen asks (the
+    // counter app, A8-2): undefined until the payment panel has it.
+    const [credit, setCredit] = useState<CreditStanding | null | undefined>(
+        undefined,
+    );
+    const creditAsked =
+        creditOf !== undefined &&
+        customer !== null &&
+        panel === 'payment' &&
+        till.payment_modes.includes('credit');
+    useEffect(() => {
+        if (!creditAsked || creditOf === undefined || customer === null) {
+            setCredit(undefined);
+
+            return;
+        }
+
+        let current = true;
+        creditOf(customer.id).then(
+            (standing) => {
+                if (current) {
+                    setCredit(standing);
+                }
+            },
+            () => {
+                if (current) {
+                    setCredit(null);
+                }
+            },
+        );
+
+        return () => {
+            current = false;
+        };
+    }, [creditAsked, creditOf, customer]);
+    // Credit needs the bill's customer, and where the screen asks, a
+    // standing that allows it.
+    const creditAllowed =
+        customer !== null &&
+        (creditOf === undefined ||
+            credit?.kind === 'open' ||
+            credit?.kind === 'limited');
     const payModes = till.payment_modes.filter(
-        (one) => one !== 'credit' || customer !== null,
+        (one) => one !== 'credit' || creditAllowed,
     );
     const modes = payModes.length > 0 ? payModes : ['cash'];
-    // A customer chosen where Credit isn't a payment mode (Settings).
-    const creditOff =
-        customer !== null && !till.payment_modes.includes('credit');
+    // Why a chosen customer isn't offered credit: Settings, or their standing.
+    const creditNote =
+        customer === null
+            ? null
+            : !till.payment_modes.includes('credit')
+              ? t('Credit isn’t turned on for this counter.')
+              : credit?.kind === 'needs_limit'
+                ? t(
+                      'Credit needs a credit limit set in the back office. Take cash, UPI or card.',
+                  )
+                : credit?.kind === 'unknown' || credit === null
+                  ? t(
+                        'This customer’s credit hasn’t reached this PC yet. Connect to the internet and wait for the items to update, or take cash, UPI or card.',
+                    )
+                  : null;
 
     // Returns are offered where this user may take them (W2b-1).
     const takesReturns =
@@ -1997,8 +2054,8 @@ export function BillingScreen({
                         levy={till.receipt.intra_state_levy}
                         buyerState={buyerState}
                         onBuyerState={setBuyerState}
-                        creditOff={creditOff}
-                        creditLater={creditLater}
+                        creditNote={creditNote}
+                        credit={credit?.kind === 'limited' ? credit : null}
                         buyerErrors={buyerErrors}
                         refused={refused}
                         modes={modes}
@@ -3021,8 +3078,8 @@ function PaymentPanel({
     levy,
     buyerState,
     onBuyerState,
-    creditOff,
-    creditLater,
+    creditNote,
+    credit,
     buyerErrors,
     refused,
     modes,
@@ -3051,10 +3108,10 @@ function PaymentPanel({
     /** The buyer's state, '' until chosen: the preview asks with it. */
     buyerState: string;
     onBuyerState: (code: string) => void;
-    /** A customer is chosen, but Credit isn't a mode at this counter. */
-    creditOff: boolean;
-    /** Credit comes with a later update, not a setting (the counter app). */
-    creditLater: boolean;
+    /** Why the chosen customer isn't offered credit, if they aren't. */
+    creditNote: string | null;
+    /** Their limit and what is left of it, where the screen knows (A8-2). */
+    credit: Extract<CreditStanding, { kind: 'limited' }> | null;
     buyerErrors: Record<string, string>;
     refused: boolean;
     modes: string[];
@@ -3250,6 +3307,35 @@ function PaymentPanel({
             return;
         }
 
+        // Credit within what is left (A8-2), in the server's own words.
+        const creditPaise = shares.reduce(
+            (sum, share) =>
+                share.mode === 'credit' ? sum + (share.paise ?? 0) : sum,
+            0,
+        );
+
+        if (credit !== null && creditPaise > credit.left_paise) {
+            const name = customer?.name ?? '';
+            const limit = formatRupees(credit.limit_paise);
+            setError(
+                credit.left_paise <= 0
+                    ? t(
+                          ':name has no credit left (limit ₹:limit). Take the payment by another mode.',
+                          { name, limit },
+                      )
+                    : t(
+                          'This bill takes :name over their credit limit of ₹:limit: ₹:available is left. Take the rest by another mode.',
+                          {
+                              name,
+                              limit,
+                              available: formatRupees(credit.left_paise),
+                          },
+                      ),
+            );
+
+            return;
+        }
+
         // Shown already, and gone once the cash is under the limit.
         if (cashLimit !== null) {
             setError(null);
@@ -3358,15 +3444,21 @@ function PaymentPanel({
                                 ))}
                             </fieldset>
                         )}
-                        {creditOff && (
+                        {creditNote !== null && (
                             <p className="text-sm text-muted-foreground">
-                                {creditLater
-                                    ? t(
-                                          'Credit comes with a later update of the counter app. Take cash, UPI or card.',
-                                      )
-                                    : t(
-                                          'Credit isn’t turned on for this counter.',
-                                      )}
+                                {creditNote}
+                            </p>
+                        )}
+                        {credit !== null && modes.includes('credit') && (
+                            <p className="text-sm">
+                                {t(
+                                    'Credit left: ₹:left of ₹:limit (as of :when).',
+                                    {
+                                        left: formatRupees(credit.left_paise),
+                                        limit: formatRupees(credit.limit_paise),
+                                        when: credit.as_of_shown,
+                                    },
+                                )}
                             </p>
                         )}
                         {modes.length > 1 && (

@@ -205,7 +205,7 @@ pub(crate) fn try_save(
     )
 }
 
-fn refusal(conn: &mut Connection, note_id: &str, note: &Value, how: Try<'_>) -> Refusal {
+pub(crate) fn refusal(conn: &mut Connection, note_id: &str, note: &Value, how: Try<'_>) -> Refusal {
     match try_save(conn, note_id, note, how) {
         Err(SaveError::Refused(refusal)) => refusal,
         other => panic!("expected a refusal, got {other:?}"),
@@ -569,11 +569,11 @@ fn the_cashier_needs_the_right_and_a_limit_above_the_note() {
 }
 
 #[test]
-fn refunds_add_up_in_cash_upi_or_card_within_what_the_bill_took() {
+fn refunds_add_up_within_what_the_bill_took_and_credit_needs_its_customer() {
     let (mut conn, bill_id) = with_bill();
     let cases = [
         (refund("upi", 11_800), Refusal::OverModeCap("upi".into())),
-        (refund("credit", 11_800), Refusal::Credit),
+        (refund("credit", 11_800), Refusal::CreditNoCustomer),
         (refund("cash", 11_000), Refusal::RefundsDontAdd),
         (json!([]), Refusal::RefundsDontAdd),
         (refund("cheque", 11_800), Refusal::Malformed("refunds.mode")),

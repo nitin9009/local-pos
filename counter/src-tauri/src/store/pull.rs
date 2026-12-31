@@ -11,8 +11,10 @@
 //!   No synced table is tombstoned yet (ADR 0038 §3), so a page has no
 //!   deletions to apply; that section comes with the first one.
 //! - **A pull's first page** (it carries `cashiers`) replaces the cashiers,
-//!   the settings, the shop (`shop::Shop`) and the counter's series
-//!   (`series::Series`; none of either if it carries none) in full, and
+//!   the settings, the shop (`shop::Shop`), the counter's series
+//!   (`series::Series`) and the customers' credit balances
+//!   (`store::credit`, with when the page was asked for; none of any if
+//!   it carries none) in full, and
 //!   keeps what the escrow key is. Offline PIN
 //!   checks the new list no longer allows go in the same transaction
 //!   (`pins::drop_stale`, ADR 0023 §6).
@@ -99,8 +101,21 @@ pub fn next_cursor(conn: &Connection) -> rusqlite::Result<Option<String>> {
     meta(conn, CURSOR)
 }
 
-/// Applies one page, all or nothing. `now` is when it was applied (UTC).
+/// Applies one page, all or nothing. `now` is when it was applied (UTC),
+/// taken as when it was asked for too.
 pub fn apply(conn: &mut Connection, page: &Value, now: &str) -> Result<Applied, PullError> {
+    apply_at(conn, page, now, now)
+}
+
+/// Applies one page, all or nothing: `asked_at` is when this PC asked for
+/// it and `now` when it is applied (both UTC, this PC's clock). A first
+/// page's credit balances are kept with `asked_at` (store::credit).
+pub fn apply_at(
+    conn: &mut Connection,
+    page: &Value,
+    asked_at: &str,
+    now: &str,
+) -> Result<Applied, PullError> {
     let page = page.as_object().ok_or_else(|| malformed("page"))?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut applied = Applied::default();
@@ -148,6 +163,7 @@ pub fn apply(conn: &mut Connection, page: &Value, now: &str) -> Result<Applied, 
         )?;
         keep_shop(&tx, page.get("shop"))?;
         keep_series(&tx, page.get("series"))?;
+        keep_credit(&tx, page.get("credit"), asked_at)?;
         if let Some(escrow) = page.get("escrow") {
             keep_escrow(&tx, escrow)?;
         }
@@ -389,6 +405,52 @@ fn keep_series(tx: &Transaction<'_>, series: Option<&Value>) -> Result<(), PullE
     Ok(())
 }
 
+/// The first page's credit balances (A8-0), in full: none if it carries
+/// none, so a limited customer's credit waits for a page that does.
+fn keep_credit(
+    tx: &Transaction<'_>,
+    credit: Option<&Value>,
+    asked_at: &str,
+) -> Result<(), PullError> {
+    tx.execute("DELETE FROM credit_balances", [])?;
+    let credit = match credit {
+        None | Some(Value::Null) => {
+            delete_meta(tx, super::credit::AS_OF)?;
+            delete_meta(tx, super::credit::ASKED_AT)?;
+            return Ok(());
+        }
+        Some(Value::Object(credit)) => credit,
+        Some(_) => return Err(malformed("credit")),
+    };
+    let as_of = credit
+        .get("as_of")
+        .and_then(Value::as_str)
+        .filter(|at| !at.is_empty() && at.len() <= 40)
+        .ok_or_else(|| malformed("credit.as_of"))?;
+    let balances = credit
+        .get("balances")
+        .and_then(Value::as_array)
+        .ok_or_else(|| malformed("credit.balances"))?;
+    let mut insert = tx.prepare(
+        "INSERT OR REPLACE INTO credit_balances (party_id, balance_paise) VALUES (?1, ?2)",
+    )?;
+    for balance in balances {
+        let id = balance
+            .get("party_id")
+            .and_then(Value::as_str)
+            .filter(|id| is_id(id))
+            .ok_or_else(|| malformed("credit.balances.party_id"))?;
+        let paise = balance
+            .get("balance_paise")
+            .and_then(Value::as_i64)
+            .ok_or_else(|| malformed("credit.balances.balance_paise"))?;
+        insert.execute(params![id.to_ascii_lowercase(), paise])?;
+    }
+    set_meta(tx, super::credit::AS_OF, as_of)?;
+    set_meta(tx, super::credit::ASKED_AT, asked_at)?;
+    Ok(())
+}
+
 fn keep_escrow(tx: &Transaction<'_>, escrow: &Value) -> Result<(), PullError> {
     let escrow: &Map<String, Value> = escrow.as_object().ok_or_else(|| malformed("escrow"))?;
     match escrow.get("key_id") {
@@ -433,10 +495,12 @@ pub struct Wiped {
     pub bills: usize,
     /// This PC’s customers the server has acknowledged (A8-1).
     pub customers: usize,
+    /// Customers’ credit balances from the last first page (A8-2).
+    pub balances: usize,
 }
 
 /// Wipes everything pulled, in one transaction: the synced tables, the
-/// cashiers, the settings, the shop, the series, the name search and the pull's own place, with
+/// cashiers, the settings, the shop, the series, the credit balances, the name search and the pull's own place, with
 /// every offline PIN check and lockout and the PIN key's record (ADR 0023
 /// §6: on a revoke or a rejection, before anything else; the caller
 /// deletes the PIN key itself), the held and open bills (A4-2), and this
@@ -457,6 +521,7 @@ pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     wiped.lockouts = tx.execute("DELETE FROM pin_lockouts", [])?;
     wiped.bills = super::held::wipe(&tx)?;
     wiped.customers = super::customers::wipe_sent(&tx)?;
+    wiped.balances = tx.execute("DELETE FROM credit_balances", [])?;
     super::pins::save_window(&tx, 0, false)?;
     for key in [
         CURSOR,
@@ -468,6 +533,8 @@ pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
         ESCROW_STORED,
         super::shop::SHOP,
         super::series::SERIES,
+        super::credit::AS_OF,
+        super::credit::ASKED_AT,
     ] {
         delete_meta(&tx, key)?;
     }

@@ -16,7 +16,7 @@ const ANSWERS: &str = include_str!("../../../../../server/tests/Fixtures/sync/pu
 const NOW: &str = "2026-12-26T10:15:00.000Z";
 pub(crate) const CASHIER: &str = "0194f3a0-0000-7000-8000-000000000101";
 pub(crate) const ASHA: &str = "0194f3a0-0000-7000-8000-000000000026";
-const MEENA: &str = "0194f3a0-0000-7000-8000-000000000027";
+pub(crate) const MEENA: &str = "0194f3a0-0000-7000-8000-000000000027";
 const VARIANT: &str = "0194f3a0-0000-7000-8000-000000000011";
 
 fn pull_first_two(conn: &mut Connection) {
@@ -143,7 +143,7 @@ pub(crate) fn taxable() -> Value {
     bill("taxable", cash(11_800))
 }
 
-fn try_save(
+pub(crate) fn try_save(
     conn: &mut Connection,
     bill_id: &str,
     day: &str,
@@ -167,14 +167,20 @@ pub(crate) fn saved(conn: &mut Connection, bill_id: &str, day: &str, bill: &Valu
     try_save(conn, bill_id, day, Clock::Ok, bill).unwrap()
 }
 
-fn refusal(conn: &mut Connection, bill_id: &str, day: &str, clock: Clock, bill: &Value) -> Refusal {
+pub(crate) fn refusal(
+    conn: &mut Connection,
+    bill_id: &str,
+    day: &str,
+    clock: Clock,
+    bill: &Value,
+) -> Refusal {
     match try_save(conn, bill_id, day, clock, bill) {
         Err(SaveError::Refused(refusal)) => refusal,
         other => panic!("expected a refusal, got {other:?}"),
     }
 }
 
-fn count(conn: &Connection, table: &str) -> i64 {
+pub(crate) fn count(conn: &Connection, table: &str) -> i64 {
     conn.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
         row.get(0)
     })
@@ -393,7 +399,7 @@ fn a_bill_on_1_april_starts_next_year_s_series_at_1() {
 }
 
 #[test]
-fn payments_must_add_up_stay_under_the_cash_limit_and_wait_for_credit() {
+fn payments_must_add_up_stay_under_the_cash_limit_and_take_credit_only_for_a_customer() {
     let mut conn = pulled();
     assert_eq!(
         refusal(
@@ -414,7 +420,7 @@ fn payments_must_add_up_stay_under_the_cash_limit_and_wait_for_credit() {
             Clock::Ok,
             &bill("taxable", credit)
         ),
-        Refusal::Credit
+        Refusal::CreditNoCustomer
     );
 
     // ₹2,00,000 in cash on one bill is refused; split with UPI it isn't.

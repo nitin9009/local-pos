@@ -502,8 +502,8 @@ const ADD_NEW = { en: 'Add a new customer', hi: 'नया ग्राहक �
 
 /**
  * A customer the search found no one by, then the form adding them, then
- * the card with them chosen, on a bill of eight lines (A8-1): the counter
- * app only, which adds customers.
+ * the card with them chosen (A8-1), then the payment panel with their
+ * credit left (A8-2), on a bill of eight lines: the counter app only.
  */
 async function customerProblemsAt(
     url: string,
@@ -557,6 +557,13 @@ async function customerProblemsAt(
         await page.getByText('98xxxxxx45').waitFor();
         problems.push(
             ...(await check(page, 'customer chosen', size, [PAY], name)),
+        );
+
+        // Paying on credit (A8-2): what is left shows in the panel.
+        await page.keyboard.press('F9');
+        await page.getByText('₹99').first().waitFor();
+        problems.push(
+            ...(await check(page, 'credit chosen', size, [SAVE], name)),
         );
 
         return problems;

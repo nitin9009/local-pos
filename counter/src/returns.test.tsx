@@ -126,7 +126,7 @@ function asked(lineNo: number, quantity = '1') {
 }
 
 describe('the bill as the return screen shows it', () => {
-    it('knows lines by number, shows units as the reader reads them, and offers no account refund', () => {
+    it('knows lines by number, shows units as the reader reads them, and refunds to the account of the bill’s customer (A8-2)', () => {
         const bill = returnBillOf(
             {
                 ...fresh,
@@ -137,12 +137,24 @@ describe('the bill as the return screen shows it', () => {
                     state_code: null,
                 },
                 refundable: { cash: 100_000, credit: 69_800 },
+                party_id: 'p-1',
+                customer_name: 'Meena Joshi',
             },
             english.t,
         );
 
-        expect(bill.customer).toBeNull();
-        expect(bill.refundable).toEqual({ cash: 100_000 });
+        expect(bill.customer).toEqual({ name: 'Meena Joshi' });
+        expect(bill.refundable).toEqual({ cash: 100_000, credit: 69_800 });
+        // A walk-in bill, or a customer not on this PC: no account to refund to.
+        expect(
+            returnBillOf({ ...fresh, party_id: null }, english.t).customer,
+        ).toBeNull();
+        expect(
+            returnBillOf(
+                { ...fresh, party_id: 'p-1', customer_name: null },
+                english.t,
+            ).customer,
+        ).toBeNull();
         expect(bill.lines.map((line) => line.id)).toEqual(['1', '2', '3']);
         expect(bill.lines[0]).toMatchObject({
             name: 'Shirt (5% off)',

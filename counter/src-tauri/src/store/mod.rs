@@ -27,6 +27,7 @@
 pub mod aside;
 pub mod bill;
 pub mod bills;
+pub mod credit;
 pub mod customers;
 pub mod encoding;
 pub mod escrow;
@@ -379,16 +380,18 @@ impl Store {
         self.method
     }
 
-    /// Applies one page of a pull (A2 fetches them). Logs what it did:
-    /// counts and table names, never a row.
+    /// Applies one page of a pull (A2 fetches them), asked for at
+    /// `asked_at` and applied at `now`. Logs what it did: counts and table
+    /// names, never a row.
     pub fn apply_pull(
         &mut self,
         page: &Value,
+        asked_at: &str,
         now: &str,
         log: Log<'_>,
     ) -> Result<pull::Applied, pull::PullError> {
         let started = Instant::now();
-        let result = pull::apply(&mut self.conn, page, now);
+        let result = pull::apply_at(&mut self.conn, page, asked_at, now);
         match &result {
             Ok(applied) => {
                 let mut fields = match serde_json::to_value(applied) {

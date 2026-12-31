@@ -139,6 +139,7 @@ export type {
     CustomerLookup,
     NewCustomer,
     NewCustomerAnswer,
+    CreditStanding,
     CounterMatch,
     CreditNote,
     CreditNoteLine,

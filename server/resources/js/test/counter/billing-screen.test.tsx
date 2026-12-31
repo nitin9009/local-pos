@@ -2,6 +2,7 @@ import { BillingScreen, PAGE_STYLES, ReprintRefusal } from '@local-pos/ui';
 import type {
     BillKeeper,
     CounterCustomer,
+    CreditStanding,
     CounterLookup,
     CounterMatch,
     CustomerLookup,
@@ -235,7 +236,8 @@ function setUp(
         printing?: boolean;
         /** What the QR maker answers; 'none' passes no QR maker at all. */
         qr?: string | null | 'none';
-        creditLater?: boolean;
+        /** What a customer may have on credit (the counter app, A8-2). */
+        creditOf?: (partyId: string) => Promise<CreditStanding | null>;
         receiptPrinter?: ReceiptPrinter;
         /** Adding customers at billing (the counter app, A8-1). */
         addCustomer?: (customer: NewCustomer) => Promise<NewCustomerAnswer>;
@@ -281,7 +283,7 @@ function setUp(
             recordReprint={recordReprint}
             formatDate={(date) => `on ${date}`}
             printing={options.printing}
-            creditLater={options.creditLater}
+            creditOf={options.creditOf}
             receiptPrinter={options.receiptPrinter}
             addCustomer={options.addCustomer}
         />,
@@ -345,6 +347,27 @@ async function readyToPay(context: ReturnType<typeof setUp>) {
         errors: null,
     });
     fireEvent.keyDown(context.scan, { key: 'F9' });
+}
+
+/** Scans a line, chooses Patel Traders and opens the payment panel. */
+async function chooseTraderAndPay(context: ReturnType<typeof setUp>) {
+    await scan(context.scan, '8901234567890');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose a customer' }));
+    fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+        target: { value: '98123 45621' },
+    });
+    await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
+    const latest = context.calls.at(-1);
+    await latest?.answer({
+        bill: billFor(latest.request, 10_000),
+        errors: null,
+    });
+    await act(async () => {
+        fireEvent.keyDown(context.scan, { key: 'F9' });
+    });
 }
 
 async function saveAndPrint() {
@@ -610,7 +633,6 @@ describe('BillingScreen', () => {
         const context = setUp(undefined, {
             customers: { customers: [], error: null },
             addCustomer,
-            creditLater: true,
         });
         await scan(context.scan, '8901234567890');
         await context.calls[0]?.answer({
@@ -710,37 +732,93 @@ describe('BillingScreen', () => {
         ).toBeTruthy();
     });
 
-    it('says credit comes with a later update where it isn’t a setting (the counter app)', async () => {
-        const context = setUp(undefined, { creditLater: true });
-        await scan(context.scan, '8901234567890');
+    it('offers credit within what is left, refuses above it, and takes a split (the counter app)', async () => {
+        const creditOf = vi.fn(async (): Promise<CreditStanding | null> => ({
+            kind: 'limited',
+            limit_paise: 100_000,
+            left_paise: 9_900,
+            as_of_shown: '31 Dec 2026, 1:47 pm',
+        }));
+        const context = setUp(undefined, {
+            till: { ...till, payment_modes: ['cash', 'upi', 'credit'] },
+            creditOf,
+        });
+        await chooseTraderAndPay(context);
+
+        expect(creditOf).toHaveBeenCalledWith(trader.id);
+        expect(
+            screen.getByText(
+                'Credit left: ₹99 of ₹1,000 (as of 31 Dec 2026, 1:47 pm).',
+            ),
+        ).toBeTruthy();
         fireEvent.click(
-            screen.getByRole('button', { name: 'Choose a customer' }),
+            screen.getByRole('radio', { name: 'Credit (pay later)' }),
         );
-        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
-            target: { value: '98123 45621' },
+        await saveAndPrint();
+        expect(
+            screen.getByText(
+                'This bill takes Patel Traders over their credit limit of ₹1,000: ₹99 is left. Take the rest by another mode.',
+            ),
+        ).toBeTruthy();
+        expect(context.save).not.toHaveBeenCalled();
+
+        // What is left on credit, the rest in cash.
+        fireEvent.click(
+            screen.getByRole('checkbox', {
+                name: 'Split between payment modes',
+            }),
+        );
+        fireEvent.change(screen.getByLabelText('Credit (pay later) (₹)'), {
+            target: { value: '99' },
         });
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        fireEvent.change(screen.getByLabelText('Cash (₹)'), {
+            target: { value: '1' },
         });
-        fireEvent.click(screen.getByRole('button', { name: /Patel Traders/ }));
-        const latest = context.calls.at(-1);
-        await latest?.answer({
-            bill: billFor(latest.request, 10_000),
-            errors: null,
+        await saveAndPrint();
+        expect(context.save.mock.calls[0]?.[0].payments).toEqual([
+            { mode: 'cash', amount_paise: 100, tendered_paise: null },
+            { mode: 'credit', amount_paise: 9_900, tendered_paise: null },
+        ]);
+    });
+
+    it('says why a customer gets no credit: no limit set yet, or no balance on the PC yet (the counter app)', async () => {
+        let standing: CreditStanding | null = { kind: 'needs_limit' };
+        const context = setUp(undefined, {
+            till: { ...till, payment_modes: ['cash', 'upi', 'credit'] },
+            creditOf: async () => standing,
         });
-        fireEvent.keyDown(context.scan, { key: 'F9' });
+        await chooseTraderAndPay(context);
 
         expect(
             screen.queryByRole('radio', { name: 'Credit (pay later)' }),
         ).toBeNull();
         expect(
             screen.getByText(
-                'Credit comes with a later update of the counter app. Take cash, UPI or card.',
+                'Credit needs a credit limit set in the back office. Take cash, UPI or card.',
             ),
         ).toBeTruthy();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        standing = { kind: 'unknown' };
+        await act(async () => {
+            fireEvent.keyDown(context.scan, { key: 'F9' });
+        });
         expect(
-            screen.queryByText('Credit isn’t turned on for this counter.'),
-        ).toBeNull();
+            screen.getByText(
+                'This customer’s credit hasn’t reached this PC yet. Connect to the internet and wait for the items to update, or take cash, UPI or card.',
+            ),
+        ).toBeTruthy();
+
+        // No limit: credit with no check, nothing about what is left.
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        standing = { kind: 'open' };
+        await act(async () => {
+            fireEvent.keyDown(context.scan, { key: 'F9' });
+        });
+        expect(
+            screen.getByRole('radio', { name: 'Credit (pay later)' }),
+        ).toBeTruthy();
+        expect(screen.queryByText(/^Credit left/)).toBeNull();
     });
 
     it('changes the quantity with F4 and closes a panel with Esc', async () => {
@@ -1447,11 +1525,6 @@ describe('BillingScreen', () => {
         expect(
             screen.getByText('Credit isn’t turned on for this counter.'),
         ).toBeTruthy();
-        expect(
-            screen.queryByText(
-                'Credit comes with a later update of the counter app. Take cash, UPI or card.',
-            ),
-        ).toBeNull();
 
         fireEvent.click(screen.getByRole('radio', { name: 'UPI' }));
         await act(async () => {});

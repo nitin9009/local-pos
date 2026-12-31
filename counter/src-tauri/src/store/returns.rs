@@ -71,8 +71,9 @@ pub const MAX_LINES: usize = 1000;
 pub const MAX_REFUNDS: usize = 20;
 /// The most a note's round-off can be: two roundings of ₹0.50.
 pub const MAX_ROUND_OFF_PAISE: i64 = 100;
-/// The modes a note is refunded in here; credit comes with A8.
-const MODES: [&str; 3] = ["cash", "upi", "card"];
+/// The modes a note is refunded in here: credit (to the customer's
+/// account) only for a bill with a customer (A8-2).
+const MODES: [&str; 4] = ["cash", "upi", "card", "credit"];
 /// The bills a return is against.
 const BILL_TYPES: [&str; 2] = ["sales_invoice", "bill_of_supply"];
 
@@ -314,6 +315,7 @@ pub fn local_bill(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>
         "refundable": refundable,
         "source": "local",
     });
+    bill["customer_name"] = json!(customer_name(conn, bill["party_id"].as_str())?);
     let notes = notes_against(conn, id, false)?;
     apply_notes(&mut bill, &notes);
     Ok(Some(bill))
@@ -337,9 +339,26 @@ pub fn merge_unsent(conn: &Connection, mut bill: Value) -> rusqlite::Result<Valu
         }
     }
     bill["source"] = json!("server");
+    let name = customer_name(conn, bill["party_id"].as_str())?;
+    bill["customer_name"] = json!(name);
     let notes = notes_against(conn, &id, true)?;
     apply_notes(&mut bill, &notes);
     Ok(bill)
+}
+
+/// The bill's customer's name, as this PC has them (pulled or added here),
+/// for a refund to their account (A8-2): the server's bill names them by ID
+/// only.
+fn customer_name(conn: &Connection, party_id: Option<&str>) -> rusqlite::Result<Option<String>> {
+    let Some(id) = party_id else {
+        return Ok(None);
+    };
+    conn.query_row(
+        "SELECT name FROM customers_all WHERE id = ?1",
+        [id],
+        |row| row.get(0),
+    )
+    .optional()
 }
 
 /// The entries of this PC's notes against `bill_id`; with `unsent`, only
@@ -583,7 +602,8 @@ pub enum Refusal {
     /// A line asks for more than is left of it: its number on the bill.
     MoreThanLeft(i64),
     OverLimit,
-    Credit,
+    /// To the customer's account, for a bill with no customer.
+    CreditNoCustomer,
     RefundsDontAdd,
     /// A refund mode beyond what the bill took in it, less earlier refunds.
     OverModeCap(String),
@@ -607,7 +627,7 @@ impl Refusal {
             Refusal::BeforeBill => "before_bill",
             Refusal::MoreThanLeft(_) => "more_than_left",
             Refusal::OverLimit => "over_limit",
-            Refusal::Credit => "credit_later",
+            Refusal::CreditNoCustomer => "credit_no_customer",
             Refusal::RefundsDontAdd => "refunds_dont_add",
             Refusal::OverModeCap(_) => "over_mode_cap",
             Refusal::WorkOutAgain => "work_out_again",
@@ -1104,14 +1124,16 @@ fn check_refunds(
     }
     for refund in refunds {
         let mode = refund["mode"].as_str().ok_or(malformed("refunds.mode"))?;
-        if mode == "credit" {
-            return Err(Refusal::Credit);
-        }
         let mode = MODES
             .iter()
             .find(|known| **known == mode)
             .copied()
             .ok_or(malformed("refunds.mode"))?;
+        // Credit goes back only to the bill's own customer, as
+        // `SalesReturns` allows.
+        if mode == "credit" && bill["party_id"].as_str().is_none() {
+            return Err(Refusal::CreditNoCustomer);
+        }
         let amount = refund["amount_paise"]
             .as_i64()
             .filter(|a| *a > 0)

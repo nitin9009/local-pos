@@ -1027,6 +1027,9 @@ impl Device {
             let outbox = report
                 .as_ref()
                 .map(|(count, oldest)| (*count, oldest.as_deref()));
+            // When the page was asked for: a first page's credit balances
+            // were read after it (store::credit).
+            let asked_at = stamp(self.now());
             let page = match self.server.pull(token, cursor.as_deref(), outbox).await {
                 Ok(page) => page,
                 Err(failure) => return Err(self.after_failure(identity, failure)),
@@ -1037,7 +1040,7 @@ impl Device {
             };
             let applied = self
                 .local
-                .with_store(|store| store.apply_pull(&page, &now, &write));
+                .with_store(|store| store.apply_pull(&page, &asked_at, &now, &write));
             match applied {
                 Some(Ok(applied)) if applied.resync || !applied.finished => continue,
                 Some(Ok(_)) => {

@@ -141,7 +141,7 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
         },
         refusal: null,
         rounding: '1.00',
-        payment_modes: ['cash', 'upi', 'card'],
+        payment_modes: ['cash', 'upi', 'card', 'credit'],
         paper: '80mm',
         upi_id: '',
         max_discount_basis_points: 1000,
@@ -212,6 +212,15 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
     }),
     held_bills: () => [],
     find_customers: () => [],
+    // A customer's credit (A8-2): ₹99 of ₹1,000 left.
+    credit_standing: () => ({
+        kind: 'limited',
+        limit_paise: 100_000,
+        balance_paise: 90_100,
+        unsent_paise: 0,
+        left_paise: 9_900,
+        as_of: '2026-12-31T08:17:00Z',
+    }),
     // A customer added here (A8-1), chosen with their masked phone on the card.
     customer_add: ({ id, name }) => ({
         customer: {
