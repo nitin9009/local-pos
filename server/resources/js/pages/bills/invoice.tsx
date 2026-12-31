@@ -48,7 +48,7 @@ type Props = {
             document_date: string;
             total_paise: number;
         }[];
-        /** An exchange's new bill: the credit notes that paid part of it. */
+        /** An exchange's new bill: the credit notes that paid part or all of it. */
         exchange_notes: { id: string; number: string }[];
         copies: CopyKind[];
     };
@@ -103,7 +103,13 @@ export default function InvoiceView({ document }: Props) {
                             </span>
                         </Row>
                         {document.exchange_notes.length > 0 && (
-                            <Row term={t('Part paid by')}>
+                            <Row
+                                term={
+                                    paidByNotesAlone(document)
+                                        ? t('Paid in full by')
+                                        : t('Part paid by')
+                                }
+                            >
                                 <NoteLinks notes={document.exchange_notes} />
                             </Row>
                         )}
@@ -211,6 +217,19 @@ export default function InvoiceView({ document }: Props) {
             </div>
         </UiTextProvider>
     );
+}
+
+/**
+ * An exchange's new bill paid in full by its credit notes (an even exchange,
+ * or one where the return was the larger) says "Paid in full by", not
+ * "Part paid by".
+ */
+function paidByNotesAlone(document: Props['document']): boolean {
+    const byNotes = document.payments
+        .filter((payment) => payment.mode === 'exchange')
+        .reduce((sum, payment) => sum + payment.amount_paise, 0);
+
+    return byNotes === document.bill.totals.total_paise;
 }
 
 function NoteLinks({ notes }: { notes: { id: string; number: string }[] }) {

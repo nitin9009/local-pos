@@ -1043,40 +1043,42 @@ export function ReturnScreen({
 
     if (savedExchange !== null) {
         return (
-            <SavedExchangeView
-                saved={savedExchange}
-                till={till}
-                job={exchangePrint}
-                prints={exchangePrints}
-                onPrint={printExchangeOriginals}
-                onReprint={
-                    exchangePrinter !== undefined
-                        ? reprintExchangeOnPc
-                        : recordReprint === undefined
-                          ? undefined
-                          : reprintExchange
-                }
-                printState={exchangePrintState}
-                onPc={exchangePrinter !== undefined}
-                onAsk={
-                    exchangePrinter === undefined
-                        ? undefined
-                        : (what) => {
-                              exchangeToken.current = quietly(
-                                  exchangePrinter.begin(
-                                      'reprint',
-                                      exchangeDocumentId(what),
-                                  ),
-                              );
-                          }
-                }
-                onNewReturn={startOver}
-                onClose={() => {
-                    startOver();
-                    onClose();
-                }}
-                formatDate={formatDate}
-            />
+            <SavedScroller>
+                <SavedExchangeView
+                    saved={savedExchange}
+                    till={till}
+                    job={exchangePrint}
+                    prints={exchangePrints}
+                    onPrint={printExchangeOriginals}
+                    onReprint={
+                        exchangePrinter !== undefined
+                            ? reprintExchangeOnPc
+                            : recordReprint === undefined
+                              ? undefined
+                              : reprintExchange
+                    }
+                    printState={exchangePrintState}
+                    onPc={exchangePrinter !== undefined}
+                    onAsk={
+                        exchangePrinter === undefined
+                            ? undefined
+                            : (what) => {
+                                  exchangeToken.current = quietly(
+                                      exchangePrinter.begin(
+                                          'reprint',
+                                          exchangeDocumentId(what),
+                                      ),
+                                  );
+                              }
+                    }
+                    onNewReturn={startOver}
+                    onClose={() => {
+                        startOver();
+                        onClose();
+                    }}
+                    formatDate={formatDate}
+                />
+            </SavedScroller>
         );
     }
 
@@ -1118,38 +1120,40 @@ export function ReturnScreen({
 
     if (saved !== null) {
         return (
-            <SavedNote
-                note={saved}
-                till={till}
-                format={printJob?.format ?? 'receipt'}
-                copy={printJob?.copy}
-                prints={notePrints}
-                printState={printState}
-                onPc={receiptPrinter !== undefined}
-                onPrint={printNote}
-                onReprint={
-                    receiptPrinter !== undefined
-                        ? reprintOnPc
-                        : recordReprint === undefined
-                          ? undefined
-                          : reprintNote
-                }
-                onAsk={
-                    receiptPrinter === undefined
-                        ? undefined
-                        : () => {
-                              reprintToken.current = quietly(
-                                  receiptPrinter.begin('reprint', saved.id),
-                              );
-                          }
-                }
-                onNewReturn={startOver}
-                onClose={() => {
-                    startOver();
-                    onClose();
-                }}
-                formatDate={formatDate}
-            />
+            <SavedScroller>
+                <SavedNote
+                    note={saved}
+                    till={till}
+                    format={printJob?.format ?? 'receipt'}
+                    copy={printJob?.copy}
+                    prints={notePrints}
+                    printState={printState}
+                    onPc={receiptPrinter !== undefined}
+                    onPrint={printNote}
+                    onReprint={
+                        receiptPrinter !== undefined
+                            ? reprintOnPc
+                            : recordReprint === undefined
+                              ? undefined
+                              : reprintNote
+                    }
+                    onAsk={
+                        receiptPrinter === undefined
+                            ? undefined
+                            : () => {
+                                  reprintToken.current = quietly(
+                                      receiptPrinter.begin('reprint', saved.id),
+                                  );
+                              }
+                    }
+                    onNewReturn={startOver}
+                    onClose={() => {
+                        startOver();
+                        onClose();
+                    }}
+                    formatDate={formatDate}
+                />
+            </SavedScroller>
         );
     }
 
@@ -1752,6 +1756,20 @@ export function refundSource(
  * why it didn't; once printed, the A4 and A5 copies ask first like "Print
  * again", and the question offers "Nothing came out".
  */
+/**
+ * A saved note or exchange with its receipts: from 768 px the window holds
+ * still (ADR 0047 §17), so the saved panel scrolls within the screen, as
+ * the billing screen's does. Claude desktop saw the window scroll on DEV1
+ * (31 Dec 2026); the layout check now looks at both saved states.
+ */
+function SavedScroller({ children }: { children: ReactNode }) {
+    return (
+        <div className="md:min-h-0 md:flex-1 md:overflow-y-auto md:p-0.5 print:overflow-visible">
+            {children}
+        </div>
+    );
+}
+
 function SavedNote({
     note,
     till,
