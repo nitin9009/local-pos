@@ -468,14 +468,18 @@ pub async fn bill_hold_open(
     })
 }
 
-/// Clears the open bill on signing out.
+/// Clears the open bill on signing out, recorded as a cleared bill in the
+/// open shift when it has lines (A8-3a).
 #[tauri::command]
 pub async fn bill_clear_open(
     cashiers: tauri::State<'_, Arc<Cashiers>>,
+    device: tauri::State<'_, Arc<Device>>,
     local: tauri::State<'_, Arc<Local>>,
 ) -> Result<(), String> {
     let session = cashiers.current().await.ok_or("signed_out")?;
+    let at = crate::log::timestamp(device.now()).1;
     on_store(&local, |store| {
+        crate::shifts::record_open_cleared(store, &session, &at);
         held::clear_open(store.connection_mut(), cashier(&session))
             .map_err(|_| "read_failed".to_string())
     })

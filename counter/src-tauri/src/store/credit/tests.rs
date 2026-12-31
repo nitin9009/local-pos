@@ -6,7 +6,9 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 
 use super::*;
-use crate::store::bills::tests::{bill, cash, count, id, pulled, refusal, saved, ASHA, MEENA};
+use crate::store::bills::tests::{
+    bill, cash, count, id, pulled, refusal, saved, shifts_required, ASHA, MEENA,
+};
 use crate::store::bills::{Clock, Refusal as BillRefusal};
 use crate::store::pull;
 use crate::store::returns::tests::{refund, try_save as try_return, whole_back, Try};
@@ -102,6 +104,7 @@ fn a_limit_with_no_balance_yet_waits_for_a_first_page_that_brings_one() {
     let mut first = answers["pages"][0]["answer"].clone();
     first.as_object_mut().unwrap().remove("credit");
     pull::apply(&mut conn, &first, ASKED).unwrap();
+    shifts_required(&conn, false);
     assert_eq!(pull::meta(&conn, AS_OF).unwrap(), None);
     assert_eq!(standing(&conn, ASHA).unwrap(), Some(Standing::Unknown));
     assert_eq!(

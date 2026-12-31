@@ -50,6 +50,7 @@ import {
 import { button, field, PanelFrame, primary } from './panel-frame';
 import type { PageSize } from './invoice-page';
 import { COUNTER_KEYS, counterAction, splitQuantity } from './keys';
+import { useShiftActions } from './shifts';
 import type { CounterAction } from './keys';
 import { ReceiptPreview, taxText, valueRows } from './receipt-preview';
 import { ReturnLimit, useRefundModes } from './refund-modes';
@@ -438,6 +439,9 @@ export function BillingScreen({
                     )
                   : null;
 
+    const besideActions = useShiftActions();
+    // Not on an exchange's new bill: the shift closes from the sale screen.
+    const shiftActions = exchange === undefined ? besideActions : null;
     // Returns are offered where this user may take them (W2b-1).
     const takesReturns =
         till.returns !== null &&
@@ -1711,12 +1715,26 @@ export function BillingScreen({
                         {customerCard}
                     </section>
                 )}
-                {takesReturns && panel !== 'payment' && (
-                    <KeyButton
-                        action="takeReturn"
-                        onClick={() => perform('takeReturn')}
-                    />
-                )}
+                {panel !== 'payment' &&
+                    (shiftActions === null ? (
+                        takesReturns && (
+                            <KeyButton
+                                action="takeReturn"
+                                onClick={() => perform('takeReturn')}
+                            />
+                        )
+                    ) : (
+                        // The shift's own actions beside it (the counter app, A8-3a).
+                        <div className="flex gap-2 *:flex-1">
+                            {takesReturns && (
+                                <KeyButton
+                                    action="takeReturn"
+                                    onClick={() => perform('takeReturn')}
+                                />
+                            )}
+                            {shiftActions}
+                        </div>
+                    ))}
                 {exchange === undefined && customerCard}
                 <section
                     aria-labelledby={`${ids}-totals`}
@@ -2064,6 +2082,7 @@ export function BillingScreen({
                         upiQr={upiQr}
                         saving={saving}
                         refusal={paymentRefusal}
+                        onChanged={() => setPaymentRefusal(null)}
                         exchange={exchange}
                         onSave={(payments, buyer, refunds) =>
                             void saveBill(payments, buyer, refunds)
@@ -3091,6 +3110,7 @@ function PaymentPanel({
     exchange,
     onSave,
     onCancel,
+    onChanged,
 }: {
     totalPaise: number | null;
     /** Rule 46(f): the buyer's details are asked for before saving. */
@@ -3122,6 +3142,8 @@ function PaymentPanel({
     saving: boolean;
     /** Why the save was refused or failed, for the cashier. */
     refusal: string | null;
+    /** The mode or amounts changed: a refusal of the old ones no longer holds. */
+    onChanged?: () => void;
     exchange?: Pick<ExchangeMode, 'returnPaise' | 'refundSource' | 'returns'>;
     onSave: (
         payments: PaymentInput[],
@@ -3164,6 +3186,12 @@ function PaymentPanel({
         null,
     );
     const [error, setError] = useState<string | null>(null);
+    // A refusal of the old mode or amounts, here or from the save, no
+    // longer holds once they change.
+    const changed = () => {
+        setError(null);
+        onChanged?.();
+    };
     const receivedPaise =
         received.trim() === '' ? null : rupeesToPaise(received);
 
@@ -3436,7 +3464,7 @@ function PaymentPanel({
                                             checked={one === mode}
                                             onChange={() => {
                                                 setMode(one);
-                                                setError(null);
+                                                changed();
                                             }}
                                         />
                                         {modeLabels[one] ?? one}
@@ -3466,9 +3494,10 @@ function PaymentPanel({
                                 <input
                                     type="checkbox"
                                     checked={split}
-                                    onChange={(event) =>
-                                        setSplit(event.target.checked)
-                                    }
+                                    onChange={(event) => {
+                                        setSplit(event.target.checked);
+                                        changed();
+                                    }}
                                 />
                                 {t('Split between payment modes')}
                             </label>
@@ -3490,12 +3519,13 @@ function PaymentPanel({
                                         autoComplete="off"
                                         className={field}
                                         value={amounts[one] ?? ''}
-                                        onChange={(event) =>
+                                        onChange={(event) => {
                                             setAmounts((now) => ({
                                                 ...now,
                                                 [one]: event.target.value,
-                                            }))
-                                        }
+                                            }));
+                                            changed();
+                                        }}
                                     />
                                 </Fragment>
                             ))}
@@ -3536,9 +3566,10 @@ function PaymentPanel({
                                             ? `${id}-error`
                                             : undefined
                                     }
-                                    onChange={(event) =>
-                                        setReceived(event.target.value)
-                                    }
+                                    onChange={(event) => {
+                                        setReceived(event.target.value);
+                                        changed();
+                                    }}
                                 />
                                 {totalPaise !== null &&
                                     receivedPaise !== null &&

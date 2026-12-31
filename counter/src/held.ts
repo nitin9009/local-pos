@@ -120,18 +120,24 @@ export function billBack(row: BillBackRow): RecalledBill | null {
     };
 }
 
-/** The open bill kept as it changes, in order, through the queue. */
+/**
+ * The open bill kept as it changes, in order, through the queue, with how
+ * many lines it has now (a shift isn't closed under an open bill, A8-3a).
+ */
 export function billKeeper(
     initial: KeptBill | null,
     queue = billQueue,
-): BillKeeper {
+): BillKeeper & { openLines: () => number } {
     const failed = () =>
         void log('warn', 'The open bill could not be kept on this PC');
+    let lines = initial?.lines.length ?? 0;
 
     return {
         keepsCustomer: true,
         load: () => initial,
+        openLines: () => lines,
         keep: (bill, figures) => {
+            lines = bill.lines.length;
             void queue
                 .run(() =>
                     invoke('bill_keep', {
@@ -142,6 +148,7 @@ export function billKeeper(
                 .catch(failed);
         },
         clear: () => {
+            lines = 0;
             void queue.run(() => invoke('bill_clear')).catch(failed);
         },
     };

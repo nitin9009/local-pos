@@ -561,6 +561,11 @@ describe('the save', () => {
         expect(Object.keys(refusal('malformed', { field: 'lines' }))).toEqual([
             'return',
         ]);
+        // A8-3a: a return goes into the open shift, as a bill does.
+        expect(refusal('no_shift')).toEqual({ return: 'Open a shift first.' });
+        expect(refusal('shift_not_yours')).toEqual({
+            return: 'Another cashier holds the shift here. Take it over first.',
+        });
     });
 
     it('says nothing was saved when Rust couldn’t save it', async () => {

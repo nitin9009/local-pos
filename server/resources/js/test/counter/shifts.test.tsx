@@ -1,4 +1,4 @@
-import { ShiftGate } from '@local-pos/ui';
+import { ShiftGate, useShiftActions } from '@local-pos/ui';
 import type {
     AwaitingClose,
     ClosedShift,
@@ -430,6 +430,184 @@ describe('closing a shift', () => {
         const field = screen.getByLabelText('Cash counted (₹)');
         expect(field.getAttribute('aria-invalid')).toBe('true');
         expect(document.activeElement).toBe(field);
+    });
+});
+
+describe('shifts at the counter app (A8-3a)', () => {
+    it('offers no cash to or from the safe until the app moves cash', () => {
+        gate(shift({ open: openShift(), cash_moves: false }), tools());
+
+        expect(
+            screen.queryByRole('button', { name: 'Cash to the safe' }),
+        ).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Change from the safe' }),
+        ).toBeNull();
+        expect(
+            screen.getByRole('button', { name: 'Close the shift' }),
+        ).toBeTruthy();
+    });
+
+    it('puts "Close the shift" beside the bill instead of the bar above it', () => {
+        function Bill() {
+            return <div data-testid="beside">{useShiftActions()}</div>;
+        }
+        let work = true;
+        render(
+            <ShiftGate
+                shift={shift({ open: openShift(), cash_moves: false })}
+                tools={tools()}
+                formatDate={(date) => `on ${date}`}
+                formatDateTime={(iso) => `at ${iso}`}
+                formatTime={(iso) => `time ${iso}`}
+                openWork={() => work}
+                actionsBeside
+            >
+                <Bill />
+            </ShiftGate>,
+        );
+
+        expect(screen.queryByRole('region', { name: 'Shift' })).toBeNull();
+        const close = within(screen.getByTestId('beside')).getByRole('button', {
+            name: 'Close the shift',
+        });
+        expect(close.getAttribute('aria-describedby')).not.toBeNull();
+        expect(
+            document.getElementById(
+                close.getAttribute('aria-describedby') ?? '',
+            )?.textContent,
+        ).toBe(
+            'Shift of on 2026-12-23, opened time 2026-12-23T18:00:00+05:30 · float ₹2,000',
+        );
+
+        fireEvent.click(close);
+        expect(
+            screen.getByText('Finish or clear the open bill first.'),
+        ).toBeTruthy();
+
+        work = false;
+        fireEvent.click(close);
+        expect(
+            screen.getByRole('button', { name: 'Save the count and close' }),
+        ).toBeTruthy();
+    });
+
+    it('lists the bills still held at the close, without stopping it', async () => {
+        const held = vi.fn(() =>
+            Promise.resolve([
+                {
+                    held_by: 'Priya',
+                    held_at: '2026-12-31T06:00:00.000Z',
+                    line_count: 2,
+                    total_paise: 16_000,
+                },
+                {
+                    held_by: 'Ravi',
+                    held_at: '2026-12-31T07:00:00.000Z',
+                    line_count: 1,
+                    total_paise: null,
+                },
+            ]),
+        );
+        gate(shift({ open: openShift() }), tools({ held }));
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Close the shift' }),
+        );
+        await settle();
+
+        const list = screen.getByRole('region', {
+            name: '2 held bills are still waiting',
+        });
+        expect(list.textContent).toContain(
+            'Priya held it at 2026-12-31T06:00:00.000Z · 2 lines · ₹160',
+        );
+        expect(list.textContent).toContain(
+            'Ravi held it at 2026-12-31T07:00:00.000Z · 1 line',
+        );
+        expect(
+            screen.getByRole('button', { name: 'Save the count and close' }),
+        ).toHaveProperty('disabled', false);
+        expect(await violations()).toEqual([]);
+    });
+
+    it('leaves a close beyond the tolerance to the back office, with no report or self-approval here', async () => {
+        const closed: ClosedShift = {
+            shift_id: openShift().id,
+            needs_approval: true,
+            voucher_number: null,
+            may_approve_self: true,
+            settles_on_server: true,
+            cash_paise: 228_900,
+            upi_paise: null,
+            card_paise: null,
+            expected,
+            difference_paise: -1_000,
+        };
+        const close = vi.fn(() =>
+            Promise.resolve({ shift: shift(), errors: null, closed }),
+        );
+        gate(shift({ open: openShift() }), tools({ close }));
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Close the shift' }),
+        );
+        fireEvent.change(screen.getByLabelText('Cash counted (₹)'), {
+            target: { value: '2289' },
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save the count and close' }),
+        );
+        await settle();
+
+        expect(screen.getByRole('status').textContent).toBe(
+            'Cash short by ₹10',
+        );
+        expect(
+            screen.getByText(/approves it in the back office, under Shifts/),
+        ).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'Approve it yourself' }),
+        ).toBeNull();
+        expect(
+            screen.queryByRole('button', { name: 'Print the Z report' }),
+        ).toBeNull();
+    });
+
+    it('says the server posts a difference within the tolerance', async () => {
+        const closed: ClosedShift = {
+            shift_id: openShift().id,
+            needs_approval: false,
+            voucher_number: null,
+            may_approve_self: false,
+            settles_on_server: true,
+            cash_paise: 229_900,
+            upi_paise: null,
+            card_paise: null,
+            expected,
+            difference_paise: 0,
+        };
+        const close = vi.fn(() =>
+            Promise.resolve({ shift: shift(), errors: null, closed }),
+        );
+        gate(shift({ open: openShift() }), tools({ close }));
+
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Close the shift' }),
+        );
+        fireEvent.change(screen.getByLabelText('Cash counted (₹)'), {
+            target: { value: '2299' },
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Save the count and close' }),
+        );
+        await settle();
+
+        expect(
+            screen.getByText(
+                'The server posts any difference once it has every bill of the shift.',
+            ),
+        ).toBeTruthy();
     });
 });
 

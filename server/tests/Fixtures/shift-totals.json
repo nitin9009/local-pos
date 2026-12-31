@@ -1,0 +1,103 @@
+{
+    "about": "What a shift's drawer and machines are expected to hold (ADR 0042 §3): the float, plus cash taken, less cash refunded, plus cash in, less cash out; UPI and card are taken less refunded; credit is shown, never counted; an exchange's set-off is no mode. App\\Shifts\\ShiftTotals and the counter app's store::shifts::Totals (ADR 0047 §19, A8-3a) read these cases. Amounts in paise, by payment or refund mode.",
+    "cases": [
+        {
+            "name": "a float and nothing else",
+            "float_paise": 200000,
+            "paid": {},
+            "refunded": {},
+            "cash_in_paise": 0,
+            "cash_out_paise": 0,
+            "expected": {
+                "cash_paise": 200000,
+                "upi_paise": 0,
+                "card_paise": 0,
+                "credit_paise": 0
+            }
+        },
+        {
+            "name": "bills in cash, UPI and card",
+            "float_paise": 50000,
+            "paid": { "cash": 8000, "upi": 8000, "card": 11800 },
+            "refunded": {},
+            "cash_in_paise": 0,
+            "cash_out_paise": 0,
+            "expected": {
+                "cash_paise": 58000,
+                "upi_paise": 8000,
+                "card_paise": 11800,
+                "credit_paise": 0
+            }
+        },
+        {
+            "name": "a cash refund comes out of the drawer",
+            "float_paise": 50000,
+            "paid": { "cash": 16000, "upi": 8000 },
+            "refunded": { "cash": 8000 },
+            "cash_in_paise": 0,
+            "cash_out_paise": 0,
+            "expected": {
+                "cash_paise": 58000,
+                "upi_paise": 8000,
+                "card_paise": 0,
+                "credit_paise": 0
+            }
+        },
+        {
+            "name": "credit is shown, never counted, and a refund to the account takes it back",
+            "float_paise": 0,
+            "paid": { "credit": 9900, "cash": 6100 },
+            "refunded": { "credit": 8000 },
+            "cash_in_paise": 0,
+            "cash_out_paise": 0,
+            "expected": {
+                "cash_paise": 6100,
+                "upi_paise": 0,
+                "card_paise": 0,
+                "credit_paise": 1900
+            }
+        },
+        {
+            "name": "an exchange's set-off is no mode: only the cash paid on top counts",
+            "float_paise": 10000,
+            "paid": { "exchange": 8000, "cash": 2000 },
+            "refunded": { "exchange": 8000 },
+            "cash_in_paise": 0,
+            "cash_out_paise": 0,
+            "expected": {
+                "cash_paise": 12000,
+                "upi_paise": 0,
+                "card_paise": 0,
+                "credit_paise": 0
+            }
+        },
+        {
+            "name": "cash to and from the safe",
+            "float_paise": 200000,
+            "paid": { "cash": 10000 },
+            "refunded": {},
+            "cash_in_paise": 20000,
+            "cash_out_paise": 50000,
+            "expected": {
+                "cash_paise": 180000,
+                "upi_paise": 0,
+                "card_paise": 0,
+                "credit_paise": 0
+            }
+        },
+        {
+            "name": "a UPI refund of an earlier shift's bill leaves UPI below nil",
+            "float_paise": 0,
+            "paid": {},
+            "refunded": { "upi": 8000 },
+            "cash_in_paise": 0,
+            "cash_out_paise": 0,
+            "expected": {
+                "cash_paise": 0,
+                "upi_paise": -8000,
+                "card_paise": 0,
+                "credit_paise": 0
+            }
+        }
+    ]
+}

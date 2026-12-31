@@ -4,6 +4,8 @@
  * Cashier signed in, eight items that SKUs LP1 to LP8 find, and a last bill
  * to reprint (each reprint adds to its count). Any bill number finds
  * DEV1/2627/00021 for a return: the eight items, paid in cash and UPI.
+ * A shift is open, held by Chhaya (A8-3a); `?shift=none` starts with none
+ * open and two bills held, `?shift=other` with Priya's shift to take over.
  * Nothing is saved or printed; nothing leaves the page.
  */
 import { ITEMS } from './items';
@@ -84,6 +86,43 @@ const returnBill = {
     // A walk-in's bill: an exchange's new bill names nobody either.
     party_id: null,
 };
+
+/** The counter's shift (A8-3a), as `?shift=` starts it. */
+const shiftStart = new URLSearchParams(location.search).get('shift');
+
+function openShift(holder: string) {
+    return {
+        id: '0194f3a0-0000-7000-8000-000000000a01',
+        business_date: now.toISOString().slice(0, 10),
+        opened_at: now.toISOString(),
+        opened_by: holder,
+        holder,
+        held_by_me: holder === session.name,
+        float_paise: 50_000,
+        moves: [],
+        expected: null,
+        may_report: false,
+    };
+}
+
+let shiftOpen: ReturnType<typeof openShift> | null =
+    shiftStart === 'none'
+        ? null
+        : openShift(shiftStart === 'other' ? 'Priya Cashier' : session.name);
+
+function till() {
+    return {
+        required: true,
+        blind_count: true,
+        may_own: true,
+        may_approve: false,
+        open: shiftOpen,
+        awaiting: [],
+        today: now.toISOString().slice(0, 10),
+        pay: { reasons: [], accounts: [], warn_above_paise: 0 },
+        cash_moves: false,
+    };
+}
 
 const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
     app_info: () => ({ version: '0.1.0' }),
@@ -210,7 +249,61 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
                   }
                 : null,
     }),
-    held_bills: () => [],
+    // Two bills held, listed when a shift closes (A8-3a).
+    held_bills: () =>
+        shiftStart === null
+            ? []
+            : [
+                  {
+                      id: '0194f3a0-0000-7000-8000-000000000a11',
+                      held_by: session.name,
+                      held_at: now.toISOString(),
+                      line_count: 3,
+                      total_paise: 1_23_400,
+                  },
+                  {
+                      id: '0194f3a0-0000-7000-8000-000000000a12',
+                      held_by: 'Priya Cashier',
+                      held_at: now.toISOString(),
+                      line_count: 12,
+                      total_paise: 12_34_500,
+                  },
+              ],
+    shift_state: () => till(),
+    shift_open: () => {
+        shiftOpen = openShift(session.name);
+
+        return { shift: till(), refused: null };
+    },
+    shift_take_over: () => {
+        shiftOpen = openShift(session.name);
+
+        return { shift: till(), refused: null };
+    },
+    shift_close: ({ count }) => {
+        const cash = (count as { cash_paise?: number }).cash_paise ?? 0;
+        shiftOpen = null;
+
+        return {
+            shift: till(),
+            refused: null,
+            closed: {
+                shift_id: '0194f3a0-0000-7000-8000-000000000a01',
+                cash_paise: cash,
+                upi_paise: null,
+                card_paise: null,
+                expected: {
+                    cash_paise: 2_34_500,
+                    upi_paise: 18_000,
+                    card_paise: 0,
+                    credit_paise: 9_900,
+                },
+                difference_paise: cash - 2_34_500,
+                needs_approval: cash !== 2_34_500,
+            },
+        };
+    },
+    bill_cleared: () => true,
     find_customers: () => [],
     // A customer's credit (A8-2): ₹99 of ₹1,000 left.
     credit_standing: () => ({

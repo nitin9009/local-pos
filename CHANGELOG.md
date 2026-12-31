@@ -4,6 +4,17 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (shifts, customers and credit at the counter app, A8-3a: shifts)
+
+- **The counter app opens, takes over and closes shifts** (ADR 0047 §19), offline too, as the web counter does: open with the float in the drawer; take over another cashier's shift with an optional count; close with a count of the cash (by notes and coins if you like) and the UPI and card machines' totals, blind where the business counts blind. After the close it shows what was counted, what was expected and the difference; beyond the counter's tolerance the close waits for approval in the back office, under Shifts.
+- **With "Bill only in an open shift" on**, bills, returns and exchanges save only in an open shift held by the cashier signed in; every document saved in a shift carries it to the server, which settles the shift once it has them all.
+- **The close lists the bills still held**, with who held them, when, their lines and total, and waits only for the open bill. A bill with lines cleared unsaved in a shift is recorded with its line count and total, never its lines.
+- **"Close the shift" sits beside "Take a return"** in the counter app, so the bill and "Take payment" still fit its smallest window. Cash to and from the safe, pay-outs and the X and Z reports come with A8-3b.
+
+### Fixed (A8-3a)
+
+- **A refused payment clears once the payment changes** (another mode, a split or an amount), on both counters, instead of staying on screen until the next save.
+
 ### Added (shifts, customers and credit at the counter app, A8-2: credit)
 
 - **The counter app takes credit** (ADR 0047 §19): "Credit (pay later)" for a chosen customer, where the counter takes credit. The payment panel shows what is left of their credit limit, with when their balance was read ("Credit left: ₹99 of ₹1,000 (as of 31 Dec 2026, 1:47 pm)"), and refuses more, offline too; a split with cash, UPI or card works. What is left is the limit, less the balance the last pull brought, less this PC's credit bills the server may not have counted yet. A customer with no limit has no check, as at the web counter; one added on this PC gets credit once the back office sets a limit. The receipt prints "CREDIT (PAY LATER)".

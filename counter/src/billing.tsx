@@ -1,6 +1,7 @@
 import {
     BillingScreen,
     ReturnScreen,
+    ShiftGate,
     buildBill,
     formatRupees,
     indiaToday,
@@ -38,6 +39,7 @@ import type {
     SaveRequest,
     TaxKind,
     TillReturns,
+    TillShift,
     Translate,
 } from '@local-pos/ui';
 import { invoke } from '@tauri-apps/api/core';
@@ -53,6 +55,7 @@ import gstStatesFile from '../../server/tests/Fixtures/gst-states.json';
 import {
     formatCalendarDate,
     formatDateTime,
+    formatTime,
 } from '../../server/resources/js/lib/dates';
 import {
     LastBillStrip,
@@ -74,6 +77,7 @@ import {
 } from './returns';
 import type { BillRow } from './returns';
 import { InSlot, useSetupOpen } from './shell';
+import { recordCleared, shiftHere, shiftToolsHere } from './shifts';
 
 /**
  * The sale screen (A4-1b; ADR 0035 amendment of 28 Dec 2026): packages/ui's
@@ -531,6 +535,23 @@ type SaveWords = {
     formatDate: (date: string) => string;
 };
 
+/**
+ * A document saved outside the shift it must be in (A8-3a): no shift is
+ * open while `shifts.required` is on, or another cashier holds it.
+ */
+export function shiftRefusalOf(key: string, t: Translate): string | null {
+    switch (key) {
+        case 'no_shift':
+            return t('Open a shift first.');
+        case 'shift_not_yours':
+            return t(
+                'Another cashier holds the shift here. Take it over first.',
+            );
+        default:
+            return null;
+    }
+}
+
 /** Why the save was refused, by the field the screen shows it under. */
 export function saveRefusal(
     refused: RefusalRow,
@@ -586,6 +607,9 @@ export function saveRefusal(
             };
         case 'no_shop':
             return { bill: refusalText('no_shop', t) };
+        case 'no_shift':
+        case 'shift_not_yours':
+            return { bill: shiftRefusalOf(refused.key, t) ?? '' };
         case 'address_needed':
             return {
                 'buyer.address': t(
@@ -1072,6 +1096,37 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
         () => (opened === null ? null : billKeeper(opened.kept)),
         [opened],
     );
+
+    // The counter's shift (A8-3a), read once the screen may bill; a PC
+    // that can't read it bills as before, and the save still checks.
+    const [shift, setShift] = useState<TillShift | 'unread' | null>(null);
+    useEffect(() => {
+        if (!canBill) {
+            return;
+        }
+        let current = true;
+        shiftHere()
+            .then((found) => current && setShift(found ?? 'unread'))
+            .catch(() => {
+                if (current) {
+                    setShift('unread');
+                }
+                void log('warn', 'The shift could not be read on this PC');
+            });
+
+        return () => {
+            current = false;
+        };
+    }, [canBill]);
+    const shiftTools = useMemo(() => shiftToolsHere(t), [t]);
+    const formatWhen = useCallback(
+        (iso: string) => formatDateTime(iso, locale),
+        [locale],
+    );
+    const formatClock = useCallback(
+        (iso: string) => formatTime(iso, locale),
+        [locale],
+    );
     const holds = useMemo(
         () => billHolds(t, tc, (iso: string) => formatDateTime(iso, locale)),
         [t, tc, locale],
@@ -1246,7 +1301,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
         return null;
     }
 
-    if (context.refusal === null && keeper === null) {
+    if (context.refusal === null && (keeper === null || shift === null)) {
         return null;
     }
 
@@ -1272,6 +1327,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     }
 
     const state = STATE_ROWS.find((row) => row.code === shop.state_code);
+    const openWork = () => keeper.openLines() > 0 || returning;
 
     return (
         <section
@@ -1325,56 +1381,126 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     )}
                 </p>
             )}
-            {/* Kept while a return is open: the open bill is still there afterwards. */}
-            <div
-                className="flex min-h-0 flex-1 flex-col print:block"
-                hidden={returning}
-            >
-                <BillingScreen
-                    till={till}
-                    lookup={lookup}
-                    preview={preview}
-                    save={save}
-                    creditOf={creditOf}
-                    receiptPrinter={receiptPrinter}
-                    onSavedChange={setShowing}
-                    findCustomers={findCustomers}
-                    addCustomer={addCustomer}
+            {shift === null || shift === 'unread' ? (
+                <>
+                    {/* Kept while a return is open: the open bill is still there afterwards. */}
+                    <div
+                        className="flex min-h-0 flex-1 flex-col print:block"
+                        hidden={returning}
+                    >
+                        <BillingScreen
+                            till={till}
+                            lookup={lookup}
+                            preview={preview}
+                            save={save}
+                            creditOf={creditOf}
+                            receiptPrinter={receiptPrinter}
+                            onSavedChange={setShowing}
+                            findCustomers={findCustomers}
+                            addCustomer={addCustomer}
+                            formatDate={formatDate}
+                            keeper={keeper}
+                            holds={holds}
+                            onCleared={recordCleared}
+                            active={!setupOpen && !returning}
+                            onTakeReturn={
+                                till.returns === null
+                                    ? undefined
+                                    : () => setReturning(true)
+                            }
+                            asideFooter={
+                                last !== null && last.id !== showing ? (
+                                    <LastBillStrip
+                                        // By the bill alone: a reprint raises its count,
+                                        // and a new key would lose "Printed again." (#207).
+                                        key={last.id}
+                                        last={last}
+                                        printer={receiptPrinter}
+                                    />
+                                ) : undefined
+                            }
+                        />
+                    </div>
+                    {returning && till.returns !== null && (
+                        <ReturnScreen
+                            till={till}
+                            returns={till.returns}
+                            findBill={findBill}
+                            preview={previewNote}
+                            save={saveNote}
+                            receiptPrinter={notePrinter}
+                            exchangePrinter={exchangePrinter}
+                            exchange={exchangeTools}
+                            formatDate={formatDate}
+                            onClose={closeReturn}
+                        />
+                    )}
+                </>
+            ) : (
+                <ShiftGate
+                    shift={shift}
+                    tools={shiftTools}
                     formatDate={formatDate}
-                    keeper={keeper}
-                    holds={holds}
-                    active={!setupOpen && !returning}
-                    onTakeReturn={
-                        till.returns === null
-                            ? undefined
-                            : () => setReturning(true)
-                    }
-                    asideFooter={
-                        last !== null && last.id !== showing ? (
-                            <LastBillStrip
-                                // By the bill alone: a reprint raises its count,
-                                // and a new key would lose "Printed again." (#207).
-                                key={last.id}
-                                last={last}
-                                printer={receiptPrinter}
+                    formatDateTime={formatWhen}
+                    formatTime={formatClock}
+                    openWork={openWork}
+                    actionsBeside
+                >
+                    <>
+                        {/* Kept while a return is open: the open bill is still there afterwards. */}
+                        <div
+                            className="flex min-h-0 flex-1 flex-col print:block"
+                            hidden={returning}
+                        >
+                            <BillingScreen
+                                till={till}
+                                lookup={lookup}
+                                preview={preview}
+                                save={save}
+                                creditOf={creditOf}
+                                receiptPrinter={receiptPrinter}
+                                onSavedChange={setShowing}
+                                findCustomers={findCustomers}
+                                addCustomer={addCustomer}
+                                formatDate={formatDate}
+                                keeper={keeper}
+                                holds={holds}
+                                onCleared={recordCleared}
+                                active={!setupOpen && !returning}
+                                onTakeReturn={
+                                    till.returns === null
+                                        ? undefined
+                                        : () => setReturning(true)
+                                }
+                                asideFooter={
+                                    last !== null && last.id !== showing ? (
+                                        <LastBillStrip
+                                            // By the bill alone: a reprint raises its count,
+                                            // and a new key would lose "Printed again." (#207).
+                                            key={last.id}
+                                            last={last}
+                                            printer={receiptPrinter}
+                                        />
+                                    ) : undefined
+                                }
                             />
-                        ) : undefined
-                    }
-                />
-            </div>
-            {returning && till.returns !== null && (
-                <ReturnScreen
-                    till={till}
-                    returns={till.returns}
-                    findBill={findBill}
-                    preview={previewNote}
-                    save={saveNote}
-                    receiptPrinter={notePrinter}
-                    exchangePrinter={exchangePrinter}
-                    exchange={exchangeTools}
-                    formatDate={formatDate}
-                    onClose={closeReturn}
-                />
+                        </div>
+                        {returning && till.returns !== null && (
+                            <ReturnScreen
+                                till={till}
+                                returns={till.returns}
+                                findBill={findBill}
+                                preview={previewNote}
+                                save={saveNote}
+                                receiptPrinter={notePrinter}
+                                exchangePrinter={exchangePrinter}
+                                exchange={exchangeTools}
+                                formatDate={formatDate}
+                                onClose={closeReturn}
+                            />
+                        )}
+                    </>
+                </ShiftGate>
             )}
         </section>
     );

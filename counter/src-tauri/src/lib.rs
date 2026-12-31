@@ -15,6 +15,7 @@ pub mod device;
 pub mod log;
 pub mod print;
 pub mod returns;
+pub mod shifts;
 pub mod store;
 pub mod update;
 
@@ -188,7 +189,12 @@ pub fn run() {
             returns::return_find,
             returns::return_save,
             returns::exchange_save,
-            returns::exchange_customer
+            returns::exchange_customer,
+            shifts::shift_state,
+            shifts::shift_open,
+            shifts::shift_take_over,
+            shifts::shift_close,
+            shifts::bill_cleared
         ])
         .run(tauri::generate_context!())
         .expect("the counter app could not start");

@@ -1,0 +1,72 @@
+{
+    "about": "The counter app's own shift entries (A8-3a, ADR 0047 §19), as store::shifts writes them, each with the time it was queued (the push's `at`): a shift opened with a ₹500 float, taken over with a count, a bill cleared in it and its close counted by notes. Written by the app's store::shifts tests, which fail whenever the app writes anything else; read by ShiftEntryFixtureTest, which pushes them through DeviceShiftEntries. A change to an entry changes this file in the same PR.",
+    "entries": [
+        {
+            "at": "2026-12-26T03:30:00.000Z",
+            "data": {
+                "business_date": "2026-12-26",
+                "cashier_membership_id": "0194f3a0-0000-7000-8000-000000000101",
+                "float_paise": 50000,
+                "opened_at": "2026-12-26T03:30:00.000Z",
+                "shift_id": "0194f3a0-0000-7000-8000-000000000700",
+                "v": 1
+            },
+            "kind": "shift_open"
+        },
+        {
+            "at": "2026-12-26T12:30:00.000Z",
+            "data": {
+                "counted_cash_paise": 50000,
+                "expected_cash_paise": 50000,
+                "from_membership_id": "0194f3a0-0000-7000-8000-000000000101",
+                "handed_at": "2026-12-26T12:30:00.000Z",
+                "shift_id": "0194f3a0-0000-7000-8000-000000000700",
+                "to_membership_id": "0194f3a0-0000-7000-8000-000000000102",
+                "v": 1
+            },
+            "kind": "shift_handover"
+        },
+        {
+            "at": "2026-12-26T12:30:00.000Z",
+            "data": {
+                "clear_id": "0194f3a0-0000-7000-8000-000000000702",
+                "cleared_at": "2026-12-26T12:30:00.000Z",
+                "line_count": 1,
+                "membership_id": "0194f3a0-0000-7000-8000-000000000102",
+                "shift_id": "0194f3a0-0000-7000-8000-000000000700",
+                "total_paise": 11800,
+                "v": 1
+            },
+            "kind": "bill_cleared"
+        },
+        {
+            "at": "2026-12-26T12:30:00.000Z",
+            "data": {
+                "blind": true,
+                "card_paise": 0,
+                "cash_paise": 50000,
+                "closed_at": "2026-12-26T12:30:00.000Z",
+                "closed_on": "2026-12-26",
+                "count_id": "0194f3a0-0000-7000-8000-000000000703",
+                "credit_paise": 0,
+                "denominations": {
+                    "10": 0,
+                    "20": 0,
+                    "50": 0,
+                    "100": 0,
+                    "200": 0,
+                    "500": 1,
+                    "coins": 0
+                },
+                "expected_card_paise": 0,
+                "expected_cash_paise": 50000,
+                "expected_upi_paise": 0,
+                "membership_id": "0194f3a0-0000-7000-8000-000000000102",
+                "shift_id": "0194f3a0-0000-7000-8000-000000000700",
+                "upi_paise": null,
+                "v": 1
+            },
+            "kind": "shift_close"
+        }
+    ]
+}

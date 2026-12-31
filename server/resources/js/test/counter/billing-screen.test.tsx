@@ -1438,6 +1438,30 @@ describe('BillingScreen', () => {
         expect(context.print).not.toHaveBeenCalled();
     });
 
+    it('clears a refused payment once the payment is changed', async () => {
+        const refused = 'Take the rest by another mode.';
+        const context = setUp(undefined, {
+            save: async () => ({
+                invoice: null,
+                errors: { payments: refused },
+            }),
+        });
+        await readyToPay(context);
+        await saveAndPrint();
+        expect(screen.getByText(refused)).toBeTruthy();
+
+        fireEvent.change(
+            screen.getByLabelText('Cash received (₹), if not exact'),
+            { target: { value: '200' } },
+        );
+        expect(screen.queryByText(refused)).toBeNull();
+
+        await saveAndPrint();
+        expect(screen.getByText(refused)).toBeTruthy();
+        fireEvent.click(screen.getByLabelText('Split between payment modes'));
+        expect(screen.queryByText(refused)).toBeNull();
+    });
+
     it('shows the UPI QR for the amount, and saves only once the money is ticked as arrived', async () => {
         const context = setUp(undefined, {
             till: { ...till, upi_id: 'asha@okbank' },
