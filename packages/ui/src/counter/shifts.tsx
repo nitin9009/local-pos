@@ -36,6 +36,9 @@ import type {
 /** How often an open shift is fetched again: a move recorded on the Shifts page shows here. */
 export const SHIFT_REFRESH_MS = 30_000;
 
+/** How often the gate looks whether the open bill it waits for is done. */
+export const OPEN_WORK_CHECK_MS = 500;
+
 const field =
     'h-10 w-full rounded-md border border-input bg-background px-3 text-base outline-none focus-visible:ring-2 focus-visible:ring-ring';
 const button =
@@ -141,6 +144,26 @@ export function ShiftGate({
     const [report, setReport] = useState<ShiftReportData | null>(null);
     const hasOpen = shift.open !== null;
     const refresh = tools.refresh;
+    // "Finish or clear the open bill first." goes once that is done: the
+    // bill is the screen's, so the gate looks now and then (#223's staging).
+    const openBillText = t('Finish or clear the open bill first.');
+    const waitsForBill = message === openBillText;
+    const openWorkNow = useRef(openWork);
+    openWorkNow.current = openWork;
+
+    useEffect(() => {
+        if (!waitsForBill) {
+            return;
+        }
+
+        const timer = window.setInterval(() => {
+            if (!openWorkNow.current()) {
+                setMessage((now) => (now === openBillText ? null : now));
+            }
+        }, OPEN_WORK_CHECK_MS);
+
+        return () => window.clearInterval(timer);
+    }, [waitsForBill, openBillText]);
 
     useEffect(() => {
         if (!hasOpen) {
@@ -243,7 +266,7 @@ export function ShiftGate({
     const bills = !shift.required || mine;
     const askClose = () => {
         if (openWork()) {
-            setMessage(t('Finish or clear the open bill first.'));
+            setMessage(openBillText);
 
             return;
         }

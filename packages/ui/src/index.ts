@@ -188,6 +188,7 @@ export type {
 export {
     Approvals,
     MoveList,
+    OPEN_WORK_CHECK_MS,
     PayForm,
     SHIFT_NOTES,
     SHIFT_REFRESH_MS,

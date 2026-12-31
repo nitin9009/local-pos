@@ -1,4 +1,4 @@
-import { ShiftGate, useShiftActions } from '@local-pos/ui';
+import { OPEN_WORK_CHECK_MS, ShiftGate, useShiftActions } from '@local-pos/ui';
 import type {
     AwaitingClose,
     ClosedShift,
@@ -283,6 +283,35 @@ describe('closing a shift', () => {
             screen.getByText('Finish or clear the open bill first.'),
         ).toBeTruthy();
         expect(screen.getByText('Billing screen')).toBeTruthy();
+    });
+
+    it('stops asking for the open bill once it is finished or cleared', () => {
+        vi.useFakeTimers();
+        try {
+            let work = true;
+            gate(shift({ open: openShift() }), tools(), () => work);
+
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Close the shift' }),
+            );
+            act(() => {
+                vi.advanceTimersByTime(OPEN_WORK_CHECK_MS * 2);
+            });
+            expect(
+                screen.getByText('Finish or clear the open bill first.'),
+            ).toBeTruthy();
+
+            work = false;
+            act(() => {
+                vi.advanceTimersByTime(OPEN_WORK_CHECK_MS);
+            });
+            expect(
+                screen.queryByText('Finish or clear the open bill first.'),
+            ).toBeNull();
+            expect(screen.getByText('Billing screen')).toBeTruthy();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('counts blind, by notes and coins, then shows the difference and waits for approval', async () => {
