@@ -215,6 +215,37 @@ const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
         return { prints, printed: now.toISOString(), drawer: false };
     },
     bills_waiting: () => 0,
+    // A return saved and printed (A7-1c), for the saved screen's states.
+    return_save: () => ({
+        saved: {
+            id: '0194f3a0-0000-7000-8000-0000000000d3',
+            number: 'DEV1/R2627/0008',
+            entry: { date: now.toISOString().slice(0, 10) },
+        },
+        refused: null,
+    }),
+    note_print: () => ({ prints: 1, printed: now.toISOString(), drawer: true }),
+    // An exchange saved and printed (A7-2b), for the saved screen's states.
+    exchange_save: () => ({
+        saved: {
+            note: {
+                id: '0194f3a0-0000-7000-8000-0000000000d1',
+                number: 'DEV1/R2627/0009',
+                entry: { date: now.toISOString().slice(0, 10) },
+            },
+            bill: {
+                id: '0194f3a0-0000-7000-8000-0000000000d2',
+                doc_type: 'sales_invoice',
+                number: 'DEV1/2627/00023',
+                entry: { buyer: null, buyer_gstin: null },
+            },
+        },
+        refused: null,
+    }),
+    exchange_print: () => ({
+        note: { prints: 1, printed: now.toISOString(), drawer: false },
+        bill: { prints: 1, printed: now.toISOString(), drawer: true },
+    }),
 };
 
 export async function invoke<T>(

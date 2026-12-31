@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed (after A7-2b's staging)
+
+- **The counter app's saved credit note and saved exchange screens hold still** (ADR 0047 §17): the receipts scroll within the screen, as a saved bill's do, instead of the whole window scrolling (seen with "Print again?" open on DEV1). The layout check now covers both saved screens and their "Print again?" question at every size.
+- **A bill paid in full by an exchange's credit note says "Paid in full by"** on its back office page, not "Part paid by".
+
 ### Added (exchanges at the counter app, A7-2b: the exchange screen and its printing)
 
 - **The counter app takes exchanges** (ADR 0047 §18): from a return, "Exchange for other items" opens a new bill for the returned bill's customer, and "Settle the exchange" sets the smaller total against the other, refunding or taking the rest. It's the web counter's screen, worked out on the PC, so an exchange of this PC's own bill works offline. Offered only to a cashier who may both bill and accept returns. If the customer hasn't reached this PC yet, the screen says so.

@@ -240,7 +240,32 @@ describe('InvoiceView', () => {
             screen.getByRole('region', { name: 'As it printed' }).textContent,
         ).toContain('Credit note WEB1/R2627/0005');
         expect(document.body.textContent).toContain('Part paid by');
+        expect(document.body.textContent).not.toContain('Paid in full by');
         expect(document.body.textContent).toContain('Exchange');
+    });
+
+    it('says an exchange’s credit note paid it in full when it did', () => {
+        render(
+            <InvoiceView
+                document={bill({
+                    payments: [
+                        {
+                            mode: 'exchange',
+                            amount_paise: 79_900,
+                            tendered_paise: null,
+                            credit_note_number: 'DEV1/R2627/0019',
+                        },
+                    ],
+                    exchange_notes: [{ id: 'n-19', number: 'DEV1/R2627/0019' }],
+                })}
+            />,
+        );
+
+        expect(document.body.textContent).toContain('Paid in full by');
+        expect(document.body.textContent).not.toContain('Part paid by');
+        expect(
+            screen.getByRole('link', { name: 'DEV1/R2627/0019' }),
+        ).toBeTruthy();
     });
 
     it('shows the original marking as it printed, for a bill saved since the marking', () => {

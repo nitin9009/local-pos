@@ -481,6 +481,7 @@ Nitin approved the A7 plan on 30 Dec 2026: three PRs, A7-0 (the server, this ame
 - **Reprints** go one document at a time, as a bill's or a note's (`bill_print`, `note_print`), each with its own count and its own "DUPLICATE / REPRINT"; the A4 and A5 copies print both again. No drawer on a reprint.
 - **On every saved screen** (bill, note, exchange), "Printed again." shows once a receipt reprint printed, and "Nothing came out" is offered only for a receipt print, never for an A4 or A5 copy.
 - **#200:** the A5 copy's "No." column is wider (6 %, discount 8 %) and its header never wraps.
+- **After staging (31 Dec 2026):** the saved note and the saved exchange scroll within the screen (§17), not the window, and the layout check covers both with "Print again?" open; the back office says "Paid in full by" when an exchange's credit notes pay the whole bill.
 
 ## Consequences
 
