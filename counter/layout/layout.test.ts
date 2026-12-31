@@ -496,16 +496,21 @@ async function problemsAt(
     }
 }
 
+/** "Print again" on a saved note, as each language shows it. */
+const PRINT_AGAIN = { en: 'Print again', hi: 'फिर से प्रिंट करें' } as const;
+
 /**
  * A return (A7-1b): an eight-line bill found, two lines coming back, and
  * the refund split between modes, the tallest the refund panel gets
- * (Chrome's B2 at 1150 × 762).
+ * (Chrome's B2 at 1150 × 762). At the counter app, then saved and printed
+ * (A7-1c), and its "Print again?" open.
  */
 async function returnProblemsAt(
     url: string,
     size: Size,
     lang: 'en' | 'hi',
     name: string,
+    saves: boolean,
 ): Promise<string[]> {
     const page = await browser.newPage({
         viewport: { width: size[0], height: size[1] },
@@ -535,6 +540,33 @@ async function returnProblemsAt(
         problems.push(
             ...(await check(page, 'return split refund', size, [SAVE], name)),
         );
+        if (!saves) {
+            return problems;
+        }
+
+        // One refund mode, all in cash, so it saves.
+        await page
+            .locator('aside form input[type="checkbox"]')
+            .first()
+            .uncheck();
+        await page.locator(SAVE).click();
+        const again = page.getByRole('button', {
+            name: PRINT_AGAIN[lang],
+            exact: true,
+        });
+        await again.waitFor();
+        problems.push(...(await check(page, 'return saved', size, [], name)));
+        await again.click();
+        await page.locator(REPRINT_ASK).first().waitFor();
+        problems.push(
+            ...(await check(
+                page,
+                'return print again',
+                size,
+                [REPRINT_ASK],
+                name,
+            )),
+        );
 
         return problems;
     } finally {
@@ -548,10 +580,21 @@ const EXCHANGE = {
     hi: 'दूसरे आइटम से एक्सचेंज करें',
 } as const;
 
+/** "Print the credit note" on a saved exchange, as each language shows it. */
+const PRINT_NOTE = {
+    en: 'Print the credit note',
+    hi: 'क्रेडिट नोट प्रिंट करें',
+} as const;
+
+/** The reprint question's answers, in view while it asks. */
+const REPRINT_ASK = '[role="alertdialog"] button';
+
 /**
  * An exchange (A7-2b, the counter app): two lines of the eight-line bill
  * back, then the new bill on the billing screen with its banner and three
- * lines, and the panel that settles the difference.
+ * lines, the panel that settles the difference, and once saved and
+ * printed, the saved screen with "Print again?" open (Claude desktop saw
+ * a scrollbar there on DEV1, 31 Dec 2026).
  */
 async function exchangeProblemsAt(
     url: string,
@@ -606,6 +649,22 @@ async function exchangeProblemsAt(
             ...(await check(page, 'exchange settle', size, [SAVE], name)),
         );
 
+        await page.locator(SAVE).click();
+        const printNote = page.getByRole('button', { name: PRINT_NOTE[lang] });
+        await printNote.waitFor();
+        problems.push(...(await check(page, 'exchange saved', size, [], name)));
+        await printNote.click();
+        await page.locator(REPRINT_ASK).first().waitFor();
+        problems.push(
+            ...(await check(
+                page,
+                'exchange print again',
+                size,
+                [REPRINT_ASK],
+                name,
+            )),
+        );
+
         return problems;
     } finally {
         await page.close();
@@ -624,7 +683,13 @@ describe.each([
             it(`at ${size[0]} × ${size[1]} in ${lang === 'en' ? 'English' : 'Hindi'}`, async () => {
                 expect([
                     ...(await problemsAt(url(), size, lang, name)),
-                    ...(await returnProblemsAt(url(), size, lang, name)),
+                    ...(await returnProblemsAt(
+                        url(),
+                        size,
+                        lang,
+                        name,
+                        shell === 'the counter app',
+                    )),
                     ...(shell === 'the counter app'
                         ? await exchangeProblemsAt(url(), size, lang, name)
                         : []),
