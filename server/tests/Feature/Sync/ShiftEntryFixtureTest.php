@@ -89,18 +89,17 @@ function shiftEntries(object $test): array
 
 it('stores the counter app’s own shift entries as recorded, and settles the close on the app’s figures', function () {
     $entries = shiftEntries($this);
-    $seq = 0;
     $body = json_encode([
         'v' => 1,
         'tenant_id' => $this->device->tenant_id,
         'device_id' => $this->device->id,
-        'entries' => array_map(fn (array $entry): array => [
+        'entries' => array_map(fn (array $entry, int $index): array => [
             'id' => (string) Str::uuid7(),
-            'seq' => ++$seq,
+            'seq' => $index + 1,
             'kind' => $entry['kind'],
             'at' => $entry['at'],
             'data' => $entry['data'],
-        ], $entries),
+        ], $entries, array_keys($entries)),
     ], JSON_THROW_ON_ERROR);
 
     $response = $this->call('POST', route('api.v1.sync.push'), [], [], [], [
