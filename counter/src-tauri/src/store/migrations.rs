@@ -414,6 +414,15 @@ pub const MIGRATIONS: &[&str] = &[
                 NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1
          FROM counter_customers c
          WHERE NOT EXISTS (SELECT 1 FROM customers p WHERE p.id = c.id);",
+    // 13 (A8-2): what each customer with a credit limit owes at the
+    // counter's company, from a pull's first page (`credit`, A8-0),
+    // replaced in full on every one, for the credit left (store::credit).
+    // When it was read and when its page was asked for are in `meta`.
+    // Pulled data: wiped on a revoke.
+    "CREATE TABLE credit_balances (
+         party_id TEXT PRIMARY KEY NOT NULL,
+         balance_paise INTEGER NOT NULL
+     ) WITHOUT ROWID;",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -495,6 +504,7 @@ mod tests {
             "bills",
             "cashiers",
             "counter_customers",
+            "credit_balances",
             "credit_note_prints",
             "credit_notes",
             "discarded_bills",

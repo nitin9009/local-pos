@@ -22,6 +22,7 @@ const {
     legalName,
     lookupCustomers,
     addCustomerHere,
+    creditStandingHere,
     lookupItems,
     openBill,
     previewBill,
@@ -788,7 +789,7 @@ describe('saving a bill (A5-1)', () => {
         });
     });
 
-    it('takes no credit until A8', () => {
+    it('offers credit where the counter takes it (A8-2)', () => {
         const till = tillOf(
             { ...context, payment_modes: ['cash', 'credit', 'upi'] },
             dev1,
@@ -796,6 +797,59 @@ describe('saving a bill (A5-1)', () => {
             '2026-12-29',
         );
 
-        expect(till.payment_modes).toEqual(['cash', 'upi']);
+        expect(till.payment_modes).toEqual(['cash', 'credit', 'upi']);
+    });
+
+    it('reads what a customer may have on credit, with when the balance was read (A8-2)', async () => {
+        rust({
+            credit_standing: (args) =>
+                args?.partyId === 'p-1'
+                    ? {
+                          kind: 'limited',
+                          limit_paise: 100_000,
+                          balance_paise: 90_100,
+                          unsent_paise: 0,
+                          left_paise: 9_900,
+                          as_of: '2026-12-31T08:17:00Z',
+                      }
+                    : args?.partyId === 'p-2'
+                      ? { kind: 'needs_limit' }
+                      : null,
+        });
+
+        expect(await creditStandingHere('p-1', (iso) => `at ${iso}`)).toEqual({
+            kind: 'limited',
+            limit_paise: 100_000,
+            left_paise: 9_900,
+            as_of_shown: 'at 2026-12-31T08:17:00Z',
+        });
+        expect(await creditStandingHere('p-2', (iso) => iso)).toEqual({
+            kind: 'needs_limit',
+        });
+        expect(await creditStandingHere('p-3', (iso) => iso)).toBeNull();
+    });
+
+    it('says why the save refused credit, with what is left', () => {
+        const words = { counter: 'Till 1', formatDate: (date: string) => date };
+        const refused = (key: string, extra = {}) =>
+            saveRefusal(
+                { key, doc_type: null, field: null, date: null, ...extra },
+                words,
+                english,
+            ).payments;
+
+        expect(
+            refused('credit_over', { limit_paise: 100_000, left_paise: 1_900 }),
+        ).toBe(
+            'This bill takes the customer over their credit limit of ₹1,000: ₹19 is left. Take the rest by another mode.',
+        );
+        expect(
+            refused('credit_over', { limit_paise: 100_000, left_paise: 0 }),
+        ).toBe(
+            'The customer has no credit left (limit ₹1,000). Take the payment by another mode.',
+        );
+        expect(refused('credit_needs_limit')).toBe(
+            'Credit needs a credit limit set in the back office. Take cash, UPI or card.',
+        );
     });
 });

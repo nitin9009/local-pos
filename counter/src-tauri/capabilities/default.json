@@ -32,6 +32,7 @@
         "allow-bill-catalogue",
         "allow-find-customers",
         "allow-customer-add",
+        "allow-credit-standing",
         "allow-bill-open",
         "allow-bill-keep",
         "allow-bill-clear",

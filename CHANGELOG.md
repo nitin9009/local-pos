@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (shifts, customers and credit at the counter app, A8-2: credit)
+
+- **The counter app takes credit** (ADR 0047 §19): "Credit (pay later)" for a chosen customer, where the counter takes credit. The payment panel shows what is left of their credit limit, with when their balance was read ("Credit left: ₹99 of ₹1,000 (as of 31 Dec 2026, 1:47 pm)"), and refuses more, offline too; a split with cash, UPI or card works. What is left is the limit, less the balance the last pull brought, less this PC's credit bills the server may not have counted yet. A customer with no limit has no check, as at the web counter; one added on this PC gets credit once the back office sets a limit. The receipt prints "CREDIT (PAY LATER)".
+- **Returns and exchanges refund to the customer's account** for the bill's own customer, up to what the bill took on credit.
+
 ### Fixed (after A8-1's staging)
 
 - **The customer card shows the customer's phone**, masked as the search shows it, so the cashier can see they chose the right person (the counter app and the web counter).

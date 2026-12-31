@@ -1095,6 +1095,7 @@ export function ReturnScreen({
                 preview={exchange.preview}
                 save={noSaleAlone}
                 upiQr={exchange.upiQr}
+                creditOf={exchange.creditOf}
                 findCustomers={noCustomers}
                 keeper={billKeeper}
                 print={print}

@@ -185,6 +185,20 @@ pub async fn find_customers(
     with_shop(&local, |store| bill::customers(store.connection(), &query))
 }
 
+/// What a customer may have on credit here (A8-2, `store::credit`): none
+/// for an ID no customer has. Never logs the customer or a figure.
+#[tauri::command]
+pub async fn credit_standing(
+    party_id: String,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<Option<crate::store::credit::Standing>, String> {
+    billing_session(&cashiers).await?;
+    with_shop(&local, |store| {
+        crate::store::credit::standing(store.connection(), &party_id)
+    })
+}
+
 /// What adding a customer answers: the customer as the picker shows them,
 /// or why not (a key the screen translates).
 #[derive(Debug, Clone, Serialize, PartialEq)]

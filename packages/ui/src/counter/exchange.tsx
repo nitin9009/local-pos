@@ -24,6 +24,7 @@ import type {
     PreviewRequest,
     SavedExchange,
     BillingTill,
+    CreditStanding,
 } from './types';
 
 const button =
@@ -53,6 +54,8 @@ export type ExchangeTools = {
      */
     customerOf: (invoiceId: string) => Promise<CounterCustomer | null>;
     save: (request: ExchangeSaveRequest) => Promise<ExchangeSaveAnswer>;
+    /** What the customer may have on credit for the new bill (the counter app, A8-2). */
+    creditOf?: (partyId: string) => Promise<CreditStanding | null>;
 };
 
 /** Which of an exchange's documents print, and how. */

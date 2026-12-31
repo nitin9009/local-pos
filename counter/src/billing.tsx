@@ -2,6 +2,7 @@ import {
     BillingScreen,
     ReturnScreen,
     buildBill,
+    formatRupees,
     indiaToday,
     TAX_KINDS,
     unitPerShown,
@@ -16,6 +17,7 @@ import type {
     BillUnit,
     BillVariant,
     CounterLookup,
+    CreditStanding,
     CustomerLookup,
     Discount,
     ExchangeSaveRequest,
@@ -381,10 +383,8 @@ export function tillOf(
         name: names.counter ?? shop.counter_code ?? '',
         code: shop.counter_code,
         branch: names.branch ?? shop.branch_code,
-        // Credit needs the customer's account on the server: A8.
-        payment_modes: context.payment_modes.filter(
-            (mode) => mode !== 'credit',
-        ),
+        // Credit within the customer's credit left (A8-2, `creditStandingHere`).
+        payment_modes: context.payment_modes,
         max_discount_basis_points: context.max_discount_basis_points,
         paper: context.paper,
         registered: true,
@@ -520,6 +520,9 @@ export type RefusalRow = {
     doc_type: string | null;
     field: string | null;
     date: string | null;
+    /** For `credit_over` (A8-2): the customer's limit and what is left. */
+    limit_paise?: number | null;
+    left_paise?: number | null;
 };
 
 /** Where the counter's number formats are set: quoted in the messages. */
@@ -599,10 +602,39 @@ export function saveRefusal(
                     'Cash of ₹2,00,000 or more can’t be taken from one person. Take the rest by UPI or card.',
                 ),
             };
-        case 'credit_later':
+        case 'credit_over': {
+            const limit = formatRupees(refused.limit_paise ?? 0);
+            const left = refused.left_paise ?? 0;
+
+            return {
+                payments:
+                    left <= 0
+                        ? t(
+                              'The customer has no credit left (limit ₹:limit). Take the payment by another mode.',
+                              { limit },
+                          )
+                        : t(
+                              'This bill takes the customer over their credit limit of ₹:limit: ₹:available is left. Take the rest by another mode.',
+                              { limit, available: formatRupees(left) },
+                          ),
+            };
+        }
+        case 'credit_needs_limit':
             return {
                 payments: t(
-                    'Credit comes with a later update of the counter app. Take cash, UPI or card.',
+                    'Credit needs a credit limit set in the back office. Take cash, UPI or card.',
+                ),
+            };
+        case 'credit_unknown':
+            return {
+                payments: t(
+                    'This customer’s credit hasn’t reached this PC yet. Connect to the internet and wait for the items to update, or take cash, UPI or card.',
+                ),
+            };
+        case 'credit_no_customer':
+            return {
+                payments: t(
+                    'Credit is only for a chosen customer. Choose them, or take cash, UPI or card.',
                 ),
             };
         default:
@@ -804,6 +836,45 @@ export async function lookupCustomers(
                       ),
         };
     }
+}
+
+/** What `credit_standing` answers (A8-2, `store::credit::Standing`). */
+type StandingRow =
+    | { kind: 'open' | 'needs_limit' | 'unknown' }
+    | {
+          kind: 'limited';
+          limit_paise: number;
+          balance_paise: number;
+          unsent_paise: number;
+          left_paise: number;
+          as_of: string;
+      };
+
+/**
+ * What the customer may have on credit on this PC (A8-2): read by Rust
+ * from the last pulled balance and this PC's credit since. Null for a
+ * customer not found. Never logs the customer or a figure.
+ */
+export async function creditStandingHere(
+    partyId: string,
+    formatWhen: (iso: string) => string,
+): Promise<CreditStanding | null> {
+    const row = await invoke<StandingRow | null>('credit_standing', {
+        partyId,
+    });
+
+    if (row === null) {
+        return null;
+    }
+
+    return row.kind === 'limited'
+        ? {
+              kind: 'limited',
+              limit_paise: row.limit_paise,
+              left_paise: row.left_paise,
+              as_of_shown: formatWhen(row.as_of),
+          }
+        : { kind: row.kind };
 }
 
 /** What `customer_add` answers (A8-1). */
@@ -1050,6 +1121,15 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
         (text: string) => lookupCustomers(text, t),
         [t],
     );
+    // What a customer may have on credit (A8-2), with when their balance
+    // was read in the reader's words.
+    const creditOf = useCallback(
+        (partyId: string) =>
+            creditStandingHere(partyId, (iso: string) =>
+                formatDateTime(iso, locale),
+            ),
+        [locale],
+    );
     const addCustomer = useCallback(
         (customer: NewCustomer) => addCustomerHere(customer, t),
         [t],
@@ -1132,6 +1212,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
             upiQr: () => Promise.resolve(null),
             customerOf: (invoiceId: string) =>
                 exchangeCustomer(returnRows.current.get(invoiceId), t),
+            creditOf,
             save: (request: ExchangeSaveRequest) =>
                 saveExchange(
                     request,
@@ -1145,7 +1226,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     text,
                 ),
         };
-    }, [context, shop, lookup, preview, names, formatDate, text, t]);
+    }, [context, shop, lookup, preview, names, formatDate, text, t, creditOf]);
     const closeReturn = useCallback(() => {
         returnRows.current.clear();
         setReturning(false);
@@ -1254,7 +1335,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     lookup={lookup}
                     preview={preview}
                     save={save}
-                    creditLater
+                    creditOf={creditOf}
                     receiptPrinter={receiptPrinter}
                     onSavedChange={setShowing}
                     findCustomers={findCustomers}

@@ -123,6 +123,11 @@ export type BillRow = Omit<ReturnBillData, 'lines'> & {
     source: 'local' | 'server';
     /** The bill's customer by ID (A7-2a), for an exchange's new bill. */
     party_id: string | null;
+    /**
+     * Their name as this PC has them (A8-2), for a refund to their
+     * account; null with no customer, or one not on this PC.
+     */
+    customer_name?: string | null;
 };
 
 type FindAnswer = {
@@ -168,8 +173,8 @@ function unitsOf(
 
 /**
  * The bill as the return screen shows it. A line is known by its number
- * on the bill; the customer isn't offered, as a refund to their account
- * waits for A8.
+ * on the bill; its customer, by name, may be refunded to their account
+ * (A8-2), up to what the bill took on credit.
  */
 export function returnBillOf(row: BillRow, t: UiText['t']): ReturnBill {
     return {
@@ -178,7 +183,10 @@ export function returnBillOf(row: BillRow, t: UiText['t']): ReturnBill {
         date: row.date,
         document_kind: row.document_kind,
         total_paise: row.total_paise,
-        customer: null,
+        customer:
+            row.party_id !== null && (row.customer_name ?? null) !== null
+                ? { name: row.customer_name ?? '' }
+                : null,
         lines: row.lines.map((line) => {
             const { unit, perUnit, decimals } = unitsOf(line, t);
 
@@ -196,11 +204,7 @@ export function returnBillOf(row: BillRow, t: UiText['t']): ReturnBill {
                 left: line.left,
             };
         }),
-        refundable: Object.fromEntries(
-            Object.entries(row.refundable).filter(
-                ([mode]) => mode !== 'credit',
-            ),
-        ),
+        refundable: row.refundable,
     };
 }
 
@@ -650,10 +654,10 @@ export function saveRefusalOf(
             return {
                 return: t('A credit note can’t be dated before its bill.'),
             };
-        case 'credit_later':
+        case 'credit_no_customer':
             return {
                 refunds: t(
-                    'A refund to the customer’s account comes later in the counter app. Refund by cash, UPI or card.',
+                    'Only a bill with a customer can be refunded to their account. Refund by cash, UPI or card.',
                 ),
             };
         case 'refunds_dont_add':

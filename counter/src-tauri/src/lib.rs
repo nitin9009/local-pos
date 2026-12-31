@@ -172,6 +172,7 @@ pub fn run() {
             billing::bill_catalogue,
             billing::find_customers,
             billing::customer_add,
+            billing::credit_standing,
             billing::bill_open,
             billing::bill_keep,
             billing::bill_clear,

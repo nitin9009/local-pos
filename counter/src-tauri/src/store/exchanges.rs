@@ -114,6 +114,8 @@ impl Refusal {
                     date: view.date,
                     line_no: view.line_no,
                     mode: view.mode,
+                    limit_paise: None,
+                    left_paise: None,
                 }
             }
             Refusal::Bill(refusal) => {
@@ -126,6 +128,8 @@ impl Refusal {
                     date: view.date,
                     line_no: None,
                     mode: None,
+                    limit_paise: view.limit_paise,
+                    left_paise: view.left_paise,
                 }
             }
             _ => RefusalView {
@@ -136,6 +140,8 @@ impl Refusal {
                 date: None,
                 line_no: None,
                 mode: None,
+                limit_paise: None,
+                left_paise: None,
             },
         }
     }
@@ -151,6 +157,10 @@ pub struct RefusalView {
     pub date: Option<String>,
     pub line_no: Option<i64>,
     pub mode: Option<String>,
+    /// For the new bill's `credit_over`: the customer's limit and what is
+    /// left of it (A8-2).
+    pub limit_paise: Option<i64>,
+    pub left_paise: Option<i64>,
 }
 
 #[derive(Debug)]
