@@ -83,6 +83,24 @@ export type CustomerLookup = {
     error: string | null;
 };
 
+/**
+ * A customer added at billing (the counter app, A8-1): the phone or GSTIN
+ * the search found no one by, and a name, under a UUID the screen made
+ * (the same UUID again gives back the customer first added).
+ */
+export type NewCustomer = {
+    id: string;
+    name: string;
+    /** What was searched for, as typed. */
+    text: string;
+};
+
+/** The customer added, or why not: `name` under the name, `customer` above the buttons. */
+export type NewCustomerAnswer = {
+    customer: CounterCustomer | null;
+    errors: { name?: string; customer?: string };
+};
+
 /** The buyer a bill names, as the receipt and the A4 or A5 copy print it. */
 export type BillBuyer = {
     name: string | null;

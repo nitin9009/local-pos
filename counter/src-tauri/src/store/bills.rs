@@ -491,7 +491,8 @@ pub(crate) struct Checked {
     pub doc_type: &'static str,
     pub line_count: i64,
     pub total_paise: i64,
-    /// The customer it bills: a pulled customer's ID, or none.
+    /// The customer it bills: a pulled customer's ID or one this PC added
+    /// (A8-1), or none.
     pub party_id: Option<String>,
     pub entry: Map<String, Value>,
 }
@@ -724,8 +725,10 @@ pub(crate) fn check(
         return Err(Refusal::CashLimit);
     }
 
-    // The buyer: a pulled customer by ID, with their GSTIN and address as
-    // kept; what was typed (Rule 46(f), or an address not on file).
+    // The buyer: a customer by ID, with their GSTIN and address as kept;
+    // what was typed (Rule 46(f), or an address not on file). One this PC
+    // added and the pull hasn't brought back goes as `counter_id`, for the
+    // server's link to it (A8-1); a pulled one as `party_id`.
     let typed = match bill.get("buyer") {
         None | Some(Value::Null) => None,
         Some(Value::Object(buyer)) => Some(buyer),
@@ -771,7 +774,11 @@ pub(crate) fn check(
                 return Err(Refusal::AddressNeeded);
             }
             (
-                json!({ "party_id": id }),
+                if row.local {
+                    json!({ "counter_id": id })
+                } else {
+                    json!({ "party_id": id })
+                },
                 if registered {
                     json!(row.gstin)
                 } else {
@@ -812,6 +819,8 @@ pub(crate) fn check(
 }
 
 struct CustomerRow {
+    /// Added on this PC (A8-1) and not yet pulled back.
+    local: bool,
     name: Option<String>,
     gstin: Option<String>,
     state_code: Option<String>,
@@ -845,7 +854,7 @@ impl CustomerRow {
 
 fn customer_row(conn: &Connection, id: &str) -> rusqlite::Result<Option<CustomerRow>> {
     conn.query_row(
-        "SELECT name, gstin, state_code, address, city, pin_code FROM customers
+        "SELECT name, gstin, state_code, address, city, pin_code, local FROM customers_all
          WHERE id = ?1 AND archived_at IS NULL AND anonymised_at IS NULL",
         [id],
         |row| {
@@ -856,6 +865,7 @@ fn customer_row(conn: &Connection, id: &str) -> rusqlite::Result<Option<Customer
                 address: row.get(3)?,
                 city: row.get(4)?,
                 pin_code: row.get(5)?,
+                local: row.get(6)?,
             })
         },
     )

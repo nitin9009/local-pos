@@ -35,6 +35,7 @@ fn main() {
             "bill_lookup",
             "bill_catalogue",
             "find_customers",
+            "customer_add",
             "bill_open",
             "bill_keep",
             "bill_clear",

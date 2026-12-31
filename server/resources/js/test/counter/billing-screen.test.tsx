@@ -5,6 +5,8 @@ import type {
     CounterLookup,
     CounterMatch,
     CustomerLookup,
+    NewCustomer,
+    NewCustomerAnswer,
     KeptBill,
     PreviewAnswer,
     PreviewBill,
@@ -235,6 +237,8 @@ function setUp(
         qr?: string | null | 'none';
         creditLater?: boolean;
         receiptPrinter?: ReceiptPrinter;
+        /** Adding customers at billing (the counter app, A8-1). */
+        addCustomer?: (customer: NewCustomer) => Promise<NewCustomerAnswer>;
     } = {},
 ) {
     const lookup = vi.fn(async (): Promise<CounterLookup> => lookupAnswer);
@@ -279,6 +283,7 @@ function setUp(
             printing={options.printing}
             creditLater={options.creditLater}
             receiptPrinter={options.receiptPrinter}
+            addCustomer={options.addCustomer}
         />,
     );
 
@@ -562,6 +567,117 @@ describe('BillingScreen', () => {
         await saveAndPrint();
         expect(context.save).toHaveBeenCalledTimes(1);
         expect(context.save.mock.calls[0]?.[0].party_id).toBeNull();
+    });
+
+    it('says customers are added in the back office when the search finds no one at the web counter', async () => {
+        setUp(undefined, { customers: { customers: [], error: null } });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98220 12345' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+
+        expect(
+            screen.getByText(
+                'No customer has this phone number or GSTIN. Customers are added in the back office.',
+            ),
+        ).toBeTruthy();
+        expect(
+            screen.queryByRole('button', { name: 'Add a new customer' }),
+        ).toBeNull();
+    });
+
+    it('adds a customer the search found no one by in the counter app, under one UUID however often it is tried, and bills them', async () => {
+        const sunita: CounterCustomer = {
+            id: '01940000-0000-7000-8000-0000000000d1',
+            name: 'Sunita Rao',
+            gstin: null,
+            phone: '98xxxxxx45',
+            state: { code: '27', name: 'Maharashtra' },
+            has_address: false,
+        };
+        const addCustomer = vi
+            .fn<(customer: NewCustomer) => Promise<NewCustomerAnswer>>()
+            .mockResolvedValueOnce({
+                customer: null,
+                errors: { customer: 'Could not be saved here.' },
+            })
+            .mockResolvedValueOnce({ customer: sunita, errors: {} });
+        const context = setUp(undefined, {
+            customers: { customers: [], error: null },
+            addCustomer,
+            creditLater: true,
+        });
+        await scan(context.scan, '8901234567890');
+        await context.calls[0]?.answer({
+            bill: billFor(context.calls[0].request, 10_000),
+            errors: null,
+        });
+        fireEvent.click(
+            screen.getByRole('button', { name: 'Choose a customer' }),
+        );
+        fireEvent.change(screen.getByLabelText('Phone number or GSTIN'), {
+            target: { value: '98220 12345' },
+        });
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: 'Find' }));
+        });
+
+        expect(
+            screen.getByText('No customer has this phone number or GSTIN.'),
+        ).toBeTruthy();
+        const offer = screen.getByRole('button', {
+            name: 'Add a new customer',
+        });
+        expect(document.activeElement).toBe(offer);
+        fireEvent.click(offer);
+
+        expect(
+            screen.getByRole('heading', { name: 'Add a new customer' }),
+        ).toBeTruthy();
+        expect(screen.getByText('Phone: 98220 12345')).toBeTruthy();
+        const name = screen.getByLabelText('Customer’s name');
+        expect(document.activeElement).toBe(name);
+
+        // A name is needed, said under the field, before anything is asked.
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Add and choose' }),
+            );
+        });
+        expect(screen.getByText('Type the customer’s name.')).toBeTruthy();
+        expect(addCustomer).not.toHaveBeenCalled();
+
+        fireEvent.change(name, { target: { value: ' Sunita Rao ' } });
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Add and choose' }),
+            );
+        });
+        expect(screen.getByText('Could not be saved here.')).toBeTruthy();
+        await act(async () => {
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Add and choose' }),
+            );
+        });
+
+        expect(addCustomer).toHaveBeenCalledTimes(2);
+        const [first, second] = addCustomer.mock.calls.map((call) => call[0]);
+        expect(first).toEqual({
+            id: first?.id,
+            name: 'Sunita Rao',
+            text: '98220 12345',
+        });
+        expect(second?.id).toBe(first?.id);
+
+        // Chosen at once: the bill is worked out again for them.
+        expect(screen.getByText('Sunita Rao')).toBeTruthy();
+        expect(context.calls.at(-1)?.request.party_id).toBe(sunita.id);
+        expect(document.activeElement).toBe(context.scan);
     });
 
     it('says Credit isn’t turned on when a customer is chosen at a counter without it', async () => {

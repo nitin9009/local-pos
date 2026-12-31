@@ -21,6 +21,7 @@ const {
     financialYear,
     legalName,
     lookupCustomers,
+    addCustomerHere,
     lookupItems,
     openBill,
     previewBill,
@@ -354,6 +355,76 @@ describe('finding', () => {
         expect((await lookupCustomers('Meena', english)).error).toBe(
             'Type a 10-digit phone number or a 15-character GSTIN.',
         );
+    });
+
+    it('adds a customer on this PC, naming their state, and says why one isn’t added', async () => {
+        const asked: unknown[] = [];
+        rust({
+            customer_add: (args) => {
+                asked.push(args);
+                if (args?.name === 'Patil Stores') {
+                    return { customer: null, refused: 'gstin_on_file' };
+                }
+                if (args?.name === 'Broken') {
+                    throw 'read_failed';
+                }
+                return {
+                    customer: {
+                        id: 'n',
+                        name: 'Sunita Rao',
+                        gstin: null,
+                        phone: '98xxxxxx45',
+                        state_code: '27',
+                        has_address: false,
+                    },
+                    refused: null,
+                };
+            },
+        });
+
+        expect(
+            await addCustomerHere(
+                { id: 'n', name: 'Sunita Rao', text: '98220 12345' },
+                english,
+            ),
+        ).toEqual({
+            customer: {
+                id: 'n',
+                name: 'Sunita Rao',
+                gstin: null,
+                phone: '98xxxxxx45',
+                state: { code: '27', name: 'Maharashtra' },
+                has_address: false,
+            },
+            errors: {},
+        });
+        expect(asked[0]).toEqual({
+            id: 'n',
+            name: 'Sunita Rao',
+            text: '98220 12345',
+        });
+        expect(
+            (
+                await addCustomerHere(
+                    { id: 'm', name: 'Patil Stores', text: '27AABCS1429B1ZU' },
+                    english,
+                )
+            ).errors,
+        ).toEqual({
+            customer:
+                'A customer already has this GSTIN. Cancel and find them again.',
+        });
+        expect(
+            (
+                await addCustomerHere(
+                    { id: 'k', name: 'Broken', text: '9822012345' },
+                    english,
+                )
+            ).errors,
+        ).toEqual({
+            customer:
+                'The customer could not be saved on this PC. Try again; if it keeps happening, restart the app.',
+        });
     });
 });
 

@@ -303,8 +303,12 @@ pub fn local_bill(conn: &Connection, id: &str) -> rusqlite::Result<Option<Value>
         "total_paise": entry["total_paise"],
         "year": { "ends_on": ends_on, "annual_return_filed_on": filed },
         "buyer": buyer(&entry),
-        // The customer billed, by ID only, for an exchange's new bill (A7-2a).
-        "party_id": entry["customer"]["party_id"].as_str().filter(|id| super::pull::is_id(id)),
+        // The customer billed, by ID only, for an exchange's new bill (A7-2a):
+        // a pulled customer, or one this PC added (A8-1).
+        "party_id": entry["customer"]["party_id"]
+            .as_str()
+            .or_else(|| entry["customer"]["counter_id"].as_str())
+            .filter(|id| super::pull::is_id(id)),
         "lines": lines,
         "earlier": { "credited_paise": 0, "refunded_paise": 0 },
         "refundable": refundable,
