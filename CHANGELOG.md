@@ -4,6 +4,11 @@ All notable changes to this project are recorded here. The format follows [Keep 
 
 ## [Unreleased]
 
+### Added (shifts, customers and credit at the counter app, A8-1: customers at billing)
+
+- **The counter app adds customers at billing** (ADR 0047 §19): when a search by phone or GSTIN finds no one, "Add a new customer" takes a name for that phone or GSTIN and chooses the customer at once. They are saved on the PC, found again by the same phone or GSTIN, and sent to the back office with the next push, where they keep the same ID (or join the customer who already has the GSTIN). A GSTIN is checked as the back office checks it, and one already on file is found rather than added twice. A new customer gets no credit until the back office sets a credit limit. The web counter still adds customers only in the back office.
+- The server reads the counter app's own sample customer entries and the bills naming them, kept with the tests, with the same checks it runs on what a counter sends.
+
 ### Added (shifts, customers and credit at the counter app, A8-0: the server)
 
 - **A counter's pull carries what A8 needs** (ADR 0038 amendment of 31 Dec 2026): what each customer with a credit limit owes at the counter's company, by customer ID, with when it was read, for the app's credit limit (A8-2); each cashier's pay-out rights there (petty expenses, the owner's cash), for the app to offer only those (A8-3b); and the petty expense accounts the drawer may pay. The counter app doesn't use them yet.

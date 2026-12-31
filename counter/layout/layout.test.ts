@@ -496,6 +496,65 @@ async function problemsAt(
     }
 }
 
+/** The customer picker's labels, as each language shows them (A8-1). */
+const CHOOSE = { en: 'Choose a customer', hi: 'ग्राहक चुनें' } as const;
+const ADD_NEW = { en: 'Add a new customer', hi: 'नया ग्राहक जोड़ें' } as const;
+
+/**
+ * A customer the search found no one by, then the form adding them, on a
+ * bill of eight lines (A8-1): the counter app only, which adds customers.
+ */
+async function customerProblemsAt(
+    url: string,
+    size: Size,
+    lang: 'en' | 'hi',
+    name: string,
+): Promise<string[]> {
+    const page = await browser.newPage({
+        viewport: { width: size[0], height: size[1] },
+    });
+
+    try {
+        await page.goto(`${url}?lang=${lang}`);
+        const search = page.locator('[role="combobox"]');
+        await search.waitFor();
+        const lines = page.locator(
+            '[role="listbox"][aria-label] [role="option"]',
+        );
+        for (let item = 1; item <= 8; item++) {
+            await search.fill(`LP${item}`);
+            await search.press('Enter');
+            await expect.poll(() => lines.count()).toBe(item);
+        }
+        await page
+            .getByRole('button', { name: CHOOSE[lang], exact: true })
+            .first()
+            .click();
+        const phone = page.locator('aside form input').first();
+        await phone.fill('98220 12345');
+        await phone.press('Enter');
+        const add = page.getByRole('button', { name: ADD_NEW[lang] });
+        await add.waitFor();
+        const problems = await check(
+            page,
+            'customer not found',
+            size,
+            [SAVE],
+            name,
+        );
+
+        await add.click();
+        await page.locator('aside form input').first().waitFor();
+        problems.push(
+            ...(await check(page, 'customer add', size, [SAVE], name)),
+        );
+
+        return problems;
+    } finally {
+        await page.close();
+    }
+}
+
 /** "Print again" on a saved note, as each language shows it. */
 const PRINT_AGAIN = { en: 'Print again', hi: 'फिर से प्रिंट करें' } as const;
 
@@ -692,6 +751,9 @@ describe.each([
                     )),
                     ...(shell === 'the counter app'
                         ? await exchangeProblemsAt(url(), size, lang, name)
+                        : []),
+                    ...(shell === 'the counter app'
+                        ? await customerProblemsAt(url(), size, lang, name)
                         : []),
                 ]).toEqual([]);
             });

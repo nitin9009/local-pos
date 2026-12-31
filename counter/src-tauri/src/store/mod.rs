@@ -27,6 +27,7 @@
 pub mod aside;
 pub mod bill;
 pub mod bills;
+pub mod customers;
 pub mod encoding;
 pub mod escrow;
 pub mod exchanges;

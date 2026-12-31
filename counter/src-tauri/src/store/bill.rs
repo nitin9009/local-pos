@@ -12,7 +12,9 @@
 //!   hasn't arrived is left out, so the builder says it isn't for sale.
 //! - **`customers`**: by phone or GSTIN with `=` only, never by name, as
 //!   `GET /counter/customers` finds them, the phone masked (a counter's
-//!   cashiers can't manage customers).
+//!   cashiers can't manage customers). With them, the customers this PC
+//!   added (`store::customers`, through `customers_all`), except one whose
+//!   GSTIN a pulled customer now has: the server linked it to them.
 //!
 //! Nothing here logs what was searched for.
 
@@ -381,7 +383,7 @@ fn customer(
         .prepare_cached(
             "SELECT c.id, c.name, c.gstin, c.state_code, c.archived_at IS NOT NULL,
                     l.id, l.discount_basis_points, l.round_to_rupee
-             FROM customers c
+             FROM customers_all c
              LEFT JOIN customer_groups g ON g.id = c.customer_group_id
              LEFT JOIN price_lists l ON l.id = g.price_list_id AND l.archived_at IS NULL
              WHERE c.id = ?1",
@@ -488,15 +490,18 @@ pub fn customer_query(text: &str) -> Option<CustomerQuery> {
     .then_some(CustomerQuery::Gstin(gstin))
 }
 
-/// Customers by phone or GSTIN, `=` only, newest first.
+/// Customers by phone or GSTIN, `=` only, newest first: the pulled ones
+/// and this PC's own, less one of its own whose GSTIN a pulled customer has.
 pub fn customers(conn: &Connection, query: &CustomerQuery) -> rusqlite::Result<Vec<CustomerFound>> {
     let (column, value) = match query {
         CustomerQuery::Phone(phone) => ("phone", phone),
         CustomerQuery::Gstin(gstin) => ("gstin", gstin),
     };
     conn.prepare_cached(&format!(
-        "SELECT {CUSTOMER_COLUMNS} FROM customers
+        "SELECT {CUSTOMER_COLUMNS} FROM customers_all a
          WHERE {column} = ?1 AND archived_at IS NULL
+           AND NOT (a.local = 1 AND a.gstin IS NOT NULL AND EXISTS (
+               SELECT 1 FROM customers p WHERE p.gstin = a.gstin AND p.archived_at IS NULL))
          ORDER BY id DESC LIMIT {CUSTOMERS}"
     ))?
     .query_map([value], customer_found)?
@@ -505,9 +510,10 @@ pub fn customers(conn: &Connection, query: &CustomerQuery) -> rusqlite::Result<V
 
 /// The customer a held or kept bill names, by its ID, archived or not: the
 /// preview then refuses an archived one, as the server's builder does.
+/// This PC's own customers too.
 pub fn customer_by_id(conn: &Connection, id: &str) -> rusqlite::Result<Option<CustomerFound>> {
     conn.prepare_cached(&format!(
-        "SELECT {CUSTOMER_COLUMNS} FROM customers WHERE id = ?1"
+        "SELECT {CUSTOMER_COLUMNS} FROM customers_all WHERE id = ?1"
     ))?
     .query_row([id], customer_found)
     .optional()

@@ -185,6 +185,59 @@ pub async fn find_customers(
     with_shop(&local, |store| bill::customers(store.connection(), &query))
 }
 
+/// What adding a customer answers: the customer as the picker shows them,
+/// or why not (a key the screen translates).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AddedCustomer {
+    pub customer: Option<bill::CustomerFound>,
+    pub refused: Option<&'static str>,
+}
+
+/// Adds a customer with the phone or GSTIN the search found no one by, and
+/// a name (A8-1, `store::customers`): saved here with their outbox entry,
+/// under the UUID the screen made. Never logs what was typed.
+#[tauri::command]
+pub async fn customer_add(
+    id: String,
+    name: String,
+    text: String,
+    cashiers: tauri::State<'_, Arc<Cashiers>>,
+    device: tauri::State<'_, Arc<Device>>,
+    local: tauri::State<'_, Arc<Local>>,
+) -> Result<AddedCustomer, String> {
+    use crate::store::customers::{self, AddError, NewCustomer};
+
+    let session = billing_session(&cashiers).await?;
+    let query = bill::customer_query(text.trim()).ok_or("not_phone_or_gstin")?;
+    let now = crate::log::timestamp(device.now()).1;
+    on_store(&local, |store| {
+        let shop = store.shop().map_err(|_| "read_failed".to_string())?;
+        if let Some(refused) = shop::refusal(shop.as_ref()) {
+            return Err(refused.to_string());
+        }
+        let shop_state = shop.and_then(|shop| shop.state_code).unwrap_or_default();
+        let input = NewCustomer {
+            id: &id,
+            name: &name,
+            query: &query,
+            shop_state: &shop_state,
+            added_by: &session.membership_id,
+            now: &now,
+        };
+        match customers::add(store.connection_mut(), &input) {
+            Ok(found) => Ok(AddedCustomer {
+                customer: Some(found),
+                refused: None,
+            }),
+            Err(AddError::Refused(refusal)) => Ok(AddedCustomer {
+                customer: None,
+                refused: Some(refusal.key()),
+            }),
+            Err(AddError::Db(_)) => Err("save_failed".to_string()),
+        }
+    })
+}
+
 // Hold and recall (A4-2; ADR 0047 amendment of 28 Dec 2026). The open bill
 // and held bills are the screen's own JSON (`{id, lines, billDiscount,
 // customerId}`): the customer only by ID, given back with what the picker

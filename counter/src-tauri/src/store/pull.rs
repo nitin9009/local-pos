@@ -431,13 +431,16 @@ pub struct Wiped {
     pub lockouts: usize,
     /// Held bills and the open bill (A4-2).
     pub bills: usize,
+    /// This PC’s customers the server has acknowledged (A8-1).
+    pub customers: usize,
 }
 
 /// Wipes everything pulled, in one transaction: the synced tables, the
 /// cashiers, the settings, the shop, the series, the name search and the pull's own place, with
 /// every offline PIN check and lockout and the PIN key's record (ADR 0023
 /// §6: on a revoke or a rejection, before anything else; the caller
-/// deletes the PIN key itself), and the held and open bills (A4-2). Kept:
+/// deletes the PIN key itself), the held and open bills (A4-2), and this
+/// PC's customers the server has acknowledged (A8-1). Kept:
 /// the database itself and its key, the escrow blobs, the device's own
 /// records and keys, the PIN events, the discarded bills' counts, and the
 /// saved bills, the counter's own series and the outbox (A5-1), so what is
@@ -453,6 +456,7 @@ pub fn wipe(conn: &mut Connection) -> rusqlite::Result<Wiped> {
     wiped.checks = super::pins::forget_all(&tx)?;
     wiped.lockouts = tx.execute("DELETE FROM pin_lockouts", [])?;
     wiped.bills = super::held::wipe(&tx)?;
+    wiped.customers = super::customers::wipe_sent(&tx)?;
     super::pins::save_window(&tx, 0, false)?;
     for key in [
         CURSOR,

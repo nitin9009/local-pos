@@ -72,6 +72,8 @@ import type {
     CounterLookup,
     CustomerLookup,
     CounterMatch,
+    NewCustomer,
+    NewCustomerAnswer,
     PreviewAnswer,
     PreviewBill,
     PreviewLine,
@@ -209,6 +211,7 @@ export function BillingScreen({
     save,
     upiQr,
     findCustomers,
+    addCustomer,
     keeper,
     print = browserPrint,
     recordReprint,
@@ -240,6 +243,11 @@ export function BillingScreen({
     upiQr?: (amountPaise: number) => Promise<string | null>;
     /** Customers by phone or GSTIN, exactly. */
     findCustomers: (text: string) => Promise<CustomerLookup>;
+    /**
+     * Adds a customer the search found no one by (the counter app, A8-1).
+     * Without it, customers are added in the back office.
+     */
+    addCustomer?: (customer: NewCustomer) => Promise<NewCustomerAnswer>;
     keeper?: BillKeeper;
     print?: () => void;
     /** Records a reprint before it prints; without it, "Print again" isn't offered. */
@@ -1941,6 +1949,7 @@ export function BillingScreen({
                 {panel === 'customer' && (
                     <CustomerPanel
                         findCustomers={findCustomers}
+                        addCustomer={addCustomer}
                         onChoose={(chosen) => {
                             setCustomer(chosen);
                             setBuyerState('');
@@ -2521,14 +2530,18 @@ function DiscountPanel({
 
 /**
  * The customer picker (W2a-2): a phone number or a GSTIN finds active
- * customers exactly. Customers are added in the back office.
+ * customers exactly. At the web counter customers are added in the back
+ * office; in the counter app (A8-1, `addCustomer`) one the search found
+ * no one by is added here, with a name.
  */
 function CustomerPanel({
     findCustomers,
+    addCustomer,
     onChoose,
     onCancel,
 }: {
     findCustomers: (text: string) => Promise<CustomerLookup>;
+    addCustomer?: (customer: NewCustomer) => Promise<NewCustomerAnswer>;
     onChoose: (customer: CounterCustomer) => void;
     onCancel: () => void;
 }) {
@@ -2538,6 +2551,20 @@ function CustomerPanel({
     const [found, setFound] = useState<CounterCustomer[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [searching, setSearching] = useState(false);
+    // What the last search was for, and whether it is being added.
+    const [searched, setSearched] = useState('');
+    const [adding, setAdding] = useState(false);
+
+    if (adding && addCustomer !== undefined) {
+        return (
+            <AddCustomerForm
+                text={searched}
+                addCustomer={addCustomer}
+                onAdded={onChoose}
+                onBack={() => setAdding(false)}
+            />
+        );
+    }
 
     const search = async (event: FormEvent) => {
         event.preventDefault();
@@ -2557,6 +2584,7 @@ function CustomerPanel({
             const answer = await findCustomers(text.trim());
             setError(answer.error);
             setFound(answer.error === null ? answer.customers : null);
+            setSearched(text.trim());
         } catch {
             setError(
                 t(
@@ -2602,9 +2630,13 @@ function CustomerPanel({
                 <div className="mt-2 flex flex-col gap-1">
                     <p role="status" className="text-sm">
                         {found.length === 0
-                            ? t(
-                                  'No customer has this phone number or GSTIN. Customers are added in the back office.',
-                              )
+                            ? addCustomer !== undefined
+                                ? t(
+                                      'No customer has this phone number or GSTIN.',
+                                  )
+                                : t(
+                                      'No customer has this phone number or GSTIN. Customers are added in the back office.',
+                                  )
                             : tc(
                                   ':count customer found.|:count customers found.',
                                   found.length,
@@ -2636,8 +2668,133 @@ function CustomerPanel({
                             </span>
                         </button>
                     ))}
+                    {found.length === 0 && addCustomer !== undefined && (
+                        <button
+                            type="button"
+                            className={button}
+                            autoFocus
+                            onClick={() => setAdding(true)}
+                        >
+                            {t('Add a new customer')}
+                        </button>
+                    )}
                 </div>
             )}
+        </PanelFrame>
+    );
+}
+
+/**
+ * Adds the customer the search found no one by (A8-1): the phone or GSTIN
+ * searched for, and a name. Saved on this PC and sent with the next push;
+ * no credit until the back office sets a limit. The UUID is made once, so
+ * trying again never adds them twice.
+ */
+function AddCustomerForm({
+    text,
+    addCustomer,
+    onAdded,
+    onBack,
+}: {
+    text: string;
+    addCustomer: (customer: NewCustomer) => Promise<NewCustomerAnswer>;
+    onAdded: (customer: CounterCustomer) => void;
+    onBack: () => void;
+}) {
+    const { t } = useUiText();
+    const id = useId();
+    const [customerId] = useState(() => uuid7());
+    const [name, setName] = useState('');
+    const [errors, setErrors] = useState<NewCustomerAnswer['errors']>({});
+    const [saving, setSaving] = useState(false);
+    const nameRef = useRef<HTMLInputElement>(null);
+    const gstin = /^[0-9]{2}[0-9A-Za-z]{13}$/.test(text.replace(/\s+/g, ''));
+
+    const submit = async (event: FormEvent) => {
+        event.preventDefault();
+
+        if (name.trim() === '') {
+            setErrors({ name: t('Type the customer’s name.') });
+            nameRef.current?.focus();
+
+            return;
+        }
+
+        setSaving(true);
+        setErrors({});
+
+        try {
+            const answer = await addCustomer({
+                id: customerId,
+                name: name.trim(),
+                text,
+            });
+
+            if (answer.customer !== null) {
+                onAdded(answer.customer);
+
+                return;
+            }
+
+            setErrors(answer.errors);
+
+            if (answer.errors.name !== undefined) {
+                nameRef.current?.focus();
+            }
+        } finally {
+            setSaving(false);
+        }
+    };
+
+    return (
+        <PanelFrame title={t('Add a new customer')}>
+            <form className="flex flex-col gap-2" onSubmit={submit}>
+                <p className="text-sm">
+                    {gstin
+                        ? t('GSTIN: :gstin', {
+                              gstin: text.replace(/\s+/g, '').toUpperCase(),
+                          })
+                        : t('Phone: :phone', { phone: text })}
+                </p>
+                <label htmlFor={id} className="text-sm">
+                    {t('Customer’s name')}
+                </label>
+                <input
+                    id={id}
+                    ref={nameRef}
+                    autoFocus
+                    autoComplete="off"
+                    maxLength={120}
+                    className={field}
+                    value={name}
+                    aria-invalid={errors.name !== undefined}
+                    aria-describedby={
+                        errors.name !== undefined ? `${id}-error` : undefined
+                    }
+                    onChange={(event) => setName(event.target.value)}
+                />
+                <FieldError id={`${id}-error`} text={errors.name ?? null} />
+                <p className="text-sm text-muted-foreground">
+                    {t(
+                        'Saved on this PC and sent to the back office once the PC is online. Credit needs a credit limit set in the back office.',
+                    )}
+                </p>
+                <FieldError
+                    id={`${id}-customer`}
+                    text={errors.customer ?? null}
+                    live
+                />
+                {saving && (
+                    <p role="status" className="text-sm">
+                        {t('Adding…')}
+                    </p>
+                )}
+                <PanelButtons
+                    label={t('Add and choose')}
+                    disabled={saving}
+                    onCancel={onBack}
+                />
+            </form>
         </PanelFrame>
     );
 }

@@ -24,6 +24,8 @@ import type {
     BuiltBill,
     EntryTerms,
     KeptBill,
+    NewCustomer,
+    NewCustomerAnswer,
     PreviewAnswer,
     PreviewRequest,
     ReturnPreviewRequest,
@@ -804,6 +806,81 @@ export async function lookupCustomers(
     }
 }
 
+/** What `customer_add` answers (A8-1). */
+type AddedRow = { customer: CustomerRow | null; refused: string | null };
+
+/** Why a customer wasn't added, as the cashier reads it. */
+export function addRefusalText(
+    key: string,
+    t: Translate,
+): NewCustomerAnswer['errors'] {
+    switch (key) {
+        case 'name_needed':
+            return { name: t('Type the customer’s name.') };
+        case 'name_too_long':
+            return { name: t('A customer’s name is up to 120 characters.') };
+        case 'gstin_format':
+            return {
+                customer: t(
+                    'A GSTIN is 15 characters: the state code, the PAN, the entity number, Z and a check character.',
+                ),
+            };
+        case 'gstin_check':
+            return {
+                customer: t(
+                    'This GSTIN’s last character doesn’t match the rest. Check it for a typing mistake.',
+                ),
+            };
+        case 'gstin_on_file':
+            return {
+                customer: t(
+                    'A customer already has this GSTIN. Cancel and find them again.',
+                ),
+            };
+        case 'not_phone_or_gstin':
+            return {
+                customer: t(
+                    'Type a 10-digit phone number or a 15-character GSTIN.',
+                ),
+            };
+        default:
+            return {
+                customer: t(
+                    'The customer could not be saved on this PC. Try again; if it keeps happening, restart the app.',
+                ),
+            };
+    }
+}
+
+/**
+ * Adds a customer on this PC (A8-1, `customer_add`): saved with their
+ * outbox entry, sent with the next push. Never logs what was typed.
+ */
+export async function addCustomerHere(
+    customer: NewCustomer,
+    t: Translate,
+): Promise<NewCustomerAnswer> {
+    try {
+        const added = await invoke<AddedRow>('customer_add', {
+            id: customer.id,
+            name: customer.name,
+            text: customer.text,
+        });
+
+        return added.customer !== null
+            ? { customer: customerOf(added.customer), errors: {} }
+            : {
+                  customer: null,
+                  errors: addRefusalText(added.refused ?? '', t),
+              };
+    } catch (error) {
+        return {
+            customer: null,
+            errors: addRefusalText(typeof error === 'string' ? error : '', t),
+        };
+    }
+}
+
 /**
  * The open bill on signing in. One already saved (the app stopped between
  * the save and the screen) is found by its UUID and not opened again.
@@ -971,6 +1048,10 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
     const lookup = useCallback((text: string) => lookupItems(text, t), [t]);
     const findCustomers = useCallback(
         (text: string) => lookupCustomers(text, t),
+        [t],
+    );
+    const addCustomer = useCallback(
+        (customer: NewCustomer) => addCustomerHere(customer, t),
         [t],
     );
     const formatDate = useCallback(
@@ -1177,6 +1258,7 @@ export function SaleScreen({ locale = 'en' }: { locale?: Locale }) {
                     receiptPrinter={receiptPrinter}
                     onSavedChange={setShowing}
                     findCustomers={findCustomers}
+                    addCustomer={addCustomer}
                     formatDate={formatDate}
                     keeper={keeper}
                     holds={holds}

@@ -31,6 +31,7 @@
         "allow-bill-lookup",
         "allow-bill-catalogue",
         "allow-find-customers",
+        "allow-customer-add",
         "allow-bill-open",
         "allow-bill-keep",
         "allow-bill-clear",

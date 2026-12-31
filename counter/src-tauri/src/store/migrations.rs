@@ -385,6 +385,35 @@ pub const MIGRATIONS: &[&str] = &[
          WHERE exchange_bill_id IS NOT NULL;
      CREATE UNIQUE INDEX bills_exchange ON bills (exchange_note_id)
          WHERE exchange_note_id IS NOT NULL;",
+    // 12 (A8-1): customers added at billing on this PC (ADR 0047 §19), by
+    // the UUID the PC made, queued as `customer` entries with their save
+    // (store::customers). `customers_all` is what billing reads: the pulled
+    // customers, and this PC's own until the pull brings one back under its
+    // UUID. Never logged; a revoke keeps only those the server hasn't
+    // acknowledged.
+    "CREATE TABLE counter_customers (
+         id TEXT PRIMARY KEY NOT NULL,
+         name TEXT NOT NULL,
+         phone TEXT,
+         gstin TEXT,
+         state_code TEXT NOT NULL,
+         registration_type TEXT NOT NULL,
+         added_by TEXT NOT NULL,
+         added_at TEXT NOT NULL,
+         device_id TEXT
+     ) WITHOUT ROWID;
+     CREATE INDEX counter_customers_phone ON counter_customers (phone);
+     CREATE INDEX counter_customers_gstin ON counter_customers (gstin);
+     CREATE VIEW customers_all AS
+         SELECT id, name, registration_type, gstin, state_code, customer_group_id, phone,
+                credit_limit_paise, credit_days, anonymised_at, archived_at,
+                address, city, pin_code, 0 AS local
+         FROM customers
+         UNION ALL
+         SELECT c.id, c.name, c.registration_type, c.gstin, c.state_code, NULL, c.phone,
+                NULL, NULL, NULL, NULL, NULL, NULL, NULL, 1
+         FROM counter_customers c
+         WHERE NOT EXISTS (SELECT 1 FROM customers p WHERE p.id = c.id);",
 ];
 
 #[derive(Debug, PartialEq, Eq)]
@@ -465,6 +494,7 @@ mod tests {
             "bill_prints",
             "bills",
             "cashiers",
+            "counter_customers",
             "credit_note_prints",
             "credit_notes",
             "discarded_bills",
